@@ -869,3 +869,60 @@ describe("ProfileForm initial hydration readiness", () => {
     expect(screen.queryByText(/Profile Submitted!/i)).toBeNull();
   });
 });
+
+describe("ProfileForm consolidated draft choice", () => {
+  function setupChoice() {
+    const writes: Array<{ method: string; url: string; body: any }> = [];
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      const method = (init?.method ?? "GET").toUpperCase();
+      if (method !== "GET") {
+        writes.push({ method, url, body: init?.body ? JSON.parse(String(init.body)) : null });
+        return { ok: true, status: 200, json: async () => ({ draftId: "canonical-head", revision: 9 }) } as Response;
+      }
+      if (url === `/api/public/${TOKEN}/members`) return { ok: true, status: 200, json: async () => membersBody } as Response;
+      if (url.endsWith("/profile/draft")) return { ok: true, status: 200, json: async () => ({
+        data: { form: { displayFirstName: "CurrentDraft" }, hasChildren: false },
+        updatedAt: "2026-10-03T12:00:00.123Z", draftId: "canonical-head", revision: 8,
+        consolidatedDraft: { draftData: { form: { displayFirstName: "PreviousDraft" }, hasChildren: false }, revision: 4, sourceLabel: "Previous chapter draft" },
+      }) } as Response;
+      if (url.endsWith("/profile/status")) return { ok: true, status: 200, json: async () => ({ pendingSubmission: null, lastApprovedAt: null }) } as Response;
+      if (url.endsWith("/profile")) return { ok: true, status: 200, json: async () => baseProfileBody } as Response;
+      return { ok: false, status: 404, json: async () => ({}) } as Response;
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    render(<ProfileForm token={TOKEN} chapterName="Kronos" preSelectedMemberId={MEMBER_ID} requireProfileOtp={false} />);
+    return writes;
+  }
+
+  it("requires an explicit choice and never autosaves over either retained draft", async () => {
+    const writes = setupChoice();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Restore previous chapter draft" })).toBeInTheDocument());
+    expect(screen.getByRole("button", { name: "Restore Kronos draft" })).toBeInTheDocument();
+    expect(screen.getByPlaceholderText("First name")).toHaveValue("Sasha");
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 700)); });
+    expect(writes).toEqual([]);
+  });
+
+  it("restores the previous draft through the current canonical revision without a source write", async () => {
+    const writes = setupChoice();
+    await waitFor(() => screen.getByRole("button", { name: "Restore previous chapter draft" }));
+    fireEvent.click(screen.getByRole("button", { name: "Restore previous chapter draft" }));
+    expect(screen.getByPlaceholderText("First name")).toHaveValue("PreviousDraft");
+    await waitFor(() => expect(writes.some(write => write.method === "PUT")).toBe(true));
+    const save = writes.find(write => write.method === "PUT")!;
+    expect(save.url).toBe(`/api/public/${TOKEN}/members/${MEMBER_ID}/profile/draft`);
+    expect(save.body).toMatchObject({ draftId: "canonical-head", expectedRevision: 8, draftData: { form: { displayFirstName: "PreviousDraft" } } });
+    expect(save.body).not.toHaveProperty("sourceMemberId");
+    expect(writes.some(write => write.method === "DELETE" || write.method === "POST")).toBe(false);
+  });
+
+  it("restores the Kronos draft without choosing the previous chapter's fields", async () => {
+    const writes = setupChoice();
+    await waitFor(() => screen.getByRole("button", { name: "Restore Kronos draft" }));
+    fireEvent.click(screen.getByRole("button", { name: "Restore Kronos draft" }));
+    expect(screen.getByPlaceholderText("First name")).toHaveValue("CurrentDraft");
+    expect(screen.queryByRole("button", { name: "Restore previous chapter draft" })).toBeNull();
+    await waitFor(() => expect(writes.some(write => write.method === "PUT")).toBe(true));
+    expect(writes.find(write => write.method === "PUT")!.body).toMatchObject({ draftId: "canonical-head", expectedRevision: 8, draftData: { form: { displayFirstName: "CurrentDraft" } } });
+  });
+});

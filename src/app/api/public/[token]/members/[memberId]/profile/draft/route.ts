@@ -8,8 +8,21 @@ import {
   preparePublicProfileAliasMutationConflictWithPrisma,
   resolvePublicProfileAliasForScopedMember,
 } from "@/lib/profile-consolidation-route-adapter";
+import {
+  createProfileConsolidationRepository,
+  readCanonicalProfileConsolidationContext,
+} from "@/lib/profile-consolidation";
 
 type RouteParams = { params: Promise<{ token: string; memberId: string }> };
+
+function payloadsDiffer(canonicalPayload: unknown, sourcePayload: unknown): boolean {
+  if (canonicalPayload === sourcePayload) return false;
+  try {
+    return canonicalJsonSha256(canonicalPayload) !== canonicalJsonSha256(sourcePayload);
+  } catch {
+    return JSON.stringify(canonicalPayload) !== JSON.stringify(sourcePayload);
+  }
+}
 
 /*
  * GET — return the latest in-progress draft for the member, or `null` if none.
@@ -56,12 +69,62 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
     ? { id: head.id, revision: head.revision, state: head.state }
     : null;
 
+  const profile = await prisma.memberProfile.findFirst({
+    where: { memberId, member: { is: { chapterId: chapter.id } } },
+    select: { id: true },
+  });
+
+  let consolidatedDraft: {
+    draftData: unknown;
+    sourceLabel: string;
+    revision: number;
+  } | null = null;
+
+  if (profile) {
+    const repository = createProfileConsolidationRepository(prisma);
+    const context = await readCanonicalProfileConsolidationContext({
+      canonicalChapterId: chapter.id,
+      canonicalMemberId: memberId,
+      canonicalProfileId: profile.id,
+      access: {
+        canonicalChapterId: chapter.id,
+        canonicalMemberId: memberId,
+        authorized: true,
+      },
+    }, repository);
+
+    if (context.kind === "CONSOLIDATION_INTEGRITY_FAILURE") {
+      return NextResponse.json(
+        { error: "Retained source history could not be verified" },
+        { status: 409 },
+      );
+    }
+    if (context.kind === "HISTORY_DENIED") {
+      return NextResponse.json(
+        { error: "Current canonical profile access is required" },
+        { status: 403 },
+      );
+    }
+    if (context.kind === "CONSOLIDATION_CONTEXT" && context.sourceDraft?.state === "EDITING") {
+      const canonicalPayload = draft?.draftData ?? null;
+      const sourcePayload = context.sourceDraft.draftData;
+      if (payloadsDiffer(canonicalPayload, sourcePayload)) {
+        consolidatedDraft = {
+          draftData: sourcePayload,
+          sourceLabel: "Previous chapter draft",
+          revision: context.sourceDraft.revision,
+        };
+      }
+    }
+  }
+
   return NextResponse.json({
     data: draft?.draftData ?? null,
     updatedAt: draft?.updatedAt?.toISOString() ?? null,
     draftId: draft?.id ?? null,
     revision: draft?.revision ?? null,
     closedDraft: sealedDraft,
+    consolidatedDraft,
   });
 }
 
