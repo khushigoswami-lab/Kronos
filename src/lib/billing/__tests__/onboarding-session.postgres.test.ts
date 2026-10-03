@@ -7,7 +7,7 @@ import { createOnboardingCapability } from "../onboarding-capability";
 import { ONBOARDING_ACCESS_GRANT_COOKIE, onboardingActor } from "../onboarding-session";
 
 const url = process.env.K_COMMERCE_TEST_DATABASE_URL;
-const db = new PrismaClient({ datasources: { db: { url } } });
+const db = new PrismaClient(url ? { datasources: { db: { url } } } : {});
 const suite = url ? describe : describe.skip;
 
 function request(id: string, secret: string) {
