@@ -55,7 +55,7 @@ class _UpstreamHandler(BaseHTTPRequestHandler):
             _UpstreamState.release_old.set()
             self._reply(200, b"released")
             return
-        self._reply(404, b"not-found")
+        self._reply(200, b"upstream-post")
 
     def log_message(self, _format: str, *_args: object) -> None:
         return
@@ -281,6 +281,44 @@ class IsolatedTraefikFloorTests(unittest.TestCase):
         self.assertEqual(json.loads(body), {"error": "Profile write floor active", "retryAfterSeconds": 15})
         get_status, _headers, get_body = http("GET", f"http://127.0.0.1:{self.web_port}/api/profile")
         self.assertEqual((get_status, get_body), (200, b"upstream-get"))
+
+        protected_paths = [
+            "/api/profile", "/api/profile/upload", "/api/profile/member",
+            "/api/public/token/members/member/profile",
+            "/api/public/token/members/member/profile/draft",
+            "/api/public/token/members/member/profile/review-decision/decision/ack",
+            "/api/public/token/upload", "/api/chapters/chapter/members",
+            "/api/chapters/chapter/members/member",
+            "/api/chapters/chapter/members/member/profile",
+            "/api/chapters/chapter/members/member/connections",
+            "/api/chapters/chapter/profiles",
+            "/api/chapters/chapter/profile-submissions/submission",
+            "/api/chapters/chapter/import", "/api/chapters/chapter/import/detect",
+            "/api/chapters/chapter/import/preview",
+            "/api/chapters/chapter/slide-content/slide/upload",
+            "/api/chapters/chapter/audio-tracks",
+            "/api/chapters/chapter/audio-tracks/track", "/api/chapters/chapter/theme",
+            "/api/uploads/layout-asset", "/api/ppt/upload-photo",
+            "/api/internal/bni-fetch/submit-profile", "/api/internal/bni-fetch/submit",
+        ]
+        for path in protected_paths:
+            for suffix in ("", "/"):
+                for method in ("POST", "PUT", "PATCH", "DELETE"):
+                    with self.subTest(path=path + suffix, method=method):
+                        status, _, _ = http(method, f"http://127.0.0.1:{self.web_port}{path}{suffix}", body=b"new")
+                        self.assertEqual(status, 503)
+                self.assertEqual(http("GET", f"http://127.0.0.1:{self.web_port}{path}{suffix}")[0], 200)
+        for path in (
+            "/api/public/token/members/member/profile/otp/send",
+            "/api/public/token/members/member/profile/otp/verify",
+            "/api/auth/callback/credentials", "/api/presentations",
+        ):
+            with self.subTest(unaffected_path=path):
+                self.assertEqual(http("POST", f"http://127.0.0.1:{self.web_port}{path}", body=b"allowed")[0], 200)
+        for method in ("HEAD", "OPTIONS"):
+            # The fixture upstream has no implementation for these methods:
+            # 501 proves they reached it instead of the 503 gate.
+            self.assertEqual(http(method, f"http://127.0.0.1:{self.web_port}/api/profile")[0], 501)
 
 
 if __name__ == "__main__":
