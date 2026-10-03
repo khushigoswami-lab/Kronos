@@ -70,6 +70,7 @@ export async function reserveVoucherCapacity(input: ReserveVoucherCapacityInput)
     if (!rule || rule.voucherId !== input.voucherId) throw new TypeError("voucher rule version does not belong to voucher");
     const checkout = await tx.pendingCheckout.findUnique({ where: { referenceId: input.pendingCheckoutReferenceId }, include: { quote: true } });
     if (!checkout || checkout.chapterId !== input.chapterId || !checkout.quote || checkout.quote.status !== "ACCEPTED" || checkout.quote.acceptedCheckoutReferenceId !== checkout.referenceId || (input.quoteId && input.quoteId !== checkout.quoteId)) throw new TypeError("reservation requires the matching accepted checkout quote");
+    if (checkout.quote.voucherRuleVersion !== input.voucherRuleVersionId) throw new TypeError("reservation rule does not match the immutable quote");
 
     const existing = await tx.voucherReservation.findUnique({
       where: { pendingCheckoutReferenceId: input.pendingCheckoutReferenceId },

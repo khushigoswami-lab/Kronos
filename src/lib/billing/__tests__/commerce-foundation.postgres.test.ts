@@ -60,6 +60,7 @@ async function checkout(label: string, data: Awaited<ReturnType<typeof fixture>>
       immutablePayloadHash: `${label}-hash`,
       catalogVersion: "catalog-v1",
       ruleVersion: "rules-v1",
+      voucherRuleVersion: data.rule.id,
       preVoucherPaise: BigInt(100),
       totalPaise: BigInt(100),
       expiresAt: new Date("2026-10-04T00:00:00.000Z"),
@@ -100,6 +101,9 @@ describePostgres("dormant commerce foundation on disposable PostgreSQL", () => {
     expect(await settleCheckout({ prisma: data.db, checkoutReferenceId: first.pending.referenceId, providerFacts: facts })).toEqual({ state: "REPLAYED" });
     expect((await data.db.paymentAttempt.findFirstOrThrow({ where: { providerPaymentId: facts.providerPaymentId } })).status).toBe("succeeded");
     expect(await settleCheckout({ prisma: data.db, checkoutReferenceId: first.pending.referenceId, providerFacts: { ...facts, status: "succeeded", providerPaymentId: `${suffix}-other-payment` } })).toEqual({ state: "PAID_REVIEW" });
+    expect((await data.db.paymentAttempt.findFirstOrThrow({ where: { providerPaymentId: `${suffix}-other-payment` } })).status).toBe("PAID_REVIEW");
+    expect(await settleCheckout({ prisma: data.db, checkoutReferenceId: first.pending.referenceId, providerFacts: { ...facts, status: "succeeded", providerPaymentId: `${suffix}-foreign-payment`, amountPaise: 999 } })).toEqual({ state: "PAID_REVIEW" });
+    expect(await data.db.paymentAttempt.count({ where: { providerPaymentId: `${suffix}-foreign-payment` } })).toBe(0);
   });
 
   it("rejects service records bound to a foreign chapter or absent quote service", async () => {
@@ -117,6 +121,7 @@ describePostgres("dormant commerce foundation on disposable PostgreSQL", () => {
     const data = await fixture("reservation");
     const first = await checkout("reservation-a", data);
     const second = await checkout("reservation-b", data);
+    const otherRule = await data.db.voucherRuleVersion.create({ data: { voucherId: data.voucher.id, version: 2, scope: "ALL_ELIGIBLE", discountType: "FIXED_TOTAL", discountValue: 2 } });
     const request = (value: Awaited<ReturnType<typeof checkout>>) => reserveVoucherCapacity({
       prisma: data.db,
       voucherId: data.voucher.id,
@@ -130,6 +135,8 @@ describePostgres("dormant commerce foundation on disposable PostgreSQL", () => {
       expiresAt: new Date("2026-10-03T00:30:00.000Z"),
     });
 
+    await expect(reserveVoucherCapacity({ prisma: data.db, voucherId: data.voucher.id, voucherRuleVersionId: otherRule.id, chapterId: data.chapter.id, quoteId: first.quote.id, pendingCheckoutReferenceId: first.pending.referenceId, globalLimit: 1, now: new Date("2026-10-03T00:00:00Z"), expiresAt: new Date("2026-10-03T00:30:00Z") })).rejects.toThrow(/immutable quote/);
+    expect(await data.db.voucherReservation.count({ where: { voucherId: data.voucher.id } })).toBe(0);
     const results = await Promise.allSettled([request(first), request(second)]);
     expect(results.filter((result) => result.status === "fulfilled")).toHaveLength(1);
     expect(results.filter((result) => result.status === "rejected").map((result) => (result as PromiseRejectedResult).reason)).toEqual([expect.any(VoucherCapacityConflict)]);
