@@ -41,7 +41,7 @@ function parseRequest(input: unknown): PurchaseRequest {
   return { ...result.data, moduleKeys: result.data.moduleKeys.slice().sort() };
 }
 
-async function assertCurrentPurchaseActor(tx: Tx, actor: PurchaseActor, now: Date) {
+async function assertCurrentPurchaseActor(tx: Tx, actor: PurchaseActor, now: Date, allowCompletedOnboarding = false) {
   if (actor.actorUserId) {
     const user = await tx.user.findUnique({ where: { id: actor.actorUserId }, include: { chapterAccesses: true } });
     if (!user || user.status !== "ACTIVE" || !["CHAPTER_ADMIN", "SUPER_ADMIN"].includes(user.role) || user.email.toLowerCase() !== actor.customerEmail || (user.role !== "SUPER_ADMIN" && user.chapterId !== actor.chapterId && !user.chapterAccesses.some(a => a.chapterId === actor.chapterId))) throw new PurchaseError(403, "Billing access denied");
@@ -49,11 +49,22 @@ async function assertCurrentPurchaseActor(tx: Tx, actor: PurchaseActor, now: Dat
     if (!!actor.onboardingAccessGrantId !== !!actor.onboardingAccessGrantHash) throw new PurchaseError(403, "Onboarding access grant is invalid");
     await tx.$queryRaw`SELECT "id" FROM "PendingOnboarding" WHERE "id" = ${actor.pendingOnboardingId} FOR UPDATE`;
     const pending = await tx.pendingOnboarding.findUnique({ where: { id: actor.pendingOnboardingId }, include: { adminUser: true } });
-    if (!pending || pending.chapterId !== actor.chapterId || pending.customerEmail !== actor.customerEmail || pending.capabilityHash !== actor.capabilityHash || pending.status !== "PENDING" || pending.expiresAt <= now || !pending.adminUser.activationPending || pending.adminUser.status !== "INACTIVE") throw new PurchaseError(403, "Onboarding is unavailable");
+    if (!pending || pending.chapterId !== actor.chapterId || pending.customerEmail !== actor.customerEmail || pending.capabilityHash !== actor.capabilityHash || pending.expiresAt <= now) throw new PurchaseError(403, "Onboarding is unavailable");
+    const completedReplay = allowCompletedOnboarding && pending.status === "COMPLETED";
+    if (completedReplay) {
+      if (pending.adminUser.status !== "ACTIVE" || pending.adminUser.activationPending) throw new PurchaseError(403, "Onboarding is unavailable");
+    } else if (pending.status !== "PENDING" || !pending.adminUser.activationPending || pending.adminUser.status !== "INACTIVE") {
+      throw new PurchaseError(403, "Onboarding is unavailable");
+    }
     if (actor.onboardingAccessGrantId && actor.onboardingAccessGrantHash) {
       await tx.$queryRaw`SELECT "id" FROM "OnboardingAccessGrant" WHERE "id" = ${actor.onboardingAccessGrantId} FOR UPDATE`;
       const grant = await tx.onboardingAccessGrant.findUnique({ where: { id: actor.onboardingAccessGrantId } });
-      if (!grant || grant.pendingOnboardingId !== pending.id || grant.userId !== pending.adminUserId || grant.capabilityHash !== actor.onboardingAccessGrantHash || grant.expiresAt <= now || grant.revokedAt !== null || grant.revocationReason !== null) throw new PurchaseError(403, "Onboarding access grant is invalid");
+      if (!grant || grant.pendingOnboardingId !== pending.id || grant.userId !== pending.adminUserId || grant.capabilityHash !== actor.onboardingAccessGrantHash || grant.expiresAt <= now) throw new PurchaseError(403, "Onboarding access grant is invalid");
+      if (completedReplay) {
+        if (grant.revokedAt === null || grant.revocationReason !== "COMPLETED") throw new PurchaseError(403, "Onboarding access grant is invalid");
+      } else if (grant.revokedAt !== null || grant.revocationReason !== null) {
+        throw new PurchaseError(403, "Onboarding access grant is invalid");
+      }
     }
   } else throw new PurchaseError(401, "Purchase identity required");
 }
@@ -168,7 +179,7 @@ export async function acceptPurchaseQuote(db: PrismaClient, actor: PurchaseActor
     const referenceId = `ORD-${commerceHash([actor.chapterId, actor.actorUserId ?? actor.pendingOnboardingId, parsed.data.idempotencyKey]).slice(0, 32).toUpperCase()}`;
     if (quote.acceptedCheckoutReferenceId) {
       if (quote.acceptedCheckoutReferenceId !== referenceId) throw new PurchaseError(409, "Quote already accepted");
-      await assertCurrentPurchaseActor(tx, actor, now);
+      await assertCurrentPurchaseActor(tx, actor, now, true);
       return tx.pendingCheckout.findUniqueOrThrow({ where: { referenceId } });
     }
     if (quote.status !== "QUOTED" || quote.expiresAt <= now) throw new PurchaseError(409, "Quote expired; refresh pricing");

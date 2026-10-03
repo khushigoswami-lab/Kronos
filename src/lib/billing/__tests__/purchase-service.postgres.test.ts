@@ -88,10 +88,12 @@ suite("atomic purchase service", () => {
     const actor = { chapterId: f.chapter.id, customerEmail: f.user.email, pendingOnboardingId: pending.id, capabilityHash: pending.capabilityHash, onboardingAccessGrantId: grant.id, onboardingAccessGrantHash: grant.capabilityHash };
     await expect(createPurchaseQuote(db, { ...actor, onboardingAccessGrantHash: "0".repeat(64) }, { moduleKeys: [f.module.key], purchaseContext: "signup" }, at)).rejects.toMatchObject({ status: 403 });
     const quote = await createPurchaseQuote(db, actor, { moduleKeys: [f.module.key], purchaseContext: "signup" }, at);
-    const order = await acceptPurchaseQuote(db, actor, { quoteId: quote.id, idempotencyKey: randomUUID() }, at);
+    const input = { quoteId: quote.id, idempotencyKey: randomUUID() };
+    const order = await acceptPurchaseQuote(db, actor, input, at);
     const settledAt = new Date();
     expect(await settlePurchase(db, order.referenceId, { provider: "fixture", environment: "sandbox", providerPaymentId: randomUUID(), providerSessionId: null, status: "succeeded", amountPaise: quote.totalPaise, currency: "INR", chapterId: f.chapter.id, customerEmail: f.user.email, processedAt: settledAt }, settledAt)).toEqual({ state: "COMPLETED" });
     expect(await db.onboardingAccessGrant.findUniqueOrThrow({ where: { id: grant.id } })).toMatchObject({ revokedAt: settledAt, revocationReason: "COMPLETED" });
+    await expect(acceptPurchaseQuote(db, actor, input, settledAt)).resolves.toMatchObject({ referenceId: order.referenceId });
   });
   it("rejects an explicitly revoked alternate grant when replaying an already accepted quote", async () => {
     const f = await fixture();
