@@ -104,7 +104,20 @@ function makeParams<T extends Record<string, string>>(paramsObj: T) {
 
 describe("E2E Manual Browser QA: Full Leadership Team User Flow", () => {
   beforeEach(() => {
-    vi.clearAllMocks();
+    vi.resetAllMocks();
+    const liveRoles = new Map([
+      [MEMBER_PRESIDENT, ["president"]],
+      [MEMBER_VP, ["vice-president"]],
+      [MEMBER_SHOWRUNNER, ["showrunner"]],
+      [MEMBER_SECRETARY, ["secretary-treasurer"]],
+      [MEMBER_MULTI, ["vice-president", "showrunner"]],
+    ]);
+    mockPrisma.member.findFirst.mockImplementation(async ({ where }) =>
+      where.chapterId === CHAPTER_ID && where.status === "ACTIVE" && liveRoles.has(where.id)
+        ? { id: where.id, chapterId: CHAPTER_ID, status: "ACTIVE" } : null);
+    mockPrisma.chapterDesignation.count.mockImplementation(async ({ where }) =>
+      where.chapterId === CHAPTER_ID && where.roleDefinition.chapterId === CHAPTER_ID && where.roleDefinition.isActive === true
+        ? (liveRoles.get(where.memberId) ?? []).filter(slug => where.roleDefinition.slug.in.includes(slug)).length : 0);
     mockPrisma.userChapterAccess.findUnique.mockResolvedValue(null);
     mockAuthorizeChapterAction.mockImplementation(async (session, chapterId, action) => {
       const user = session?.user;
@@ -699,7 +712,7 @@ describe("E2E Manual Browser QA: Full Leadership Team User Flow", () => {
       const res = await listLtUsers(req, makeParams({ chapterId: CHAPTER_ID }));
       expect(res.status).toBe(403);
       const json = await res.json();
-      expect(json.error).toContain("Chapter Admin access required");
+      expect(json.error).toBe("Forbidden");
     });
 
     it("Step 4.2: LT user cannot create other LT accounts", async () => {
