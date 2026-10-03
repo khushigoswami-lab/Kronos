@@ -1,29 +1,29 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
+import { authorizeChapterAction } from "@/lib/authorization/chapter-action";
 import { prisma } from "@/lib/prisma";
-import { resolveChapterContext } from "../master-layout/_chapter";
 import { presentationSlideDocumentSchema } from "@/lib/ppt/presentation";
+
+class ForeignPresentationLayoutError extends Error {
+  constructor() {
+    super("Presentation layout not found");
+  }
+}
 
 // GET /api/presentations — List presentations for the chapter
 export async function GET(request: NextRequest) {
   try {
     const session = await auth();
-    if (!session?.user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-
     const { searchParams } = new URL(request.url);
     const requestedChapterId = searchParams.get("chapterId");
     const includeArchived = searchParams.get("includeArchived") === "true";
-
-    const ctx = await resolveChapterContext(session, requestedChapterId);
-    if (!ctx.ok) {
-      return NextResponse.json({ error: ctx.error }, { status: ctx.status });
-    }
+    const authorization = await authorizeChapterAction(session, requestedChapterId, "ppt.read");
+    if (!authorization.ok) return authorization.response;
+    const chapterId = authorization.actor.chapterId!;
 
     const presentations = await prisma.presentation.findMany({
       where: {
-        chapterId: ctx.chapterId,
+        chapterId,
         ...(includeArchived ? {} : { isArchived: false }),
       },
       select: {
@@ -52,17 +52,11 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   try {
     const session = await auth();
-    if (!session?.user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-
     const { searchParams } = new URL(request.url);
     const requestedChapterId = searchParams.get("chapterId");
-
-    const ctx = await resolveChapterContext(session, requestedChapterId);
-    if (!ctx.ok) {
-      return NextResponse.json({ error: ctx.error }, { status: ctx.status });
-    }
+    const authorization = await authorizeChapterAction(session, requestedChapterId, "ppt.edit");
+    if (!authorization.ok) return authorization.response;
+    const chapterId = authorization.actor.chapterId!;
 
     const body = await request.json().catch(() => ({}));
     const name = typeof body.name === "string" && body.name.trim() ? body.name.trim() : "Untitled Presentation";
@@ -78,32 +72,45 @@ export async function POST(request: NextRequest) {
       elements: [],
     });
 
-    const presentation = await prisma.presentation.create({
-      data: {
-        chapterId: ctx.chapterId,
-        name,
-        description,
-        createdBy: session.user.id,
-        updatedBy: session.user.id,
-        slides: {
-          create: {
-            displayOrder: initialSlide.displayOrder,
-            title: initialSlide.title,
-            masterLayoutId: initialSlide.masterLayoutId,
-            background: initialSlide.background,
-            elements: initialSlide.elements,
+    const presentation = await prisma.$transaction(async (tx) => {
+      if (initialMasterLayoutId) {
+        const ownedLayout = await tx.masterLayout.findFirst({
+          where: { id: initialMasterLayoutId, chapterId },
+          select: { id: true },
+        });
+        if (!ownedLayout) throw new ForeignPresentationLayoutError();
+      }
+
+      return tx.presentation.create({
+        data: {
+          chapterId,
+          name,
+          description,
+          createdBy: authorization.actor.userId,
+          updatedBy: authorization.actor.userId,
+          slides: {
+            create: {
+              displayOrder: initialSlide.displayOrder,
+              title: initialSlide.title,
+              masterLayoutId: initialSlide.masterLayoutId,
+              background: initialSlide.background,
+              elements: initialSlide.elements,
+            },
           },
         },
-      },
-      include: {
-        slides: {
-          orderBy: { displayOrder: "asc" },
+        include: {
+          slides: {
+            orderBy: { displayOrder: "asc" },
+          },
         },
-      },
+      });
     });
 
     return NextResponse.json({ presentation }, { status: 201 });
   } catch (err) {
+    if (err instanceof ForeignPresentationLayoutError) {
+      return NextResponse.json({ error: "Presentation layout not found" }, { status: 404 });
+    }
     console.error("[POST /api/presentations] failed:", err);
     return NextResponse.json({ error: "Internal Server Error" }, { status: 500 });
   }

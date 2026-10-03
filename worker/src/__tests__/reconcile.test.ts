@@ -39,11 +39,15 @@ describe("reconcileChaptersWithCredentials", () => {
 
   it("does nothing when no chapters have credentials", async () => {
     vi.mocked(prisma.chapter.findMany).mockResolvedValue([] as never);
+
     await reconcileChaptersWithCredentials();
+
+    expect(prisma.bniFetchSchedule.upsert).not.toHaveBeenCalled();
     expect(prisma.bniFetchJob.create).not.toHaveBeenCalled();
+    expect(prisma.bniFetchJob.deleteMany).not.toHaveBeenCalled();
   });
 
-  it("auto-enables schedule and creates validation job for unvalidated chapter", async () => {
+  it("does not create a schedule or validation job for a never-configured chapter", async () => {
     vi.mocked(prisma.chapter.findMany).mockResolvedValue([
       {
         id: "ch-1",
@@ -52,51 +56,34 @@ describe("reconcileChaptersWithCredentials", () => {
         bniFetchSchedule: null,
       },
     ] as never);
-    vi.mocked(prisma.bniFetchJob.findFirst).mockResolvedValue(null);
 
     await reconcileChaptersWithCredentials();
 
-    expect(prisma.bniFetchSchedule.upsert).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: { chapterId: "ch-1" },
-        create: expect.objectContaining({ isEnabled: true }),
-      })
-    );
-
-    expect(prisma.bniFetchJob.create).toHaveBeenCalledWith(
-      expect.objectContaining({
-        data: expect.objectContaining({
-          chapterId: "ch-1",
-          triggerType: "VALIDATION",
-          priority: 100,
-        }),
-      })
-    );
+    expect(prisma.bniFetchSchedule.upsert).not.toHaveBeenCalled();
+    expect(prisma.bniFetchJob.findFirst).not.toHaveBeenCalled();
+    expect(prisma.bniFetchJob.create).not.toHaveBeenCalled();
+    expect(prisma.bniFetchJob.deleteMany).not.toHaveBeenCalled();
   });
 
-  it("queues initial fetch and backfills when credentials validated but never fetched", async () => {
+  it("preserves an explicit manual disable after worker reconciliation", async () => {
     vi.mocked(prisma.chapter.findMany).mockResolvedValue([
       {
         id: "ch-2",
         timezone: "Asia/Kolkata",
         bniCredential: { isValidated: true },
-        bniFetchSchedule: { isEnabled: true },
+        bniFetchSchedule: { isEnabled: false },
       },
     ] as never);
-    // 1st: no active job; 2nd: no recent connect attempt
-    vi.mocked(prisma.bniFetchJob.findFirst).mockResolvedValue(null);
-    vi.mocked(prisma.bniFetchHistory.findFirst).mockResolvedValue(null); // Never fetched PALMS
 
     await reconcileChaptersWithCredentials();
 
-    const createCalls = vi.mocked(prisma.bniFetchJob.create).mock.calls;
-    // 1 initial fetch + 5 backfill months = 6 jobs
-    expect(createCalls.length).toBe(6);
-    expect(createCalls[0][0].data.triggerType).toBe("CONNECT_INITIAL_FETCH");
-    expect(createCalls[1][0].data.triggerType).toBe("CONNECT_BACKFILL");
+    expect(prisma.bniFetchSchedule.upsert).not.toHaveBeenCalled();
+    expect(prisma.bniFetchJob.findFirst).not.toHaveBeenCalled();
+    expect(prisma.bniFetchJob.create).not.toHaveBeenCalled();
+    expect(prisma.bniFetchJob.deleteMany).not.toHaveBeenCalled();
   });
 
-  it("skips re-queue when a connect fetch was attempted in the last hour", async () => {
+  it("does not queue initial or backfill work for an enabled schedule on restart", async () => {
     vi.mocked(prisma.chapter.findMany).mockResolvedValue([
       {
         id: "ch-4",
@@ -105,17 +92,16 @@ describe("reconcileChaptersWithCredentials", () => {
         bniFetchSchedule: { isEnabled: true },
       },
     ] as never);
-    vi.mocked(prisma.bniFetchJob.findFirst)
-      .mockResolvedValueOnce(null) // no active job
-      .mockResolvedValueOnce({ id: "recent-job" } as never); // recent connect attempt
-    vi.mocked(prisma.bniFetchHistory.findFirst).mockResolvedValue(null);
 
     await reconcileChaptersWithCredentials();
 
+    expect(prisma.bniFetchSchedule.upsert).not.toHaveBeenCalled();
+    expect(prisma.bniFetchJob.findFirst).not.toHaveBeenCalled();
     expect(prisma.bniFetchJob.create).not.toHaveBeenCalled();
+    expect(prisma.bniFetchJob.deleteMany).not.toHaveBeenCalled();
   });
 
-  it("skips job creation when an active job is already running", async () => {
+  it("does not touch queued work while observing credential-bearing chapters", async () => {
     vi.mocked(prisma.chapter.findMany).mockResolvedValue([
       {
         id: "ch-3",
@@ -124,10 +110,12 @@ describe("reconcileChaptersWithCredentials", () => {
         bniFetchSchedule: { isEnabled: true },
       },
     ] as never);
-    vi.mocked(prisma.bniFetchJob.findFirst).mockResolvedValue({ id: "job-1" } as never);
 
     await reconcileChaptersWithCredentials();
 
+    expect(prisma.bniFetchSchedule.upsert).not.toHaveBeenCalled();
+    expect(prisma.bniFetchJob.findFirst).not.toHaveBeenCalled();
     expect(prisma.bniFetchJob.create).not.toHaveBeenCalled();
+    expect(prisma.bniFetchJob.deleteMany).not.toHaveBeenCalled();
   });
 });

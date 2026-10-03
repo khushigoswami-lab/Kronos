@@ -63,7 +63,7 @@ function makeSchedule(overrides: Partial<{
     chapter: {
       // Thursday (day after Wed meeting) → "default" phase (6 days until next Wed)
       meetingDay: "WEDNESDAY",
-      bniCredential: { encryptedUsername: "u", encryptedPassword: "p", iv: "iv" },
+      bniCredential: { encryptedUsername: "u", encryptedPassword: "p", iv: "iv", isValidated: true },
     },
   };
   return { ...defaults, ...overrides };
@@ -207,5 +207,29 @@ describe("evaluateSchedules — deduplication", () => {
     await evaluateSchedules();
 
     expect(prisma.bniFetchJob.create).toHaveBeenCalledOnce();
+  });
+});
+
+describe("evaluateSchedules validation gate", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.useFakeTimers().setSystemTime(PINNED_THURSDAY);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  test("does not run a manually enabled schedule until its credentials validate", async () => {
+    const schedule = makeSchedule({
+      nextScheduledAt: new Date(Date.now() - 60_000),
+      lastScheduledAt: null,
+    });
+    schedule.chapter.bniCredential.isValidated = false;
+    vi.mocked(prisma.bniFetchSchedule.findMany).mockResolvedValue([schedule] as never);
+
+    await evaluateSchedules();
+
+    expect(prisma.bniFetchJob.create).not.toHaveBeenCalled();
+    expect(prisma.bniFetchSchedule.update).not.toHaveBeenCalled();
   });
 });

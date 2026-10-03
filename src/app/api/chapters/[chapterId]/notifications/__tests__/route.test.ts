@@ -1,19 +1,24 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { NextRequest } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 
-const { mockPrisma, mockAuth } = vi.hoisted(() => ({
-  mockAuth: vi.fn(),
-  mockPrisma: {
+const { mockPrisma, mockAuth, mockAuthorize } = vi.hoisted(() => {
+  const mockAuth = vi.fn();
+  const mockAuthorize = vi.fn();
+  const mockPrisma = {
     notification: {
       findMany: vi.fn(),
       findFirst: vi.fn(),
       update: vi.fn(),
     },
-  },
-}));
+  };
+  return { mockPrisma, mockAuth, mockAuthorize };
+});
 
 vi.mock("@/lib/auth", () => ({ auth: mockAuth }));
 vi.mock("@/lib/prisma", () => ({ prisma: mockPrisma }));
+vi.mock("@/lib/authorization/chapter-action", () => ({
+  authorizeChapterAction: mockAuthorize,
+}));
 
 import { GET } from "../route";
 import { PATCH } from "../[id]/route";
@@ -30,7 +35,18 @@ describe("notifications API", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockAuth.mockResolvedValue({
-      user: { id: "u1", role: "CHAPTER_ADMIN", chapterId: CHAPTER_ID },
+      user: { id: "stale-u1", role: "CHAPTER_ADMIN", chapterId: CHAPTER_ID },
+    });
+    mockAuthorize.mockResolvedValue({
+      ok: true,
+      actor: {
+        userId: "live-u1",
+        role: "CHAPTER_ADMIN",
+        chapterId: CHAPTER_ID,
+        memberId: null,
+        capabilities: ["notification.read", "notification.acknowledge"],
+        permissionRevision: "test",
+      },
     });
   });
 
@@ -47,9 +63,14 @@ describe("notifications API", () => {
       expect.objectContaining({
         where: {
           chapterId: CHAPTER_ID,
-          OR: [{ userId: "u1" }, { userId: null }],
+          OR: [{ userId: "live-u1" }, { userId: null }],
         },
       }),
+    );
+    expect(mockAuthorize).toHaveBeenCalledWith(
+      expect.anything(),
+      CHAPTER_ID,
+      "notification.read",
     );
   });
 
@@ -77,5 +98,73 @@ describe("notifications API", () => {
         data: { readAt: expect.any(Date) },
       }),
     );
+    expect(mockPrisma.notification.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          id: "n1",
+          chapterId: CHAPTER_ID,
+          OR: [{ userId: "live-u1" }, { userId: null }],
+        },
+      }),
+    );
+  });
+
+  it("returns central denial before listing notifications", async () => {
+    mockAuthorize.mockResolvedValue({
+      ok: false,
+      response: NextResponse.json({ error: "Forbidden" }, { status: 403 }),
+    });
+
+    const res = await GET(new NextRequest("http://x/api"), makeParams() as never);
+
+    expect(res.status).toBe(403);
+    expect(mockPrisma.notification.findMany).not.toHaveBeenCalled();
+  });
+
+  it("returns 401 from the central action before a notification query", async () => {
+    mockAuth.mockResolvedValue(null);
+    mockAuthorize.mockResolvedValue({
+      ok: false,
+      response: NextResponse.json({ error: "Unauthorized" }, { status: 401 }),
+    });
+
+    const res = await GET(new NextRequest("http://x/api"), makeParams() as never);
+
+    expect(res.status).toBe(401);
+    expect(mockPrisma.notification.findMany).not.toHaveBeenCalled();
+  });
+
+  it("returns central denial before parsing or acknowledging a notification", async () => {
+    mockAuthorize.mockResolvedValue({
+      ok: false,
+      response: NextResponse.json({ error: "Forbidden" }, { status: 403 }),
+    });
+
+    const res = await PATCH(
+      new NextRequest("http://x/api", {
+        method: "PATCH",
+        body: JSON.stringify({ read: true }),
+      }),
+      makeParams("n1") as never,
+    );
+
+    expect(res.status).toBe(403);
+    expect(mockPrisma.notification.findFirst).not.toHaveBeenCalled();
+    expect(mockPrisma.notification.update).not.toHaveBeenCalled();
+  });
+
+  it("returns 404 without updating a foreign recipient or chapter notification", async () => {
+    mockPrisma.notification.findFirst.mockResolvedValue(null);
+
+    const res = await PATCH(
+      new NextRequest("http://x/api", {
+        method: "PATCH",
+        body: JSON.stringify({ read: true }),
+      }),
+      makeParams("foreign-notification") as never,
+    );
+
+    expect(res.status).toBe(404);
+    expect(mockPrisma.notification.update).not.toHaveBeenCalled();
   });
 });

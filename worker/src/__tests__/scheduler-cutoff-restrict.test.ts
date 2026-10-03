@@ -70,7 +70,7 @@ function makeSchedule(overrides: Partial<{
       // R14 cutoff config: T-1 21:30 IST (matches Kronos defaults).
       slipCutoffDayOffset: -1,
       slipCutoffTimeOfDay: "21:30",
-      bniCredential: { encryptedUsername: "u", encryptedPassword: "p", iv: "iv" },
+      bniCredential: { encryptedUsername: "u", encryptedPassword: "p", iv: "iv", isValidated: true },
     },
   };
   return { ...defaults, ...overrides };

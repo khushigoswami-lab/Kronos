@@ -1,4 +1,6 @@
 import { NextResponse } from 'next/server'
+import { auth } from '@/lib/auth'
+import { authorizePlatformAction } from '@/lib/authorization/chapter-action'
 import { prisma } from '@/lib/prisma'
 
 export async function GET(request: Request) {
@@ -6,6 +8,14 @@ export async function GET(request: Request) {
   const detail = searchParams.get('detail') === 'true'
 
   try {
+    if (detail) {
+      const authorization = await authorizePlatformAction(
+        await auth(),
+        'health.diagnostics',
+      )
+      if (!authorization.ok) return authorization.response
+    }
+
     await prisma.$queryRaw`SELECT 1`
 
     if (detail) {
@@ -57,17 +67,32 @@ export async function GET(request: Request) {
         status: 'ok',
         db: 'connected',
         memberCount,
-        activeJobs,
-        recentHistory,
-        chapters,
+        activeJobs: activeJobs.map(({ lastError, ...job }) => ({
+          ...job,
+          hasLastError: Boolean(lastError),
+        })),
+        recentHistory: recentHistory.map(({ errorMessage, ...history }) => ({
+          ...history,
+          hasError: Boolean(errorMessage),
+        })),
+        chapters: chapters.map(({ bniCredential, ...chapter }) => ({
+          ...chapter,
+          bniCredential: bniCredential
+            ? {
+                isValidated: bniCredential.isValidated,
+                validationStatus: bniCredential.validationStatus,
+                hasValidationError: Boolean(bniCredential.validationError),
+              }
+            : null,
+        })),
         timestamp: new Date().toISOString(),
       });
     }
 
     return NextResponse.json({ status: 'ok', db: 'connected', version: process.env.IMAGE_TAG || 'dev' })
-  } catch (err) {
+  } catch {
     return NextResponse.json(
-      { status: 'error', db: 'error', error: String(err) },
+      { status: 'error', db: 'error' },
       { status: 503 }
     )
   }

@@ -5,8 +5,8 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
-import { userMayAccessChapterRoute } from "@/lib/chapter-api-access";
 import { prisma } from "@/lib/prisma";
+import { authorizeChapterAction } from "@/lib/authorization/chapter-action";
 import { z } from "zod";
 import { BniReportType } from "@prisma/client";
 import {
@@ -43,17 +43,8 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     const { chapterId } = await params;
     const session = await auth();
 
-    if (!session?.user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-
-    // Check authorization
-    if (
-      session.user.role === "CHAPTER_ADMIN" &&
-      !(await userMayAccessChapterRoute(session.user, chapterId))
-    ) {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    }
+    const authorization = await authorizeChapterAction(session, chapterId, "chapter.manage");
+    if (!authorization.ok) return authorization.response;
 
     // Verify chapter exists
     const chapter = await prisma.chapter.findUnique({
@@ -129,7 +120,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
         reportMonth: reportMonth || null,
         priority: 100, // Highest priority for manual triggers
         status: "PENDING",
-        triggeredBy: session.user.id,
+        triggeredBy: authorization.actor.userId,
         triggerType: "MANUAL",
       },
     });

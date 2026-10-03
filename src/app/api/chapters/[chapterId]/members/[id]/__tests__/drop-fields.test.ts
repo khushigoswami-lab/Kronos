@@ -15,6 +15,9 @@ const { mockPrisma, mockAuth } = vi.hoisted(() => {
 
 vi.mock("@/lib/prisma", () => ({ prisma: mockPrisma }));
 vi.mock("@/lib/auth", () => ({ auth: mockAuth }));
+vi.mock("@/lib/chapter-api-access", () => ({
+  userMayAccessChapterRoute: vi.fn().mockResolvedValue(true),
+}));
 
 import { PUT } from "../route";
 

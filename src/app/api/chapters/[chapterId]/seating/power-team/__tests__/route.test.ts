@@ -8,10 +8,14 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { NextRequest } from "next/server";
 import type { Session } from "next-auth";
 
+const { mockAuthorize } = vi.hoisted(() => ({ mockAuthorize: vi.fn() }));
+
 // ── Mocks (hoisted before imports that reference them) ───────────────────────
 
 vi.mock("@/lib/prisma", () => ({
   prisma: {
+    $transaction: vi.fn(),
+    member: { findMany: vi.fn() },
     seatingPowerTeamMember: {
       findMany: vi.fn(),
       create: vi.fn(),
@@ -27,6 +31,14 @@ vi.mock("@/lib/auth", () => ({
 vi.mock("@/lib/chapter-api-access", () => ({
   userMayAccessChapterRoute: vi.fn(async (user, chapterId) =>
     user?.role === "SUPER_ADMIN" || user?.chapterId === chapterId),
+}));
+
+vi.mock("@/lib/authorization/chapter-action", () => ({
+  authorizeChapterAction: mockAuthorize,
+}));
+vi.mock("@/lib/authorization/member-ownership", () => ({
+  ChapterMemberNotFoundError: class ChapterMemberNotFoundError extends Error {},
+  requireActiveChapterMembers: vi.fn(),
 }));
 
 import { prisma } from "@/lib/prisma";
@@ -74,6 +86,21 @@ const mockPowerTeamEntry = {
   createdAt: new Date("2026-06-19T00:00:00Z"),
   member: { id: MEMBER_ID, firstName: "Alice", lastName: "Smith" },
 };
+
+beforeEach(() => {
+  (prisma.$transaction as unknown as ReturnType<typeof vi.fn>).mockImplementation(
+    async (run: (tx: typeof prisma) => unknown) => run(prisma),
+  );
+  mockAuthorize.mockImplementation(async (session, chapterId) => {
+    if (!session?.user) {
+      return { ok: false, response: Response.json({ error: "Unauthorized" }, { status: 401 }) };
+    }
+    if (session.user.role !== "SUPER_ADMIN" && session.user.chapterId !== chapterId) {
+      return { ok: false, response: Response.json({ error: "Forbidden" }, { status: 403 }) };
+    }
+    return { ok: true, actor: { userId: session.user.id, chapterId } };
+  });
+});
 
 // ── GET tests ─────────────────────────────────────────────────────────────────
 

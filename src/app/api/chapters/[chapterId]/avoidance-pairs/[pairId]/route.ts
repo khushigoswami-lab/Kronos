@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
-import { userMayAccessChapterRoute } from "@/lib/chapter-api-access";
+import { authorizeChapterAction } from "@/lib/authorization/chapter-action";
 import { prisma } from "@/lib/prisma";
 
 type RouteParams = { params: Promise<{ chapterId: string; pairId: string }> };
@@ -11,21 +11,14 @@ export async function DELETE(_request: NextRequest, { params }: RouteParams) {
     const session = await auth();
     const { chapterId, pairId } = await params;
 
-    if (!session?.user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
+    const authorization = await authorizeChapterAction(session, chapterId, "seating.edit");
+    if (!authorization.ok) return authorization.response;
 
-    if (session.user.role !== "SUPER_ADMIN" && !(session.user.planKeys ?? []).includes("ppt")) {
+    if (session?.user?.role !== "SUPER_ADMIN" && !(session?.user?.planKeys ?? []).includes("ppt")) {
       return NextResponse.json(
         { error: "This chapter does not have the ppt plan." },
         { status: 403 }
       );
-    }
-
-    if (
-      session.user.role !== "SUPER_ADMIN" && !(await userMayAccessChapterRoute(session.user, chapterId))
-    ) {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
 
     const pair = await prisma.seatingAvoidancePair.findUnique({

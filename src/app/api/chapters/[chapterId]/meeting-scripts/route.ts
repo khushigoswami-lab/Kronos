@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
+import { authorizeChapterAction } from "@/lib/authorization/chapter-action";
 import { prisma } from "@/lib/prisma";
-import { resolvePresidentAccess } from "@/lib/president/authorization";
 import { createMeetingScriptSchema } from "@/lib/validations/president-dashboard";
 
 type RouteParams = { params: Promise<{ chapterId: string }> };
@@ -12,15 +12,13 @@ type RouteParams = { params: Promise<{ chapterId: string }> };
 // member logins get no read access here.
 export async function GET(_request: NextRequest, { params }: RouteParams) {
   try {
-    const session = await auth();
     const { chapterId } = await params;
-    if (!session?.user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-    const access = await resolvePresidentAccess(chapterId, session.user);
-    if (!access.canManage) {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    }
+    const authorization = await authorizeChapterAction(
+      await auth(),
+      chapterId,
+      "meeting.script.manage",
+    );
+    if (!authorization.ok) return authorization.response;
 
     const scripts = await prisma.meetingScript.findMany({
       where: { chapterId },
@@ -45,15 +43,13 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
 
 export async function POST(request: NextRequest, { params }: RouteParams) {
   try {
-    const session = await auth();
     const { chapterId } = await params;
-    if (!session?.user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-    const access = await resolvePresidentAccess(chapterId, session.user);
-    if (!access.canManage) {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    }
+    const authorization = await authorizeChapterAction(
+      await auth(),
+      chapterId,
+      "meeting.script.manage",
+    );
+    if (!authorization.ok) return authorization.response;
 
     const body = await request.json().catch(() => null);
     const parsed = createMeetingScriptSchema.safeParse(body);
@@ -69,8 +65,8 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
         chapterId,
         title: parsed.data.title,
         content: parsed.data.content,
-        createdBy: session.user.id,
-        updatedBy: session.user.id,
+        createdBy: authorization.actor.userId,
+        updatedBy: authorization.actor.userId,
       },
       select: {
         id: true,

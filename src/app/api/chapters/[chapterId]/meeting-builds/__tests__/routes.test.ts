@@ -1,10 +1,10 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { NextRequest } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 
-const { mockPrisma, mockAuth } = vi.hoisted(() => {
+const { mockPrisma, mockAuth, mockAuthorize } = vi.hoisted(() => {
   const mockAuth = vi.fn();
+  const mockAuthorize = vi.fn();
   const mockPrisma = {
-    user: { findUnique: vi.fn() },
     meetingBuild: {
       findMany: vi.fn(),
       findUnique: vi.fn(),
@@ -13,11 +13,14 @@ const { mockPrisma, mockAuth } = vi.hoisted(() => {
       update: vi.fn(),
     },
   };
-  return { mockPrisma, mockAuth };
+  return { mockPrisma, mockAuth, mockAuthorize };
 });
 
 vi.mock("@/lib/prisma", () => ({ prisma: mockPrisma }));
 vi.mock("@/lib/auth", () => ({ auth: mockAuth }));
+vi.mock("@/lib/authorization/chapter-action", () => ({
+  authorizeChapterAction: mockAuthorize,
+}));
 
 import { GET, POST } from "../route";
 import { PATCH } from "../[buildId]/route";
@@ -45,20 +48,28 @@ function mockShowrunnerSession() {
   mockAuth.mockResolvedValue({
     user: { id: "u1", role: "LT_MEMBER", chapterId: CHAPTER_ID },
   });
-  mockPrisma.user.findUnique.mockImplementation(async () => ({
-    memberId: "m1",
-    member: { designations: [{ roleDefinition: { slug: "showrunner" } }] },
-  }));
+  mockAuthorize.mockResolvedValue({
+    ok: true,
+    actor: {
+      userId: "u1",
+      role: "LT_MEMBER",
+      chapterId: CHAPTER_ID,
+      memberId: "m1",
+      capabilities: ["meeting.build.read", "meeting.build.edit"],
+      permissionRevision: "test",
+      isPresident: false,
+    },
+  });
 }
 
 function mockPlainMemberSession() {
   mockAuth.mockResolvedValue({
     user: { id: "u2", role: "LT_MEMBER", chapterId: CHAPTER_ID },
   });
-  mockPrisma.user.findUnique.mockImplementation(async () => ({
-    memberId: "m2",
-    member: { designations: [] },
-  }));
+  mockAuthorize.mockResolvedValue({
+    ok: false,
+    response: NextResponse.json({ error: "Forbidden" }, { status: 403 }),
+  });
 }
 
 const buildRow = {
@@ -90,10 +101,42 @@ describe("meeting-builds routes", () => {
     expect(json.data[0].meetingDate).toBe("2026-08-19");
     expect(json.data[0].status).toBe("BUILDING");
     expect(json.canManage).toBe(true);
+    expect(mockAuthorize).toHaveBeenCalledWith(
+      expect.anything(),
+      CHAPTER_ID,
+      "meeting.build.read",
+    );
+  });
+
+  it("keeps a president's central read authority read-only in the response", async () => {
+    mockPrisma.meetingBuild.findMany.mockResolvedValue([]);
+    mockAuthorize.mockResolvedValue({
+      ok: true,
+      actor: {
+        userId: "u2",
+        role: "LT_MEMBER",
+        chapterId: CHAPTER_ID,
+        memberId: "m2",
+        capabilities: ["meeting.build.read"],
+        permissionRevision: "test",
+        isPresident: true,
+      },
+    });
+
+    const res = await GET(makeRequest(`http://x/api/chapters/${CHAPTER_ID}/meeting-builds`), makeParams());
+    const json = await res.json();
+
+    expect(res.status).toBe(200);
+    expect(json.canManage).toBe(false);
+    expect(json.isPresident).toBe(true);
   });
 
   it("GET returns 401 without a session", async () => {
     mockAuth.mockResolvedValue(null);
+    mockAuthorize.mockResolvedValue({
+      ok: false,
+      response: NextResponse.json({ error: "Unauthorized" }, { status: 401 }),
+    });
     const res = await GET(makeRequest(`http://x/api/chapters/${CHAPTER_ID}/meeting-builds`), makeParams());
     expect(res.status).toBe(401);
   });
@@ -102,8 +145,13 @@ describe("meeting-builds routes", () => {
     mockAuth.mockResolvedValue({
       user: { id: "u3", role: "CHAPTER_ADMIN", chapterId: "other-chapter" },
     });
+    mockAuthorize.mockResolvedValue({
+      ok: false,
+      response: NextResponse.json({ error: "Forbidden" }, { status: 403 }),
+    });
     const res = await GET(makeRequest(`http://x/api/chapters/${CHAPTER_ID}/meeting-builds`), makeParams());
     expect(res.status).toBe(403);
+    expect(mockPrisma.meetingBuild.findMany).not.toHaveBeenCalled();
   });
 
   it("POST starts a new build (PLANNED → BUILDING)", async () => {
@@ -130,6 +178,11 @@ describe("meeting-builds routes", () => {
           startedAt: expect.any(Date),
         }),
       }),
+    );
+    expect(mockAuthorize).toHaveBeenCalledWith(
+      expect.anything(),
+      CHAPTER_ID,
+      "meeting.build.edit",
     );
   });
 
@@ -166,6 +219,8 @@ describe("meeting-builds routes", () => {
       makeParams(),
     );
     expect(res.status).toBe(403);
+    expect(mockPrisma.meetingBuild.findUnique).not.toHaveBeenCalled();
+    expect(mockPrisma.meetingBuild.upsert).not.toHaveBeenCalled();
   });
 
   it("PATCH advances BUILDING → READY and stamps readyBy", async () => {
@@ -225,5 +280,7 @@ describe("meeting-builds routes", () => {
       makeBuildParams(),
     );
     expect(res.status).toBe(403);
+    expect(mockPrisma.meetingBuild.findFirst).not.toHaveBeenCalled();
+    expect(mockPrisma.meetingBuild.update).not.toHaveBeenCalled();
   });
 });

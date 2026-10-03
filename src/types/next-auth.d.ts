@@ -25,6 +25,7 @@ declare module "next-auth" {
       graceLimit?: number | null;
       activeMemberCount?: number;
       seatCeiling?: number | null;
+      permissionRevision: string;
     } & DefaultSession["user"];
   }
 
@@ -49,6 +50,7 @@ declare module "next-auth" {
     graceLimit?: number | null;
     activeMemberCount?: number;
     seatCeiling?: number | null;
+    permissionRevision?: string;
   }
 }
 
@@ -73,5 +75,7 @@ declare module "next-auth/jwt" {
     graceLimit?: number | null;
     activeMemberCount?: number;
     seatCeiling?: number | null;
+    permissionRevision?: string;
+    isActive?: boolean;
   }
 }

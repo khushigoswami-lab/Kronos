@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { formatDistanceToNow } from "date-fns";
 
 type ReportType = "PALMS" | "SPONSOR" | "SLIPS_AUDIT" | "VISITOR";
+type AutomationAction = "VALIDATE" | "ENABLE_SCHEDULE" | "DISABLE_SCHEDULE" | "START_INITIAL_SYNC" | "RECONNECT";
 
 interface FetchStatus {
   activeJob: {
@@ -38,11 +39,16 @@ interface FetchStatus {
     lastValidatedAt: string | null;
     validationError: string | null;
   } | null;
+  automation: {
+    scheduleState: "ENABLED" | "DISABLED" | "NEVER_CONFIGURED";
+    credentialState: "MISSING" | "VALIDATED" | "INVALID" | "PENDING";
+  };
 }
 
 interface FetchStatusCardProps {
   chapterId: string;
   refreshTrigger?: number;
+  commandKeysRef?: { current: Map<string, string> };
 }
 
 const REPORT_TYPE_LABELS: Record<ReportType, string> = {
@@ -52,27 +58,47 @@ const REPORT_TYPE_LABELS: Record<ReportType, string> = {
   VISITOR: "Visitor",
 };
 
-export function FetchStatusCard({ chapterId, refreshTrigger }: FetchStatusCardProps) {
+export function FetchStatusCard({ chapterId, refreshTrigger, commandKeysRef: sharedKeys }: FetchStatusCardProps) {
+  const localKeys = useRef(new Map<string, string>());
+  const commandKeysRef = sharedKeys ?? localKeys;
+  return <ChapterFetchStatusCard key={chapterId} chapterId={chapterId} refreshTrigger={refreshTrigger} commandKeysRef={commandKeysRef} />;
+}
+
+function ChapterFetchStatusCard({ chapterId, refreshTrigger, commandKeysRef }: FetchStatusCardProps & {
+  commandKeysRef: { current: Map<string, string> };
+}) {
   const [status, setStatus] = useState<FetchStatus | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [commandError, setCommandError] = useState<string | null>(null);
+  const [pendingCommand, setPendingCommand] = useState<AutomationAction | null>(null);
   const hadActiveJobRef = useRef(false);
+  const activeRef = useRef(true);
+  const fetchVersionRef = useRef(0);
   const { update } = useSession();
   const router = useRouter();
 
+  useEffect(() => {
+    activeRef.current = true;
+    return () => { activeRef.current = false; };
+  }, []);
+
   const fetchStatus = useCallback(async () => {
+    const version = ++fetchVersionRef.current;
     try {
       const response = await fetch(`/api/chapters/${chapterId}/bni-fetch/status`);
       if (!response.ok) {
         throw new Error("Failed to fetch status");
       }
       const data = await response.json();
+      if (!activeRef.current || version !== fetchVersionRef.current) return;
       setStatus(data);
       setError(null);
     } catch (err) {
+      if (!activeRef.current || version !== fetchVersionRef.current) return;
       setError(err instanceof Error ? err.message : "Failed to load status");
     } finally {
-      setIsLoading(false);
+      if (activeRef.current && version === fetchVersionRef.current) setIsLoading(false);
     }
   }, [chapterId]);
 
@@ -97,9 +123,37 @@ export function FetchStatusCard({ chapterId, refreshTrigger }: FetchStatusCardPr
 
     void (async () => {
       await update({});
-      router.refresh();
+      if (activeRef.current) router.refresh();
     })();
   }, [status?.activeJob, update, router]);
+
+  const runCommand = async (action: AutomationAction) => {
+    const commandScope = `${chapterId}:${action}`;
+    const idempotencyKey = commandKeysRef.current.get(commandScope) ?? crypto.randomUUID();
+    commandKeysRef.current.set(commandScope, idempotencyKey);
+    setPendingCommand(action);
+    setCommandError(null);
+    try {
+      const response = await fetch(`/api/chapters/${chapterId}/bni-fetch/commands`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action, idempotencyKey }),
+      });
+      const data = await response.json();
+      if (!response.ok) {
+        throw new Error(data.error || "Automation command failed");
+      }
+      commandKeysRef.current.delete(commandScope);
+      if (activeRef.current) await fetchStatus();
+    } catch (commandFailure) {
+      if (!activeRef.current) return;
+      setCommandError(
+        commandFailure instanceof Error ? commandFailure.message : "Automation command failed",
+      );
+    } finally {
+      if (activeRef.current) setPendingCommand(null);
+    }
+  };
 
   if (isLoading) {
     return null;
@@ -192,28 +246,115 @@ export function FetchStatusCard({ chapterId, refreshTrigger }: FetchStatusCardPr
           </div>
         </div>
 
-        {/* Schedule Status */}
-        {status?.schedule && (
-          <div className="flex items-center justify-between text-sm">
-            <span className="text-muted-foreground">Scheduled Fetches</span>
-            {status.schedule.isEnabled ? (
-              <div className="flex items-center gap-2">
-                <Badge variant="outline" className="bg-status-success text-status-success-text">
-                  Enabled
-                </Badge>
-                {status.schedule.nextScheduledAt && (
-                  <span className="text-xs text-muted-foreground">
-                    <Clock className="inline h-3 w-3 mr-1" />
-                    {formatDistanceToNow(new Date(status.schedule.nextScheduledAt), {
-                      addSuffix: true,
-                    })}
-                  </span>
-                )}
-              </div>
-            ) : (
-              <Badge variant="outline" className="bg-muted text-muted-foreground">
-                Disabled
+        {/* Operator-controlled automation state */}
+        {status?.automation && (
+          <div className="space-y-3 rounded-md border p-3">
+            <div className="flex items-center justify-between text-sm">
+              <span className="text-muted-foreground">Scheduled Fetches</span>
+              <Badge
+                variant="outline"
+                className={
+                  status.automation.scheduleState === "ENABLED"
+                    ? "bg-status-success text-status-success-text"
+                    : "bg-muted text-muted-foreground"
+                }
+              >
+                {status.automation.scheduleState === "NEVER_CONFIGURED"
+                  ? "Not configured"
+                  : status.automation.scheduleState === "ENABLED"
+                    ? "Enabled"
+                    : "Disabled"}
               </Badge>
+            </div>
+            {status.automation.credentialState === "MISSING" ? (
+              <p className="text-xs text-muted-foreground">
+                Save BNI credentials before validation or scheduling can be requested.
+              </p>
+            ) : status.automation.credentialState !== "VALIDATED" ? (
+              <p className="text-xs text-muted-foreground">
+                Validate credentials before enabling scheduled fetches or starting the initial sync.
+              </p>
+            ) : null}
+            <div className="flex flex-wrap gap-2">
+              {status.automation.credentialState !== "MISSING" && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => runCommand("VALIDATE")}
+                  disabled={pendingCommand !== null}
+                >
+                  {pendingCommand === "VALIDATE" ? "Requesting validation..." : "Validate credentials"}
+                </Button>
+              )}
+              {status.automation.credentialState === "VALIDATED" &&
+                status.automation.scheduleState !== "ENABLED" && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    onClick={() => runCommand("ENABLE_SCHEDULE")}
+                    disabled={pendingCommand !== null}
+                  >
+                    Enable scheduled fetches
+                  </Button>
+                )}
+              {status.automation.scheduleState === "ENABLED" && (
+                <>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => runCommand("DISABLE_SCHEDULE")}
+                    disabled={pendingCommand !== null}
+                  >
+                    Disable scheduled fetches
+                  </Button>
+                  {status.automation.credentialState === "VALIDATED" && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => runCommand("START_INITIAL_SYNC")}
+                      disabled={pendingCommand !== null}
+                    >
+                      Start initial sync
+                    </Button>
+                  )}
+                </>
+              )}
+              {status.automation.credentialState !== "MISSING" && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => runCommand("RECONNECT")}
+                  disabled={pendingCommand !== null}
+                >
+                  Reconnect
+                </Button>
+              )}
+            </div>
+            {commandError && (
+              <p className="text-xs text-status-error-text" role="alert">
+                {commandError}
+              </p>
+            )}
+          </div>
+        )}
+
+        {/* Schedule timing */}
+        {status?.schedule?.isEnabled && (
+          <div className="flex items-center justify-between text-sm">
+            <span className="text-muted-foreground">Next scheduled fetch</span>
+            {status.schedule.nextScheduledAt ? (
+              <span className="text-xs text-muted-foreground">
+                <Clock className="inline h-3 w-3 mr-1" />
+                {formatDistanceToNow(new Date(status.schedule.nextScheduledAt), {
+                  addSuffix: true,
+                })}
+              </span>
+            ) : (
+              <span className="text-xs text-muted-foreground">Waiting for scheduler</span>
             )}
           </div>
         )}

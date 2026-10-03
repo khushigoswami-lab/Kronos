@@ -6,8 +6,9 @@ import { NextRequest } from "next/server";
 // run (vi.mock is hoisted to the top of the file by the transformer).
 // ---------------------------------------------------------------------------
 
-const { mockPrisma, mockAuth } = vi.hoisted(() => {
+const { mockPrisma, mockAuth, mockAuthorize } = vi.hoisted(() => {
   const mockAuth = vi.fn();
+  const mockAuthorize = vi.fn();
   const mockPrisma = {
     seatingLayoutDefaults: {
       findUnique: vi.fn(),
@@ -17,7 +18,7 @@ const { mockPrisma, mockAuth } = vi.hoisted(() => {
     $queryRaw: vi.fn().mockResolvedValue([{ id: "chapter" }]),
     $transaction: vi.fn(),
   };
-  return { mockPrisma, mockAuth };
+  return { mockPrisma, mockAuth, mockAuthorize };
 });
 
 vi.mock("@/lib/prisma", () => ({ prisma: mockPrisma }));
@@ -25,6 +26,13 @@ vi.mock("@/lib/auth", () => ({ auth: mockAuth }));
 vi.mock("@/lib/chapter-api-access", () => ({
   userMayAccessChapterRoute: vi.fn(async (user, chapterId) =>
     user?.role === "SUPER_ADMIN" || user?.chapterId === chapterId),
+}));
+vi.mock("@/lib/authorization/chapter-action", () => ({
+  authorizeChapterAction: mockAuthorize,
+}));
+vi.mock("@/lib/authorization/member-ownership", () => ({
+  ChapterMemberNotFoundError: class ChapterMemberNotFoundError extends Error {},
+  requireActiveChapterMembers: vi.fn(),
 }));
 
 // ---------------------------------------------------------------------------
@@ -82,6 +90,13 @@ function mockSession(chapterId: string = CHAPTER_ID) {
 describe("GET /api/chapters/:chapterId/seating/layout-defaults", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockAuthorize.mockImplementation(async (session, chapterId) => {
+      if (!session?.user) return { ok: false, response: Response.json({ error: "Unauthorized" }, { status: 401 }) };
+      if (session.user.role !== "SUPER_ADMIN" && session.user.chapterId !== chapterId) {
+        return { ok: false, response: Response.json({ error: "Forbidden" }, { status: 403 }) };
+      }
+      return { ok: true, actor: { userId: session.user.id, chapterId } };
+    });
     mockSession();
   });
 
@@ -153,6 +168,13 @@ describe("GET /api/chapters/:chapterId/seating/layout-defaults", () => {
 describe("PUT /api/chapters/:chapterId/seating/layout-defaults", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockAuthorize.mockImplementation(async (session, chapterId) => {
+      if (!session?.user) return { ok: false, response: Response.json({ error: "Unauthorized" }, { status: 401 }) };
+      if (session.user.role !== "SUPER_ADMIN" && session.user.chapterId !== chapterId) {
+        return { ok: false, response: Response.json({ error: "Forbidden" }, { status: 403 }) };
+      }
+      return { ok: true, actor: { userId: session.user.id, chapterId } };
+    });
     mockSession();
     mockPrisma.seatingOrder.findMany.mockResolvedValue([]);
     mockPrisma.$transaction.mockImplementation(async (run: (tx: typeof mockPrisma) => unknown) => run(mockPrisma));

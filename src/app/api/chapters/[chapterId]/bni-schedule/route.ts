@@ -7,6 +7,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { authorizeChapterAction } from "@/lib/authorization/chapter-action";
 import { z } from "zod";
 
 interface RouteParams {
@@ -29,19 +30,13 @@ const scheduleSchema = z.object({
 });
 
 // GET /api/chapters/:chapterId/bni-schedule
-export async function GET(request: NextRequest, { params }: RouteParams) {
+export async function GET(_request: NextRequest, { params }: RouteParams) {
   try {
     const { chapterId } = await params;
     const session = await auth();
 
-    if (!session?.user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-
-    // Only Super Admins can view schedule configuration
-    if (session.user.role !== "SUPER_ADMIN") {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    }
+    const authorization = await authorizeChapterAction(session, chapterId, "chapter.manage");
+    if (!authorization.ok) return authorization.response;
 
     const schedule = await prisma.bniFetchSchedule.findUnique({
       where: { chapterId },
@@ -96,23 +91,8 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
     const { chapterId } = await params;
     const session = await auth();
 
-    if (!session?.user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-
-    // Only Super Admins can configure schedules
-    if (session.user.role !== "SUPER_ADMIN") {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    }
-
-    // Verify chapter exists
-    const chapter = await prisma.chapter.findUnique({
-      where: { id: chapterId },
-    });
-
-    if (!chapter) {
-      return NextResponse.json({ error: "Chapter not found" }, { status: 404 });
-    }
+    const authorization = await authorizeChapterAction(session, chapterId, "chapter.manage");
+    if (!authorization.ok) return authorization.response;
 
     // Parse and validate request body
     const body = await request.json();
@@ -131,11 +111,12 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
     if (config.isEnabled) {
       const credential = await prisma.bniCredential.findUnique({
         where: { chapterId },
+        select: { isValidated: true },
       });
 
-      if (!credential) {
+      if (!credential?.isValidated) {
         return NextResponse.json(
-          { error: "Cannot enable schedule without BNI credentials configured" },
+          { error: "Validate BNI credentials before enabling the schedule" },
           { status: 400 }
         );
       }

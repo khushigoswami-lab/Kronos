@@ -39,9 +39,10 @@ export async function evaluateSchedules(): Promise<void> {
   });
 
   for (const schedule of schedules) {
-    // Skip if no credentials configured
-    if (!schedule.chapter.bniCredential) {
-      logger.warn("Schedule skipped - no credentials", {
+    // An explicit reconnect may enable a schedule before its validation job
+    // finishes. Do not make provider work eligible until validation succeeds.
+    if (!schedule.chapter.bniCredential?.isValidated) {
+      logger.warn("Schedule skipped - credentials are missing or unvalidated", {
         scheduleId: schedule.id,
         chapterId: schedule.chapterId,
       });

@@ -1,32 +1,43 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
+import { authorizeChapterAction } from "@/lib/authorization/chapter-action";
 import { prisma } from "@/lib/prisma";
-import { resolveChapterContext } from "../../master-layout/_chapter";
 import { presentationSlideDocumentSchema } from "@/lib/ppt/presentation";
 
 type RouteParams = { params: Promise<{ id: string }> };
+
+class ForeignPresentationLayoutError extends Error {
+  constructor() {
+    super("Presentation layout not found");
+  }
+}
+
+function presentationHasOnlyChapterLayouts(
+  presentation: {
+    slides: Array<{ masterLayout?: { chapterId: string } | null }>;
+  },
+  chapterId: string,
+): boolean {
+  return presentation.slides.every(
+    (slide) => !slide.masterLayout || slide.masterLayout.chapterId === chapterId,
+  );
+}
 
 // GET /api/presentations/[id] — Fetch full presentation with all slides
 export async function GET(request: NextRequest, { params }: RouteParams) {
   try {
     const session = await auth();
-    if (!session?.user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-
     const { id } = await params;
     const { searchParams } = new URL(request.url);
     const requestedChapterId = searchParams.get("chapterId");
-
-    const ctx = await resolveChapterContext(session, requestedChapterId);
-    if (!ctx.ok) {
-      return NextResponse.json({ error: ctx.error }, { status: ctx.status });
-    }
+    const authorization = await authorizeChapterAction(session, requestedChapterId, "ppt.read");
+    if (!authorization.ok) return authorization.response;
+    const chapterId = authorization.actor.chapterId!;
 
     const presentation = await prisma.presentation.findFirst({
       where: {
         id,
-        chapterId: ctx.chapterId,
+        chapterId,
       },
       include: {
         slides: {
@@ -35,6 +46,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
             masterLayout: {
               select: {
                 id: true,
+                chapterId: true,
                 name: true,
                 document: true,
               },
@@ -45,6 +57,9 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
     });
 
     if (!presentation) {
+      return NextResponse.json({ error: "Presentation not found" }, { status: 404 });
+    }
+    if (!presentationHasOnlyChapterLayouts(presentation, chapterId)) {
       return NextResponse.json({ error: "Presentation not found" }, { status: 404 });
     }
 
@@ -59,25 +74,30 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
 export async function PATCH(request: NextRequest, { params }: RouteParams) {
   try {
     const session = await auth();
-    if (!session?.user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-
     const { id } = await params;
     const { searchParams } = new URL(request.url);
     const requestedChapterId = searchParams.get("chapterId");
-
-    const ctx = await resolveChapterContext(session, requestedChapterId);
-    if (!ctx.ok) {
-      return NextResponse.json({ error: ctx.error }, { status: ctx.status });
-    }
+    const authorization = await authorizeChapterAction(session, requestedChapterId, "ppt.edit");
+    if (!authorization.ok) return authorization.response;
+    const chapterId = authorization.actor.chapterId!;
 
     const existing = await prisma.presentation.findFirst({
-      where: { id, chapterId: ctx.chapterId },
-      include: { slides: true },
+      where: { id, chapterId },
+      include: {
+        slides: {
+          include: {
+            masterLayout: {
+              select: { chapterId: true },
+            },
+          },
+        },
+      },
     });
 
     if (!existing) {
+      return NextResponse.json({ error: "Presentation not found" }, { status: 404 });
+    }
+    if (!presentationHasOnlyChapterLayouts(existing, chapterId)) {
       return NextResponse.json({ error: "Presentation not found" }, { status: 404 });
     }
 
@@ -104,6 +124,23 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
     }
 
     const result = await prisma.$transaction(async (tx) => {
+      const masterLayoutIds = [
+        ...new Set(
+          validatedSlides
+            ?.map((slide) => slide.masterLayoutId)
+            .filter((id): id is string => typeof id === "string" && id.length > 0) ?? [],
+        ),
+      ];
+      if (masterLayoutIds.length > 0) {
+        const ownedLayouts = await tx.masterLayout.findMany({
+          where: { chapterId, id: { in: masterLayoutIds } },
+          select: { id: true },
+        });
+        if (ownedLayouts.length !== masterLayoutIds.length) {
+          throw new ForeignPresentationLayoutError();
+        }
+      }
+
       if (name !== undefined || description !== undefined || isArchived !== undefined) {
         await tx.presentation.update({
           where: { id },
@@ -111,7 +148,7 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
             ...(name !== undefined ? { name } : {}),
             ...(description !== undefined ? { description } : {}),
             ...(isArchived !== undefined ? { isArchived } : {}),
-            updatedBy: session.user.id,
+            updatedBy: authorization.actor.userId,
           },
         });
       }
@@ -155,7 +192,7 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
         }
       }
 
-      return tx.presentation.findUnique({
+      const presentation = await tx.presentation.findUnique({
         where: { id },
         include: {
           slides: {
@@ -164,6 +201,7 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
               masterLayout: {
                 select: {
                   id: true,
+                  chapterId: true,
                   name: true,
                   document: true,
                 },
@@ -172,10 +210,17 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
           },
         },
       });
+      if (!presentation || !presentationHasOnlyChapterLayouts(presentation, chapterId)) {
+        throw new ForeignPresentationLayoutError();
+      }
+      return presentation;
     });
 
     return NextResponse.json({ presentation: result });
   } catch (err) {
+    if (err instanceof ForeignPresentationLayoutError) {
+      return NextResponse.json({ error: "Presentation not found" }, { status: 404 });
+    }
     console.error("[PATCH /api/presentations/[id]] failed:", err);
     return NextResponse.json({ error: "Internal Server Error" }, { status: 500 });
   }
@@ -185,25 +230,27 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
 export async function DELETE(request: NextRequest, { params }: RouteParams) {
   try {
     const session = await auth();
-    if (!session?.user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-
     const { id } = await params;
     const { searchParams } = new URL(request.url);
     const requestedChapterId = searchParams.get("chapterId");
+    const authorization = await authorizeChapterAction(session, requestedChapterId, "ppt.edit");
+    if (!authorization.ok) return authorization.response;
+    const chapterId = authorization.actor.chapterId!;
 
-    const ctx = await resolveChapterContext(session, requestedChapterId);
-    if (!ctx.ok) {
-      return NextResponse.json({ error: ctx.error }, { status: ctx.status });
-    }
-
-    const updated = await prisma.presentation.update({
-      where: { id },
-      data: { isArchived: true, updatedBy: session.user.id },
+    const updated = await prisma.presentation.updateMany({
+      where: { id, chapterId },
+      data: { isArchived: true, updatedBy: authorization.actor.userId },
     });
 
-    return NextResponse.json({ presentation: updated });
+    if (updated.count === 0) {
+      return NextResponse.json({ error: "Presentation not found" }, { status: 404 });
+    }
+
+    const presentation = await prisma.presentation.findFirst({
+      where: { id, chapterId },
+    });
+
+    return NextResponse.json({ presentation });
   } catch (err) {
     console.error("[DELETE /api/presentations/[id]] failed:", err);
     return NextResponse.json({ error: "Internal Server Error" }, { status: 500 });
