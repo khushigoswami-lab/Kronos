@@ -23,6 +23,7 @@ import type { ApiError, LayoutFull, LayoutListEntry } from "./lib/api-client";
 import { ChapterAssetsProvider } from "./lib/assets-context";
 import { nextDuplicateLayoutName } from "./lib/duplicate-layout-name";
 import { parseTemplateKeyFromName } from "./lib/template-key-parse";
+import { openDraftPreviewWindow } from "./open-draft-preview-window";
 import { useChapterContext } from "@/contexts/ChapterContext";
 import { useSlideDefinitions } from "@/hooks/useSlideDefinitions";
 import { usePptLayoutOption } from "@/hooks/usePptLayoutOption";
@@ -940,7 +941,11 @@ function LayoutSession({
     if (!chapterId || !previewSlide) return;
     // Open synchronously so normal popup policy permits the result window;
     // the image is supplied only after the POST returns its in-memory render.
-    const previewWindow = window.open("", "_blank", "noopener");
+    const previewWindow = openDraftPreviewWindow();
+    if (!previewWindow) {
+      toast.error("Preview window was blocked. Allow pop-ups and try again.");
+      return;
+    }
     try {
       const response = await fetch(
         `/api/ppt/preview-slide/${encodeURIComponent(previewSlide.slideKey)}`,
@@ -960,11 +965,7 @@ function LayoutSession({
         throw new Error(error.error ?? `Preview failed (HTTP ${response.status})`);
       }
       const url = URL.createObjectURL(await response.blob());
-      if (previewWindow) {
-        previewWindow.location.href = url;
-      } else {
-        window.location.assign(url);
-      }
+      previewWindow.location.href = url;
       window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
     } catch (error) {
       previewWindow?.close();

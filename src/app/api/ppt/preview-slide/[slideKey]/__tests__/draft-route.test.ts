@@ -130,7 +130,7 @@ describe("POST /api/ppt/preview-slide/[slideKey]", () => {
     mocks.findAssets.mockResolvedValueOnce([
       { id: "foreign-asset", chapterId: "chapter-b", filename: "other.png", width: 100, height: 100 },
     ]);
-    global.fetch = vi.fn() as typeof fetch;
+    global.fetch = vi.fn(async () => new Response(new ArrayBuffer(3), { status: 200 })) as typeof fetch;
     const response = await POST(
       request({
         chapterId: "chapter-a",
@@ -138,6 +138,59 @@ describe("POST /api/ppt/preview-slide/[slideKey]", () => {
         previewMode: "draft",
         document: { ...document, elements: [{ id: "foreign", type: "image", bbox: { x: 1, y: 1, w: 2, h: 2 }, assetId: "foreign-asset" }] },
       }),
+      { params: Promise.resolve({ slideKey: "welcome" }) },
+    );
+
+    expect(response.status).toBe(404);
+    expect(global.fetch).not.toHaveBeenCalled();
+  });
+
+  it("hides a foreign saved layout before normal preview reaches ppt-service", async () => {
+    mocks.findSlide.mockResolvedValueOnce({
+      slideKey: "welcome",
+      slideType: "STATIC",
+      isCustom: false,
+      templateKey: "welcome",
+      label: "Welcome",
+      config: {},
+      masterLayoutId: "layout-b",
+    });
+    mocks.findMasterLayout.mockResolvedValueOnce({ chapterId: "chapter-b", document });
+    global.fetch = vi.fn(async () => new Response(new ArrayBuffer(3), { status: 200 })) as typeof fetch;
+
+    const response = await GET(
+      new NextRequest("http://x/api/ppt/preview-slide/welcome?chapterId=chapter-a"),
+      { params: Promise.resolve({ slideKey: "welcome" }) },
+    );
+
+    expect(response.status).toBe(404);
+    expect(global.fetch).not.toHaveBeenCalled();
+  });
+
+  it("hides a foreign saved-layout asset before normal preview reaches ppt-service", async () => {
+    const documentWithAsset = {
+      ...document,
+      elements: [
+        { id: "foreign-image", type: "image", bbox: { x: 1, y: 1, w: 2, h: 2 }, assetId: "asset-b" },
+      ],
+    };
+    mocks.findSlide.mockResolvedValueOnce({
+      slideKey: "welcome",
+      slideType: "STATIC",
+      isCustom: false,
+      templateKey: "welcome",
+      label: "Welcome",
+      config: {},
+      masterLayoutId: "layout-a",
+    });
+    mocks.findMasterLayout.mockResolvedValueOnce({ chapterId: "chapter-a", document: documentWithAsset });
+    mocks.findAssets.mockResolvedValueOnce([
+      { id: "asset-b", chapterId: "chapter-b", filename: "other.png", width: 100, height: 100 },
+    ]);
+    global.fetch = vi.fn(async () => new Response(new ArrayBuffer(3), { status: 200 })) as typeof fetch;
+
+    const response = await GET(
+      new NextRequest("http://x/api/ppt/preview-slide/welcome?chapterId=chapter-a"),
       { params: Promise.resolve({ slideKey: "welcome" }) },
     );
 

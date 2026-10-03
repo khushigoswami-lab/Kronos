@@ -113,8 +113,13 @@ export async function GET(
   if (slide.masterLayoutId) {
     const override = await prisma.masterLayout.findUnique({
       where: { id: slide.masterLayoutId },
-      select: { document: true },
+      select: { chapterId: true, document: true },
     });
+    if (!override || override.chapterId !== chapterId) {
+      // Keep missing and foreign layouts indistinguishable, and never pass
+      // their document (or referenced assets) to the renderer.
+      return NextResponse.json({ error: "Master layout not found" }, { status: 404 });
+    }
     overrideDocument = (override?.document ?? null) as MasterLayoutDocument | null;
   } else {
     const template = slide.templateKey || SLIDE_TEMPLATE_MAP[slideKey] || "title_only";
@@ -182,6 +187,15 @@ export async function GET(
           select: { id: true, chapterId: true, filename: true, width: true, height: true },
         })
       : [];
+    const resolvedAssetIds = new Set(referencedAssets.map((asset) => asset.id));
+    if (
+      referencedAssetIds.some((id) => !resolvedAssetIds.has(id)) ||
+      referencedAssets.some((asset) => asset.chapterId !== chapterId)
+    ) {
+      // A caller cannot distinguish a missing asset from another chapter's
+      // asset, and neither kind reaches ppt-service.
+      return NextResponse.json({ error: "Layout asset not found" }, { status: 404 });
+    }
     assetLookup = buildLayoutAssetLookup(referencedAssets);
     const assetDimensions = buildLayoutAssetDimensions(referencedAssets);
     if (chapterTheme) {
