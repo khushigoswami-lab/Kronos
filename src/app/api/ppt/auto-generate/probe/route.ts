@@ -12,6 +12,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import {
+  authorizeChapterAction,
+  authorizePlatformAction,
+} from "@/lib/authorization/chapter-action";
+import {
   buildDesignationSlides,
   buildRulesBasedSlides,
   buildDataDrivenSlides,
@@ -27,7 +31,7 @@ import { createPptJobFingerprint } from "@/lib/ppt/jobs/fingerprint";
 import { submitPptJob } from "@/lib/ppt/jobs/client";
 import { addPublicPptJobUrls } from "@/lib/ppt/jobs/types";
 import { buildZipDownloadFilename } from "../cutoff";
-import { markAutoGenerateStep, readAutoGenerateStep } from "@/lib/ppt/auto-generate-step";
+import { readAutoGenerateStep } from "@/lib/ppt/auto-generate-step";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
@@ -86,34 +90,41 @@ export async function GET(request: NextRequest) {
   try {
     const { auth } = await import("@/lib/auth");
     const session = await auth();
-    if (!session?.user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-    if (session.user.role !== "SUPER_ADMIN") {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    }
-    mark("auth");
+    const platformAuthorization = await authorizePlatformAction(
+      session,
+      "health.diagnostics",
+    );
+    if (!platformAuthorization.ok) return platformAuthorization.response;
 
     const chapterId =
       request.nextUrl.searchParams.get("chapterId")?.trim() || "";
+    if (!chapterId) {
+      return NextResponse.json({ error: "chapterId required" }, { status: 400 });
+    }
     const phaseParam =
       (request.nextUrl.searchParams.get("phase")?.trim() as Phase | undefined) ||
       "fingerprint";
+    if (!PHASES.includes(phaseParam)) {
+      return NextResponse.json(
+        { error: `phase must be one of: ${PHASES.join(", ")}` },
+        { status: 400 },
+      );
+    }
+
+    const chapterAuthorization = await authorizeChapterAction(
+      session,
+      chapterId,
+      phaseParam === "submit" ? "ppt.generate" : "ppt.read",
+    );
+    if (!chapterAuthorization.ok) return chapterAuthorization.response;
+    mark("auth");
+
     if (phaseParam === "lastStep") {
       return NextResponse.json({
         ok: true,
         phase: "lastStep",
         last: readAutoGenerateStep(),
       });
-    }
-    if (!chapterId) {
-      return NextResponse.json({ error: "chapterId required" }, { status: 400 });
-    }
-    if (!PHASES.includes(phaseParam)) {
-      return NextResponse.json(
-        { error: `phase must be one of: ${PHASES.join(", ")}` },
-        { status: 400 },
-      );
     }
     const stopAt = phaseIndex(phaseParam);
 
@@ -261,12 +272,12 @@ export async function GET(request: NextRequest) {
         payload: resolved,
         attachments,
       });
-    } catch (err) {
+    } catch {
       return NextResponse.json(
         {
           ok: false,
           phase: "fingerprint",
-          error: String(err),
+          error: "Fingerprint generation failed",
           timings,
         },
         { status: 500 },
@@ -302,11 +313,11 @@ export async function GET(request: NextRequest) {
       timings,
       job: addPublicPptJobUrls(job),
     });
-  } catch (err) {
+  } catch {
     return NextResponse.json(
       {
         ok: false,
-        error: String(err),
+        error: "Probe failed",
         timings,
       },
       { status: 500 },
