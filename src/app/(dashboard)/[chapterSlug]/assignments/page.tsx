@@ -195,6 +195,8 @@ function DesignationsPageInner() {
   const [baselineAssignments, setBaselineAssignments] = useState<RoleAssignment[]>([]);
   const [initialized, setInitialized] = useState(false);
   const [identityRefreshRequired, setIdentityRefreshRequired] = useState(false);
+  const [savingAssignments, setSavingAssignments] = useState(false);
+  const assignmentLock = useRef<"idle" | "saving" | "reload">("idle");
   const [hasChanges, setHasChanges] = useState(false);
   const [editingRole, setEditingRole] = useState<RoleDefinition | null>(null);
   const [creatingRole, setCreatingRole] = useState(false);
@@ -263,6 +265,7 @@ function DesignationsPageInner() {
   }, [assignments]);
 
   const addMemberToRole = useCallback((roleDefId: string, memberId: string) => {
+    if (assignmentLock.current !== "idle") return;
     const member = members.find((m: { id: string }) => m.id === memberId);
     if (!member) return;
 
@@ -297,11 +300,13 @@ function DesignationsPageInner() {
   }, [members, assignments, roleDefinitions]);
 
   const removeAssignment = useCallback((clientId: string) => {
+    if (assignmentLock.current !== "idle") return;
     setAssignments((prev) => prev.filter((a) => a.clientId !== clientId));
     setHasChanges(true);
   }, []);
 
   const setAssignmentTitle = useCallback((clientId: string, title: string) => {
+    if (assignmentLock.current !== "idle") return;
     setAssignments((prev) =>
       prev.map((a) => (a.clientId === clientId ? { ...a, title } : a))
     );
@@ -310,6 +315,7 @@ function DesignationsPageInner() {
 
   const reorderAssignmentsInRole = useCallback(
     (roleDefId: string, activeClientId: string, overClientId: string) => {
+    if (assignmentLock.current !== "idle") return;
       setAssignments((prev) => {
         const inRole = prev.filter((a) => a.roleDefinitionId === roleDefId);
         const oldIndex = inRole.findIndex((a) => a.clientId === activeClientId);
@@ -342,11 +348,13 @@ function DesignationsPageInner() {
   // every keystroke in the form would tear down + reattach the global
   // listener (narrow race where Ctrl/Cmd+S could briefly be no-op).
   const handleSave = useCallback(async () => {
-    if (!selectedChapterId || identityRefreshRequired) return;
+    if (!selectedChapterId || assignmentLock.current !== "idle") return;
     if (hasDuplicates) {
       toast.error("Some members are assigned twice with the same sub-role. Type a distinct sub-role for each highlighted row.");
       return;
     }
+    assignmentLock.current = "saving";
+    setSavingAssignments(true);
     try {
       const saved = await saveMutation.mutateAsync({
         chapterId: selectedChapterId,
@@ -358,8 +366,11 @@ function DesignationsPageInner() {
       setHasChanges(false);
       toast.success("Assignments saved");
     } catch (err) {
-      if (err && typeof err === "object" && "writeApplied" in err) setIdentityRefreshRequired(true);
+      if (err && typeof err === "object" && "writeApplied" in err) { assignmentLock.current = "reload"; setIdentityRefreshRequired(true); }
       toast.error(err instanceof Error ? err.message : "Failed to save assignments");
+    } finally {
+      if (assignmentLock.current === "saving") assignmentLock.current = "idle";
+      setSavingAssignments(false);
     }
   }, [selectedChapterId, hasDuplicates, saveMutation, assignments, baselineAssignments, roleDefinitions, identityRefreshRequired]);
 
@@ -418,7 +429,7 @@ function DesignationsPageInner() {
       <UnsavedChangesBar
         hasChanges={hasChanges}
         changeCount={changeCount}
-        isSaving={saveMutation.isPending}
+        isSaving={saveMutation.isPending || savingAssignments}
         canSave={!hasDuplicates && !identityRefreshRequired}
         disabledReason={identityRefreshRequired ? "Assignments were saved. Reload this page before editing again." : hasDuplicates ? "Resolve duplicate sub-roles before saving" : undefined}
         onSave={handleSave}
@@ -465,6 +476,7 @@ function DesignationsPageInner() {
           identical to the previous stacked layout (preserved for users
           relying on muscle memory); the per-frequency tabs hide everything
           else; the "Manage" tab takes over from the bottom Collapsible. */}
+      <fieldset disabled={savingAssignments || identityRefreshRequired} inert={savingAssignments || identityRefreshRequired} className="min-w-0">
       <Tabs
         value={activeTab}
         onValueChange={(v) => setActiveTab(v as FrequencyTabValue)}
@@ -648,6 +660,7 @@ function DesignationsPageInner() {
           </div>
         </TabsContent>
       </Tabs>
+      </fieldset>
 
       <Button variant="outline" onClick={() => setBulkOpen(true)}>Link roles to slides</Button>
       <BulkSlideLinkDialog chapterId={selectedChapterId} actorUserId={session?.user?.id ?? null} permissionRevision={session?.user?.permissionRevision} chapterName={selectedChapter?.name ?? `Selected chapter (${selectedChapterId})`} open={bulkOpen} onOpenChange={setBulkOpen} />

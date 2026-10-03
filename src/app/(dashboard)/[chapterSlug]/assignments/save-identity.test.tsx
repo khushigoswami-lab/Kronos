@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, expect, it, vi } from "vitest";
@@ -40,4 +40,16 @@ it("blocks another save when the write succeeded but exact identities could not 
   fireEvent.change(screen.getByPlaceholderText("Sub-role (optional)"), { target: { value: "First" } }); fireEvent.keyDown(window, { key: "s", ctrlKey: true });
   await waitFor(() => expect(screen.getByRole("button", { name: /Save/ })).toBeDisabled());
   fireEvent.change(screen.getByPlaceholderText("Sub-role (optional)"), { target: { value: "Renamed" } }); fireEvent.keyDown(window, { key: "s", ctrlKey: true }); expect(mocks.save).toHaveBeenCalledTimes(1);
+});
+
+it("disables assignment editing and rejects queued changes for the entire write and identity-refresh interval", async () => {
+  mocks.persisted = []; let release: ((value: unknown) => void) | undefined;
+  mocks.save.mockImplementation(() => new Promise((resolve) => { release = resolve; }));
+  mount(); await userEvent.click(screen.getByRole("button", { name: /^Add$/ })); await userEvent.click(screen.getByRole("button", { name: /New Holder/ }));
+  fireEvent.change(screen.getByPlaceholderText("Sub-role (optional)"), { target: { value: "First" } }); fireEvent.keyDown(window, { key: "s", ctrlKey: true }); await waitFor(() => expect(mocks.save).toHaveBeenCalledTimes(1));
+  const input = screen.getByPlaceholderText("Sub-role (optional)"); expect(input).toBeDisabled();
+  fireEvent.change(input, { target: { value: "Queued title" } }); fireEvent.keyDown(window, { key: "s", ctrlKey: true });
+  const row = { ...mocks.save.mock.calls[0][0].assignments[0], id: "saved-designation-id", member: { firstName: "New", lastName: "Holder" } };
+  await act(async () => { release?.({ data: [row] }); });
+  expect(screen.getByPlaceholderText("Sub-role (optional)")).toHaveValue("First"); expect(mocks.save).toHaveBeenCalledTimes(1); expect(screen.getByPlaceholderText("Sub-role (optional)")).not.toBeDisabled();
 });
