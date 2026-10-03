@@ -2,18 +2,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/prisma", () => ({
   prisma: {
-    chapter: { findFirst: vi.fn() },
+    chapter: { findFirst: vi.fn(), findUnique: vi.fn() },
     userChapterAccess: { findUnique: vi.fn() },
     user: { findUnique: vi.fn() },
   },
 }));
 
-vi.mock("@/lib/chapter-access", () => ({
-  userCanAccessChapter: vi.fn(),
-}));
-
 import { prisma } from "@/lib/prisma";
-import { userCanAccessChapter } from "@/lib/chapter-access";
 import {
   assertChapterRouteAccess,
   resolveChapterFromRouteParam,
@@ -23,30 +18,37 @@ import {
 type ChapterLookupArgs = {
   where: { slug?: string; OR?: Array<{ slug?: string }> };
 };
+beforeEach(() => {
+  vi.clearAllMocks();
+  vi.mocked(prisma.user.findUnique).mockResolvedValue({ id: "u1", role: "SUPER_ADMIN", status: "ACTIVE", activationPending: false, chapterId: "home", memberId: null, allowedPages: [], updatedAt: new Date(0) } as never);
+  vi.mocked(prisma.chapter.findUnique).mockResolvedValue({ id: "ch-1", status: "ACTIVE", settings: {}, updatedAt: new Date(0) } as never);
+  vi.mocked(prisma.userChapterAccess.findUnique).mockResolvedValue({ updatedAt: new Date(0) } as never);
+});
 
 describe("userMayAccessChapterRoute", () => {
   beforeEach(() => vi.clearAllMocks());
 
-  it("allows SUPER_ADMIN without access lookup", async () => {
+  it("allows a current active SUPER_ADMIN only after live user and explicit chapter lookup", async () => {
     await expect(
       userMayAccessChapterRoute({ id: "u1", role: "SUPER_ADMIN" }, "ch-1"),
     ).resolves.toBe(true);
-    expect(userCanAccessChapter).not.toHaveBeenCalled();
+    expect(prisma.user.findUnique).toHaveBeenCalledWith(expect.objectContaining({ where: { id: "u1" } }));
+    expect(prisma.chapter.findUnique).toHaveBeenCalledWith(expect.objectContaining({ where: { id: "ch-1" } }));
   });
 
-  it("delegates to userCanAccessChapter for chapter admins", async () => {
-    vi.mocked(userCanAccessChapter).mockResolvedValue(true);
+  it("uses current chapter-admin role and a live supporting grant", async () => {
+    vi.mocked(prisma.user.findUnique).mockResolvedValue({ id: "u1", role: "CHAPTER_ADMIN", status: "ACTIVE", chapterId: "home", memberId: null, allowedPages: [], updatedAt: new Date(0) } as never);
     await expect(
       userMayAccessChapterRoute(
         { id: "u1", role: "CHAPTER_ADMIN" },
         "ch-poseidon",
       ),
     ).resolves.toBe(true);
-    expect(userCanAccessChapter).toHaveBeenCalledWith(
-      "u1",
-      "CHAPTER_ADMIN",
-      "ch-poseidon",
-    );
+    expect(prisma.userChapterAccess.findUnique).toHaveBeenCalledWith(expect.objectContaining({ where: { userId_chapterId: { userId: "u1", chapterId: "ch-poseidon" } } }));
+  });
+  it("denies a stale SUPER_ADMIN claim after live deactivation", async () => {
+    vi.mocked(prisma.user.findUnique).mockResolvedValue({ id: "u1", role: "SUPER_ADMIN", status: "INACTIVE" } as never);
+    expect(await userMayAccessChapterRoute({ id: "u1", role: "SUPER_ADMIN" }, "ch-1")).toBe(false);
   });
 });
 
@@ -60,7 +62,6 @@ describe("assertChapterRouteAccess", () => {
       name: "Poseidon",
       status: "ACTIVE",
     } as never);
-    vi.mocked(userCanAccessChapter).mockResolvedValue(true);
 
     const result = await assertChapterRouteAccess(
       { id: "u1", role: "CHAPTER_ADMIN" },

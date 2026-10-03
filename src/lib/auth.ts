@@ -79,7 +79,8 @@ async function refreshDesignationToken(
     where: {
       memberId,
       chapterId,
-      roleDefinition: { isActive: true },
+      member: { chapterId, status: "ACTIVE" },
+      roleDefinition: { chapterId, isActive: true },
     },
     select: {
       updatedAt: true,

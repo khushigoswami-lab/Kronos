@@ -227,7 +227,8 @@ describe("auth.ts live JWT refresh", () => {
         where: {
           memberId: "member-a",
           chapterId: CHAPTER_A,
-          roleDefinition: { isActive: true },
+          member: { chapterId: CHAPTER_A, status: "ACTIVE" },
+          roleDefinition: { chapterId: CHAPTER_A, isActive: true },
         },
       }),
     );

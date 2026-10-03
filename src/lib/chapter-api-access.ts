@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { userCanAccessChapter } from "@/lib/chapter-access";
+import { authorizeChapterAction } from "@/lib/authorization/chapter-action";
 
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -30,14 +30,14 @@ export async function resolveChapterFromRouteParam(
   });
 }
 
-/** True when the user may read/write this chapter (primary or supporting). */
+/** Live chapter read authority. Write callers still require their specific action. */
 export async function userMayAccessChapterRoute(
   user: { id: string; role: string } | null | undefined,
   chapterId: string,
 ): Promise<boolean> {
   if (!user?.id) return false;
-  if (user.role === "SUPER_ADMIN") return true;
-  return userCanAccessChapter(user.id, user.role, chapterId);
+  const access = await authorizeChapterAction({ user: { id: user.id } }, chapterId, "member.read");
+  return access.ok;
 }
 
 /**
