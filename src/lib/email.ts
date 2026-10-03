@@ -658,6 +658,49 @@ export async function sendAdminWelcomeEmail(
   });
 }
 
+/**
+ * Durable chapter-provisioning notifications carry setup guidance only. The
+ * recipient's account and onboarding proof stay in their authenticated flow,
+ * never in the email body or the outbox record.
+ */
+export async function sendChapterProvisionedSetupEmail(input: {
+  to: string;
+  recipientName: string;
+  chapterName: string;
+}): Promise<void> {
+  const displayTitle = formatChapterDisplay(input.chapterName);
+  const from = process.env.SMTP_FROM || `"${displayTitle}" <noreply@technodoc.in>`;
+  const html = `
+    <!DOCTYPE html>
+    <html>
+    <head>
+      <meta charset="utf-8" />
+      <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    </head>
+    <body style="margin:0;padding:0;background-color:#f4f4f4;font-family:Arial,Helvetica,sans-serif;">
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color:#f4f4f4;padding:24px 0;">
+        <tr><td align="center">
+          <table role="presentation" width="600" cellpadding="0" cellspacing="0" style="background-color:#ffffff;border-radius:8px;overflow:hidden;">
+            <tr><td style="background-color:#cc0000;padding:24px;text-align:center;"><h1 style="margin:0;color:#ffffff;font-size:24px;">${escapeHtml(displayTitle)}</h1></td></tr>
+            <tr><td style="padding:32px 24px;">
+              <p style="margin:0 0 16px;color:#333333;font-size:16px;">Hi <strong>${escapeHtml(input.recipientName)}</strong>,</p>
+              <p style="margin:0 0 16px;color:#555555;font-size:14px;">Your chapter <strong>${escapeHtml(input.chapterName)}</strong> is ready for setup.</p>
+              <p style="margin:0;color:#555555;font-size:14px;">Complete the purchase step, then sign in to continue configuring your chapter.</p>
+            </td></tr>
+          </table>
+        </td></tr>
+      </table>
+    </body>
+    </html>
+  `;
+  await safeSendMail({
+    from,
+    to: input.to,
+    subject: `${input.chapterName} is ready for setup`,
+    html,
+  });
+}
+
 export type ChapterSettingsChange = {
   field: string;
   from: string;
