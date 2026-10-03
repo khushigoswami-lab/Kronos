@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync, mkdtempSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { existsSync, readFileSync, mkdtempSync, writeFileSync, realpathSync, rmSync } from 'node:fs';
+import { basename, dirname, join, resolve } from 'node:path';
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:http';
 const root = process.cwd();
@@ -10,6 +10,19 @@ const script = resolve(root, 'scripts/billing/reconcile-checkouts.sh');
 const installer = resolve(root, 'scripts/billing/install-reconciliation.sh');
 const nativePath = value => process.platform === 'win32' ? value.replaceAll('\\', '/').replace(/^([A-Za-z]):/, (_, drive) => `/${drive.toLowerCase()}`) : value;
 const cleanEnv = { PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, TEMP: process.env.TEMP, TMP: process.env.TMP };
+function createOwnedTestDirectory(t, prefix) {
+  const parent = realpathSync(root);
+  const directory = realpathSync(mkdtempSync(join(parent, prefix)));
+  t.after(() => {
+    const target = realpathSync(directory);
+    assert.equal(target, directory, 'fixture path changed after creation');
+    assert.equal(dirname(target), parent, 'fixture is outside its original temporary root');
+    assert.ok(basename(target).startsWith(prefix), 'unexpected fixture basename');
+    rmSync(target, { recursive: true });
+  });
+  return directory;
+}
+
 function run(file, args = [], env = {}) {
   return new Promise((resolveRun, reject) => {
     const child = spawn(bash, [nativePath(file), ...args], { cwd: root, env: { ...cleanEnv, ...env }, windowsHide: true });
@@ -26,8 +39,8 @@ test('installable timer/service use a bounded five-minute oneshot without embedd
   assert.match(timer, /^Unit=bni-payments-reconcile.service$/m);
   assert.doesNotMatch(service + timer, /Bearer|PAYMENTS_RECONCILE_SECRET=/);
 });
-test('installer dry-run renders exact pinned paths and does not read/print the protected secret', async () => {
-  const temp = mkdtempSync(join(root, '.tmp-scheduler-source-test-'));
+test('installer dry-run renders exact pinned paths and does not read/print the protected secret', async t => {
+  const temp = createOwnedTestDirectory(t, 'bni-scheduler-source-test-');
   const envFile = join(temp, 'reconcile.env'); const marker = 'synthetic-secret-not-for-output';
   writeFileSync(envFile, `PAYMENTS_RECONCILE_SECRET=${marker}\n`, { mode: 0o600 });
   const result = await run(installer, ['--dry-run', '--release-dir', nativePath(root), '--environment-file', nativePath(envFile), '--user', 'nobody']);
@@ -43,7 +56,7 @@ test('native scheduler sends one authenticated POST to real loopback and fails c
   await new Promise(resolveListen => server.listen(0, '127.0.0.1', resolveListen)); t.after(() => new Promise(resolveClose => server.close(resolveClose)));
   const origin = `http://127.0.0.1:${server.address().port}`;
   const secret = 'synthetic-loopback-secret';
-  const curlHome = mkdtempSync(join(root, '.tmp-scheduler-curl-home-'));
+  const curlHome = createOwnedTestDirectory(t, 'bni-scheduler-curl-home-');
   writeFileSync(join(curlHome, '.curlrc'), 'proxy = "http://127.0.0.1:1"\nnoproxy = ""\n');
   const result = await run(script, [], { PAYMENTS_INTERNAL_ORIGIN: origin, PAYMENTS_RECONCILE_SECRET: secret, CURL_HOME: nativePath(curlHome) });
   assert.equal(result.code, 0, result.stderr); assert.deepEqual(requests, [{ method: 'POST', url: '/api/internal/payments/reconcile', auth: `Bearer ${secret}` }]);
@@ -57,4 +70,18 @@ test('unsafe origins or header newlines reject before networking', async () => {
     assert.equal(result.code, 2, result.stderr);
   }
   assert.equal((await run(script, [], { PAYMENTS_INTERNAL_ORIGIN: 'http://127.0.0.1:1', PAYMENTS_RECONCILE_SECRET: 'bad\nheader' })).code, 2);
+});
+
+
+test('owned scheduler fixtures register teardown immediately and remove only the created directory', () => {
+  let teardown;
+  const directory = createOwnedTestDirectory({ after(callback) { teardown = callback; } }, 'bni-scheduler-cleanup-test-');
+  try {
+    writeFileSync(join(directory, 'fixture.txt'), 'synthetic');
+    assert.equal(typeof teardown, 'function');
+    assert.ok(existsSync(directory));
+  } finally {
+    teardown();
+  }
+  assert.equal(existsSync(directory), false);
 });
