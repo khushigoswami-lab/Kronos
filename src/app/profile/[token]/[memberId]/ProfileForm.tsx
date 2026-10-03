@@ -178,6 +178,8 @@ export function ProfileForm({
     payload: ReturnType<typeof parseDraftDataToFormData>;
     updatedAt: string;
   } | null>(null);
+  const [previousChapterDraft, setPreviousChapterDraft] = useState<ReturnType<typeof parseDraftDataToFormData> | null>(null);
+  const profileBundleEpochRef = useRef(0);
   const [draftVersion, setDraftVersion] = useState<{
     id: string | null;
     revision: number | null;
@@ -261,6 +263,9 @@ export function ProfileForm({
   // ── Profile + draft + status fetches (run in parallel after OTP verify) ─
   const fetchProfileBundle = useCallback(
     async (memberId: string) => {
+      const epoch = ++profileBundleEpochRef.current;
+      setDraftRestorable(null);
+      setPreviousChapterDraft(null);
       setLoadingProfile(true);
       setError("");
       try {
@@ -270,8 +275,10 @@ export function ProfileForm({
           fetch(`/api/public/${token}/members/${memberId}/profile/status`),
         ]);
 
+        if (epoch !== profileBundleEpochRef.current) return;
         if ([profileRes, draftRes, statusRes].some((response) => response.status === 401)) {
           setVerifiedOtp(false);
+          setPreviousChapterDraft(null);
           setOtpRequiredNow(true);
           setOtpModalKey((key) => key + 1);
           setOtpModalOpen(true);
@@ -279,6 +286,7 @@ export function ProfileForm({
         }
         if (!profileRes.ok) throw new Error("Failed to load profile");
         const { data } = await profileRes.json();
+        if (epoch !== profileBundleEpochRef.current) return;
 
         const hydrated = parseProfileResponseIntoFormData(data);
         setForm(hydrated);
@@ -302,6 +310,7 @@ export function ProfileForm({
         // failure (banner just doesn't render) — it's purely informational.
         if (statusRes.ok) {
           const statusJson = await statusRes.json();
+          if (epoch !== profileBundleEpochRef.current) return;
           setPendingSubmission(statusJson.pendingSubmission ?? null);
           setLastApprovedAt(statusJson.lastApprovedAt ?? null);
           setReviewDecision(statusJson.reviewDecision ?? null);
@@ -313,6 +322,7 @@ export function ProfileForm({
         // every page load.
         if (draftRes.ok) {
           const draftJson = await draftRes.json();
+          if (epoch !== profileBundleEpochRef.current) return;
           setDraftVersion({
             id: typeof draftJson.draftId === "string" ? draftJson.draftId : null,
             revision: typeof draftJson.revision === "number" ? draftJson.revision : null,
@@ -320,6 +330,9 @@ export function ProfileForm({
             // next draft on their first edit; an old open form retains its ID.
             startNewDraft: !draftJson.draftId && !!draftJson.closedDraft,
           });
+          if (draftJson.consolidatedDraft?.draftData) {
+            setPreviousChapterDraft(parseDraftDataToFormData(draftJson.consolidatedDraft.draftData));
+          }
           if (draftJson.data && draftJson.updatedAt) {
             const parsed = parseDraftDataToFormData(draftJson.data);
             if (parsed) {
@@ -331,9 +344,9 @@ export function ProfileForm({
           }
         }
       } catch {
-        setError("Failed to load profile data");
+        if (epoch === profileBundleEpochRef.current) setError("Failed to load profile data");
       } finally {
-        setLoadingProfile(false);
+        if (epoch === profileBundleEpochRef.current) setLoadingProfile(false);
       }
     },
     [token],
@@ -363,11 +376,14 @@ export function ProfileForm({
     } else {
       // Switching members mid-session: reset OTP state and re-gate.
       setVerifiedOtp(false);
+          setPreviousChapterDraft(null);
       setSessionStatus("otpSending");
       setOtpModalOpen(true);
     }
+    profileBundleEpochRef.current += 1;
     setForm(EMPTY_FORM);
     setDraftRestorable(null);
+    setPreviousChapterDraft(null);
     setDraftVersion({ id: null, revision: null, startNewDraft: false });
     setPendingSubmission(null);
     setLastApprovedAt(null);
@@ -422,6 +438,16 @@ export function ProfileForm({
     setForm(draftRestorable.payload.form);
     setHasChildren(draftRestorable.payload.hasChildren);
     setDraftRestorable(null);
+    setPreviousChapterDraft(null);
+  }
+
+  function handleRestorePreviousChapterDraft() {
+    if (!previousChapterDraft) return;
+    setForm(previousChapterDraft.form);
+    setHasChildren(previousChapterDraft.hasChildren);
+    // Keep the canonical draft ID/revision for the preserved autosave.
+    setPreviousChapterDraft(null);
+    setDraftRestorable(null);
   }
 
   function handleDiscardDraft() {
@@ -429,6 +455,7 @@ export function ProfileForm({
     // overwrite it with the saved-profile state. Avoids a wasted PUT and
     // a failure mode where the member sees "discarded" but the draft remains.
     setDraftRestorable(null);
+    setPreviousChapterDraft(null);
   }
 
   // ── Autosave (debounced 500ms) ──────────────────────────────────────────
@@ -436,13 +463,13 @@ export function ProfileForm({
   // identity so the debounce hook only re-fires on actual content change,
   // not on object-identity churn from React's state updates.
   const draftSnapshot =
-    sessionStatus === "formReady"
+    sessionStatus === "formReady" && !draftRestorable && !previousChapterDraft
       ? JSON.stringify({ form, hasChildren, autosaveRetryNonce })
       : null;
 
   useDebouncedEffect(draftSnapshot, 500, (snapshot) => {
     if (!snapshot || sessionStatus !== "formReady" || !verifiedOtp) return;
-    if (loadingProfile) return;
+    if (loadingProfile || draftRestorable || previousChapterDraft) return;
 
     const controller = new AbortController();
     autosaveAbortRef.current = controller;
@@ -506,6 +533,7 @@ export function ProfileForm({
           // grant before the next autosave or submit.
           setAutosaveStatus("error");
           setVerifiedOtp(false);
+          setPreviousChapterDraft(null);
           setOtpRequiredNow(true);
           otpReverifyForAutosaveRef.current = true;
           setOtpModalKey((key) => key + 1);
@@ -542,6 +570,10 @@ export function ProfileForm({
 
   // ── Submission ──────────────────────────────────────────────────────────
   async function submitProfile() {
+    if (draftRestorable || previousChapterDraft) {
+      setError("Choose a draft to restore, or keep the saved profile, before submitting.");
+      return;
+    }
     // Abort any in-flight autosave before issuing the submission. Without this,
     // an autosave PUT initiated just before the user clicked Submit could land
     // AFTER the submission's draft cleanup runs, recreating a stale draft and
@@ -595,6 +627,7 @@ export function ProfileForm({
         // so the modal remounts cleanly (otherwise it'd be stuck on the
         // verify step from the previous successful verification).
         setVerifiedOtp(false);
+          setPreviousChapterDraft(null);
         setOtpRequiredNow(true);
         otpReverifyForSubmitRef.current = true;
         setSessionStatus("formReady");
@@ -838,6 +871,16 @@ export function ProfileForm({
         {/* Restore-draft prompt. Renders only when we have a stored draft AND
             the user hasn't yet picked an action. Once they click Restore or
             Discard, the prompt vanishes and autosave continues from there. */}
+        {formUnlocked && previousChapterDraft && (
+          <div className="rounded-xl border border-primary/30 bg-primary/5 px-4 py-3" role="status">
+            <p className="text-sm text-foreground">A draft was kept from the previous chapter. Choose which draft to continue before editing or submitting.</p>
+            <div className="mt-2 flex flex-wrap gap-2">
+              <button type="button" onClick={handleRestorePreviousChapterDraft} className="px-3 py-1.5 rounded-lg bg-primary text-primary-foreground text-xs font-semibold">Restore previous chapter draft</button>
+              {!draftRestorable && <button type="button" onClick={handleDiscardDraft} className="px-3 py-1.5 rounded-lg bg-muted text-muted-foreground text-xs">Keep saved profile</button>}
+            </div>
+          </div>
+        )}
+
         {formUnlocked && draftRestorable && (
           <div
             className="rounded-xl border border-primary/30 bg-primary/5 px-4 py-3 flex items-start gap-3"
@@ -861,7 +904,7 @@ export function ProfileForm({
                   onClick={handleRestoreDraft}
                   className="px-3 py-1.5 rounded-lg bg-primary hover:bg-primary/85 text-primary-foreground text-xs font-semibold transition-colors cursor-pointer"
                 >
-                  Restore
+                  {previousChapterDraft ? `Restore ${chapterName} draft` : "Restore"}
                 </button>
                 <button
                   type="button"
