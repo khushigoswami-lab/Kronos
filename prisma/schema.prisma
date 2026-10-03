@@ -29,6 +29,7 @@ model User {
   chapter              Chapter?            @relation(fields: [chapterId], references: [id])
   member               Member?             @relation(fields: [memberId], references: [id], onDelete: Cascade)
   chapterAccesses      UserChapterAccess[]
+  checkoutQuotes       CheckoutQuote[]     @relation("CheckoutQuoteActor")
 
   @@index([email])
   @@index([chapterId])
@@ -100,6 +101,7 @@ model Chapter {
   activeMasterLayout           MasterLayout?               @relation("ChapterActiveLayout", fields: [activeMasterLayoutId], references: [id])
   audioTracks                  ChapterAudioTrack?
   designations                 ChapterDesignation[]
+  checkoutQuotes               CheckoutQuote[]
   moduleSubscriptions          ChapterModuleSubscription[]
   chapterTheme                 ChapterTheme?
   importBatches                ImportBatch[]
@@ -1016,6 +1018,39 @@ model PendingCheckout {
   @@index([chapterId])
 }
 
+model CheckoutQuote {
+  id                       String                       @id @default(uuid())
+  chapterId                String
+  actorUserId              String?
+  onboardingCapabilityHash String?
+  customerEmail            String?
+  purchaseContext          CheckoutQuoteContext
+  status                   CheckoutQuoteStatus          @default(QUOTED)
+  quoteVersion             Int                          @default(1)
+  tenurePolicy             CheckoutQuoteTenurePolicy
+  immutablePayload         Json
+  immutablePayloadHash     String
+  catalogVersion           String
+  ruleVersion              String
+  voucherRuleVersion       String?
+  preVoucherPaise          BigInt
+  totalPaise               BigInt
+  currency                 String                       @default("INR")
+  reservationState         CheckoutQuoteReservationState @default(NONE)
+  expiresAt                DateTime
+  acceptedAt               DateTime?
+  acceptedCheckoutReferenceId String?                   @unique
+  createdAt                DateTime                     @default(now())
+  updatedAt                DateTime                     @updatedAt
+  chapter                  Chapter                      @relation(fields: [chapterId], references: [id], onDelete: Restrict)
+  actor                    User?                        @relation("CheckoutQuoteActor", fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@index([chapterId, status, expiresAt])
+  @@index([onboardingCapabilityHash, expiresAt])
+  @@index([actorUserId, createdAt])
+  @@index([immutablePayloadHash])
+}
+
 model AttendanceRecord {
   id             String           @id @default(uuid())
   chapterId      String
@@ -1357,6 +1392,30 @@ enum VoucherDiscountType {
   PERCENTAGE
   FLAT_DISCOUNT
   CUSTOM_FORMULA
+}
+
+enum CheckoutQuoteContext {
+  SIGNUP
+  ADDON
+  RENEWAL
+  SEAT_UPGRADE
+}
+
+enum CheckoutQuoteStatus {
+  QUOTED
+  ACCEPTED
+  EXPIRED
+  SUPERSEDED
+}
+
+enum CheckoutQuoteReservationState {
+  NONE
+  RESERVED
+  CONSUMED
+}
+
+enum CheckoutQuoteTenurePolicy {
+  FIXED_HALF_YEAR_ACTUAL_DAYS
 }
 
 model Voucher {
