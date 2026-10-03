@@ -27,6 +27,13 @@ export interface PptJobError {
   diagnosticId: string;
 }
 
+export interface PptJobWarning {
+  code: "CHAMPION_PAGE_CAP_EXCEEDED";
+  slideKey: string;
+  configuredCap: number;
+  requiredPages: number;
+}
+
 export interface PptJobStatus {
   jobId: string;
   chapterId: string;
@@ -43,6 +50,7 @@ export interface PptJobStatus {
   completedAt: string | null;
   expiresAt: string | null;
   error: PptJobError | null;
+  warnings: PptJobWarning[];
 }
 
 export interface PptJobAdmission extends PptJobStatus {
@@ -61,6 +69,9 @@ const PPT_JOB_STATES = new Set<PptJobState>([
   "FAILED",
   "EXPIRED",
 ]);
+const PPT_JOB_WARNING_CODES = new Set<PptJobWarning["code"]>([
+  "CHAMPION_PAGE_CAP_EXCEEDED",
+]);
 
 const STATUS_KEYS = [
   "jobId",
@@ -78,7 +89,9 @@ const STATUS_KEYS = [
   "completedAt",
   "expiresAt",
   "error",
+  "warnings",
 ] as const;
+const LEGACY_STATUS_KEYS = STATUS_KEYS.filter((key) => key !== "warnings");
 
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -142,6 +155,13 @@ function requireNullableInteger(value: unknown, field: string): number | null {
   return value === null ? null : requireNonNegativeInteger(value, field);
 }
 
+function requirePositiveInteger(value: unknown, field: string): number {
+  if (!Number.isSafeInteger(value) || (value as number) < 1) {
+    invalid(`${field} must be a positive safe integer`);
+  }
+  return value as number;
+}
+
 function requireTimestamp(value: unknown, field: string): string {
   const parsed = requireString(value, field);
   if (!ISO_TIMESTAMP_RE.test(parsed) || !Number.isFinite(Date.parse(parsed))) {
@@ -165,9 +185,52 @@ function parseError(value: unknown): PptJobError | null {
   };
 }
 
+function parseWarnings(value: unknown): PptJobWarning[] {
+  if (!Array.isArray(value)) invalid("warnings must be an array");
+
+  return value.map((warning, index) => {
+    const record = requireRecord(warning);
+    requireExactKeys(record, [
+      "code",
+      "slideKey",
+      "configuredCap",
+      "requiredPages",
+    ]);
+    const code = requireString(record.code, `warnings[${index}].code`);
+    if (!PPT_JOB_WARNING_CODES.has(code as PptJobWarning["code"])) {
+      invalid(`warnings[${index}].code is not recognized`);
+    }
+    const configuredCap = requirePositiveInteger(
+      record.configuredCap,
+      `warnings[${index}].configuredCap`,
+    );
+    const requiredPages = requirePositiveInteger(
+      record.requiredPages,
+      `warnings[${index}].requiredPages`,
+    );
+    if (requiredPages <= configuredCap) {
+      invalid(`warnings[${index}].requiredPages must exceed configuredCap`);
+    }
+    return {
+      code: code as PptJobWarning["code"],
+      slideKey: requireString(record.slideKey, `warnings[${index}].slideKey`),
+      configuredCap,
+      requiredPages,
+    };
+  });
+}
+
+function normalizeStatusRecord(record: Record<string, unknown>): Record<string, unknown> {
+  if (Object.hasOwn(record, "warnings")) {
+    requireExactKeys(record, STATUS_KEYS);
+    return record;
+  }
+  requireExactKeys(record, LEGACY_STATUS_KEYS);
+  return { ...record, warnings: [] };
+}
+
 export function parsePptJobStatus(value: unknown): PptJobStatus {
-  const record = requireRecord(value);
-  requireExactKeys(record, STATUS_KEYS);
+  const record = normalizeStatusRecord(requireRecord(value));
 
   if (typeof record.status !== "string" || !PPT_JOB_STATES.has(record.status as PptJobState)) {
     invalid("status is not recognized");
@@ -195,6 +258,7 @@ export function parsePptJobStatus(value: unknown): PptJobStatus {
     completedAt: requireNullableTimestamp(record.completedAt, "completedAt"),
     expiresAt: requireNullableTimestamp(record.expiresAt, "expiresAt"),
     error: parseError(record.error),
+    warnings: parseWarnings(record.warnings),
   };
 
   if (job.status === "READY") {
@@ -211,7 +275,6 @@ export function parsePptJobStatus(value: unknown): PptJobStatus {
 
 export function parsePptJobAdmission(value: unknown): PptJobAdmission {
   const record = requireRecord(value);
-  requireExactKeys(record, [...STATUS_KEYS, "deduplicated"]);
   if (typeof record.deduplicated !== "boolean") {
     invalid("deduplicated must be a boolean");
   }
