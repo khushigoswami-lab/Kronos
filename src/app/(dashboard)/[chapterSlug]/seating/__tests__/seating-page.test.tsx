@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import SeatingPage from "../page";
 import type { SeatingOrder } from "@/types/seating";
 
-vi.mock("next-auth/react", () => ({ useSession: () => ({ data: { user: { role: "SUPER_ADMIN", designations: [] } } }) }));
+vi.mock("next-auth/react", () => ({ useSession: () => ({ status: "authenticated", data: { user: { id: "fixture-seating-actor", role: "SUPER_ADMIN", designations: [] } } }) }));
 vi.mock("@/contexts/ChapterContext", () => ({ useChapterContext: () => ({ selectedChapterId: "chapter", isLoading: false }) }));
 const alice = { id: "a", firstName: "Alice", lastName: "Zed" };
 const bob = { id: "b", firstName: "Bob", lastName: "Able" };
