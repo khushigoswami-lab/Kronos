@@ -221,13 +221,13 @@ describe("R11 M34 — designation single POST writes updatedBy", () => {
     // Exercise the canonical writer with an active actor and exact owned rows.
     vi.mocked(prisma.$transaction).mockImplementation(async (callback) =>
       (callback as (tx: typeof prisma) => Promise<unknown>)(prisma) as never);
-    vi.mocked(prisma.$queryRaw).mockImplementation(async (query) => {
+    vi.mocked(prisma.$queryRaw).mockImplementation((query) => {
       const sql = Array.isArray(query) ? query.join("") : (query as { strings: string[] }).strings.join("");
-      if (sql.includes('FROM "ChapterDesignation"')) return [] as never;
-      if (sql.includes('FROM "Chapter"')) return [{ id: CHAPTER_ID }] as never;
-      if (sql.includes('FROM "User"')) return [{ id: ACTOR_ID }] as never;
-      if (sql.includes('FROM "Member"')) return [{ id: memberId }] as never;
-      if (sql.includes('FROM "RoleDefinition"')) return [{ id: ROLE_ID, chapterId: CHAPTER_ID, name: "President", slug: "president", isActive: true }] as never;
+      if (sql.includes('FROM "ChapterDesignation"')) return Promise.resolve([]) as never;
+      if (sql.includes('FROM "Chapter"')) return Promise.resolve([{ id: CHAPTER_ID }]) as never;
+      if (sql.includes('FROM "User"')) return Promise.resolve([{ id: ACTOR_ID }]) as never;
+      if (sql.includes('FROM "Member"')) return Promise.resolve([{ id: memberId }]) as never;
+      if (sql.includes('FROM "RoleDefinition"')) return Promise.resolve([{ id: ROLE_ID, chapterId: CHAPTER_ID, name: "President", slug: "president", isActive: true }]) as never;
       throw new Error("Unexpected reconciliation fixture query");
     });
     vi.mocked(prisma.chapterDesignation.create).mockResolvedValue({ id: designationId } as never);
