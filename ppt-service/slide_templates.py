@@ -188,6 +188,7 @@ def build_full_presentation(slides_config, output_path=None, chapter_id=None,
         if builder_fn:
             before = len(prs.slides)
             linked_rendered = False
+            linked_bound = False
             if origin_id in linked_layout_keys and resolved_doc is not None:
                 from linked_layout import render_linked_template
                 linked_rendered = render_linked_template(
@@ -195,7 +196,9 @@ def build_full_presentation(slides_config, output_path=None, chapter_id=None,
                     asset_lookup=asset_lookup,
                 )
                 if not linked_rendered:
-                    raise ValueError("unsupported selected layout template")
+                    from linked_chrome import validate_bound_layout
+                    validate_bound_layout(template_name, resolved_doc)
+                    linked_bound = True
             # Weekly member media must paint after its resolved layout chrome
             # so the saved product-media slot stays visible. Reference-chapter
             # and interleaved Power Slot cards retain their existing builders.
@@ -207,11 +210,16 @@ def build_full_presentation(slides_config, output_path=None, chapter_id=None,
             )
             if linked_rendered:
                 pass
-            elif linked_weekly:
+            elif linked_weekly and not linked_bound:
                 builder_fn(prs, data, resolved_layout=resolved_doc, asset_lookup=asset_lookup)
             else:
                 builder_fn(prs, data)
             after = len(prs.slides)
+            if linked_bound:
+                from linked_chrome import apply_selected_bound_layout
+                for slide_index in range(before, after):
+                    apply_selected_bound_layout(prs.slides[slide_index], resolved_doc,
+                                                asset_lookup, template_key=template_name)
 
             # A single slides_config entry can yield more than one slide
             # (pagination — e.g. build_multi_person_slide chunking >10
@@ -219,7 +227,7 @@ def build_full_presentation(slides_config, output_path=None, chapter_id=None,
             # slide the builder just added shares this entry's origin_id, so
             # the resolved chrome (if any) applies to all of them uniformly.
             resolved_doc = resolved_layouts.get(origin_id) if resolved_layouts else None
-            if resolved_doc is not None and not linked_weekly and not linked_rendered:
+            if resolved_doc is not None and not linked_weekly and not linked_rendered and not linked_bound:
                 for slide_index in range(before, after):
                     render_chrome(prs.slides[slide_index], resolved_doc, asset_lookup=asset_lookup)
 

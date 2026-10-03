@@ -141,9 +141,15 @@ def render_linked_template(prs, template_key, data, *, resolved_layout, asset_lo
         raise ValueError("linked layout template does not match runtime template")
     title = _slot(resolved_layout, "title", "title")
     subtitle = _slot(resolved_layout, "subtitle", "subtitle")
-    media = _slot(resolved_layout, "video_path" if template_key == "video" else "image_path")
-    if media is None and template_key == "image_slide":
-        media = _slot(resolved_layout, "photo")
+    media = _slot(resolved_layout, "video_path") if template_key == "video" else None
+    if template_key == "image_slide":
+        # Canonical source binding is image. These two exact legacy names are
+        # supported only for this template, never guessed from arbitrary data.
+        candidates = [_slot(resolved_layout, name) for name in ("image", "image_path", "photo")]
+        candidates = [candidate for candidate in candidates if candidate is not None]
+        if len(candidates) > 1:
+            raise ValueError("conflicting image slot aliases")
+        media = candidates[0] if candidates else None
     fit = (media or {}).get("mediaFit", "contain")
     if fit not in ("contain", "cover", "stretch"):
         raise ValueError("invalid linked media fit")

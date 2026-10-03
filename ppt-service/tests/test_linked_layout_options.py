@@ -70,3 +70,15 @@ def test_explicit_media_type_video_on_image_slot_uses_actual_movie(media):
         mediaType="video", autoPlay=False))
     _, prs = render("image_slide", {"image": str(video)}, layout)
     assert len(prs.slides[0]._element.xpath(".//a:videoFile")) == 1
+
+
+def test_canonical_image_name_controls_geometry_and_conflicting_legacy_alias_rejects(media):
+    image, _ = media
+    layout = doc("image_slide")
+    layout["slots"].append(slot("image", "photo_grid", {"x": 3, "y": 2, "w": 4, "h": 2}))
+    _, prs = render("image_slide", {"image": str(image)}, layout)
+    picture = next(s for s in prs.slides[0].shapes if s.shape_type == 13)
+    assert bbox(picture) == (3, 2, 4, 2)
+    layout["slots"].append(slot("image_path", "photo_grid", {"x": 1, "y": 1, "w": 4, "h": 2}))
+    with pytest.raises(ValueError, match="conflicting"):
+        render("image_slide", {"image": str(image)}, layout)
