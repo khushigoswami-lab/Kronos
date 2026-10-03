@@ -46,7 +46,7 @@ describe.skipIf(!testUrl).sequential("chapter designation reconciliation against
     const plan = await db.$transaction((tx) => applyChapterDesignationReconciliation(tx, {
       scope: { kind: "CHAPTER", chapterId: data.chapter.id },
       desired: [
-        { memberId: data.memberA.id, roleDefinitionId: data.president.id, title: "Chair", isPrimary: true, order: 1 },
+        { id: existingPresident.id, memberId: data.memberA.id, roleDefinitionId: data.president.id, title: "Chair", isPrimary: true, order: 1 },
         { memberId: data.memberA.id, roleDefinitionId: data.vp.id, title: null, isPrimary: false, order: 2 },
       ],
       actorUserId: data.actor.id,
@@ -125,5 +125,33 @@ describe.skipIf(!testUrl).sequential("chapter designation reconciliation against
     expect(await db.chapterDesignation.findUniqueOrThrow({ where: { id: keep.id } })).toMatchObject({ title: "Legacy", order: 9 });
     expect(await db.chapterDesignation.findUnique({ where: { id: remove.id } })).toBeNull();
     expect(await db.roleAssignmentEvent.count({ where: { requestId, eventType: "REMOVE", designationId: remove.id } })).toBe(1);
+  });
+
+  it("retains title-distinct designation IDs and records only the exact row update", async () => {
+    const data = await designationFixture("title-distinct");
+    const [growth, education] = await Promise.all([
+      db.chapterDesignation.create({ data: { chapterId: data.chapter.id, memberId: data.memberA.id, roleDefinitionId: data.vp.id, title: "Growth", isPrimary: false, order: 0 } }),
+      db.chapterDesignation.create({ data: { chapterId: data.chapter.id, memberId: data.memberA.id, roleDefinitionId: data.vp.id, title: "Education", isPrimary: true, order: 1 } }),
+    ]);
+    const requestId = randomUUID();
+
+    const plan = await db.$transaction((tx) => applyChapterDesignationReconciliation(tx, {
+      scope: { kind: "MEMBER", chapterId: data.chapter.id, memberId: data.memberA.id },
+      desired: [
+        { id: growth.id, memberId: data.memberA.id, roleDefinitionId: data.vp.id, title: "Growth", isPrimary: true, order: 2 },
+        { id: education.id, memberId: data.memberA.id, roleDefinitionId: data.vp.id, title: "Education", isPrimary: true, order: 1 },
+      ],
+      actorUserId: data.actor.id,
+      requestId,
+    }));
+
+    expect(plan.creates).toEqual([]);
+    expect(plan.removals).toEqual([]);
+    expect(plan.updates.map((update) => update.id)).toEqual([growth.id]);
+    expect(await db.chapterDesignation.findUniqueOrThrow({ where: { id: growth.id } })).toMatchObject({ title: "Growth", isPrimary: true, order: 2 });
+    expect(await db.chapterDesignation.findUniqueOrThrow({ where: { id: education.id } })).toMatchObject({ title: "Education", isPrimary: true, order: 1 });
+    expect(await db.roleAssignmentEvent.findMany({ where: { requestId } })).toEqual([
+      expect.objectContaining({ eventType: "UPDATE", designationId: growth.id, memberId: data.memberA.id, roleId: data.vp.id }),
+    ]);
   });
 });

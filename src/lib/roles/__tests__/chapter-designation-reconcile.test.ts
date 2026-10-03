@@ -21,7 +21,7 @@ describe("chapter designation reconciliation", () => {
     const plan = reconcileChapterDesignations({
       scope: { kind: "MEMBER", chapterId: "chapter-a", memberId: "member-a" },
       existing: rows,
-      desired: [{ memberId: "member-a", roleDefinitionId: "role-president", title: null, isPrimary: true, order: 0 }],
+      desired: [{ id: "designation-pres", memberId: "member-a", roleDefinitionId: "role-president", title: null, isPrimary: true, order: 0 }],
       ownedMemberIds: ["member-a", "member-b"],
       roles,
     });
@@ -79,7 +79,7 @@ describe("chapter designation reconciliation", () => {
     const plan = reconcileChapterDesignations({
       scope: { kind: "CHAPTER", chapterId: "chapter-a" },
       existing: [inactiveRow],
-      desired: [{ memberId: "member-retired", roleDefinitionId: inactiveRole.id, title: "Historical", isPrimary: false, order: 8 }],
+      desired: [{ id: "designation-legacy", memberId: "member-retired", roleDefinitionId: inactiveRole.id, title: "Historical", isPrimary: false, order: 8 }],
       ownedMemberIds: [],
       roles: [inactiveRole],
     });
@@ -118,10 +118,64 @@ describe("chapter designation reconciliation", () => {
     expect(() => reconcileChapterDesignations({
       scope: { kind: "CHAPTER", chapterId: "chapter-a" },
       existing: [inactiveRow],
-      desired: [{ memberId: "member-retired", roleDefinitionId: inactiveRole.id, title: "Changed", isPrimary: false, order: 8 }],
+      desired: [{ id: "designation-legacy", memberId: "member-retired", roleDefinitionId: inactiveRole.id, title: "Changed", isPrimary: false, order: 8 }],
       ownedMemberIds: ["member-retired"],
       roles: [inactiveRole],
     })).toThrow(/inactive role.*readonly/i);
+  });
+
+  it("retains title-distinct sub-roles for the same member and role by their exact IDs", () => {
+    const subRoleRows = [
+      { id: "designation-growth", chapterId: "chapter-a", memberId: "member-a", roleDefinitionId: "role-vp", title: "Growth", isPrimary: false, order: 1 },
+      { id: "designation-education", chapterId: "chapter-a", memberId: "member-a", roleDefinitionId: "role-vp", title: "Education", isPrimary: false, order: 2 },
+    ] as const;
+
+    const plan = reconcileChapterDesignations({
+      scope: { kind: "MEMBER", chapterId: "chapter-a", memberId: "member-a" },
+      existing: subRoleRows,
+      desired: subRoleRows.map(({ id, memberId, roleDefinitionId, title, isPrimary, order }) => ({ id, memberId, roleDefinitionId, title, isPrimary, order })),
+      ownedMemberIds: ["member-a"],
+      roles,
+    });
+
+    expect(plan.unchanged.map((row) => row.id)).toEqual(["designation-growth", "designation-education"]);
+    expect(plan.events).toEqual([]);
+  });
+
+  it("maps an unambiguous legacy full tuple to its existing ID but refuses an id-less title change", () => {
+    const existing = [{ id: "designation-growth", chapterId: "chapter-a", memberId: "member-a", roleDefinitionId: "role-vp", title: "Growth", isPrimary: false, order: 1 }] as const;
+
+    const legacyPlan = reconcileChapterDesignations({
+      scope: { kind: "MEMBER", chapterId: "chapter-a", memberId: "member-a" },
+      existing,
+      desired: [{ memberId: "member-a", roleDefinitionId: "role-vp", title: "Growth", isPrimary: true, order: 2 }],
+      ownedMemberIds: ["member-a"],
+      roles,
+    });
+    expect(legacyPlan.updates).toEqual([expect.objectContaining({ id: "designation-growth", after: expect.objectContaining({ isPrimary: true, order: 2 }) })]);
+
+    expect(() => reconcileChapterDesignations({
+      scope: { kind: "MEMBER", chapterId: "chapter-a", memberId: "member-a" },
+      existing,
+      desired: [{ memberId: "member-a", roleDefinitionId: "role-vp", title: "Education", isPrimary: false, order: 1 }],
+      ownedMemberIds: ["member-a"],
+      roles,
+    })).toThrow(/title change.*id/i);
+  });
+
+  it("rejects an ambiguous legacy full tuple without selecting or replacing either row", () => {
+    const duplicateLegacyRows = [
+      { id: "designation-growth-a", chapterId: "chapter-a", memberId: "member-a", roleDefinitionId: "role-vp", title: "Growth", isPrimary: false, order: 1 },
+      { id: "designation-growth-b", chapterId: "chapter-a", memberId: "member-a", roleDefinitionId: "role-vp", title: "Growth", isPrimary: false, order: 2 },
+    ] as const;
+
+    expect(() => reconcileChapterDesignations({
+      scope: { kind: "MEMBER", chapterId: "chapter-a", memberId: "member-a" },
+      existing: duplicateLegacyRows,
+      desired: [{ memberId: "member-a", roleDefinitionId: "role-vp", title: "Growth", isPrimary: true, order: 3 }],
+      ownedMemberIds: ["member-a"],
+      roles,
+    })).toThrow(/legacy designation matching is ambiguous/i);
   });
 
   it("creates, updates and removes only selected chapter rows with role snapshots for append-only events", () => {
@@ -129,7 +183,7 @@ describe("chapter designation reconciliation", () => {
       scope: { kind: "CHAPTER", chapterId: "chapter-a" },
       existing: rows,
       desired: [
-        { memberId: "member-a", roleDefinitionId: "role-president", title: "Chair", isPrimary: true, order: 0 },
+        { id: "designation-pres", memberId: "member-a", roleDefinitionId: "role-president", title: "Chair", isPrimary: true, order: 0 },
         { memberId: "member-a", roleDefinitionId: "role-vp", title: null, isPrimary: false, order: 1 },
       ],
       ownedMemberIds: ["member-a", "member-b"],

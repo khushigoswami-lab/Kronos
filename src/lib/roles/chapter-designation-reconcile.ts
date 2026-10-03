@@ -13,6 +13,8 @@ export type CurrentChapterDesignation = Readonly<{
 }>;
 
 export type DesiredChapterDesignation = Readonly<{
+  /** Required for existing rows from the current DTO; omitted only for a new row or legacy exact-title compatibility. */
+  id?: string;
   memberId: string;
   roleDefinitionId: string;
   title?: string | null;
@@ -67,10 +69,16 @@ function normalizedTitle(value: string | null | undefined): string | null {
 }
 
 /**
- * A designation is reconciled by its authoritative owned member and role IDs.
- * A title is mutable assignment data, never an identity or a human-name match.
+ * Existing designations are reconciled by their exact row ID. During the
+ * bounded legacy overlap only, an id-less request can resolve one exact
+ * member/role/normalized-title tuple; title is therefore part of that legacy
+ * matching identity and never a fuzzy human-name match.
  */
-function assignmentIdentity(value: Pick<CurrentChapterDesignation | DesiredChapterDesignation, "memberId" | "roleDefinitionId">): string {
+function assignmentIdentity(value: Pick<CurrentChapterDesignation | DesiredChapterDesignation, "memberId" | "roleDefinitionId" | "title">): string {
+  return `${value.memberId}\u0000${value.roleDefinitionId}\u0000${normalizedTitle(value.title) ?? ""}`;
+}
+
+function holderIdentity(value: Pick<CurrentChapterDesignation | DesiredChapterDesignation, "memberId" | "roleDefinitionId">): string {
   return `${value.memberId}\u0000${value.roleDefinitionId}`;
 }
 
@@ -116,67 +124,113 @@ export function reconcileChapterDesignations(input: Readonly<{
   const ownedMembers = new Set(input.ownedMemberIds);
   const roles = new Map(input.roles.map((role) => [role.id, role]));
   const scopedExisting = input.existing.filter((row) => inScope(input.scope, row));
-  const currentByIdentity = new Map<string, CurrentChapterDesignation>();
+  const currentById = new Map<string, CurrentChapterDesignation>();
+  const currentByIdentity = new Map<string, CurrentChapterDesignation[]>();
+  const currentByHolder = new Map<string, CurrentChapterDesignation[]>();
 
   for (const row of scopedExisting) {
-    const identity = assignmentIdentity(row);
-    if (currentByIdentity.has(identity)) {
-      throw new ChapterDesignationReconcileError("Existing assignments are ambiguous; resolve duplicate exact-ID assignments before saving.");
+    if (currentById.has(row.id)) {
+      throw new ChapterDesignationReconcileError("Existing assignments contain a duplicate designation ID.");
     }
-    currentByIdentity.set(identity, row);
+    currentById.set(row.id, row);
+    const identity = assignmentIdentity(row);
+    currentByIdentity.set(identity, [...(currentByIdentity.get(identity) ?? []), row]);
+    const holder = holderIdentity(row);
+    currentByHolder.set(holder, [...(currentByHolder.get(holder) ?? []), row]);
   }
 
-  const desiredByIdentity = new Map<string, DesiredChapterDesignation>();
+  const desiredByExistingId = new Map<string, DesiredChapterDesignation>();
+  const desiredWithoutId: DesiredChapterDesignation[] = [];
   for (const desired of input.desired) {
     const candidate = { ...desired, title: normalizedTitle(desired.title), chapterId: input.scope.chapterId };
     if (!inScope(input.scope, candidate)) {
       throw new ChapterDesignationReconcileError("A member-scoped reconciliation may only change its selected member.");
     }
-    const role = roles.get(desired.roleDefinitionId);
-    const identity = assignmentIdentity(desired);
-    if (desiredByIdentity.has(identity)) {
-      throw new ChapterDesignationReconcileError("A desired assignment may appear only once for the same member and role.");
-    }
     const normalized = { ...desired, title: normalizedTitle(desired.title) };
+    if (normalized.id) {
+      if (desiredByExistingId.has(normalized.id)) {
+        throw new ChapterDesignationReconcileError("A desired designation ID may appear only once.");
+      }
+      const existing = currentById.get(normalized.id);
+      if (!existing) {
+        throw new ChapterDesignationReconcileError("An existing designation ID must belong to the selected chapter and scope.");
+      }
+      if (existing.memberId !== normalized.memberId || existing.roleDefinitionId !== normalized.roleDefinitionId) {
+        throw new ChapterDesignationReconcileError("A designation ID cannot be reassigned to another member or role.");
+      }
+      desiredByExistingId.set(normalized.id, normalized);
+      continue;
+    }
+    desiredWithoutId.push(normalized);
+  }
+
+  const validateExistingWrite = (existing: CurrentChapterDesignation, desired: DesiredChapterDesignation) => {
+    const role = roles.get(existing.roleDefinitionId);
     if (!role || role.chapterId !== input.scope.chapterId) {
       throw new ChapterDesignationReconcileError("Every assignment must reference an active role in the selected chapter.");
     }
-    const existing = currentByIdentity.get(identity);
     if (!role.isActive) {
-      if (!existing || !sameAssignment(existing, normalized)) {
+      if (!sameAssignment(existing, desired)) {
         throw new ChapterDesignationReconcileError("Inactive role assignments are readonly; reactivate the role before changing holders.");
       }
-      desiredByIdentity.set(identity, normalized);
+    }
+    if (role.isActive && !ownedMembers.has(desired.memberId)) {
+      throw new ChapterDesignationReconcileError("Every assignment member must belong to the selected chapter.");
+    }
+  };
+
+  for (const [id, desired] of desiredByExistingId) {
+    const existing = currentById.get(id);
+    if (!existing) throw new ChapterDesignationReconcileError("Existing designation metadata is unavailable.");
+    validateExistingWrite(existing, desired);
+  }
+
+  const creates: DesiredChapterDesignation[] = [];
+  const desiredCreateIdentities = new Set<string>();
+  for (const desired of desiredWithoutId) {
+    const identity = assignmentIdentity(desired);
+    const exactMatches = currentByIdentity.get(identity) ?? [];
+    if (exactMatches.length > 1) {
+      throw new ChapterDesignationReconcileError("Legacy designation matching is ambiguous. Reload the current assignment IDs.");
+    }
+    if (exactMatches.length === 1) {
+      const existing = exactMatches[0];
+      if (desiredByExistingId.has(existing.id)) {
+        throw new ChapterDesignationReconcileError("A desired designation may appear only once.");
+      }
+      validateExistingWrite(existing, desired);
+      desiredByExistingId.set(existing.id, desired);
       continue;
+    }
+    const sameHolder = currentByHolder.get(holderIdentity(desired)) ?? [];
+    if (sameHolder.length && sameHolder.some((row) => !desiredByExistingId.has(row.id))) {
+      throw new ChapterDesignationReconcileError("A title change for an existing holder requires its designation ID.");
+    }
+    const role = roles.get(desired.roleDefinitionId);
+    if (!role || role.chapterId !== input.scope.chapterId || !role.isActive) {
+      throw new ChapterDesignationReconcileError("Every new assignment must reference an active role in the selected chapter.");
     }
     if (!ownedMembers.has(desired.memberId)) {
       throw new ChapterDesignationReconcileError("Every assignment member must belong to the selected chapter.");
     }
-    desiredByIdentity.set(identity, normalized);
+    if (desiredCreateIdentities.has(identity)) {
+      throw new ChapterDesignationReconcileError("A new assignment may appear only once for the same member, role, and title.");
+    }
+    desiredCreateIdentities.add(identity);
+    creates.push(desired);
   }
 
   const unchanged: CurrentChapterDesignation[] = [];
-  const creates: DesiredChapterDesignation[] = [];
   const updates: Array<{ id: string; before: CurrentChapterDesignation; after: DesiredChapterDesignation }> = [];
   const removals: CurrentChapterDesignation[] = [];
   const events: RoleAssignmentEventIntent[] = [];
 
-  for (const [identity, desired] of desiredByIdentity) {
-    const existing = currentByIdentity.get(identity);
-    const role = roles.get(desired.roleDefinitionId);
+  for (const [id, desired] of desiredByExistingId) {
+    const existing = currentById.get(id);
+    if (!existing) throw new ChapterDesignationReconcileError("Existing designation metadata is unavailable.");
+    const role = roles.get(existing.roleDefinitionId);
     if (!role) throw new ChapterDesignationReconcileError("Role metadata is unavailable for a requested assignment.");
-    if (!existing) {
-      creates.push(desired);
-      events.push({
-        type: "ADD",
-        chapterId: input.scope.chapterId,
-        designationId: null,
-        memberId: desired.memberId,
-        role: roleSnapshot(role),
-        before: null,
-        after: snapshot(desired, null),
-      });
-    } else if (sameAssignment(existing, desired)) {
+    if (sameAssignment(existing, desired)) {
       unchanged.push(existing);
     } else {
       updates.push({ id: existing.id, before: existing, after: desired });
@@ -192,8 +246,22 @@ export function reconcileChapterDesignations(input: Readonly<{
     }
   }
 
-  for (const [identity, existing] of currentByIdentity) {
-    if (desiredByIdentity.has(identity)) continue;
+  for (const desired of creates) {
+    const role = roles.get(desired.roleDefinitionId);
+    if (!role) throw new ChapterDesignationReconcileError("Role metadata is unavailable for a requested assignment.");
+    events.push({
+      type: "ADD",
+      chapterId: input.scope.chapterId,
+      designationId: null,
+      memberId: desired.memberId,
+      role: roleSnapshot(role),
+      before: null,
+      after: snapshot(desired, null),
+    });
+  }
+
+  for (const existing of scopedExisting) {
+    if (desiredByExistingId.has(existing.id)) continue;
     const role = roles.get(existing.roleDefinitionId);
     if (!role) {
       throw new ChapterDesignationReconcileError("Role metadata is unavailable for an existing assignment; preserve it until metadata is repaired.");
@@ -259,8 +327,8 @@ type ChapterDesignationTransaction = Prisma.TransactionClient;
 
 type LockedDesignation = CurrentChapterDesignation;
 
-function designationIdentity(memberId: string, roleDefinitionId: string): string {
-  return `${memberId}\u0000${roleDefinitionId}`;
+function designationIdentity(memberId: string, roleDefinitionId: string, title: string | null | undefined): string {
+  return `${memberId}\u0000${roleDefinitionId}\u0000${normalizedTitle(title) ?? ""}`;
 }
 
 function sameChapterId(rows: readonly CurrentChapterDesignation[], chapterId: string): boolean {
@@ -297,7 +365,7 @@ export async function applyChapterDesignationPlan(
       },
       select: { id: true },
     });
-    createdByIdentity.set(designationIdentity(create.memberId, create.roleDefinitionId), created.id);
+    createdByIdentity.set(designationIdentity(create.memberId, create.roleDefinitionId, create.title), created.id);
   }
   for (const update of plan.updates) {
     await tx.chapterDesignation.update({
@@ -317,7 +385,7 @@ export async function applyChapterDesignationPlan(
     await tx.roleAssignmentEvent.createMany({
       data: plan.events.map((event) => {
         const createdDesignationId = event.type === "ADD"
-          ? createdByIdentity.get(designationIdentity(event.memberId, event.role.id))
+          ? createdByIdentity.get(designationIdentity(event.memberId, event.role.id, event.after?.title))
           : undefined;
         if (event.type === "ADD" && !createdDesignationId) {
           throw new ChapterDesignationReconcileError("A new assignment event has no created designation ID.");
