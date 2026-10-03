@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
+import { Prisma } from "@prisma/client";
 
 vi.mock("@/lib/auth", () => ({ auth: vi.fn() }));
 
@@ -21,7 +22,7 @@ const LAYOUT_B = "ppt-guard-pg-target-layout-b";
 async function reset() {
   await prisma.chapter.updateMany({
     where: { id: { in: [CHAPTER_A, CHAPTER_B] } },
-    data: { activeMasterLayoutId: null, activeLayoutSnapshot: null },
+    data: { activeMasterLayoutId: null, activeLayoutSnapshot: Prisma.DbNull },
   });
   await prisma.masterLayout.deleteMany({ where: { id: { in: [LAYOUT_A, LAYOUT_B] } } });
   await prisma.user.deleteMany({ where: { id: { in: [ADMIN_A, ADMIN_INACTIVE] } } });
