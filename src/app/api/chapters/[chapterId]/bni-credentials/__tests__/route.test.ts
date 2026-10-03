@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, test, vi } from "vitest";
 import { NextRequest } from "next/server";
 
 const { prisma } = vi.hoisted(() => ({ prisma: {
+  user: { findUnique: vi.fn() },
   chapter: { findUnique: vi.fn() },
   bniCredential: { findUnique: vi.fn(), upsert: vi.fn(), update: vi.fn(), deleteMany: vi.fn() },
   bniFetchJob: { updateMany: vi.fn(), create: vi.fn() },
@@ -31,7 +32,14 @@ describe("POST /api/chapters/:chapterId/bni-credentials", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.mocked(auth).mockResolvedValue({ user: { id: "admin-1", role: "SUPER_ADMIN" } } as never);
-    prisma.chapter.findUnique.mockResolvedValue({ id: "chapter-1" });
+    prisma.user.findUnique.mockResolvedValue({
+      id: "admin-1", role: "SUPER_ADMIN", status: "ACTIVE", chapterId: null,
+      memberId: null, allowedPages: [], updatedAt: new Date("2026-10-03T00:00:00.000Z"),
+    });
+    prisma.chapter.findUnique.mockResolvedValue({
+      id: "chapter-1", status: "ACTIVE", settings: {},
+      updatedAt: new Date("2026-10-03T00:00:00.000Z"),
+    });
     prisma.bniCredential.findUnique.mockResolvedValue({ id: "credential-1" });
     prisma.bniCredential.upsert.mockResolvedValue({ id: "credential-1" });
     prisma.bniFetchJob.updateMany.mockResolvedValue({ count: 0 });
