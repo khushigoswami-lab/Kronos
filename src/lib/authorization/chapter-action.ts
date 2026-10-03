@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { designationCanApproveProfile } from "./profile-review-policy";
+import { enforceChapterModulePolicy } from "./chapter-module-action";
 
 export const CHAPTER_ACTIONS = [
   "member.read",
@@ -38,6 +39,8 @@ export type ChapterActionActor = {
   memberId: string | null;
   capabilities: ChapterAction[];
   permissionRevision: string;
+  /** Separate paid-module facts; capability proofs share permissionRevision. */
+  moduleEntitlementRevision?: string;
   isPresident?: boolean;
   /** Explicit legacy-report audience flags for meeting.report.read only. */
   reportCanManage?: boolean;
@@ -185,7 +188,7 @@ export async function authorizePlatformAction(
  * chapter action. Session claims only identify the user; status, role,
  * chapter grants, designation grants and their revisions are read live.
  */
-export async function authorizeChapterAction(
+async function resolveChapterActionAuthority(
   session: SessionLike,
   chapterId: string | null,
   capability: ChapterAction,
@@ -638,4 +641,15 @@ export async function authorizeChapterAction(
       ].join(":"),
     },
   };
+}
+
+/** Live capabilities and module state must both authorize this explicit chapter. */
+export async function authorizeChapterAction(
+  session: SessionLike,
+  chapterId: string | null,
+  capability: ChapterAction,
+): Promise<AuthorizationResult> {
+  const result = await resolveChapterActionAuthority(session, chapterId, capability);
+  if (!result.ok) return result;
+  return enforceChapterModulePolicy(result.actor, capability);
 }

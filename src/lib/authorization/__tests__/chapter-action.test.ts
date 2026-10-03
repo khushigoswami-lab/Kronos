@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { mockPrisma } = vi.hoisted(() => ({
+const { mockPrisma, mockModulePolicy } = vi.hoisted(() => ({
+  mockModulePolicy: vi.fn(),
   mockPrisma: {
     chapter: { findUnique: vi.fn() },
     user: { findUnique: vi.fn() },
@@ -11,6 +12,7 @@ const { mockPrisma } = vi.hoisted(() => ({
 }));
 
 vi.mock("@/lib/prisma", () => ({ prisma: mockPrisma }));
+vi.mock("../chapter-module-action", () => ({ enforceChapterModulePolicy: mockModulePolicy }));
 
 import { authorizeChapterAction, authorizePlatformAction } from "../chapter-action";
 
@@ -35,6 +37,7 @@ function session(role = "CHAPTER_ADMIN") {
 describe("authorizeChapterAction", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockModulePolicy.mockImplementation(async (actor) => ({ ok: true, actor }));
     mockPrisma.chapter.findUnique.mockResolvedValue(activeChapter);
     mockPrisma.user.findUnique.mockResolvedValue(activeAdmin);
     mockPrisma.userChapterAccess.findUnique.mockResolvedValue(null);
@@ -101,6 +104,20 @@ describe("authorizeChapterAction", () => {
     const edit = await authorizeChapterAction(session("LT_MEMBER"), CHAPTER_A, "traffic-lights.edit" as never);
     expect(edit.ok).toBe(false);
     if (!edit.ok) expect(edit.response.status).toBe(403);
+  });
+
+  it("enforces current module denial after current chapter capability succeeds", async () => {
+    mockModulePolicy.mockResolvedValueOnce({ ok: false, response: { status: 403 } });
+    const result = await authorizeChapterAction(session(), CHAPTER_A, "ppt.edit");
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.response.status).toBe(403);
+    expect(mockModulePolicy).toHaveBeenCalledWith(expect.objectContaining({ chapterId: CHAPTER_A, userId: activeAdmin.id }), "ppt.edit");
+  });
+
+  it("never queries module authority for an inactive or activation-pending actor", async () => {
+    mockPrisma.user.findUnique.mockResolvedValue({ ...activeAdmin, activationPending: true });
+    expect((await authorizeChapterAction(session(), CHAPTER_A, "ppt.edit")).ok).toBe(false);
+    expect(mockModulePolicy).not.toHaveBeenCalled();
   });
 
   it("denies a foreign LT account from chapter management even with a live supporting grant", async () => {
