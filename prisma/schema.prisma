@@ -36,6 +36,8 @@ model User {
   checkoutEvents       CheckoutEvent[]     @relation("CheckoutEventActor")
   permissionAudits     ChapterPermissionAudit[] @relation("ChapterPermissionActor")
   updatedChapterPptDrafts ChapterPptDraft[] @relation("ChapterPptDraftUpdatedBy")
+  roleAssignmentEvents RoleAssignmentEvent[] @relation("RoleAssignmentActor")
+  provisioningNotifications ChapterProvisioningNotification[] @relation("ProvisioningRecipient")
 
   @@index([email])
   @@index([chapterId])
@@ -147,6 +149,7 @@ model Chapter {
   roleDefaultVersionId         String?
   roleDefaultVersion           RoleDefaultVersion?          @relation("ChapterRoleDefaults", fields: [roleDefaultVersionId], references: [id], onDelete: Restrict)
   roleSlideLinkBatches          RoleSlideLinkBatch[]
+  provisioningReceipts         ChapterProvisioningReceipt[]
 
   @@index([slug])
   @@index([status])
@@ -1028,6 +1031,7 @@ model RoleDefaultVersion {
   consumingChapters      Chapter[]                  @relation("ChapterRoleDefaults")
   activePlatformSettings PlatformSettings[]         @relation("ActiveRoleDefaults")
   linkBatches             RoleSlideLinkBatch[]
+  provisioningReceipts    ChapterProvisioningReceipt[]
 }
 
 model RoleDefaultTemplate {
@@ -1073,6 +1077,103 @@ model RoleDefaultSlideBlueprint {
   version      RoleDefaultVersion @relation(fields: [versionId], references: [id], onDelete: Restrict)
 
   @@unique([versionId, slideKey])
+}
+
+enum RoleAssignmentEventType {
+  ADD
+  REMOVE
+  UPDATE
+  ACTIVATE
+  DEACTIVATE
+  DELETE_ROLE
+}
+
+/// Retained scalar object references survive local role/assignment deletion.
+model RoleAssignmentEvent {
+  id            String                  @id @default(uuid())
+  chapterId     String
+  roleId        String
+  memberId      String?
+  designationId String?
+  eventType     RoleAssignmentEventType
+  roleName      String
+  roleSlug      String
+  beforeJson    Json?
+  afterJson     Json?
+  actorUserId   String?
+  requestId     String?
+  createdAt     DateTime                @default(now())
+  actor         User?                   @relation("RoleAssignmentActor", fields: [actorUserId], references: [id], onDelete: Restrict)
+
+  @@index([chapterId, createdAt])
+  @@index([roleId, createdAt])
+  @@index([memberId, createdAt])
+  @@index([requestId])
+}
+
+enum ChapterProvisioningScopeKind {
+  ADMIN_USER
+  ONBOARDING_ATTEMPT
+}
+
+/// Server-validated scopes and accepted results are immutable retry receipts.
+model ChapterProvisioningReceipt {
+  id               String                       @id @default(uuid())
+  scopeKind        ChapterProvisioningScopeKind
+  scopeId          String
+  requestId        String
+  requestHash      String
+  chapterId        String
+  defaultVersionId String
+  resultJson       Json
+  createdAt        DateTime                     @default(now())
+  chapter          Chapter                      @relation(fields: [chapterId], references: [id], onDelete: Restrict)
+  defaultVersion   RoleDefaultVersion           @relation(fields: [defaultVersionId], references: [id], onDelete: Restrict)
+  notifications    ChapterProvisioningNotification[]
+
+  @@unique([scopeKind, scopeId, requestId])
+  @@index([chapterId])
+}
+
+enum ChapterProvisioningNotificationStatus {
+  PENDING
+  DELIVERING
+  SENT
+  DELIVERY_REVIEW
+}
+
+/// Safe setup instructions only; no stored credential or raw request body.
+model ChapterProvisioningNotification {
+  id              String                                @id @default(uuid())
+  receiptId       String
+  template        String
+  recipientUserId String
+  deliveryKey     String                                @unique
+  status          ChapterProvisioningNotificationStatus @default(PENDING)
+  attempts        Int                                   @default(0)
+  sentAt          DateTime?
+  leaseExpiresAt  DateTime?
+  nextAttemptAt   DateTime?
+  createdAt       DateTime                              @default(now())
+  updatedAt       DateTime                              @updatedAt
+  receipt         ChapterProvisioningReceipt            @relation(fields: [receiptId], references: [id], onDelete: Restrict)
+  recipient       User                                  @relation("ProvisioningRecipient", fields: [recipientUserId], references: [id], onDelete: Restrict)
+
+  @@unique([receiptId, template])
+  @@index([status, nextAttemptAt])
+}
+
+/// Independent pre-chapter authority; email input cannot choose its identity.
+model OnboardingAttempt {
+  id                  String   @id @default(uuid())
+  capabilityHash      String
+  expiresAt           DateTime
+  revokedAt           DateTime?
+  creationRequestId   String?
+  acceptedRequestHash String?
+  createdAt           DateTime @default(now())
+
+  @@index([expiresAt])
 }
 
 enum RoleSlideLinkBatchOperation {
