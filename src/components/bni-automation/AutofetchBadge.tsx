@@ -28,7 +28,7 @@ interface FetchStatus {
       success: boolean;
       completedAt: string;
       reportMonth: string;
-      errorMessage: string | null;
+      error: { hasError: boolean; errorCode: string | null; operatorDescription: string | null };
     } | null
   >;
   schedule: {
@@ -38,7 +38,7 @@ interface FetchStatus {
   credential: {
     isValidated: boolean;
     lastValidatedAt: string | null;
-    validationError: string | null;
+    error: { hasError: boolean; errorCode: string | null; operatorDescription: string | null };
   } | null;
 }
 
@@ -132,7 +132,7 @@ export function AutofetchBadge({ chapterId }: AutofetchBadgeProps) {
   const getBadgeStyle = () => {
     // PRIORITY 1: Credential issues (most critical)
     if (status?.credential) {
-      if (status.credential.validationError) {
+      if (status.credential.error.hasError) {
         // Invalid credentials - RED (highest priority)
         return {
           className: "bg-status-error border-status-error-border text-status-error-text",
@@ -269,8 +269,8 @@ export function AutofetchBadge({ chapterId }: AutofetchBadgeProps) {
         <div className="text-xs pt-1 border-t">
           <div className="flex items-center justify-between">
             <span className="font-medium">Credentials:</span>
-            <span className={status.credential.isValidated ? "text-status-success-text" : status.credential.validationError ? "text-destructive" : "text-status-warning-text"}>
-              {status.credential.isValidated ? "Validated" : status.credential.validationError ? "Invalid" : "Pending"}
+            <span className={status.credential.isValidated ? "text-status-success-text" : status.credential.error.hasError ? "text-destructive" : "text-status-warning-text"}>
+              {status.credential.isValidated ? "Validated" : status.credential.error.hasError ? "Invalid" : "Pending"}
             </span>
           </div>
           {status.credential.lastValidatedAt && (
@@ -278,9 +278,9 @@ export function AutofetchBadge({ chapterId }: AutofetchBadgeProps) {
               Validated: {formatDistanceToNow(new Date(status.credential.lastValidatedAt), { addSuffix: true })}
             </div>
           )}
-          {status.credential.validationError && (
+          {status.credential.error.hasError && (
             <div className="text-destructive text-xs mt-1">
-              Error: {status.credential.validationError}
+              {status.credential.error.operatorDescription}
             </div>
           )}
         </div>

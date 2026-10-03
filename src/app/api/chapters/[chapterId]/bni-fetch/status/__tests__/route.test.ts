@@ -132,4 +132,66 @@ describe("GET /api/chapters/:chapterId/bni-fetch/status", () => {
     expect(mockPrisma.bniFetchJob.findFirst).not.toHaveBeenCalled();
     expect(mockPrisma.bniFetchSchedule.findUnique).not.toHaveBeenCalled();
   });
+
+  it("returns bounded error summaries without stored credential or provider text", async () => {
+    const marker = "secret-provider-token-should-never-reach-browser";
+    mockPrisma.bniFetchJob.findFirst.mockResolvedValue({
+      id: "job-a",
+      status: "PROCESSING",
+      reportTypes: ["PALMS"],
+      createdAt: new Date("2026-10-03T00:00:00.000Z"),
+      startedAt: null,
+      attempts: 2,
+      lastError: marker,
+    });
+    mockPrisma.bniFetchHistory.findFirst
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({
+        success: false,
+        completedAt: new Date("2026-10-03T00:00:00.000Z"),
+        createdAt: new Date("2026-10-03T00:00:00.000Z"),
+        reportMonth: "2026-10",
+        errorMessage: marker,
+      });
+    mockPrisma.bniCredential.findUnique.mockResolvedValue({
+      isValidated: false,
+      lastValidatedAt: null,
+      validationError: marker,
+    });
+
+    const response = await GET(request(), params);
+    const json = await response.json();
+
+    expect(response.status).toBe(200);
+    expect(JSON.stringify(json)).not.toContain(marker);
+    expect(json).toMatchObject({
+      automation: { credentialState: "INVALID" },
+      activeJob: {
+        status: "PROCESSING",
+        error: {
+          hasError: true,
+          errorCode: "FETCH_JOB_ERROR",
+          operatorDescription: expect.any(String),
+        },
+      },
+      lastFetchByType: {
+        PALMS: {
+          success: false,
+          error: {
+            hasError: true,
+            errorCode: "FETCH_FAILED",
+            operatorDescription: expect.any(String),
+          },
+        },
+      },
+      credential: {
+        isValidated: false,
+        error: {
+          hasError: true,
+          errorCode: "CREDENTIAL_VALIDATION_FAILED",
+          operatorDescription: expect.any(String),
+        },
+      },
+    });
+  });
 });

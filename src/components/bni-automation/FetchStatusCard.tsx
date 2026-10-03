@@ -27,7 +27,7 @@ interface FetchStatus {
       success: boolean;
       completedAt: string;
       reportMonth: string;
-      errorMessage: string | null;
+      error: { hasError: boolean; errorCode: string | null; operatorDescription: string | null };
     } | null
   >;
   schedule: {
@@ -37,7 +37,7 @@ interface FetchStatus {
   credential: {
     isValidated: boolean;
     lastValidatedAt: string | null;
-    validationError: string | null;
+    error: { hasError: boolean; errorCode: string | null; operatorDescription: string | null };
   } | null;
   automation: {
     scheduleState: "ENABLED" | "DISABLED" | "NEVER_CONFIGURED";
@@ -228,12 +228,12 @@ function ChapterFetchStatusCard({ chapterId, refreshTrigger, commandKeysRef }: F
                           })}
                         </span>
                       </div>
-                      {!lastFetch.success && lastFetch.errorMessage && (
+                      {!lastFetch.success && lastFetch.error.hasError && (
                         <span
                           className="text-[11px] text-destructive max-w-[280px] text-right truncate"
-                          title={lastFetch.errorMessage}
+                          title={lastFetch.error.operatorDescription ?? undefined}
                         >
-                          {lastFetch.errorMessage}
+                          {lastFetch.error.operatorDescription}
                         </span>
                       )}
                     </div>
@@ -368,7 +368,7 @@ function ChapterFetchStatusCard({ chapterId, refreshTrigger, commandKeysRef }: F
                 <CheckCircle className="h-3 w-3 mr-1" />
                 Validated
               </Badge>
-            ) : status.credential.validationError ? (
+            ) : status.credential.error.hasError ? (
               <Badge variant="outline" className="bg-status-error text-status-error-text">
                 <XCircle className="h-3 w-3 mr-1" />
                 Invalid

@@ -8,6 +8,7 @@ import { auth } from "@/lib/auth";
 import { userMayAccessChapterRoute } from "@/lib/chapter-api-access";
 import { prisma } from "@/lib/prisma";
 import { BniReportType } from "@prisma/client";
+import { fetchAttemptError } from "@/lib/bni-automation/operator-error";
 
 interface RouteParams {
   params: Promise<{ chapterId: string }>;
@@ -78,7 +79,10 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
     });
 
     return NextResponse.json({
-      history,
+      history: history.map(({ errorMessage, ...entry }) => ({
+        ...entry,
+        error: fetchAttemptError(entry.success, errorMessage),
+      })),
       pagination: {
         total,
         limit,
