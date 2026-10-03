@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
+import { authorizePlatformAction } from "@/lib/authorization/chapter-action";
 import { prisma } from "@/lib/prisma";
 import { updateSubFeatureSchema } from "@/lib/validations/module";
 
@@ -11,13 +12,8 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
     const session = await auth();
     const { id, subFeatureId } = await params;
 
-    if (!session?.user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-
-    if (session.user.role !== "SUPER_ADMIN") {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    }
+    const access = await authorizePlatformAction(session, "modules.manage");
+    if (!access.ok) return access.response;
 
     const existing = await prisma.moduleSubFeature.findUnique({ where: { id: subFeatureId } });
     if (!existing || existing.moduleId !== id) {
@@ -49,13 +45,8 @@ export async function DELETE(request: NextRequest, { params }: RouteParams) {
     const session = await auth();
     const { id, subFeatureId } = await params;
 
-    if (!session?.user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-
-    if (session.user.role !== "SUPER_ADMIN") {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    }
+    const access = await authorizePlatformAction(session, "modules.manage");
+    if (!access.ok) return access.response;
 
     const existing = await prisma.moduleSubFeature.findUnique({ where: { id: subFeatureId } });
     if (!existing || existing.moduleId !== id) {

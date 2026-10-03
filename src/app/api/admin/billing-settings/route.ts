@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
+import { authorizePlatformAction } from "@/lib/authorization/chapter-action";
 import { prisma } from "@/lib/prisma";
 import { getPlatformSettings } from "@/lib/billing-settings";
 import { updateBillingSettingsSchema } from "@/lib/validations/billing-settings";
@@ -7,12 +8,8 @@ import { updateBillingSettingsSchema } from "@/lib/validations/billing-settings"
 // GET /api/admin/billing-settings - Fetch platform billing settings (super admin only)
 export async function GET() {
   const session = await auth();
-  if (!session?.user) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
-  if (session.user.role !== "SUPER_ADMIN") {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-  }
+  const access = await authorizePlatformAction(session, "billing-settings.read");
+  if (!access.ok) return access.response;
 
   const settings = await getPlatformSettings();
   return NextResponse.json({ data: settings });
@@ -21,12 +18,8 @@ export async function GET() {
 // PATCH /api/admin/billing-settings - Update platform billing settings (super admin only)
 export async function PATCH(request: NextRequest) {
   const session = await auth();
-  if (!session?.user) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
-  if (session.user.role !== "SUPER_ADMIN") {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-  }
+  const access = await authorizePlatformAction(session, "billing-settings.manage");
+  if (!access.ok) return access.response;
 
   const body = await request.json();
   const parsed = updateBillingSettingsSchema.safeParse(body);
@@ -37,7 +30,7 @@ export async function PATCH(request: NextRequest) {
     );
   }
 
-  const data = { ...parsed.data, updatedBy: session.user.id };
+  const data = { ...parsed.data, updatedBy: access.actor.userId };
   const settings = await prisma.platformSettings.upsert({
     where: { id: "singleton" },
     create: { id: "singleton", ...data },
