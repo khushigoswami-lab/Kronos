@@ -365,18 +365,19 @@ def build_side_by_side_slide(prs, data=None):
     p.font.bold = True
     p.font.italic = italic
     p.alignment = PP_ALIGN.CENTER
+    register_shape(slide, 'title', txBox)
 
     # LEFT side: Photo (~40% of slide width)
     photo_w = Inches(3.5)
     photo_h = Inches(4.2)
     photo_left = Inches(1.2)
     photo_top = Inches(1.5)
-    _add_rounded_photo(
+    register_shape(slide, 'photo', _add_rounded_photo(
         slide, data.get('photo', ''), photo_left, photo_top, photo_w, photo_h,
         crop_x=data.get('photo_crop_x'),
         crop_y=data.get('photo_crop_y'),
         crop_zoom=data.get('photo_crop_zoom'),
-    )
+    ))
 
     # RIGHT side: Gray vertical bar accent + Role + Name (~60%)
     right_left = Inches(6.0)
@@ -411,6 +412,7 @@ def build_side_by_side_slide(prs, data=None):
         p.font.color.rgb = BLACK
         p.font.bold = True
         p.alignment = PP_ALIGN.LEFT
+        register_shape(slide, 'role', role_box)
 
     # Name (large, black, bold) below role
     name = data.get('name', '')
@@ -427,6 +429,7 @@ def build_side_by_side_slide(prs, data=None):
         p.font.color.rgb = BLACK
         p.font.bold = True
         p.alignment = PP_ALIGN.LEFT
+        register_shape(slide, 'name', name_box)
 
     return slide
 
