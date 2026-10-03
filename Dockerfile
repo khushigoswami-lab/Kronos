@@ -30,8 +30,6 @@ RUN npx prisma generate
 # Build the application
 ENV NEXT_TELEMETRY_DISABLED=1
 ENV NEXTAUTH_SECRET=docker-build-placeholder
-ENV BYPASS_PROFILE_OTP=true
-ENV NEXT_PUBLIC_BYPASS_PROFILE_OTP=true
 ARG NEXT_PUBLIC_ZOHO_ACCOUNT_ID="60035396803"
 ARG NEXT_PUBLIC_ZOHO_API_KEY="1003.2d44007cbc28ce3285119f4ac758d854.702587377c1ecdb22019c757d7c668f0"
 ENV NEXT_PUBLIC_ZOHO_ACCOUNT_ID=$NEXT_PUBLIC_ZOHO_ACCOUNT_ID
@@ -49,8 +47,6 @@ ENV NODE_ENV=production
 ENV NEXT_TELEMETRY_DISABLED=1
 ENV UPLOAD_DIR=/app/uploads
 ENV IMAGE_TAG=$IMAGE_TAG
-ENV BYPASS_PROFILE_OTP=true
-ENV NEXT_PUBLIC_BYPASS_PROFILE_OTP=true
 
 # Shared 'uploads' group (gid 2000) lets app + ppt-service both read/write
 # the slide_content + members + profile volumes without matching UIDs.

@@ -11,6 +11,7 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { ProfileForm } from "./ProfileForm";
+import { renderToString } from "react-dom/server";
 
 // next/navigation router stub.
 vi.mock("next/navigation", () => ({
@@ -819,5 +820,52 @@ describe("ProfileForm — chapter OTP policy and retry retention", () => {
     expect(draftBodies[1].draftId).toBe("draft-1");
     expect(draftBodies[1].expectedRevision).toBe(7);
     expect(draftBodies[1].draftData).toEqual(expect.objectContaining({ form: expect.objectContaining({ displayFirstName: "Still dirty" }) }));
+  });
+});
+
+describe("ProfileForm initial hydration readiness", () => {
+  it("does not expose editable OFF-policy fields in server HTML before the initial fetch", () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    const html = renderToString(<ProfileForm token={TOKEN} chapterName="Owned fixture" preSelectedMemberId={MEMBER_ID} requireProfileOtp={false} />);
+    expect(html).not.toContain('placeholder="First name"');
+    expect(html).not.toContain('placeholder="Tell us about your business..."');
+    expect(html).not.toContain('Submit Profile');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("protects early typing until the deferred initial bundle completes, then retains a ready dirty field after a 503", async () => {
+    let releaseProfile!: (response: Response) => void;
+    let releaseStatus!: (response: Response) => void;
+    const profile = new Promise<Response>(resolve => { releaseProfile = resolve; });
+    const status = new Promise<Response>(resolve => { releaseStatus = resolve; });
+    const writes: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      const method = init?.method ?? "GET";
+      if (method === "PUT") {
+        writes.push(url);
+        return new Response(JSON.stringify({ error: "Owned fixture write floor" }), { status: 503, headers: { "Content-Type": "application/json", "Retry-After": "30" } });
+      }
+      if (url.endsWith(`/members/${MEMBER_ID}/profile`)) return profile;
+      if (url.endsWith("/profile/status")) return status;
+      if (url.endsWith("/profile/draft")) return new Response(JSON.stringify({ data: null, updatedAt: null }));
+      return new Response(JSON.stringify(membersBody));
+    }));
+    render(<ProfileForm token={TOKEN} chapterName="Owned fixture" preSelectedMemberId={MEMBER_ID} requireProfileOtp={false} />);
+    expect(screen.queryByPlaceholderText("First name")).toBeNull();
+    expect(screen.queryByPlaceholderText("Tell us about your business...")).toBeNull();
+    await act(async () => { releaseProfile(new Response(JSON.stringify(baseProfileBody))); });
+    // The profile has arrived, but the same initial bundle is still pending.
+    expect(screen.queryByPlaceholderText("First name")).toBeNull();
+    expect(writes).toHaveLength(0);
+    await act(async () => { releaseStatus(new Response(JSON.stringify({ pendingSubmission: null, lastApprovedAt: null }))); });
+    await waitFor(() => expect(screen.getByPlaceholderText("First name")).toHaveValue(baseProfileBody.data.displayFirstName));
+    const field = screen.getByPlaceholderText("Tell us about your business...");
+    fireEvent.change(field, { target: { value: "owned-local-dirty-after-ready" } });
+    await waitFor(() => expect(screen.getByRole("button", { name: /Retry saving draft/i })).toBeInTheDocument(), { timeout: 2500 });
+    expect(writes).toEqual([`/api/public/${TOKEN}/members/${MEMBER_ID}/profile/draft`]);
+    expect(field).toHaveValue("owned-local-dirty-after-ready");
+    expect(field).not.toBeDisabled();
+    expect(screen.queryByText(/Profile Submitted!/i)).toBeNull();
   });
 });
