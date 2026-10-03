@@ -55,7 +55,6 @@ export const TEMPLATE_FIELDS: Readonly<Record<TemplateKey, ReadonlyArray<FieldSp
     { name: "photo", kind: "photo_grid", required: true, label: "Photo" },
     { name: "name", kind: "names", required: true, label: "Name" },
     { name: "role", kind: "subtitle", required: false, label: "Role" },
-    { name: "logo", kind: "logo", required: false, label: "Logo" },
   ],
   presenter_card: [
     { name: "category", kind: "body", required: false, label: "Category" },

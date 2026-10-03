@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { TEMPLATE_FIELDS } from "./template-fields";
 
 // ============================================================================
 // MasterLayoutDocument — JSON schema for the PPT master slide editor
@@ -214,6 +215,8 @@ const slotBase = {
   /** @deprecated Pre-MR-2b admin-given label. Kept for backwards compat. */
   label: z.string().max(120).optional(),
   bbox: bboxSchema,
+  /** Synthetic empty-field defaults keep native data flow until resized. */
+  nativeGeometrySeed: bboxSchema.refine((bbox) => bbox.w > 0 && bbox.h > 0, "Native geometry must have positive dimensions").optional(),
   /** Native PowerPoint text padding, in inches, retained during reconstruction. */
   textFrame: z.object({
     marginLeft: positiveInches.max(13.333),
@@ -346,6 +349,26 @@ export const masterLayoutDocumentSchema = z.object({
     })
     .optional(),
 }).superRefine((document, context) => {
+  const fields = document.templateKey ? TEMPLATE_FIELDS[document.templateKey as keyof typeof TEMPLATE_FIELDS] : undefined;
+  if (fields) {
+    const names = new Set<string>();
+    const allowed = new Set(fields.map((field) => field.name));
+    if (document.templateKey === "image_slide") { allowed.add("image_path"); allowed.add("photo"); }
+    if ((document.templateKey === "i_have" || document.templateKey === "external_pptx") && document.slots.length) {
+      context.addIssue({ code: "custom", path: ["slots"], message: "This slide type preserves its content without editable field positions" });
+    }
+    let imagePositions = 0;
+    document.slots.forEach((slot, index) => {
+      if (!slot.name || !allowed.has(slot.name)) {
+        context.addIssue({ code: "custom", path: ["slots", index, "name"], message: "Choose a field supported by this slide type" });
+      } else if (names.has(slot.name)) {
+        context.addIssue({ code: "custom", path: ["slots", index, "name"], message: "Each field can have only one position" });
+      }
+      if (slot.name) names.add(slot.name);
+      if (document.templateKey === "image_slide" && (slot.name === "image" || slot.name === "image_path" || slot.name === "photo")) imagePositions += 1;
+    });
+    if (imagePositions > 1) context.addIssue({ code: "custom", path: ["slots"], message: "Use only one image field position" });
+  }
   if (document.templateKey === "external_pptx" && document.meta?.sourceStaticMode === "replace") {
     context.addIssue({ code: "custom", path: ["meta", "sourceStaticMode"],
       message: "Imported presentations preserve their original content and require overlay composition" });

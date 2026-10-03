@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { isLayoutCompatible, missingRequiredSlots, TEMPLATE_KEYS, TEMPLATE_SLOT_SCHEMA } from "../template-slots";
 import { TEMPLATE_FIELDS } from "../template-fields";
 import { masterLayoutDocumentSchema } from "../master-layout";
+import { createMasterLayoutSchema, updateMasterLayoutSchema } from "../../validations/master-layout";
 
 const currentDeckKeys = ["welcome", "video", "single_person", "sponsor_card", "multi_person", "big_value", "visitor_welcome", "stats", "person_stats", "core_values", "external_pptx", "champions_auto", "title_only", "ethics", "text_content", "speaker_rotation", "presenter_card", "i_have", "referrals_testimonials", "investment_card", "renewal_columns", "quote"];
 
@@ -69,5 +70,38 @@ describe("actual current-deck template registry", () => {
     expect(isLayoutCompatible({ ...base, slots: [photo, { ...photo, id: "image2" }] }, "image_slide")).toBe(false);
     expect(isLayoutCompatible({ ...base, slots: [photo, { ...photo, id: "image2", name: "image_path" }] }, "image_slide")).toBe(false);
     expect(isLayoutCompatible({ ...base, slots: [{ ...photo, name: "image_path" }] }, "image_slide")).toBe(true);
+  });
+
+  it("rejects invalid documents at both create and update admission", () => {
+    const base = { version: 1, size: { w: 13.333, h: 7.5, unit: "in" }, background: { type: "theme" }, elements: [], templateKey: "image_slide" };
+    const image = { id: "image", kind: "photo_grid", name: "image", photoShape: "rect", bbox: { x: 1, y: 1, w: 1, h: 1 } };
+    const invalid = [
+      { ...base, slots: [image, { ...image, id: "duplicate" }] },
+      { ...base, slots: [{ ...image, name: "invented" }] },
+      { ...base, slots: [image, { ...image, id: "alias", name: "photo" }] },
+      { ...base, templateKey: "i_have", slots: [image] },
+      { ...base, templateKey: "external_pptx", slots: [image] },
+    ];
+    for (const document of invalid) {
+      expect(createMasterLayoutSchema.safeParse({ name: "Controlled invalid master", document }).success).toBe(false);
+      expect(updateMasterLayoutSchema.safeParse({ document }).success).toBe(false);
+    }
+    const legacy = { ...base, templateKey: undefined, slots: [image, { ...image, id: "legacy", name: "custom_field" }] };
+    expect(createMasterLayoutSchema.safeParse({ name: "Legacy custom master", document: legacy }).success).toBe(true);
+  });
+
+  it("retains native fallback geometry through save while rejecting malformed seeds", () => {
+    const bbox = { x: 1, y: 1, w: 5, h: 3 };
+    const doc = { version: 1, templateKey: "ethics", size: { w: 13.333, h: 7.5, unit: "in" }, background: { type: "theme" }, elements: [],
+      slots: [{ id: "items", name: "items", kind: "body", bbox, nativeGeometrySeed: bbox }] };
+    expect(masterLayoutDocumentSchema.parse(doc).slots[0]).toHaveProperty("nativeGeometrySeed", bbox);
+    expect(masterLayoutDocumentSchema.safeParse({ ...doc, slots: [{ ...doc.slots[0], nativeGeometrySeed: { ...bbox, w: -1 } }] }).success).toBe(false);
+  });
+
+  it("advertises only fields emitted by the side-by-side source builder", () => {
+    expect(TEMPLATE_FIELDS.side_by_side.map((field) => field.name)).toEqual(["title", "photo", "name", "role"]);
+    const document = { version: 1, templateKey: "side_by_side", size: { w: 13.333, h: 7.5, unit: "in" }, background: { type: "theme" }, elements: [],
+      slots: [{ id: "logo", name: "logo", kind: "logo", bbox: { x: 1, y: 1, w: 1, h: 1 } }] };
+    expect(createMasterLayoutSchema.safeParse({ name: "Unsupported logo", document }).success).toBe(false);
   });
 });
