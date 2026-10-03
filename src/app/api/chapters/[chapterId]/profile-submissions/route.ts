@@ -1,22 +1,19 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
-import { userMayAccessChapterRoute } from "@/lib/chapter-api-access";
+import { authorizeChapterAction } from "@/lib/authorization/chapter-action";
 import { prisma } from "@/lib/prisma";
 
 export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ chapterId: string }> }
 ) {
-  const session = await auth();
   const { chapterId } = await params;
-
-  if (!session?.user) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
-
-  if (session.user.role !== "SUPER_ADMIN" && !(await userMayAccessChapterRoute(session.user, chapterId))) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-  }
+  const authorization = await authorizeChapterAction(
+    await auth(),
+    chapterId,
+    "member.read",
+  );
+  if (!authorization.ok) return authorization.response;
 
   const { searchParams } = new URL(request.url);
   const status = searchParams.get("status") as "PENDING" | "APPROVED" | "REJECTED" | null;
