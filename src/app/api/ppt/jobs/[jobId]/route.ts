@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 
 import { auth } from "@/lib/auth";
 import {
-  authorizePptJob,
+  authorizePptChapterAction,
   isValidPptJobId,
 } from "@/lib/ppt/jobs/authorization";
 import { getPptJob } from "@/lib/ppt/jobs/client";
@@ -30,7 +30,7 @@ function lookupFailureStatus(error: unknown): 404 | 410 | 502 {
 }
 
 export async function GET(
-  _request: Request,
+  request: Request,
   context: { params: Promise<{ jobId: string }> },
 ) {
   const session = await auth();
@@ -39,6 +39,16 @@ export async function GET(
   const { jobId } = await context.params;
   if (!isValidPptJobId(jobId)) {
     return errorResponse("Invalid job ID", 400);
+  }
+
+  const chapterId = new URL(request.url).searchParams.get("chapterId")?.trim() || null;
+  const authorization = await authorizePptChapterAction(
+    session,
+    chapterId,
+    "ppt.read",
+  );
+  if (!authorization.ok) {
+    return errorResponse(authorization.error, authorization.status);
   }
 
   let job;
@@ -52,9 +62,8 @@ export async function GET(
     );
   }
 
-  const authorization = authorizePptJob(session, job.chapterId);
-  if (!authorization.ok) {
-    return errorResponse(authorization.error, authorization.status);
+  if (job.chapterId !== authorization.chapterId) {
+    return errorResponse("PPT job not found", 404);
   }
 
   if (

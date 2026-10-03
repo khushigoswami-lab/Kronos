@@ -12,9 +12,13 @@ const mocks = vi.hoisted(() => ({
   findNamedLayout: vi.fn(),
   buildChapterGeneratedSlides: vi.fn(),
   applyGeneratedSlideDefinitionConfig: vi.fn(),
+  authorizePptChapterAction: vi.fn(),
 }));
 
 vi.mock("@/lib/auth", () => ({ auth: mocks.auth }));
+vi.mock("@/lib/ppt/jobs/authorization", () => ({
+  authorizePptChapterAction: mocks.authorizePptChapterAction,
+}));
 vi.mock("@/lib/ppt/build-chapter-generated-slides", () => ({
   buildChapterGeneratedSlides: mocks.buildChapterGeneratedSlides,
   applyGeneratedSlideDefinitionConfig: mocks.applyGeneratedSlideDefinitionConfig,
@@ -51,7 +55,8 @@ function request(body: Record<string, unknown>) {
 describe("POST /api/ppt/preview-slide/[slideKey]", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mocks.auth.mockResolvedValue({ user: { role: "SUPER_ADMIN", chapterId: null } });
+    mocks.auth.mockResolvedValue({ user: { id: "user-a", role: "SUPER_ADMIN", chapterId: null } });
+    mocks.authorizePptChapterAction.mockResolvedValue({ ok: true, chapterId: "chapter-a" });
     mocks.findSlide.mockResolvedValue({
       slideKey: "welcome",
       slideType: "STATIC",
@@ -95,6 +100,58 @@ describe("POST /api/ppt/preview-slide/[slideKey]", () => {
       expect(render).not.toHaveBeenCalled();
     },
   );
+
+  it("rejects a foreign normal preview before slide, layout, asset, or renderer work", async () => {
+    mocks.authorizePptChapterAction.mockResolvedValueOnce({
+      ok: false,
+      status: 403,
+      error: "Forbidden",
+    });
+    const render = vi.fn(async () => new Response(new ArrayBuffer(3), { status: 200 }));
+    vi.stubGlobal("fetch", render);
+
+    const response = await GET(
+      new NextRequest("http://x/api/ppt/preview-slide/welcome?chapterId=chapter-b"),
+      { params: Promise.resolve({ slideKey: "welcome" }) },
+    );
+
+    expect(response.status).toBe(403);
+    expect(mocks.authorizePptChapterAction).toHaveBeenCalledWith(
+      expect.objectContaining({ user: expect.objectContaining({ id: "user-a" }) }),
+      "chapter-b",
+      "ppt.read",
+    );
+    expect(mocks.findSlide).not.toHaveBeenCalled();
+    expect(mocks.findChapter).not.toHaveBeenCalled();
+    expect(mocks.findAssets).not.toHaveBeenCalled();
+    expect(render).not.toHaveBeenCalled();
+  });
+
+  it("rejects a foreign draft before slide, layout, asset, or renderer work", async () => {
+    mocks.authorizePptChapterAction.mockResolvedValueOnce({
+      ok: false,
+      status: 403,
+      error: "Forbidden",
+    });
+    const render = vi.fn(async () => new Response(new ArrayBuffer(3), { status: 200 }));
+    vi.stubGlobal("fetch", render);
+
+    const response = await POST(
+      request({ chapterId: "chapter-b", slideId: "slide-b", document, previewMode: "draft" }),
+      { params: Promise.resolve({ slideKey: "welcome" }) },
+    );
+
+    expect(response.status).toBe(403);
+    expect(mocks.authorizePptChapterAction).toHaveBeenCalledWith(
+      expect.objectContaining({ user: expect.objectContaining({ id: "user-a" }) }),
+      "chapter-b",
+      "ppt.edit",
+    );
+    expect(mocks.findSlide).not.toHaveBeenCalled();
+    expect(mocks.findChapter).not.toHaveBeenCalled();
+    expect(mocks.findAssets).not.toHaveBeenCalled();
+    expect(render).not.toHaveBeenCalled();
+  });
 
   it("renders a validated draft in memory and makes no persistence request", async () => {
     let payload: Record<string, unknown> | null = null;

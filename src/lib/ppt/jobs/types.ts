@@ -293,9 +293,10 @@ export function parsePptJobAdmission(value: unknown): PptJobAdmission {
 export function addPublicPptJobUrls<T extends PptJobStatus>(
   job: T,
 ): T & { statusUrl: string; downloadUrl: string } {
+  const chapterQuery = `?chapterId=${encodeURIComponent(job.chapterId)}`;
   return {
     ...job,
-    statusUrl: `/api/ppt/jobs/${job.jobId}`,
-    downloadUrl: `/api/ppt/jobs/${job.jobId}/download`,
+    statusUrl: `/api/ppt/jobs/${job.jobId}${chapterQuery}`,
+    downloadUrl: `/api/ppt/jobs/${job.jobId}/download${chapterQuery}`,
   };
 }

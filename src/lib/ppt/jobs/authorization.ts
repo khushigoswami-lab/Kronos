@@ -1,9 +1,9 @@
 import type { Session } from "next-auth";
 import { NextResponse } from "next/server";
-
-export type PptJobAuthorization =
-  | { ok: true }
-  | { ok: false; status: 401 | 403; error: "Unauthorized" | "Forbidden" };
+import {
+  authorizeChapterAction,
+  type ChapterAction,
+} from "@/lib/authorization/chapter-action";
 
 export type AuthorizedPptChapter =
   | { ok: true; chapterId: string }
@@ -13,6 +13,10 @@ export type AuthorizedPptChapter =
       error: "No chapter context" | "Unauthorized" | "Forbidden";
     };
 
+export type PptChapterActionAuthorization =
+  | { ok: true; chapterId: string }
+  | { ok: false; status: number; error: string };
+
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 
@@ -20,18 +24,50 @@ export function isValidPptJobId(jobId: string): boolean {
   return UUID_RE.test(jobId);
 }
 
-export function authorizePptJob(
+/**
+ * Authorize a PPT operation using the live chapter-action policy.
+ *
+ * The request context is intentionally passed through unchanged. In
+ * particular, this never falls back to the session's chapter or role: the
+ * central policy re-reads the current user, chapter, grants and designations.
+ */
+export async function authorizePptChapterAction(
   session: Session | null,
-  chapterId: string,
-): PptJobAuthorization {
-  if (!session?.user) {
-    return { ok: false, status: 401, error: "Unauthorized" };
+  requestedChapterId: string | null,
+  capability: ChapterAction,
+): Promise<PptChapterActionAuthorization> {
+  const authorization = await authorizeChapterAction(
+    session,
+    requestedChapterId?.trim() || null,
+    capability,
+  );
+  if (authorization.ok) {
+    if (!authorization.actor.chapterId) {
+      return {
+        ok: false,
+        status: 400,
+        error: "An explicit chapter context is required",
+      };
+    }
+    return { ok: true, chapterId: authorization.actor.chapterId };
   }
-  if (session.user.role === "SUPER_ADMIN") return { ok: true };
-  if (session.user.chapterId !== chapterId) {
-    return { ok: false, status: 403, error: "Forbidden" };
+
+  let error = authorization.response.status === 401 ? "Unauthorized" : "Forbidden";
+  try {
+    const body = await authorization.response.clone().json();
+    if (
+      body &&
+      typeof body === "object" &&
+      "error" in body &&
+      typeof body.error === "string"
+    ) {
+      error = body.error;
+    }
+  } catch {
+    // The central response is JSON today, but retain a safe response if that
+    // implementation changes rather than surfacing its body to a caller.
   }
-  return { ok: true };
+  return { ok: false, status: authorization.response.status, error };
 }
 
 /**
@@ -74,7 +110,9 @@ export async function resolveAuthorizedPptChapter(
 }
 
 export function pptAuthErrorResponse(
-  authorization: Extract<AuthorizedPptChapter, { ok: false }> | Extract<PptJobAuthorization, { ok: false }>,
+  authorization:
+    | Extract<AuthorizedPptChapter, { ok: false }>
+    | Extract<PptChapterActionAuthorization, { ok: false }>,
 ): NextResponse {
   return NextResponse.json(
     { error: authorization.error },
@@ -101,6 +139,20 @@ export function readRequestedChapterId(
  * Returns null when the path is not a chapter-scoped layouts URL.
  */
 export function chapterIdFromLayoutsSrc(src: string): string | null {
-  const match = /^\/uploads\/layouts\/([^/]+)\//.exec(src.replace(/\\/g, "/"));
-  return match?.[1] ?? null;
+  const segments = src.replace(/\\/g, "/").split("/");
+  if (
+    segments.length < 5 ||
+    segments[0] !== "" ||
+    segments[1] !== "uploads" ||
+    segments[2] !== "layouts"
+  ) {
+    return null;
+  }
+
+  const chapterId = segments[3];
+  if (!/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(chapterId)) return null;
+  if (segments.slice(4).some((segment) => !segment || segment === "." || segment === "..")) {
+    return null;
+  }
+  return chapterId;
 }

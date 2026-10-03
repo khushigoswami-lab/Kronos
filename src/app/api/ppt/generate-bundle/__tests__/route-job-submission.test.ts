@@ -29,9 +29,13 @@ const mocks = vi.hoisted(() => ({
   resolveAssetPathsDeep: vi.fn(),
   collectExternalAttachments: vi.fn(),
   submitPptJob: vi.fn(),
+  authorizePptChapterAction: vi.fn(),
 }));
 
 vi.mock("@/lib/auth", () => ({ auth: mocks.auth }));
+vi.mock("@/lib/ppt/jobs/authorization", () => ({
+  authorizePptChapterAction: mocks.authorizePptChapterAction,
+}));
 vi.mock("@/lib/prisma", () => ({ prisma: mocks.prisma }));
 vi.mock("@/lib/ppt/bundle", () => ({
   prepareExternalPptxPayload: mocks.prepareExternalPptxPayload,
@@ -122,6 +126,7 @@ describe("POST /api/ppt/generate-bundle job submission", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.auth.mockResolvedValue(chapterAdminSession(CHAPTER_ID));
+    mocks.authorizePptChapterAction.mockResolvedValue({ ok: true, chapterId: CHAPTER_ID });
     mocks.prisma.slideDefinition.findMany.mockResolvedValue(definitions());
     mocks.prepareExternalPptxPayload.mockReturnValue({
       slide_9: "/app/uploads/slide_9.pptx",
@@ -147,8 +152,8 @@ describe("POST /api/ppt/generate-bundle job submission", () => {
     expect(await response.json()).toMatchObject({
       jobId: JOB_ID,
       status: "QUEUED",
-      statusUrl: `/api/ppt/jobs/${JOB_ID}`,
-      downloadUrl: `/api/ppt/jobs/${JOB_ID}/download`,
+      statusUrl: `/api/ppt/jobs/${JOB_ID}?chapterId=${CHAPTER_ID}`,
+      downloadUrl: `/api/ppt/jobs/${JOB_ID}/download?chapterId=${CHAPTER_ID}`,
     });
     expect(mocks.prisma.slideDefinition.findMany).toHaveBeenCalledWith(
       expect.objectContaining({ where: { chapterId: CHAPTER_ID } }),
@@ -189,12 +194,22 @@ describe("POST /api/ppt/generate-bundle job submission", () => {
   });
 
   it("rejects a chapter admin's cross-chapter request before slide queries", async () => {
+    mocks.authorizePptChapterAction.mockResolvedValueOnce({
+      ok: false,
+      status: 403,
+      error: "Forbidden",
+    });
     const response = await POST(manualRequest({ chapterId: OTHER_CHAPTER_ID }));
 
     expect(response.status).toBe(403);
     expect(await response.json()).toEqual({ error: "Forbidden" });
     expect(mocks.prisma.slideDefinition.findMany).not.toHaveBeenCalled();
     expect(mocks.submitPptJob).not.toHaveBeenCalled();
+    expect(mocks.authorizePptChapterAction).toHaveBeenCalledWith(
+      chapterAdminSession(CHAPTER_ID),
+      OTHER_CHAPTER_ID,
+      "ppt.generate",
+    );
   });
 
   it("rejects a declared external deck that disappeared before submission", async () => {

@@ -95,12 +95,18 @@ function sameOriginPath(value: unknown): string {
   return `${parsed.pathname}${parsed.search}${parsed.hash}`;
 }
 
-function requirePublicJobUrls(jobId: string, statusUrl: unknown, downloadUrl: unknown) {
+function requirePublicJobUrls(
+  jobId: string,
+  chapterId: string,
+  statusUrl: unknown,
+  downloadUrl: unknown,
+) {
   const parsedStatusUrl = sameOriginPath(statusUrl);
   const parsedDownloadUrl = sameOriginPath(downloadUrl);
+  const chapterQuery = `?chapterId=${encodeURIComponent(chapterId)}`;
   if (
-    parsedStatusUrl !== `/api/ppt/jobs/${jobId}` ||
-    parsedDownloadUrl !== `/api/ppt/jobs/${jobId}/download`
+    parsedStatusUrl !== `/api/ppt/jobs/${jobId}${chapterQuery}` ||
+    parsedDownloadUrl !== `/api/ppt/jobs/${jobId}/download${chapterQuery}`
   ) {
     invalidResponse();
   }
@@ -123,7 +129,10 @@ function parsePublicStatus(value: unknown): PublicPptJob {
   } catch {
     invalidResponse();
   }
-  return { ...status, ...requirePublicJobUrls(status.jobId, statusUrl, downloadUrl) };
+  return {
+    ...status,
+    ...requirePublicJobUrls(status.jobId, status.chapterId, statusUrl, downloadUrl),
+  };
 }
 
 function parsePublicAdmission(value: unknown): PptJobSubmission {
@@ -137,7 +146,12 @@ function parsePublicAdmission(value: unknown): PptJobSubmission {
   }
   return {
     ...admission,
-    ...requirePublicJobUrls(admission.jobId, statusUrl, downloadUrl),
+    ...requirePublicJobUrls(
+      admission.jobId,
+      admission.chapterId,
+      statusUrl,
+      downloadUrl,
+    ),
   };
 }
 
@@ -161,7 +175,12 @@ function parseStoredJob(value: string): StoredPptJob {
   ) {
     invalidResponse();
   }
-  const urls = requirePublicJobUrls(record.jobId, record.statusUrl, record.downloadUrl);
+  const urls = requirePublicJobUrls(
+    record.jobId,
+    record.chapterId,
+    record.statusUrl,
+    record.downloadUrl,
+  );
   return {
     jobId: record.jobId,
     chapterId: record.chapterId,

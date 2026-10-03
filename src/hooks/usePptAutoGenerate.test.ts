@@ -23,8 +23,8 @@ function readyAdmission() {
     expiresAt: "2026-08-27T10:00:02Z",
     error: null,
     deduplicated: false,
-    statusUrl: `/api/ppt/jobs/${JOB_ID}`,
-    downloadUrl: `/api/ppt/jobs/${JOB_ID}/download`,
+    statusUrl: `/api/ppt/jobs/${JOB_ID}?chapterId=chapter-7`,
+    downloadUrl: `/api/ppt/jobs/${JOB_ID}/download?chapterId=chapter-7`,
   };
 }
 

@@ -8,7 +8,7 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
-import { userMayAccessChapterRoute } from "@/lib/chapter-api-access";
+import { authorizePptChapterAction } from "@/lib/ppt/jobs/authorization";
 import { prisma } from "@/lib/prisma";
 import { resolveEffectiveLayout } from "@/lib/ppt/resolve-effective-layout";
 import { masterLayoutDocumentSchema, type MasterLayoutDocument } from "@/lib/ppt/master-layout";
@@ -55,8 +55,13 @@ export async function GET(
   const pageParam = searchParams.get("page");
   const page = pageParam ? Math.max(1, parseInt(pageParam, 10)) : 1;
 
-  if (session.user.role !== "SUPER_ADMIN" && !(await userMayAccessChapterRoute(session.user, chapterId))) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  const authorization = await authorizePptChapterAction(
+    session,
+    chapterId,
+    "ppt.read",
+  );
+  if (!authorization.ok) {
+    return NextResponse.json({ error: authorization.error }, { status: authorization.status });
   }
 
   const [slide, chapter] = await Promise.all([
@@ -336,8 +341,13 @@ export async function POST(
   if (!chapterId || !slideId || body?.previewMode !== "draft") {
     return NextResponse.json({ error: "Invalid draft preview request" }, { status: 400 });
   }
-  if (session.user.role !== "SUPER_ADMIN" && !(await userMayAccessChapterRoute(session.user, chapterId))) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  const authorization = await authorizePptChapterAction(
+    session,
+    chapterId,
+    "ppt.edit",
+  );
+  if (!authorization.ok) {
+    return NextResponse.json({ error: authorization.error }, { status: authorization.status });
   }
 
   const draft = masterLayoutDocumentSchema.safeParse(body.document);

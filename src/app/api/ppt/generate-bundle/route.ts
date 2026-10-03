@@ -18,7 +18,7 @@ import {
   slideHasMissingRequiredAsset,
   isInterleaveOnlySlide,
 } from "@/lib/ppt/slide-asset-check";
-import { resolveAuthorizedPptChapter } from "@/lib/ppt/jobs/authorization";
+import { authorizePptChapterAction } from "@/lib/ppt/jobs/authorization";
 import { PptJobHttpError, submitPptJob } from "@/lib/ppt/jobs/client";
 import { createPptJobFingerprint } from "@/lib/ppt/jobs/fingerprint";
 import { addPublicPptJobUrls } from "@/lib/ppt/jobs/types";
@@ -108,9 +108,10 @@ export async function POST(request: NextRequest) {
       typeof incoming.chapterId === "string" && incoming.chapterId.trim()
         ? incoming.chapterId.trim()
         : null;
-    const authorization = await resolveAuthorizedPptChapter(
+    const authorization = await authorizePptChapterAction(
       session,
       requestedChapterId,
+      "ppt.generate",
     );
     if (!authorization.ok) {
       return errorResponse(authorization.error, authorization.status);

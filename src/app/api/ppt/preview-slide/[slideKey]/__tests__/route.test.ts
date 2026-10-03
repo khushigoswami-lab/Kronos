@@ -1,15 +1,26 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { NextRequest } from "next/server";
+
+const mocks = vi.hoisted(() => ({
+  authorizePptChapterAction: vi.fn(),
+}));
+
+vi.mock("@/lib/auth", () => ({ auth: vi.fn() }));
+vi.mock("@/lib/ppt/jobs/authorization", () => ({
+  authorizePptChapterAction: mocks.authorizePptChapterAction,
+}));
+
 import { GET } from "../route";
 import { prisma } from "@/lib/prisma";
 import { auth } from "@/lib/auth";
-
-vi.mock("@/lib/auth", () => ({ auth: vi.fn() }));
 
 describe("GET /api/ppt/preview-slide/[slideKey]", () => {
   const originalFetch = global.fetch;
 
   beforeEach(() => {
+    mocks.authorizePptChapterAction.mockImplementation(
+      async (_session: unknown, chapterId: string) => ({ ok: true, chapterId }),
+    );
     vi.mocked(auth).mockResolvedValue({
       user: { id: "u1", role: "SUPER_ADMIN", chapterId: null },
     } as never);

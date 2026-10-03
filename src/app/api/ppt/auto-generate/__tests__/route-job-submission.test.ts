@@ -39,9 +39,13 @@ const mocks = vi.hoisted(() => ({
   resolveAssetPathsDeep: vi.fn(),
   collectExternalAttachments: vi.fn(),
   submitPptJob: vi.fn(),
+  authorizePptChapterAction: vi.fn(),
 }));
 
 vi.mock("@/lib/auth", () => ({ auth: mocks.auth }));
+vi.mock("@/lib/ppt/jobs/authorization", () => ({
+  authorizePptChapterAction: mocks.authorizePptChapterAction,
+}));
 vi.mock("@/lib/prisma", () => ({ prisma: mocks.prisma }));
 vi.mock("@/lib/ppt", () => ({
   buildDesignationSlides: mocks.buildDesignationSlides,
@@ -150,6 +154,7 @@ describe.skip("POST /api/ppt/auto-generate job submission", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.auth.mockResolvedValue(chapterAdminSession(CHAPTER_ID));
+    mocks.authorizePptChapterAction.mockResolvedValue({ ok: true, chapterId: CHAPTER_ID });
     mocks.prisma.chapter.findFirst.mockResolvedValue(chapter());
     mocks.prisma.chapter.findUnique.mockResolvedValue(chapter());
     mocks.prisma.member.findMany.mockResolvedValue([]);
@@ -190,8 +195,8 @@ describe.skip("POST /api/ppt/auto-generate job submission", () => {
         jobId: JOB_ID,
         status: "QUEUED",
         deduplicated,
-        statusUrl: `/api/ppt/jobs/${JOB_ID}`,
-        downloadUrl: `/api/ppt/jobs/${JOB_ID}/download`,
+        statusUrl: `/api/ppt/jobs/${JOB_ID}?chapterId=${CHAPTER_ID}`,
+        downloadUrl: `/api/ppt/jobs/${JOB_ID}/download?chapterId=${CHAPTER_ID}`,
       });
       expect(mocks.submitPptJob).toHaveBeenCalledWith(expect.objectContaining({
         chapterId: CHAPTER_ID,
@@ -220,6 +225,11 @@ describe.skip("POST /api/ppt/auto-generate job submission", () => {
   });
 
   it("rejects a chapter admin's cross-chapter request before payload queries", async () => {
+    mocks.authorizePptChapterAction.mockResolvedValueOnce({
+      ok: false,
+      status: 403,
+      error: "Forbidden",
+    });
     const response = await POST(validRequest({ chapterId: OTHER_CHAPTER_ID }));
 
     expect(response.status).toBe(403);

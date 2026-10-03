@@ -11,7 +11,7 @@ import {
   prepareExternalPptxPayload,
   resolveAssetPathsDeep,
 } from "@/lib/ppt/bundle";
-import { resolveAuthorizedPptChapter } from "@/lib/ppt/jobs/authorization";
+import { authorizePptChapterAction } from "@/lib/ppt/jobs/authorization";
 import { PptJobHttpError, submitPptJob } from "@/lib/ppt/jobs/client";
 import { createPptJobFingerprint } from "@/lib/ppt/jobs/fingerprint";
 import { addPublicPptJobUrls } from "@/lib/ppt/jobs/types";
@@ -148,9 +148,10 @@ export async function GET(request: NextRequest) {
 
     const requestedChapterId =
       request.nextUrl.searchParams.get("chapterId")?.trim() || null;
-    const authorization = await resolveAuthorizedPptChapter(
+    const authorization = await authorizePptChapterAction(
       session,
       requestedChapterId,
+      "ppt.read",
     );
     if (!authorization.ok) {
       return errorResponse(authorization.error, authorization.status);
@@ -337,9 +338,10 @@ export async function POST(request: NextRequest) {
       typeof body.chapterId === "string" && body.chapterId.trim()
         ? body.chapterId.trim()
         : null;
-    const authorization = await resolveAuthorizedPptChapter(
+    const authorization = await authorizePptChapterAction(
       session,
       requestedChapterId,
+      "ppt.generate",
     );
     if (!authorization.ok) {
       return errorResponse(authorization.error, authorization.status);
