@@ -202,20 +202,6 @@ export async function DELETE(request: NextRequest, { params }: RouteParams) {
       return NextResponse.json({ error: "Member not found" }, { status: 404 });
     }
 
-    const chapter = await prisma.chapter.findUnique({
-      where: { id: chapterId },
-      select: { profilePreservationRequired: true },
-    });
-    if (!chapter) {
-      return NextResponse.json({ error: "Chapter not found" }, { status: 404 });
-    }
-    if (chapter.profilePreservationRequired) {
-      return NextResponse.json(
-        { error: "Protected member profile records cannot be deleted" },
-        { status: 409 },
-      );
-    }
-
     // Soft delete - set status to INACTIVE and stamp drop-off date.
     const member = await prisma.member.update({
       where: { id },

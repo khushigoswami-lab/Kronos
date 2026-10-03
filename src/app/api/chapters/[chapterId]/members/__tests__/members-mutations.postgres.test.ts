@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
@@ -52,6 +52,14 @@ function connectionRequest(chapterId: string, id: string, connectedMemberIds: st
     method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ connectedMemberIds }),
   });
 }
+function digest(value: unknown) {
+  return createHash("sha256").update(JSON.stringify(value)).digest("hex");
+}
+function immutableMemberFields(member: object) {
+  return Object.fromEntries(
+    Object.entries(member).filter(([key]) => !["status", "droppedAt", "updatedAt"].includes(key)),
+  );
+}
 
 describePg.sequential("member write routes against an owned PostgreSQL preservation fixture", () => {
   beforeAll(async () => {
@@ -75,10 +83,19 @@ describePg.sequential("member write routes against an owned PostgreSQL preservat
     ]);
     ids.member = member.id; ids.foreignMember = foreignMember.id; ids.protectedMember = protectedMember.id; ids.target = target.id;
 
-    const profile = await prisma.memberProfile.create({ data: { memberId: protectedMember.id } });
+    const profile = await prisma.memberProfile.create({ data: {
+      memberId: protectedMember.id,
+      memberPhotoUrl: "https://fixture.invalid/member-photo.png",
+      companyLogoUrl: "https://fixture.invalid/company-logo.png",
+      productServiceVideo: "https://fixture.invalid/profile-video.mp4",
+      productPhotos: ["https://fixture.invalid/product-photo.png"],
+    } });
     ids.profile = profile.id;
     await prisma.profileDraft.create({ data: { memberId: protectedMember.id, draftData: { retained: true } } });
-    await prisma.profileSubmission.create({ data: { memberId: protectedMember.id, memberProfileId: profile.id, submittedData: { retained: true } } });
+    await prisma.profileSubmission.create({ data: {
+      memberId: protectedMember.id, memberProfileId: profile.id, submittedData: { retained: true },
+      status: "APPROVED", reviewedBy: ca.id, reviewedAt: new Date("2026-10-03T00:00:00.000Z"),
+    } });
     await prisma.profileSnapshot.create({ data: { memberId: protectedMember.id, chapterId: chapter.id, snapshotJson: { retained: true }, source: "member-route-owned-fixture" } });
     await prisma.memberConnection.create({ data: { fromMemberId: member.id, toMemberId: target.id } });
     await prisma.chapter.update({ where: { id: chapter.id }, data: { profilePreservationRequired: true } });
@@ -154,25 +171,47 @@ describePg.sequential("member write routes against an owned PostgreSQL preservat
     expect(after).toEqual(before);
   });
 
-  it("returns 409 for a protected member delete and retains the member plus profile, draft, submission, and history rows", async () => {
+  it("soft-inactivates a protected member while retaining prior profile history and adding only the bridge audit snapshots", async () => {
     session(ids.ca, "LT_MEMBER");
-    const before = await Promise.all([
-      prisma.member.count({ where: { id: ids.protectedMember } }),
-      prisma.memberProfile.count({ where: { memberId: ids.protectedMember } }),
-      prisma.profileDraft.count({ where: { memberId: ids.protectedMember } }),
-      prisma.profileSubmission.count({ where: { memberId: ids.protectedMember } }),
-      prisma.profileSnapshot.count({ where: { memberId: ids.protectedMember } }),
-    ]);
+    const beforeMember = await prisma.member.findUniqueOrThrow({ where: { id: ids.protectedMember } });
+    const beforeSnapshots = await prisma.profileSnapshot.findMany({
+      where: { memberId: ids.protectedMember }, orderBy: { id: "asc" },
+    });
+    const before = {
+      profile: digest(await prisma.memberProfile.findUniqueOrThrow({ where: { memberId: ids.protectedMember } })),
+      draft: digest(await prisma.profileDraft.findUniqueOrThrow({ where: { memberId: ids.protectedMember } })),
+      submissions: digest(await prisma.profileSubmission.findMany({ where: { memberId: ids.protectedMember }, orderBy: { id: "asc" } })),
+    };
     const response = await DELETE(memberRequest("DELETE", ids.chapter, ids.protectedMember), memberParams(ids.chapter, ids.protectedMember));
-    expect(response.status).toBe(409);
-    const after = await Promise.all([
-      prisma.member.count({ where: { id: ids.protectedMember } }),
-      prisma.memberProfile.count({ where: { memberId: ids.protectedMember } }),
-      prisma.profileDraft.count({ where: { memberId: ids.protectedMember } }),
-      prisma.profileSubmission.count({ where: { memberId: ids.protectedMember } }),
-      prisma.profileSnapshot.count({ where: { memberId: ids.protectedMember } }),
-    ]);
+    expect(response.status).toBe(200);
+    const afterMember = await prisma.member.findUniqueOrThrow({ where: { id: ids.protectedMember } });
+    const afterSnapshots = await prisma.profileSnapshot.findMany({
+      where: { memberId: ids.protectedMember }, orderBy: { id: "asc" },
+    });
+    const after = {
+      profile: digest(await prisma.memberProfile.findUniqueOrThrow({ where: { memberId: ids.protectedMember } })),
+      draft: digest(await prisma.profileDraft.findUniqueOrThrow({ where: { memberId: ids.protectedMember } })),
+      submissions: digest(await prisma.profileSubmission.findMany({ where: { memberId: ids.protectedMember }, orderBy: { id: "asc" } })),
+    };
     expect(after).toEqual(before);
-    expect((await prisma.member.findUniqueOrThrow({ where: { id: ids.protectedMember } })).status).toBe("ACTIVE");
+    for (const retained of beforeSnapshots) {
+      const matching = afterSnapshots.find((candidate) => candidate.id === retained.id);
+      expect(matching).toBeDefined();
+      expect(matching && digest(matching)).toBe(digest(retained));
+    }
+    const bridgeSnapshots = afterSnapshots.filter((candidate) => !beforeSnapshots.some((retained) => retained.id === candidate.id));
+    expect(bridgeSnapshots).toHaveLength(2);
+    expect(bridgeSnapshots.map((candidate) => candidate.source).sort()).toEqual([
+      "preservation_bridge_v1:Member:UPDATE:new",
+      "preservation_bridge_v1:Member:UPDATE:old",
+    ]);
+    const oldRecord = bridgeSnapshots.find((candidate) => candidate.source.endsWith(":old"))?.snapshotJson as Record<string, unknown>;
+    const newRecord = bridgeSnapshots.find((candidate) => candidate.source.endsWith(":new"))?.snapshotJson as Record<string, unknown>;
+    expect(oldRecord).toMatchObject({ id: ids.protectedMember, chapterId: ids.chapter, status: "ACTIVE" });
+    expect(newRecord).toMatchObject({ id: ids.protectedMember, chapterId: ids.chapter, status: "INACTIVE" });
+    expect(newRecord.droppedAt).toBeTruthy();
+    expect(afterMember).toMatchObject({ id: beforeMember.id, status: "INACTIVE" });
+    expect(afterMember.droppedAt).toBeInstanceOf(Date);
+    expect(immutableMemberFields(afterMember)).toEqual(immutableMemberFields(beforeMember));
   });
 });

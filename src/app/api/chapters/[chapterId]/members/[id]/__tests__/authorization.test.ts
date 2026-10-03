@@ -123,12 +123,14 @@ describe("member detail authorization and protected deletion", () => {
     expect(mockPrisma.member.update).not.toHaveBeenCalled();
   });
 
-  it("returns 409 for a protected member without changing its status or retained history", async () => {
+  it("allows the inherited protected-member soft inactivation after chapter.manage", async () => {
     mockPrisma.member.findFirst.mockResolvedValue(existingMember);
     mockPrisma.chapter.findUnique.mockResolvedValue({ id: CHAPTER_ID, profilePreservationRequired: true });
     const response = await DELETE(deleteRequest(), params);
-    expect(response.status).toBe(409);
-    expect(mockPrisma.member.update).not.toHaveBeenCalled();
+    expect(response.status).toBe(200);
+    expect(mockPrisma.member.update).toHaveBeenCalledWith(expect.objectContaining({
+      where: { id: MEMBER_ID }, data: expect.objectContaining({ status: "INACTIVE" }),
+    }));
   });
 
   it("keeps the existing unprotected soft-delete business behavior after chapter.manage", async () => {
