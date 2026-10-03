@@ -1,18 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { parseCalendarDate } from "@/lib/dates/calendar-date";
 import { resolvePresidentAccess } from "@/lib/president/authorization";
 import { hasDesignation, ROLE_SLUGS } from "@/lib/authorization";
 import { completeMeetingSchema } from "@/lib/validations/post-meeting";
 import { distributePostMeetingReport } from "@/lib/reports/distribute-post-meeting";
 
 type RouteParams = { params: Promise<{ chapterId: string }> };
-
-function parseMeetingDate(value: string): Date {
-  const d = new Date(`${value}T00:00:00.000Z`);
-  if (Number.isNaN(d.getTime())) throw new Error("Invalid date");
-  return d;
-}
 
 // POST /api/chapters/[chapterId]/meetings/complete — President marks meeting complete
 export async function POST(request: NextRequest, { params }: RouteParams) {
@@ -41,7 +36,10 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       );
     }
 
-    const meetingDate = parseMeetingDate(parsed.data.meetingDate);
+    const meetingDate = parseCalendarDate(parsed.data.meetingDate);
+    if (!meetingDate) {
+      return NextResponse.json({ error: "Invalid meetingDate (YYYY-MM-DD)" }, { status: 400 });
+    }
     const now = new Date();
 
     const completion = await prisma.meetingCompletion.upsert({
