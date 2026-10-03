@@ -15,7 +15,7 @@ const assignSchema = z.object({
   id: z.string().uuid().optional(),
   memberId: z.string().uuid(),
   roleDefinitionId: z.string().uuid(),
-  isPrimary: z.boolean().default(false),
+  isPrimary: z.boolean().optional(),
   title: z.string().max(120).nullable().optional(),
   order: z.number().int().min(0).max(10000).optional(),
 }).strict();
@@ -104,6 +104,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
         desired: parsed.assignments.map((assignment, index) => ({
           ...assignment,
           title: assignment.title ?? null,
+          isPrimary: assignment.isPrimary ?? false,
           order: assignment.order ?? index,
         })),
         actorUserId: access.actor.userId,
@@ -145,8 +146,8 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
           ...row,
           memberId: parsed.memberId,
           roleDefinitionId: parsed.roleDefinitionId,
-          title: parsed.title ?? existing.title,
-          isPrimary: parsed.isPrimary,
+          title: parsed.title !== undefined ? parsed.title : existing.title,
+          isPrimary: parsed.isPrimary !== undefined ? parsed.isPrimary : existing.isPrimary,
           order: parsed.order ?? existing.order,
         } : row);
       } else {
@@ -159,7 +160,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
           memberId: parsed.memberId,
           roleDefinitionId: parsed.roleDefinitionId,
           title: exactTitle,
-          isPrimary: parsed.isPrimary,
+          isPrimary: parsed.isPrimary ?? existing?.isPrimary ?? false,
           order: parsed.order ?? existing?.order ?? 0,
         };
         desired = existing

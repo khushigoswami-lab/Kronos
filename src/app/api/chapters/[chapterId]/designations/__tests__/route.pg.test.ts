@@ -155,6 +155,50 @@ suite.sequential("designation route against isolated PostgreSQL", () => {
     ]);
   });
 
+  it("preserves omitted ID-bearing fields but clears an explicitly null title", async () => {
+    const f = await fixture("single-null-title");
+    const row = await db.chapterDesignation.create({
+      data: { chapterId: f.chapter.id, memberId: f.memberA.id, roleDefinitionId: f.active.id, title: "Growth", isPrimary: true, order: 8 },
+    });
+    guard.mockResolvedValue({ ok: true, actor: { userId: f.actor.id } });
+
+    const omitted = await POST(singleRequest(f.chapter.id, {
+      id: row.id,
+      memberId: f.memberA.id,
+      roleDefinitionId: f.active.id,
+    }), { params: Promise.resolve({ chapterId: f.chapter.id }) });
+    expect(omitted.status).toBe(200);
+    expect(await db.chapterDesignation.findUniqueOrThrow({ where: { id: row.id } })).toMatchObject({ title: "Growth", isPrimary: true, order: 8 });
+    expect(await db.roleAssignmentEvent.count({ where: { chapterId: f.chapter.id } })).toBe(0);
+
+    const cleared = await POST(singleRequest(f.chapter.id, {
+      id: row.id,
+      memberId: f.memberA.id,
+      roleDefinitionId: f.active.id,
+      title: null,
+    }), { params: Promise.resolve({ chapterId: f.chapter.id }) });
+    expect(cleared.status).toBe(200);
+    expect((await cleared.json()).data).toMatchObject({ id: row.id, title: null, isPrimary: true, order: 8 });
+    expect(await db.chapterDesignation.findUniqueOrThrow({ where: { id: row.id } })).toMatchObject({ title: null, isPrimary: true, order: 8 });
+    expect(await db.roleAssignmentEvent.findMany({ where: { chapterId: f.chapter.id } })).toEqual([
+      expect.objectContaining({ eventType: "UPDATE", designationId: row.id, actorUserId: f.actor.id }),
+    ]);
+  });
+
+  it("defaults isPrimary only for an explicitly new single designation", async () => {
+    const f = await fixture("single-new-default");
+    guard.mockResolvedValue({ ok: true, actor: { userId: f.actor.id } });
+
+    const response = await POST(singleRequest(f.chapter.id, {
+      memberId: f.memberA.id,
+      roleDefinitionId: f.active.id,
+      title: "New holder",
+    }), { params: Promise.resolve({ chapterId: f.chapter.id }) });
+
+    expect(response.status).toBe(200);
+    expect((await response.json()).data).toMatchObject({ isPrimary: false });
+  });
+
   it("authorizes GET through live member.read before returning rows", async () => {
     const f = await fixture("get");
     guard.mockResolvedValue({ ok: false, response: NextResponse.json({ error: "Forbidden" }, { status: 403 }) });
