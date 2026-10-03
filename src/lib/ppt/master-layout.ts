@@ -49,7 +49,7 @@ const strokeSchema = z.object({
 
 const fontSpecSchema = z.object({
   family: z.string().min(1).max(64),
-  size: z.number().int().min(4).max(200),
+  size: z.number().finite().min(4).max(200),
   weight: z.union([z.literal(400), z.literal(500), z.literal(600), z.literal(700)]),
   color: hexColor,
   italic: z.boolean().optional(),
@@ -214,6 +214,15 @@ const slotBase = {
   /** @deprecated Pre-MR-2b admin-given label. Kept for backwards compat. */
   label: z.string().max(120).optional(),
   bbox: bboxSchema,
+  /** Native PowerPoint text padding, in inches, retained during reconstruction. */
+  textFrame: z.object({
+    marginLeft: positiveInches.max(13.333),
+    marginTop: positiveInches.max(7.5),
+    marginRight: positiveInches.max(13.333),
+    marginBottom: positiveInches.max(7.5),
+    unit: z.literal("in"),
+    wordWrap: z.boolean().optional(),
+  }).optional(),
 };
 
 const photoGridSlotSchema = z.object({
@@ -228,7 +237,10 @@ const photoGridSlotSchema = z.object({
   overrideImages: z.array(z.string()).optional(),
   photoCount: z.number().int().min(1).max(10).optional(),
   /** Product-media slots use this to prepare video/photos for their geometry. */
-  mediaFit: z.enum(["contain", "cover"]).optional(),
+  mediaFit: z.enum(["contain", "cover", "stretch"]).optional(),
+  mediaType: z.enum(["image", "video"]).optional(),
+  autoPlay: z.boolean().optional(),
+  emptyState: z.object({ type: z.literal("solid"), color: hexColor }).optional(),
   captionConfig: z
     .object({
       enabled: z.boolean(),
