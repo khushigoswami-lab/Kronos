@@ -20,6 +20,7 @@ from theme import (
     _add_rounded_photo, _add_title, _add_label,
     _add_video_with_black_bg, _add_pptx_hyperlink, fit_font_size,
 )
+from linked_bindings import bind_new_shapes, register_shape
 
 
 def build_welcome_slide(prs, data=None):
@@ -44,6 +45,7 @@ def build_welcome_slide(prs, data=None):
     p.font.size = fit_font_size(welcome_line, 40)
     p.font.color.rgb = BLACK
     p.alignment = PP_ALIGN.CENTER
+    register_shape(slide, "chapter_name", txBox)
 
     # Center BNI logo. Source asset is 1920x1024 (~1.875 aspect). We size to
     # 6.0" x 3.2" — exact aspect match — so the visible BNI letters use the
@@ -82,6 +84,7 @@ def build_welcome_slide(prs, data=None):
     p3.font.color.rgb = BLACK
     p3.font.bold = True
     p3.alignment = PP_ALIGN.CENTER
+    register_shape(slide, "meeting_details", txBox3)
 
     tagline = str(data.get("tagline") or "").strip()
     if tagline:
@@ -94,6 +97,7 @@ def build_welcome_slide(prs, data=None):
         tag_p.font.size = fit_font_size(tagline, 20)
         tag_p.font.color.rgb = DARK_GRAY
         tag_p.alignment = PP_ALIGN.CENTER
+        register_shape(slide, "tagline", tag_box)
 
     return slide
 
@@ -250,7 +254,7 @@ def build_stats_slide(prs, data=None):
     slide = prs.slides.add_slide(prs.slide_layouts[11])
 
     title = data.get('title', 'Global Stats')
-    _add_title(slide, title, font_size=38, color=RED, top=0.15)
+    register_shape(slide, "title", _add_title(slide, title, font_size=38, color=RED, top=0.15))
 
     stats = data.get('stats', [])
     if isinstance(stats, str):
@@ -319,6 +323,7 @@ def build_stats_slide(prs, data=None):
         if idx >= len(positions):
             break
         pos = positions[idx]
+        stat_start = len(slide.shapes)
 
         # Icon: strict lookup by explicit `icon` key. If missing or not found,
         # skip the icon entirely (no letter-circle fallback).
@@ -362,6 +367,7 @@ def build_stats_slide(prs, data=None):
         p2.font.color.rgb = BLACK
         p2.font.bold = True
         p2.alignment = PP_ALIGN.LEFT
+        bind_new_shapes(slide, "stats", stat_start)
 
     return slide
 
@@ -382,19 +388,21 @@ def build_person_stats_slide(prs, data=None):
     slide = prs.slides.add_slide(prs.slide_layouts[11])
 
     title = data.get('title', 'Region Stats')
-    _add_title(slide, title, font_size=38, color=RED, top=0.15, italic=True)
+    register_shape(slide, "title", _add_title(slide, title, font_size=38, color=RED, top=0.15, italic=True))
 
     # Photo on left
     photo_w = Inches(4.0)
     photo_h = Inches(4.0)
     photo_left = Inches(0.75)
     photo_top = Inches(1.35)
+    photo_start = len(slide.shapes)
     _add_rounded_photo(
         slide, data.get('photo', ''), photo_left, photo_top, photo_w, photo_h,
         crop_x=data.get('photo_crop_x'),
         crop_y=data.get('photo_crop_y'),
         crop_zoom=data.get('photo_crop_zoom'),
     )
+    bind_new_shapes(slide, "photo", photo_start)
 
     # Stat boxes on right
     stats = data.get('stats', [])
@@ -410,6 +418,7 @@ def build_person_stats_slide(prs, data=None):
 
     for idx, stat in enumerate(stats[:4]):
         top = Inches(1.5) + idx * (box_h + gap)
+        stat_start = len(slide.shapes)
 
         # Box border
         box = slide.shapes.add_shape(
@@ -445,6 +454,7 @@ def build_person_stats_slide(prs, data=None):
         p2.font.color.rgb = BLACK
         p2.font.bold = False
         p2.alignment = PP_ALIGN.CENTER
+        bind_new_shapes(slide, "stats", stat_start)
 
     return slide
 
@@ -462,7 +472,7 @@ def build_ethics_slide(prs, data=None):
     slide = prs.slides.add_slide(prs.slide_layouts[11])
 
     title = data.get('title', 'BNI Code of Ethics')
-    _add_title(slide, title, font_size=40, color=RED, top=0.15)
+    register_shape(slide, "title", _add_title(slide, title, font_size=40, color=RED, top=0.15))
 
     items = data.get('items', [])
     if isinstance(items, str):
@@ -472,6 +482,7 @@ def build_ethics_slide(prs, data=None):
 
     for idx, item_text in enumerate(items):
         top = start_top + idx * item_height
+        item_start = len(slide.shapes)
 
         # Red diagonal stripe icon
         icon = slide.shapes.add_shape(
@@ -495,6 +506,7 @@ def build_ethics_slide(prs, data=None):
         p.font.size = Pt(18)
         p.font.color.rgb = BLACK
         p.alignment = PP_ALIGN.LEFT
+        bind_new_shapes(slide, "items", item_start)
 
     # Footnote
     footnote = data.get('footnote', '')
@@ -510,6 +522,7 @@ def build_ethics_slide(prs, data=None):
         p.font.size = Pt(11)
         p.font.color.rgb = GRAY
         p.font.italic = True
+        register_shape(slide, "footnote", txBox)
 
     return slide
 
@@ -526,7 +539,7 @@ def build_text_content_slide(prs, data=None):
     slide = prs.slides.add_slide(prs.slide_layouts[11])
 
     title = data.get('title', 'Content')
-    _add_title(slide, title, font_size=40, color=RED, top=0.15)
+    register_shape(slide, "title", _add_title(slide, title, font_size=40, color=RED, top=0.15))
 
     content = data.get('content', '')
     if isinstance(content, str):
@@ -539,6 +552,7 @@ def build_text_content_slide(prs, data=None):
 
     for idx, item_text in enumerate(items):
         top = start_top + idx * item_height
+        content_start = len(slide.shapes)
 
         # Red bullet circle
         bullet = slide.shapes.add_shape(
@@ -562,6 +576,7 @@ def build_text_content_slide(prs, data=None):
         p.font.size = Pt(20)
         p.font.color.rgb = BLACK
         p.alignment = PP_ALIGN.LEFT
+        bind_new_shapes(slide, "content", content_start)
 
     return slide
 
@@ -588,7 +603,7 @@ def build_quote_slide(prs, data=None):
     slide = prs.slides.add_slide(prs.slide_layouts[11])
 
     title = data.get('title', 'Positive Quote')
-    _add_title(slide, title, font_size=40, color=RED, top=0.15)
+    register_shape(slide, "title", _add_title(slide, title, font_size=40, color=RED, top=0.15))
 
     content = data.get('content', '') or ''
     if not isinstance(content, str):
@@ -659,6 +674,7 @@ def build_quote_slide(prs, data=None):
         for run in p.runs:
             run.font.size = font_size
             run.font.color.rgb = DARK_GRAY
+    register_shape(slide, "content", txBox)
 
     # C6 (2026-05-03): auto-cascade animation — each line appears 1500ms
     # after the previous on slide entry. Skip for single-line quotes.
@@ -742,43 +758,47 @@ def build_sponsor_slide(prs, data=None):
     slide = prs.slides.add_slide(prs.slide_layouts[11])
 
     title = data.get('title', 'Sponsor')
-    _add_title(slide, title, font_size=40, color=RED, top=0.15)
+    register_shape(slide, "title", _add_title(slide, title, font_size=40, color=RED, top=0.15))
 
     # Company logo (centered, top area)
     logo_path = data.get('logo', '')
     logo_w = Inches(4.0)
     logo_h = Inches(2.0)
     if logo_path and os.path.exists(logo_path):
+        logo_start = len(slide.shapes)
         slide.shapes.add_picture(
             logo_path,
             left=int((SLIDE_W - logo_w) / 2),
             top=Inches(1.2),
             width=int(logo_w), height=int(logo_h),
         )
+        bind_new_shapes(slide, "logo", logo_start)
 
     # Person photo (centered, below logo)
     photo_w = Inches(2.5)
     photo_h = Inches(3.0)
     photo_left = (SLIDE_W - photo_w) / 2
     photo_top = Inches(3.4)
+    photo_start = len(slide.shapes)
     _add_rounded_photo(
         slide, data.get('photo', ''), photo_left, photo_top, photo_w, photo_h,
         crop_x=data.get('photo_crop_x'),
         crop_y=data.get('photo_crop_y'),
         crop_zoom=data.get('photo_crop_zoom'),
     )
+    bind_new_shapes(slide, "photo", photo_start)
 
     # Sponsor name
     sponsor_name = data.get('sponsor_name', '')
     if sponsor_name:
-        _add_label(slide, sponsor_name, Inches(2.5), Inches(6.5), Inches(8.333),
-                   font_size=22, color=RED, bold=True)
+        register_shape(slide, "sponsor_name", _add_label(slide, sponsor_name, Inches(2.5), Inches(6.5), Inches(8.333),
+                   font_size=22, color=RED, bold=True))
 
     # Company name
     company_name = data.get('company_name', '')
     if company_name:
-        _add_label(slide, company_name, Inches(2.5), Inches(6.9), Inches(8.333),
-                   font_size=16, color=GRAY, bold=True)
+        register_shape(slide, "company_name", _add_label(slide, company_name, Inches(2.5), Inches(6.9), Inches(8.333),
+                   font_size=16, color=GRAY, bold=True))
 
     return slide
 
@@ -798,7 +818,7 @@ def build_champion_slide(prs, data=None):
     slide = prs.slides.add_slide(prs.slide_layouts[11])
 
     title = data.get('title', 'Champion of the Month')
-    _add_title(slide, title, font_size=38, color=RED, top=0.15)
+    register_shape(slide, "title", _add_title(slide, title, font_size=38, color=RED, top=0.15))
 
     # LEFT: Dark arrow banner with achievement category
     achievement = data.get('achievement', '')
@@ -825,24 +845,27 @@ def build_champion_slide(prs, data=None):
     p.font.color.rgb = WHITE
     p.font.bold = True
     p.alignment = PP_ALIGN.CENTER
+    register_shape(slide, "achievement", arrow)
 
     # RIGHT: Photo with border
     photo_w = Inches(3.5)
     photo_h = Inches(4.0)
     photo_left = Inches(7.5)
     photo_top = Inches(1.5)
+    photo_start = len(slide.shapes)
     _add_rounded_photo(
         slide, data.get('photo', ''), photo_left, photo_top, photo_w, photo_h,
         crop_x=data.get('photo_crop_x'),
         crop_y=data.get('photo_crop_y'),
         crop_zoom=data.get('photo_crop_zoom'),
     )
+    bind_new_shapes(slide, "photo", photo_start)
 
     # Name below photo
     name = data.get('name', '')
     if name:
-        _add_label(slide, name, Inches(7.0), Inches(5.7), Inches(4.5),
-                   font_size=22, color=RED, bold=True)
+        register_shape(slide, "name", _add_label(slide, name, Inches(7.0), Inches(5.7), Inches(4.5),
+                   font_size=22, color=RED, bold=True))
 
     return slide
 
