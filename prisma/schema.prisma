@@ -34,6 +34,8 @@ model User {
   pendingOnboardings   PendingOnboarding[] @relation("PendingOnboardingAdmin")
   fulfillmentAudits    ChapterServiceFulfillmentAudit[] @relation("ServiceFulfillmentActor")
   checkoutEvents       CheckoutEvent[]     @relation("CheckoutEventActor")
+  permissionAudits     ChapterPermissionAudit[] @relation("ChapterPermissionActor")
+  updatedChapterPptDrafts ChapterPptDraft[] @relation("ChapterPptDraftUpdatedBy")
 
   @@index([email])
   @@index([chapterId])
@@ -140,6 +142,8 @@ model Chapter {
   users                        User[]
   userChapterAccesses          UserChapterAccess[]
   visitors                     Visitor[]
+  permissionAudits             ChapterPermissionAudit[]
+  pptDraft                     ChapterPptDraft?
 
   @@index([slug])
   @@index([status])
@@ -766,6 +770,40 @@ model PresentationSlide {
   @@index([masterLayoutId])
 }
 
+enum LayoutAssetPublishingScope {
+  PRIVATE_PPT
+  PUBLIC_CHAPTER_BRANDING
+  PUBLIC_APPROVED_MEDIA
+}
+
+model ChapterPermissionAudit {
+  id           String   @id @default(uuid())
+  chapterId    String
+  actorUserId  String
+  permissionKey String
+  beforeJson   Json
+  afterJson    Json
+  createdAt    DateTime @default(now())
+  chapter      Chapter @relation(fields: [chapterId], references: [id], onDelete: Restrict)
+  actor        User    @relation("ChapterPermissionActor", fields: [actorUserId], references: [id], onDelete: Restrict)
+
+  @@index([chapterId, createdAt])
+  @@index([actorUserId, createdAt])
+}
+
+model ChapterPptDraft {
+  id              String   @id @default(cuid())
+  chapterId       String   @unique
+  payloadJson     Json
+  revision        Int      @default(0)
+  updatedByUserId String?
+  updatedAt       DateTime @updatedAt
+  chapter         Chapter @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+  updatedBy       User?   @relation("ChapterPptDraftUpdatedBy", fields: [updatedByUserId], references: [id], onDelete: SetNull)
+
+  @@index([updatedByUserId])
+}
+
 model LayoutAsset {
   id           String   @id @default(uuid())
   chapterId    String
@@ -779,10 +817,12 @@ model LayoutAsset {
   tags         String[]
   createdAt    DateTime @default(now())
   createdBy    String?
+  publishingScope LayoutAssetPublishingScope @default(PRIVATE_PPT)
   chapter      Chapter  @relation(fields: [chapterId], references: [id], onDelete: Cascade)
 
   @@unique([chapterId, sha256])
   @@index([chapterId])
+  @@index([chapterId, publishingScope])
 }
 
 model ProfileOtp {
