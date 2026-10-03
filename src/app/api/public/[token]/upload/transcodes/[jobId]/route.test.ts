@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createHash } from "node:crypto";
-import { mkdir, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdir, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { NextRequest } from "next/server";
 
@@ -88,6 +88,25 @@ describe("GET public video transcode status", () => {
 
     const response = await GET(
       request(`/uploads/${CHAPTER_ID}/member-2/video-v1.mp4`),
+      { params: Promise.resolve({ token: TOKEN, jobId: JOB_ID }) },
+    ) as Response;
+
+    expect(response.status).toBe(403);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["member", path.join(uploadRoot, CHAPTER_ID, "member-2", "foreign.mp4")],
+    ["chapter", path.join(uploadRoot, "chapter-2", MEMBER_ID, "foreign.mp4")],
+  ])("rejects an in-root foreign-%s symlink hidden under the owned member directory", async (_scope, foreignPath) => {
+    const symlinkPath = path.join(uploadRoot, CHAPTER_ID, MEMBER_ID, `foreign-${_scope}.mp4`);
+    await mkdir(path.dirname(foreignPath), { recursive: true });
+    await writeFile(foreignPath, Buffer.from(`foreign-${_scope}`));
+    await symlink(foreignPath, symlinkPath, "file");
+    vi.stubGlobal("fetch", vi.fn());
+
+    const response = await GET(
+      request(`/uploads/${CHAPTER_ID}/${MEMBER_ID}/foreign-${_scope}.mp4`),
       { params: Promise.resolve({ token: TOKEN, jobId: JOB_ID }) },
     ) as Response;
 

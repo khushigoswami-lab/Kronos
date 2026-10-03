@@ -5,6 +5,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { resolveChapterByToken } from "@/lib/public-token";
 import { prisma } from "@/lib/prisma";
 import {
+  fetchVideoTranscode,
   publicVideoTranscodeFileUrl,
   type VideoTranscodeReceipt,
 } from "@/lib/uploads/video-transcode";
@@ -37,21 +38,18 @@ async function ownedSourcePath(input: {
     ![".mp4", ".webm", ".mov"].includes(path.extname(candidate).toLowerCase())
   ) return null;
   try {
-    const [resolvedRoot, resolvedCandidate] = await Promise.all([realpath(root), realpath(candidate)]);
-    if (!resolvedCandidate.startsWith(`${resolvedRoot}${path.sep}`)) return null;
+    const [resolvedRoot, resolvedExpectedMemberDir, resolvedCandidate] = await Promise.all([
+      realpath(root),
+      realpath(expectedMemberDir),
+      realpath(candidate),
+    ]);
+    if (
+      !resolvedCandidate.startsWith(`${resolvedRoot}${path.sep}`) ||
+      !resolvedCandidate.startsWith(`${resolvedExpectedMemberDir}${path.sep}`)
+    ) return null;
     return resolvedCandidate;
   } catch {
     return null;
-  }
-}
-
-async function serviceFetch(url: string, init?: RequestInit): Promise<Response> {
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 2_000);
-  try {
-    return await fetch(url, { ...init, cache: "no-store", signal: controller.signal });
-  } finally {
-    clearTimeout(timeout);
   }
 }
 
@@ -80,7 +78,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
 
   let response: Response;
   try {
-    response = await serviceFetch(
+    response = await fetchVideoTranscode(
       `${PPT_SERVICE_URL}/transcode-video/${encodeURIComponent(owned.jobId)}?path=${encodeURIComponent(owned.sourcePath)}`,
     );
     if (response.status === 404 || response.status === 409) {
@@ -104,7 +102,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
 
   if (receipt.status === "RETRYABLE") {
     try {
-      const retried = await serviceFetch(`${PPT_SERVICE_URL}/transcode-video`, {
+      const retried = await fetchVideoTranscode(`${PPT_SERVICE_URL}/transcode-video`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ path: owned.sourcePath }),

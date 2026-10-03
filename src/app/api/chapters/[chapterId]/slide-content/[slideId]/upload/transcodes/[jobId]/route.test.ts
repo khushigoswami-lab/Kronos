@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createHash } from "node:crypto";
-import { mkdir, realpath, rm, writeFile } from "node:fs/promises";
+import { mkdir, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { NextRequest } from "next/server";
 
@@ -19,9 +19,9 @@ let sourcePath = "";
 
 const sha = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 
-function request(): NextRequest {
+function request(sourceUrl = SOURCE_URL): NextRequest {
   return new NextRequest(
-    `http://localhost/api/chapters/${CHAPTER}/slide-content/${SLIDE}/upload/transcodes/${JOB}?sourceUrl=${encodeURIComponent(SOURCE_URL)}`,
+    `http://localhost/api/chapters/${CHAPTER}/slide-content/${SLIDE}/upload/transcodes/${JOB}?sourceUrl=${encodeURIComponent(sourceUrl)}`,
   );
 }
 
@@ -74,6 +74,26 @@ describe("GET private slide transcode status", () => {
     }) as Response;
 
     expect(response.status).toBe(401);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["slide", path.join(process.cwd(), "public", "uploads", "slide-content", CHAPTER, "other-slide", "foreign.mp4")],
+    ["chapter", path.join(process.cwd(), "public", "uploads", "slide-content", "other-chapter", SLIDE, "foreign.mp4")],
+  ])("rejects an in-root foreign-%s symlink hidden under the owned slide directory", async (_scope, foreignPath) => {
+    const symlinkName = `foreign-${_scope}.mp4`;
+    const symlinkPath = path.join(path.dirname(sourcePath), symlinkName);
+    await mkdir(path.dirname(foreignPath), { recursive: true });
+    await writeFile(foreignPath, Buffer.from(`foreign-${_scope}`));
+    await symlink(foreignPath, symlinkPath, "file");
+    vi.stubGlobal("fetch", vi.fn());
+
+    const response = await GET(
+      request(`/uploads/slide-content/${CHAPTER}/${SLIDE}/${symlinkName}`),
+      { params: Promise.resolve({ chapterId: CHAPTER, slideId: SLIDE, jobId: JOB }) },
+    ) as Response;
+
+    expect(response.status).toBe(403);
     expect(fetch).not.toHaveBeenCalled();
   });
 });

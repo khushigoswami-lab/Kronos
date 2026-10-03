@@ -5,6 +5,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { userMayAccessChapterRoute } from "@/lib/chapter-api-access";
 import { isSafePathSegment } from "@/lib/uploads/slide-content-upload";
+import { fetchVideoTranscode } from "@/lib/uploads/video-transcode";
 
 const PPT_SERVICE_URL =
   process.env.PPT_SERVICE_URL ||
@@ -32,16 +33,6 @@ function sha256(bytes: Uint8Array): string {
 function statusUrl(input: { chapterId: string; slideId: string; jobId: string; sourceUrl: string }): string {
   const query = new URLSearchParams({ sourceUrl: input.sourceUrl });
   return `/api/chapters/${encodeURIComponent(input.chapterId)}/slide-content/${encodeURIComponent(input.slideId)}/upload/transcodes/${encodeURIComponent(input.jobId)}/file?${query}`;
-}
-
-async function serviceFetch(url: string, init?: RequestInit): Promise<Response> {
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 2_000);
-  try {
-    return await fetch(url, { ...init, cache: "no-store", signal: controller.signal });
-  } finally {
-    clearTimeout(timeout);
-  }
 }
 
 async function authorizeChapter(chapterId: string): Promise<NextResponse | null> {
@@ -106,7 +97,7 @@ export async function GET(request: NextRequest, { params }: { params: RouteParam
 
   let response: Response;
   try {
-    response = await serviceFetch(
+    response = await fetchVideoTranscode(
       `${PPT_SERVICE_URL}/transcode-video/${encodeURIComponent(owned.jobId)}?path=${encodeURIComponent(owned.sourcePath)}`,
     );
     if (response.status === 404 || response.status === 409) {
@@ -130,7 +121,7 @@ export async function GET(request: NextRequest, { params }: { params: RouteParam
 
   if (receipt.status === "RETRYABLE") {
     try {
-      const retried = await serviceFetch(`${PPT_SERVICE_URL}/transcode-video`, {
+      const retried = await fetchVideoTranscode(`${PPT_SERVICE_URL}/transcode-video`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ path: owned.sourcePath }),

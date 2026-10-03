@@ -5,7 +5,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { resolveChapterByToken } from "@/lib/public-token";
 import { prisma } from "@/lib/prisma";
 import { saveFile, validateFile, FileCategory } from "@/lib/upload";
-import { type VideoTranscodeReceipt } from "@/lib/uploads/video-transcode";
+import { fetchVideoTranscode, type VideoTranscodeReceipt } from "@/lib/uploads/video-transcode";
 
 const UPLOAD_DIR = process.env.UPLOAD_DIR || "./uploads";
 const PPT_SERVICE_URL =
@@ -24,16 +24,6 @@ function sha256(bytes: Uint8Array): string {
   return createHash("sha256").update(bytes).digest("hex");
 }
 
-async function receiptFetch(url: string, init?: RequestInit): Promise<Response> {
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 2_000);
-  try {
-    return await fetch(url, { ...init, cache: "no-store", signal: controller.signal });
-  } finally {
-    clearTimeout(timeout);
-  }
-}
-
 async function startSourceBoundTranscode(input: {
   sourcePath: string;
   sourceBytes: Uint8Array;
@@ -43,7 +33,7 @@ async function startSourceBoundTranscode(input: {
 > {
   const expectedSourceSha = sha256(input.sourceBytes);
   try {
-    const started = await receiptFetch(`${PPT_SERVICE_URL}/transcode-video`, {
+    const started = await fetchVideoTranscode(`${PPT_SERVICE_URL}/transcode-video`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ path: input.sourcePath }),

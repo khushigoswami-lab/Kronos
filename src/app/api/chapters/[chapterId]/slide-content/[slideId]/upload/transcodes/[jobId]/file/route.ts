@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { resolvePrivateSlideTranscode } from "../route";
+import { fetchVideoTranscode } from "@/lib/uploads/video-transcode";
 
 const PPT_SERVICE_URL =
   process.env.PPT_SERVICE_URL ||
@@ -14,12 +15,10 @@ export async function GET(
   const owned = await resolvePrivateSlideTranscode(request, params);
   if ("error" in owned) return owned.error;
 
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 5_000);
   try {
-    const response = await fetch(
+    const response = await fetchVideoTranscode(
       `${PPT_SERVICE_URL}/transcode-video/${encodeURIComponent(owned.jobId)}/file?path=${encodeURIComponent(owned.sourcePath)}`,
-      { cache: "no-store", signal: controller.signal },
+      { cache: "no-store" },
     );
     if (response.status === 404 || response.status === 409) {
       return NextResponse.json({ error: "Transcode derivative not ready" }, { status: 409 });
@@ -36,7 +35,5 @@ export async function GET(
     return new NextResponse(response.body, { status: 200, headers });
   } catch {
     return NextResponse.json({ error: "Transcode derivative unavailable" }, { status: 502 });
-  } finally {
-    clearTimeout(timeout);
   }
 }

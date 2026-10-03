@@ -5,6 +5,11 @@
  */
 
 import { compressVideo, shouldCompress } from "./compress-video";
+import {
+  fetchVideoTranscode,
+  isTransientVideoTranscodeStatus,
+  VIDEO_TRANSCODE_SERVICE_TIMEOUT_MS,
+} from "@/lib/uploads/video-transcode";
 
 export interface UploadFileInput {
   chapterId: string;
@@ -56,14 +61,24 @@ export async function waitForSlideVideoTranscode(input: {
   const url = `/api/chapters/${encodeURIComponent(input.chapterId)}/slide-content/${encodeURIComponent(input.slideId)}/upload/transcodes/${encodeURIComponent(input.jobId)}?${query}`;
   while (Date.now() < deadline && !input.signal?.aborted) {
     try {
-      const response = await fetch(url, { cache: "no-store", signal: input.signal });
-      if (!response.ok) return null;
-      const status = await response.json() as SlideVideoTranscodeStatus;
-      if (["READY", "SKIPPED", "FAILED", "STALE"].includes(status.status)) return status;
+      const remainingMs = deadline - Date.now();
+      if (remainingMs <= 0) break;
+      const response = await fetchVideoTranscode(url, { cache: "no-store" }, {
+        signal: input.signal,
+        timeoutMs: Math.min(VIDEO_TRANSCODE_SERVICE_TIMEOUT_MS, remainingMs),
+      });
+      if (!response.ok) {
+        if (!isTransientVideoTranscodeStatus(response.status)) return null;
+      } else {
+        const status = await response.json() as SlideVideoTranscodeStatus;
+        if (["READY", "SKIPPED", "FAILED", "STALE"].includes(status.status)) return status;
+      }
     } catch {
       if (input.signal?.aborted) return null;
     }
-    await new Promise<void>((resolve) => setTimeout(resolve, pollMs));
+    const remainingMs = deadline - Date.now();
+    if (remainingMs <= 0) break;
+    await new Promise<void>((resolve) => setTimeout(resolve, Math.min(pollMs, remainingMs)));
   }
   return null;
 }

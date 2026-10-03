@@ -107,4 +107,30 @@ describe("POST /api/public/:token/upload", () => {
       transcodeStatus: "FAILED_SOURCE_FALLBACK",
     });
   });
+
+  it("retains a verified queued job when the supported source hash takes longer than two seconds", async () => {
+    vi.stubGlobal("fetch", vi.fn((_url: RequestInfo | URL, init?: RequestInit) => new Promise<Response>((resolve, reject) => {
+      const timer = setTimeout(() => resolve(new Response(JSON.stringify({
+        jobId: "00000000-0000-4000-8000-000000000003",
+        status: "QUEUED",
+        source_path: sourcePath,
+        source_size: SOURCE_BYTES.length,
+        source_sha256: sha(SOURCE_BYTES),
+        derived_path: "/app/data/transcodes/source/job/derivative.mp4",
+        derived_size: null,
+        derived_sha256: null,
+      }), { status: 202, headers: { "content-type": "application/json" } })), 4_000);
+      init?.signal?.addEventListener("abort", () => {
+        clearTimeout(timer);
+        reject(Object.assign(new Error("request aborted"), { name: "AbortError" }));
+      }, { once: true });
+    })));
+
+    const response = await POST(uploadRequest(), { params: Promise.resolve({ token: TOKEN }) });
+
+    expect(await response.json()).toMatchObject({
+      transcodeStatus: "QUEUED",
+      transcodeReceipt: { jobId: "00000000-0000-4000-8000-000000000003" },
+    });
+  }, 10_000);
 });
