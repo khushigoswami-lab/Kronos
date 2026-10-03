@@ -84,6 +84,33 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 describe("remaining meeting date consumers", () => {
+  for (const [name, handler] of [
+    ["GET", publicRegistration], ["POST", saveRegistration],
+  ] as const) {
+    it.each(["2026-02-31", "2026-01-01T00:00:00+05:30"])(
+      `public RSVP ${name} rejects %j before even resolving its token`,
+      async (date) => {
+        const response = await handler(name === "GET" ? read(date) : write(date), publicParams());
+        expect(db.chapter.findFirst).not.toHaveBeenCalled();
+        expect(db.chapter.findUnique).not.toHaveBeenCalled();
+        expect(db.member.findFirst).not.toHaveBeenCalled();
+        expect(db.meetingRegistration.findUnique).not.toHaveBeenCalled();
+        expect(db.meetingRegistration.upsert).not.toHaveBeenCalled();
+        expect(credentials).not.toHaveBeenCalled();
+        expect(whatsapp).not.toHaveBeenCalled();
+        expect(notification).not.toHaveBeenCalled();
+        expect(response.status).toBe(400);
+      },
+    );
+    it(`public RSVP ${name} validates an invalid date before an invalid token`, async () => {
+      const params = { params: Promise.resolve({ token: "unknown-token", memberId }) };
+      const response = await handler(name === "GET" ? read("2026-02-31") : write("2026-02-31"), params);
+      expect(response.status).toBe(400);
+      expect(db.chapter.findFirst).not.toHaveBeenCalled();
+      expect(db.member.findFirst).not.toHaveBeenCalled();
+    });
+  }
+
   for (const [name, handler] of consumers) {
     it.each(invalidDates)(`${name} rejects %j before data or provider operations`, async (date) => {
       expect((await handler(date)).status).toBe(400);
