@@ -1,6 +1,7 @@
 import { notFound, redirect } from "next/navigation";
 import { resolveChapterByToken } from "@/lib/public-token";
 import { prisma } from "@/lib/prisma";
+import { parseCalendarDate } from "@/lib/dates/calendar-date";
 import { getNextMeetingDate, parseMeetingDate } from "@/lib/meeting-registration/next-meeting-date";
 import { MeetingRsvpForm } from "./MeetingRsvpForm";
 import type { MeetingRegistrationResponse } from "@/hooks/useMeetingRegistration";
@@ -24,7 +25,7 @@ export default async function MeetingRsvpPage({
   }
 
   const meetingDate =
-    requestedDate && /^\d{4}-\d{2}-\d{2}$/.test(requestedDate)
+    requestedDate && parseCalendarDate(requestedDate)
       ? requestedDate
       : getNextMeetingDate(chapter.meetingDay);
 
@@ -44,9 +45,9 @@ export default async function MeetingRsvpPage({
     select: { response: true },
   });
 
-  const meetingDateLabel = new Date(`${meetingDate}T00:00:00`).toLocaleDateString(
+  const meetingDateLabel = parseMeetingDate(meetingDate).toLocaleDateString(
     "en-IN",
-    { weekday: "long", year: "numeric", month: "long", day: "numeric" },
+    { weekday: "long", year: "numeric", month: "long", day: "numeric", timeZone: "UTC" },
   );
 
   return (
