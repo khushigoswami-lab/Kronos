@@ -571,6 +571,9 @@ export async function POST(
         resolved_layouts: { [slideKey]: resolvedDocument },
         asset_lookup: buildLayoutAssetLookup(assets),
         previewMode: "draft",
+        ...(proposedRoleMapping === undefined && !newRole
+          ? { linked_layout_keys: [slideKey] }
+          : {}),
       }),
       signal: AbortSignal.timeout(130_000),
     });
