@@ -88,7 +88,7 @@ export async function POST(request: NextRequest) {
       const chapterName = chapter?.name ?? job.chapterId;
 
       if (reportType === "PALMS") {
-        const imported = await processPalmsHtml(job.chapterId, htmlContent, effectiveMonth, job.triggeredBy);
+        const imported = await processPalmsHtml(tx, job.chapterId, htmlContent, effectiveMonth, job.triggeredBy);
         const previous = await tx.bniFetchHistory.findFirst({
           where: { chapterId: job.chapterId, reportType: "PALMS" },
           orderBy: { createdAt: "desc" },
@@ -131,7 +131,7 @@ export async function POST(request: NextRequest) {
       }
 
       if (reportType === "SPONSOR") {
-        const imported = await processSponsorHtml(job.chapterId, htmlContent, effectiveMonth, job.triggeredBy);
+        const imported = await processSponsorHtml(tx, job.chapterId, htmlContent, effectiveMonth, job.triggeredBy);
         const previous = await tx.bniFetchHistory.findFirst({
           where: { chapterId: job.chapterId, reportType: "SPONSOR" },
           orderBy: { createdAt: "desc" },
@@ -172,7 +172,7 @@ export async function POST(request: NextRequest) {
         };
       }
 
-      const imported = await processSlipsAuditHtml(job.chapterId, htmlContent, effectiveMonth, job.triggeredBy);
+      const imported = await processSlipsAuditHtml(tx, job.chapterId, htmlContent, effectiveMonth, job.triggeredBy);
       const previous = await tx.bniFetchHistory.findFirst({
         where: { chapterId: job.chapterId, reportType: "SLIPS_AUDIT" },
         orderBy: { createdAt: "desc" },
@@ -263,6 +263,7 @@ interface PalmsImportResult {
 }
 
 async function processPalmsHtml(
+  tx: Prisma.TransactionClient,
   chapterId: string,
   htmlContent: string,
   reportMonth: string,
@@ -283,7 +284,7 @@ async function processPalmsHtml(
   const palmsData = parseResult.data;
 
   // Need the chapter's meeting day for the date-aware slipsDraft check.
-  const chapter = await prisma.chapter.findUnique({
+  const chapter = await tx.chapter.findUnique({
     where: { id: chapterId },
     select: {
       meetingDay: true,
@@ -322,7 +323,7 @@ async function processPalmsHtml(
   const meetingDay = chapter.meetingDay;
 
   // Get ALL chapter members for matching (not just active)
-  const members = await prisma.member.findMany({
+  const members = await tx.member.findMany({
     where: { chapterId },
     select: { id: true, firstName: true, lastName: true, status: true },
   });
@@ -352,7 +353,7 @@ async function processPalmsHtml(
     // now (e.g., "Jinal Shah" vs stored "Jinal M. Shah"). Reuse the existing row
     // instead of crashing on the (chapterId, email) unique constraint.
     const email = `${normalizeName(palmsRow.firstName)}.${normalizeName(palmsRow.lastName || "unknown")}@kronos.bni`.replace(/\s+/g, "");
-    const existingByEmail = await prisma.member.findUnique({
+    const existingByEmail = await tx.member.findUnique({
       where: { chapterId_email: { chapterId, email } },
       select: { id: true, firstName: true, lastName: true },
     });
@@ -365,7 +366,7 @@ async function processPalmsHtml(
           `${email} (stored name: ${existingByEmail.firstName} ${existingByEmail.lastName})`
       );
     } else {
-      const newMember = await prisma.member.create({
+      const newMember = await tx.member.create({
         data: {
           chapterId,
           firstName: titleCaseName(palmsRow.firstName),
@@ -391,7 +392,7 @@ async function processPalmsHtml(
     });
   }
 
-  const importBatch = await prisma.importBatch.create({
+  const importBatch = await tx.importBatch.create({
     data: {
       chapterId,
       reportType: "MONTHLY",
@@ -415,7 +416,7 @@ async function processPalmsHtml(
     if (!palmsRow) continue;
 
     // Check if SLIPS_DRAFT data was already imported for this month
-    const existing = await prisma.rawActivityData.findUnique({
+    const existing = await tx.rawActivityData.findUnique({
       where: {
         memberId_reportMonth_reportType: {
           memberId: match.memberId,
@@ -452,7 +453,7 @@ async function processPalmsHtml(
       ? { ...existingRaw, palmsBase, slipsDraft: null }
       : { ...existingRaw, palmsBase, slipsDraft }) as unknown as Prisma.InputJsonValue;
 
-    await prisma.rawActivityData.upsert({
+    await tx.rawActivityData.upsert({
       where: {
         memberId_reportMonth_reportType: {
           memberId: match.memberId,
@@ -537,14 +538,14 @@ async function processPalmsHtml(
     for (const member of members) {
       if (reportMemberIds.has(member.id)) {
         if (member.status !== "ACTIVE") {
-          await prisma.member.update({
+          await tx.member.update({
             where: { id: member.id },
             data: { status: "ACTIVE" },
           });
           activatedCount++;
         }
       } else if (member.status === "ACTIVE") {
-        await prisma.member.update({
+        await tx.member.update({
           where: { id: member.id },
           data: { status: "INACTIVE" },
         });
@@ -578,6 +579,7 @@ interface SponsorImportResult {
 }
 
 async function processSponsorHtml(
+  tx: Prisma.TransactionClient,
   chapterId: string,
   htmlContent: string,
   reportMonth: string,
@@ -598,7 +600,7 @@ async function processSponsorHtml(
 
   const sponsorData = parseResult.data;
 
-  const chapter = await prisma.chapter.findUnique({
+  const chapter = await tx.chapter.findUnique({
     where: { id: chapterId },
     select: {
       name: true,
@@ -634,7 +636,7 @@ async function processSponsorHtml(
   }
 
   // Get chapter members for matching
-  const members = await prisma.member.findMany({
+  const members = await tx.member.findMany({
     where: { chapterId, status: "ACTIVE" },
     select: { id: true, firstName: true, lastName: true },
   });
@@ -682,7 +684,7 @@ async function processSponsorHtml(
 
   // Step 1 — wipe stale `sponsorships` across the rolling window for the whole
   // chapter. Self-heals members whose count is wrong from prior buggy runs.
-  await prisma.rawActivityData.updateMany({
+  await tx.rawActivityData.updateMany({
     where: {
       chapterId,
       reportMonth: { in: rollingMonths },
@@ -711,7 +713,7 @@ async function processSponsorHtml(
     const monthCounts = sponsorPerMonth.get(normalizedName);
     if (monthCounts) {
       for (const [month, count] of monthCounts.entries()) {
-        await prisma.rawActivityData.updateMany({
+        await tx.rawActivityData.updateMany({
           where: {
             memberId: matchResult.memberId,
             reportMonth: month,
@@ -723,13 +725,13 @@ async function processSponsorHtml(
     }
 
     // lifetimeSponsorships in rawRowData (for PPT generation, unaffected by the scoring fix).
-    const existing = await prisma.rawActivityData.findFirst({
+    const existing = await tx.rawActivityData.findFirst({
       where: { memberId: matchResult.memberId, reportMonth, reportType: "MONTHLY" },
       select: { id: true, rawRowData: true },
     });
     if (existing) {
       const currentRaw = (existing.rawRowData as Record<string, unknown>) || {};
-      await prisma.rawActivityData.update({
+      await tx.rawActivityData.update({
         where: { id: existing.id },
         data: {
           rawRowData: { ...currentRaw, lifetimeSponsorships: lifetimeCount },
@@ -766,6 +768,7 @@ interface SlipsAuditImportResult {
 }
 
 async function processSlipsAuditHtml(
+  tx: Prisma.TransactionClient,
   chapterId: string,
   htmlContent: string,
   fallbackMonth: string,
@@ -797,7 +800,7 @@ async function processSlipsAuditHtml(
     : fallbackMonth;
 
   // Match against ALL members (not just active) since slips audit defines the active roster
-  const allMembers = await prisma.member.findMany({
+  const allMembers = await tx.member.findMany({
     where: { chapterId },
     select: { id: true, firstName: true, lastName: true, status: true },
   });
@@ -817,7 +820,7 @@ async function processSlipsAuditHtml(
     // (happens when name didn't fuzzy-match but a prior import already created
     // this person with the same email). Prevents P2002 crashes.
     const email = `${normalizeName(row.firstName)}.${normalizeName(row.lastName || "unknown")}@kronos.bni`.replace(/\s+/g, "");
-    const existingByEmail = await prisma.member.findUnique({
+    const existingByEmail = await tx.member.findUnique({
       where: { chapterId_email: { chapterId, email } },
       select: { id: true, firstName: true, lastName: true },
     });
@@ -830,7 +833,7 @@ async function processSlipsAuditHtml(
           `${email} (stored name: ${existingByEmail.firstName} ${existingByEmail.lastName})`
       );
     } else {
-      const newMember = await prisma.member.create({
+      const newMember = await tx.member.create({
         data: {
           chapterId,
           firstName: titleCaseName(row.firstName),
@@ -883,7 +886,7 @@ async function processSlipsAuditHtml(
   for (const member of allMembers) {
     if (matchedMemberIds.has(member.id)) {
       if (member.status !== "ACTIVE") {
-        await prisma.member.update({
+        await tx.member.update({
           where: { id: member.id },
           data: { status: "ACTIVE" },
         });
@@ -891,7 +894,7 @@ async function processSlipsAuditHtml(
       }
     } else if (!skipDeactivation) {
       if (member.status === "ACTIVE") {
-        await prisma.member.update({
+        await tx.member.update({
           where: { id: member.id },
           data: { status: "INACTIVE" },
         });
@@ -901,7 +904,7 @@ async function processSlipsAuditHtml(
   }
 
   // Create import batch
-  const importBatch = await prisma.importBatch.create({
+  const importBatch = await tx.importBatch.create({
     data: {
       chapterId,
       reportType: "MONTHLY",
@@ -937,7 +940,7 @@ async function processSlipsAuditHtml(
     // For Complete-status slips: clear any cached slipsDraft for this
     // member-month and skip the merge — PALMS now owns the data.
     if (isCompleteStatus) {
-      const existing = await prisma.rawActivityData.findUnique({
+      const existing = await tx.rawActivityData.findUnique({
         where: {
           memberId_reportMonth_reportType: {
             memberId: match.memberId,
@@ -951,7 +954,7 @@ async function processSlipsAuditHtml(
         const raw = existing.rawRowData as Record<string, unknown>;
         if ("slipsDraft" in raw && raw.slipsDraft !== null) {
           const cleared = { ...raw, slipsDraft: null };
-          await prisma.rawActivityData.update({
+          await tx.rawActivityData.update({
             where: { id: existing.id },
             data: { rawRowData: cleared as unknown as Prisma.InputJsonValue },
           });
@@ -986,7 +989,7 @@ async function processSlipsAuditHtml(
     };
 
     // Read existing row to get PALMS base (if PALMS ran first)
-    const existing = await prisma.rawActivityData.findUnique({
+    const existing = await tx.rawActivityData.findUnique({
       where: {
         memberId_reportMonth_reportType: {
           memberId: match.memberId,
@@ -1010,7 +1013,7 @@ async function processSlipsAuditHtml(
       const finalAttendanceRate = finalTotalMeetings > 0
         ? (finalAttendanceCount / finalTotalMeetings) * 100 : 0;
 
-      await prisma.rawActivityData.update({
+      await tx.rawActivityData.update({
         where: {
           memberId_reportMonth_reportType: {
             memberId: match.memberId,
@@ -1053,7 +1056,7 @@ async function processSlipsAuditHtml(
       const finalAttendanceRate = finalTotalMeetings > 0
         ? (finalAttendanceCount / finalTotalMeetings) * 100 : 0;
 
-      await prisma.rawActivityData.update({
+      await tx.rawActivityData.update({
         where: {
           memberId_reportMonth_reportType: {
             memberId: match.memberId,
@@ -1081,7 +1084,7 @@ async function processSlipsAuditHtml(
       // No PALMS data yet — SLIPS ran first, store slips-only for now
       const attendanceRate = attended > 0 ? 100 : 0;
 
-      await prisma.rawActivityData.create({
+      await tx.rawActivityData.create({
         data: {
           memberId: match.memberId,
           chapterId,
@@ -1111,7 +1114,7 @@ async function processSlipsAuditHtml(
     // reportType=SLIPS_AUDIT rows. Weekly re-imports within the same month
     // upsert; month rollover creates a new row. Visitors stay 0 in slip
     // transactions (users can manually edit slide_86).
-    await prisma.rawActivityData.upsert({
+    await tx.rawActivityData.upsert({
       where: {
         memberId_reportMonth_reportType: {
           memberId: match.memberId,
