@@ -38,7 +38,8 @@ def _text(slide, value, slot, fallback):
     _render_text(slide, {"text": str(value), "bbox": config["bbox"],
                          "font": config.get("defaultFont", fallback.get("defaultFont", {})),
                          "align": config.get("align", "center"),
-                         "verticalAlign": config.get("verticalAlign", "middle")})
+                         "verticalAlign": config.get("verticalAlign", "middle"),
+                         **({"textFrame": config["textFrame"]} if "textFrame" in config else {})})
 
 
 def _path(value, lookup):
@@ -59,20 +60,26 @@ def _coords(box):
     return [Inches(box[k]) for k in ("x", "y", "w", "h")]
 
 
-def _missing(slide, box, label):
+def _missing(slide, box, label, empty_state=None):
     from pptx.enum.shapes import MSO_SHAPE
     from pptx.dml.color import RGBColor
     shape = slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, *_coords(box))
     shape.fill.solid()
-    shape.fill.fore_color.rgb = RGBColor(0, 0, 0)
+    if empty_state:
+        from master_layout import _hex_to_rgb
+        shape.fill.fore_color.rgb = _hex_to_rgb(empty_state["color"])
+    else:
+        shape.fill.fore_color.rgb = RGBColor(0, 0, 0)
     shape.line.fill.background()
+    if empty_state:
+        return
     _render_text(slide, {"text": label, "bbox": box, "align": "center",
                          "verticalAlign": "middle", "font": {"size": 16, "color": "#FFFFFF"}})
 
 
-def _image(slide, path, box, fit):
+def _image(slide, path, box, fit, empty_state=None):
     if not path:
-        _missing(slide, box, "Image unavailable")
+        _missing(slide, box, "Image unavailable", empty_state)
         return
     try:
         with Image.open(path) as source:
@@ -86,12 +93,12 @@ def _image(slide, path, box, fit):
             else:
                 picture.crop_top = picture.crop_bottom = (1 - source_ratio / target_ratio) / 2
     except (OSError, ValueError):
-        _missing(slide, box, "Image unavailable")
+        _missing(slide, box, "Image unavailable", empty_state)
 
 
-def _video(slide, path, box, fit):
+def _video(slide, path, box, fit, autoplay=True, empty_state=None):
     if not path:
-        _missing(slide, box, "Video unavailable")
+        _missing(slide, box, "Video unavailable", empty_state)
         return
     try:
         reader = imageio_ffmpeg.read_frames(path)
@@ -116,9 +123,10 @@ def _video(slide, path, box, fit):
                                 "-y", prepared], check=True, capture_output=True, timeout=180)
             movie = slide.shapes.add_movie(prepared, *_coords(target), mime_type="video/mp4",
                                            poster_frame_image=poster)
-            _set_video_autoplay(slide, movie)
+            if autoplay:
+                _set_video_autoplay(slide, movie)
     except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
-        _missing(slide, box, "Video unavailable")
+        _missing(slide, box, "Video unavailable", empty_state)
 
 
 def render_linked_template(prs, template_key, data, *, resolved_layout, asset_lookup):
@@ -137,8 +145,17 @@ def render_linked_template(prs, template_key, data, *, resolved_layout, asset_lo
     if media is None and template_key == "image_slide":
         media = _slot(resolved_layout, "photo")
     fit = (media or {}).get("mediaFit", "contain")
-    if fit not in ("contain", "cover"):
+    if fit not in ("contain", "cover", "stretch"):
         raise ValueError("invalid linked media fit")
+    media_type = (media or {}).get("mediaType", "video" if template_key == "video" else "image")
+    if media_type not in ("image", "video"):
+        raise ValueError("invalid linked media type")
+    autoplay = (media or {}).get("autoPlay", True)
+    if not isinstance(autoplay, bool):
+        raise ValueError("invalid linked media autoplay")
+    empty_state = (media or {}).get("emptyState")
+    if empty_state is not None and (not isinstance(empty_state, dict) or empty_state.get("type") != "solid" or not isinstance(empty_state.get("color"), str)):
+        raise ValueError("invalid linked media empty state")
     doc = copy.deepcopy(resolved_layout)
     if template_key == "video" and media:
         # Exact old seeded orphan, replaced by the explicit dynamic media slot.
@@ -169,8 +186,17 @@ def render_linked_template(prs, template_key, data, *, resolved_layout, asset_lo
         raw_full_bleed = data.get("full_bleed")
         full_bleed = not bool(data.get("title")) if raw_full_bleed is None else str(raw_full_bleed).lower() in ("true", "1", "yes")
         default_box = {"x": 0, "y": 0, "w": 13.333, "h": 7.5} if full_bleed else {"x": 2, "y": 1.35, "w": 9.333, "h": 5}
-        _video(slide, _path(data.get("video_path"), asset_lookup), (media or {}).get("bbox", default_box), fit)
+        path = _path(data.get("video_path"), asset_lookup)
+        box = (media or {}).get("bbox", default_box)
+        if media_type == "video":
+            _video(slide, path, box, fit, autoplay, empty_state)
+        else:
+            _image(slide, path, box, fit, empty_state)
     elif template_key == "image_slide":
-        _image(slide, _path(data.get("image") or data.get("photo"), asset_lookup),
-               (media or {}).get("bbox", {"x": 2.1665, "y": 1.3, "w": 9, "h": 5}), fit)
+        path = _path(data.get("image") or data.get("photo"), asset_lookup)
+        box = (media or {}).get("bbox", {"x": 2.1665, "y": 1.3, "w": 9, "h": 5})
+        if media_type == "video":
+            _video(slide, path, box, fit, autoplay, empty_state)
+        else:
+            _image(slide, path, box, fit, empty_state)
     return True

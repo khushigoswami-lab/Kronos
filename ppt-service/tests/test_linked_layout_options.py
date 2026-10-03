@@ -1,0 +1,72 @@
+"""Explicit master-document fidelity options and unsupported-template gate."""
+import io
+import zipfile
+from pathlib import Path
+import sys
+
+from pptx.util import Inches
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from test_linked_layout import bbox, doc, media, render, slot, text_shape
+
+
+def test_selected_unsupported_template_cannot_silently_export_legacy():
+    with pytest.raises(ValueError, match="unsupported.*template"):
+        render("blank", {}, doc("blank"))
+
+
+def test_slot_text_frame_preserves_native_padding_and_wrap():
+    layout = doc("title_only")
+    layout["slots"][0]["textFrame"] = {"unit": "in", "marginLeft": .1, "marginTop": .05,
+        "marginRight": .1, "marginBottom": .05, "wordWrap": False}
+    _, prs = render("title_only", {"title": "Synthetic"}, layout)
+    tf = text_shape(prs, "Synthetic").text_frame
+    assert [tf.margin_left, tf.margin_top, tf.margin_right, tf.margin_bottom] == [Inches(.1), Inches(.05), Inches(.1), Inches(.05)]
+    assert tf.word_wrap is False
+
+
+def test_video_stretch_uses_exact_bbox_original_media_and_autoplay_off(media):
+    _, video = media
+    layout = doc("video")
+    layout["slots"].append(slot("video_path", "photo_grid", {"x": 2, "y": 2, "w": 3, "h": 3},
+        mediaFit="stretch", mediaType="video", autoPlay=False))
+    raw, prs = render("video", {"video_path": str(video)}, layout)
+    movies = [s for s in prs.slides[0].shapes if s._element.xpath(".//a:videoFile")]
+    assert len(movies) == 1
+    assert bbox(movies[0]) == (2, 2, 3, 3)
+    assert not prs.slides[0]._element.xpath('.//p:cond[@delay="0"]')
+    with zipfile.ZipFile(io.BytesIO(raw)) as z:
+        assert video.read_bytes() in [z.read(n) for n in z.namelist() if n.startswith("ppt/media/")]
+
+
+def test_image_stretch_is_exact_bbox_without_crop(media):
+    image, _ = media
+    layout = doc("image_slide")
+    layout["slots"].append(slot("image_path", "photo_grid", {"x": 2, "y": 2, "w": 3, "h": 3},
+        mediaFit="stretch", mediaType="image"))
+    _, prs = render("image_slide", {"image": str(image)}, layout)
+    picture = next(s for s in prs.slides[0].shapes if s.shape_type == 13)
+    assert bbox(picture) == (2, 2, 3, 3)
+    assert picture.crop_left == picture.crop_right == picture.crop_top == picture.crop_bottom == 0
+
+
+def test_solid_empty_state_has_exact_geometry_color_and_no_extra_label():
+    layout = doc("video")
+    layout["slots"].append(slot("video_path", "photo_grid", {"x": 2, "y": 1.35, "w": 9.333, "h": 5},
+        mediaFit="stretch", mediaType="video", emptyState={"type": "solid", "color": "#000000"}))
+    _, prs = render("video", {"title": "Synthetic"}, layout)
+    shapes = list(prs.slides[0].shapes)
+    assert len(shapes) == 3  # static band, dynamic title, solid empty video region
+    assert bbox(shapes[-1]) == (2, 1.35, 9.333, 5)
+    assert str(shapes[-1].fill.fore_color.rgb) == "000000"
+    assert not shapes[-1].text
+
+
+def test_explicit_media_type_video_on_image_slot_uses_actual_movie(media):
+    _, video = media
+    layout = doc("image_slide")
+    layout["slots"].append(slot("image_path", "photo_grid", {"x": 2, "y": 2, "w": 4, "h": 2},
+        mediaType="video", autoPlay=False))
+    _, prs = render("image_slide", {"image": str(video)}, layout)
+    assert len(prs.slides[0]._element.xpath(".//a:videoFile")) == 1

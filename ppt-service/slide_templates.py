@@ -183,6 +183,8 @@ def build_full_presentation(slides_config, output_path=None, chapter_id=None,
                                         data["people"][idx_p]["photo"] = p_path
 
         builder_fn = TEMPLATE_MAP.get(template_name)
+        if origin_id in linked_layout_keys and builder_fn is None:
+            raise ValueError("unsupported selected layout template")
         if builder_fn:
             before = len(prs.slides)
             linked_rendered = False
@@ -192,6 +194,8 @@ def build_full_presentation(slides_config, output_path=None, chapter_id=None,
                     prs, template_name, data, resolved_layout=resolved_doc,
                     asset_lookup=asset_lookup,
                 )
+                if not linked_rendered:
+                    raise ValueError("unsupported selected layout template")
             # Weekly member media must paint after its resolved layout chrome
             # so the saved product-media slot stays visible. Reference-chapter
             # and interleaved Power Slot cards retain their existing builders.
