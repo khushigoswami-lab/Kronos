@@ -1,16 +1,23 @@
-import { describe, test, expect, vi, afterEach } from "vitest";
+import { describe, test, expect, vi, afterEach, beforeEach } from "vitest";
 import { NextRequest } from "next/server";
 import { POST } from "../route";
 
 vi.mock("@/lib/auth", () => ({ auth: vi.fn() }));
 vi.mock("@/lib/prisma", () => ({
   prisma: {
+    user: { findUnique: vi.fn() },
     module: { findUnique: vi.fn() },
     moduleSubFeature: { create: vi.fn() },
   },
 }));
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+
+const CURRENT_ACTOR = { id: "u1", role: "SUPER_ADMIN", status: "ACTIVE", activationPending: false, chapterId: null, memberId: null, updatedAt: new Date("2026-10-03T00:00:00Z") };
+beforeEach(() => {
+  vi.resetAllMocks();
+  vi.mocked(prisma.user.findUnique).mockResolvedValue(CURRENT_ACTOR as never);
+});
 
 function makeRequest(body?: unknown): NextRequest {
   return new NextRequest("http://localhost/api/modules/test-id/sub-features", {
@@ -38,10 +45,11 @@ describe("POST /api/modules/:id/sub-features", () => {
     vi.mocked(auth).mockResolvedValue(null as never);
     const response = await POST(makeRequest({ name: "Evolution" }), makeParams("mod-1"));
     expect(response.status).toBe(401);
+    expect(prisma.user.findUnique).not.toHaveBeenCalled();
   });
 
   test("returns 404 for a missing module", async () => {
-    vi.mocked(auth).mockResolvedValue({ user: { role: "SUPER_ADMIN" } } as never);
+    vi.mocked(auth).mockResolvedValue({ user: { role: "SUPER_ADMIN", id: "u1" } } as never);
     vi.mocked(prisma.module.findUnique).mockResolvedValue(null);
     const response = await POST(
       makeRequest({ name: "Evolution" }),
@@ -51,7 +59,7 @@ describe("POST /api/modules/:id/sub-features", () => {
   });
 
   test("creates a sub-feature for a super admin", async () => {
-    vi.mocked(auth).mockResolvedValue({ user: { role: "SUPER_ADMIN" } } as never);
+    vi.mocked(auth).mockResolvedValue({ user: { role: "SUPER_ADMIN", id: "u1" } } as never);
     vi.mocked(prisma.module.findUnique).mockResolvedValue(FIXTURE_MODULE as never);
     vi.mocked(prisma.moduleSubFeature.create).mockResolvedValue({
       id: "sf-1",
