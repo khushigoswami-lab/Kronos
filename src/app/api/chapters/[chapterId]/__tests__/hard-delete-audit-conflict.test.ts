@@ -5,6 +5,7 @@ import { Prisma } from "@prisma/client";
 const mocks = vi.hoisted(() => ({
   auth: vi.fn(),
   findUnique: vi.fn(),
+  findUser: vi.fn(),
   transaction: vi.fn(),
 }));
 
@@ -12,6 +13,7 @@ vi.mock("@/lib/auth", () => ({ auth: mocks.auth }));
 vi.mock("@/lib/prisma", () => ({
   prisma: {
     chapter: { findUnique: mocks.findUnique },
+    user: { findUnique: mocks.findUser },
     $transaction: mocks.transaction,
   },
 }));
@@ -31,7 +33,17 @@ describe("DELETE /api/chapters/[chapterId]?hard=true retained permission audit",
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.auth.mockResolvedValue({ user: { id: "platform-admin", role: "SUPER_ADMIN" } });
-    mocks.findUnique.mockResolvedValue({ id: chapterId, slug: "audit-retained" });
+    // Keep the real live guard; the audit-conflict domain fixture supplies
+    // current actor/chapter facts instead of relying on session role claims.
+    mocks.findUser.mockResolvedValue({
+      id: "platform-admin", role: "SUPER_ADMIN", status: "ACTIVE",
+      activationPending: false, chapterId: null, memberId: null,
+      allowedPages: [], updatedAt: new Date("2026-10-03T00:00:00Z"),
+    });
+    mocks.findUnique.mockResolvedValue({
+      id: chapterId, slug: "audit-retained", status: "ACTIVE", settings: {},
+      updatedAt: new Date("2026-10-03T00:00:00Z"),
+    });
   });
 
   it("returns an actionable conflict when immutable permission history blocks the purge", async () => {
@@ -43,6 +55,8 @@ describe("DELETE /api/chapters/[chapterId]?hard=true retained permission audit",
 
     const response = await DELETE(hardDeleteRequest(), params);
 
+    expect(mocks.findUser).toHaveBeenCalledWith(expect.objectContaining({ where: { id: "platform-admin" } }));
+    expect(mocks.transaction).toHaveBeenCalledTimes(1);
     expect(response.status).toBe(409);
     await expect(response.json()).resolves.toEqual({
       error: "Chapter cannot be permanently deleted while retained permission audit history exists",
@@ -58,6 +72,18 @@ describe("DELETE /api/chapters/[chapterId]?hard=true retained permission audit",
 
     const response = await DELETE(hardDeleteRequest(), params);
 
+    expect(mocks.transaction).toHaveBeenCalledTimes(1);
     expect(response.status).toBe(500);
   });
-});
+  it("denies a currently inactive actor despite stale super-admin claims before the purge", async () => {
+    mocks.findUser.mockResolvedValue({ id: "platform-admin", role: "SUPER_ADMIN", status: "INACTIVE", activationPending: false });
+    expect((await DELETE(hardDeleteRequest(), params)).status).toBe(403);
+    expect(mocks.findUnique).not.toHaveBeenCalled();
+    expect(mocks.transaction).not.toHaveBeenCalled();
+  });
+
+  it("retains the live super-admin-only purge rule for a current chapter admin", async () => {
+    mocks.findUser.mockResolvedValue({ id: "platform-admin", role: "CHAPTER_ADMIN", status: "ACTIVE", activationPending: false, chapterId, memberId: null, allowedPages: [], updatedAt: new Date() });
+    expect((await DELETE(hardDeleteRequest(), params)).status).toBe(403);
+    expect(mocks.transaction).not.toHaveBeenCalled();
+  });});
