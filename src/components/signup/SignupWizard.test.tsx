@@ -1,10 +1,9 @@
-import { beforeAll, describe, it, expect, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { beforeAll, beforeEach, describe, it, expect, vi } from "vitest";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
-vi.mock("next/navigation", () => ({
-  useRouter: () => ({ push: vi.fn() }),
-}));
+const navigation = vi.hoisted(() => ({ push: vi.fn() }));
+vi.mock("next/navigation", () => ({ useRouter: () => navigation }));
 
 import { SignupWizard, SIGNUP_WIZARD_STEPS } from "./SignupWizard";
 
@@ -15,8 +14,82 @@ beforeAll(() => {
   Element.prototype.releasePointerCapture ??= () => {};
   HTMLElement.prototype.scrollIntoView ??= () => {};
 });
+beforeEach(() => { sessionStorage.clear(); navigation.push.mockClear(); });
+
+async function fillSignup() {
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("combobox", { name: /member band/i }));
+  await user.click(await screen.findByRole("option", { name: /71.80 members/i }));
+  await user.click(screen.getByRole("button", { name: /continue/i }));
+  await user.type(screen.getByLabelText(/chapter name/i), "Test Chapter");
+  await user.type(screen.getByLabelText(/admin email/i), "admin@example.com");
+  await user.click(screen.getByRole("button", { name: /continue/i }));
+  await user.click(screen.getByRole("combobox", { name: /meeting day/i }));
+  await user.click(await screen.findByRole("option", { name: /wednesday/i }));
+  await user.click(screen.getByRole("button", { name: /continue/i }));
+  await user.type(screen.getByLabelText(/first name/i), "Test");
+  await user.type(screen.getByLabelText(/last name/i), "Admin");
+  return user;
+}
+
+const activeKey = "bni.signup.activeAttempt";
+const attemptId = "87049506-3790-4b5e-81c1-7905fe235e3c";
+const requestKey = `bni.signup.creationRequest.${attemptId}`;
 
 describe("SignupWizard", () => {
+  it("hands a completed provisioning replay to ordinary login and keeps its request identity", async () => {
+    sessionStorage.setItem(activeKey, attemptId); sessionStorage.setItem(requestKey, "a3f0f2d5-c8ce-4c2d-bc71-f903368f4bed");
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => ({ ok: true, json: async () => url.endsWith("/attempt") ? { data: { attemptId, expiresAt: "2099-01-01T00:00:00Z" } } : { data: { chapterId: "already-created", completed: true } } })));
+    render(<SignupWizard />); const user = await fillSignup();
+    await user.click(screen.getByRole("button", { name: /create account/i }));
+    await waitFor(() => expect(navigation.push).toHaveBeenCalledWith("/login"));
+    expect(sessionStorage.getItem(activeKey)).toBe(attemptId); expect(sessionStorage.getItem(requestKey)).toBe("a3f0f2d5-c8ce-4c2d-bc71-f903368f4bed");
+  });
+  it("persists a stable key before checkout and reuses it after a lost response and reload", async () => {
+    const checkoutBodies: Array<{ creationRequestId: string }> = [];
+    const bootstrapHeaders: Array<HeadersInit | undefined> = [];
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.includes("check-email")) return { ok: true, json: async () => ({ available: checkoutBodies.length === 0 }) };
+      if (url.endsWith("/attempt")) { bootstrapHeaders.push(init?.headers); return { ok: true, json: async () => ({ data: { attemptId, expiresAt: "2099-01-01T00:00:00Z" } }) }; }
+      const body = JSON.parse(String(init?.body)); checkoutBodies.push(body);
+      expect(sessionStorage.getItem(requestKey)).toBe(body.creationRequestId);
+      expect(new Headers(init?.headers).get("x-onboarding-attempt-id")).toBe(attemptId);
+      throw new Error("Response lost after server acceptance");
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const view = render(<SignupWizard />);
+    let user = await fillSignup();
+    await user.click(screen.getByRole("button", { name: /create account/i }));
+    await screen.findByRole("alert");
+    expect(screen.queryByRole("button", { name: /restart signup session/i })).not.toBeInTheDocument();
+    view.unmount(); render(<SignupWizard />);
+    user = await fillSignup();
+    await user.click(screen.getByRole("button", { name: /create account/i }));
+    await waitFor(() => expect(checkoutBodies).toHaveLength(2));
+    expect(checkoutBodies[0].creationRequestId).toMatch(/^[a-f\d-]{36}$/);
+    expect(checkoutBodies[1].creationRequestId).toBe(checkoutBodies[0].creationRequestId);
+    expect(new Headers(bootstrapHeaders[1]).get("x-onboarding-attempt-id")).toBe(attemptId);
+  });
+  it("requires deliberate restart after expiry and preserves its key when restart fails", async () => {
+    sessionStorage.setItem(activeKey, attemptId); sessionStorage.setItem(requestKey, "old-request"); sessionStorage.setItem("unrelated", "keep");
+    let deleteCount = 0;
+    const fetchMock = vi.fn(async (_url: string, init?: RequestInit) => {
+      if (init?.method === "DELETE") { deleteCount++; return { ok: deleteCount > 1, json: async () => ({}) }; }
+      return { ok: false, json: async () => ({ code: "ATTEMPT_EXPIRED", error: "Signup session expired" }) };
+    });
+    vi.stubGlobal("fetch", fetchMock); render(<SignupWizard />);
+    const user = await fillSignup();
+    await user.click(screen.getByRole("button", { name: /create account/i }));
+    const restart = await screen.findByRole("button", { name: /restart signup session/i });
+    expect(deleteCount).toBe(0); expect(sessionStorage.getItem(requestKey)).toBe("old-request");
+    await user.click(restart);
+    await waitFor(() => expect(deleteCount).toBe(1));
+    expect(sessionStorage.getItem(activeKey)).toBe(attemptId); expect(sessionStorage.getItem(requestKey)).toBe("old-request");
+    await user.click(restart);
+    await waitFor(() => expect(sessionStorage.getItem(activeKey)).toBeNull());
+    expect(sessionStorage.getItem(requestKey)).toBeNull(); expect(sessionStorage.getItem("unrelated")).toBe("keep");
+    expect(fetchMock.mock.calls.some(([url]) => url.endsWith("/checkout"))).toBe(false);
+  });
   it("does not include a Leadership team / LT setup step", () => {
     expect(SIGNUP_WIZARD_STEPS).not.toContain("Leadership team");
     expect(SIGNUP_WIZARD_STEPS).toEqual([
