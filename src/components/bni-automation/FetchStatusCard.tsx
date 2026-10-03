@@ -64,6 +64,7 @@ export function FetchStatusCard({ chapterId, refreshTrigger }: FetchStatusCardPr
   const [commandError, setCommandError] = useState<string | null>(null);
   const [pendingCommand, setPendingCommand] = useState<AutomationAction | null>(null);
   const hadActiveJobRef = useRef(false);
+  const commandKeysRef = useRef(new Map<string, string>());
   const { update } = useSession();
   const router = useRouter();
 
@@ -109,18 +110,22 @@ export function FetchStatusCard({ chapterId, refreshTrigger }: FetchStatusCardPr
   }, [status?.activeJob, update, router]);
 
   const runCommand = async (action: AutomationAction) => {
+    const commandScope = `${chapterId}:${action}`;
+    const idempotencyKey = commandKeysRef.current.get(commandScope) ?? crypto.randomUUID();
+    commandKeysRef.current.set(commandScope, idempotencyKey);
     setPendingCommand(action);
     setCommandError(null);
     try {
       const response = await fetch(`/api/chapters/${chapterId}/bni-fetch/commands`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action, idempotencyKey: crypto.randomUUID() }),
+        body: JSON.stringify({ action, idempotencyKey }),
       });
       const data = await response.json();
       if (!response.ok) {
         throw new Error(data.error || "Automation command failed");
       }
+      commandKeysRef.current.delete(commandScope);
       await fetchStatus();
     } catch (commandFailure) {
       setCommandError(

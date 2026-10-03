@@ -47,4 +47,21 @@ describe("FetchStatusCard automation controls", () => {
       ),
     );
   });
+
+  it("reuses the same command receipt key after a lost response", async () => {
+    const user = userEvent.setup();
+    vi.mocked(crypto.randomUUID).mockReturnValueOnce("first-command-key" as never).mockReturnValueOnce("different-command-key" as never);
+    let commands = 0;
+    vi.mocked(fetch).mockImplementation(async (url) => {
+      if (String(url).endsWith("/commands") && ++commands === 1) throw new Error("Response lost");
+      return { ok: true, json: async () => automationStatus } as Response;
+    });
+    render(<FetchStatusCard chapterId="chapter-1" />);
+    await user.click(await screen.findByRole("button", { name: "Enable scheduled fetches" }));
+    await screen.findByText("Response lost");
+    await user.click(screen.getByRole("button", { name: "Enable scheduled fetches" }));
+    await waitFor(() => expect(commands).toBe(2));
+    const bodies = vi.mocked(fetch).mock.calls.filter(([url]) => String(url).endsWith("/commands")).map(([,init]) => JSON.parse(String(init?.body)));
+    expect(bodies.map(b => b.idempotencyKey)).toEqual(["first-command-key", "first-command-key"]);
+  });
 });

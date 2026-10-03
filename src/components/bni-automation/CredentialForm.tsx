@@ -37,6 +37,7 @@ export function CredentialForm({
   const [validationStatus, setValidationStatus] = useState<string | null>(null);
   const [isPolling, setIsPolling] = useState(false);
   const pollIntervalRef = useRef<NodeJS.Timeout | null>(null);
+  const validationKeysRef = useRef(new Map<string, string>());
 
   useEffect(() => {
     setBniConnectChapterName(initialStatus?.bniConnectChapterName ?? "");
@@ -125,6 +126,7 @@ export function CredentialForm({
       if (!response.ok) {
         throw new Error(data.error || "Failed to save credentials");
       }
+      validationKeysRef.current.delete(chapterId);
 
       if (hasCredsInput) {
         setPassword("");
@@ -159,6 +161,8 @@ export function CredentialForm({
   };
 
   const handleValidate = async () => {
+    const idempotencyKey = validationKeysRef.current.get(chapterId) ?? crypto.randomUUID();
+    validationKeysRef.current.set(chapterId, idempotencyKey);
     setIsValidating(true);
 
     try {
@@ -167,13 +171,14 @@ export function CredentialForm({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           action: "VALIDATE",
-          idempotencyKey: crypto.randomUUID(),
+          idempotencyKey,
         }),
       });
       const data = await response.json();
       if (!response.ok) {
         throw new Error(data.error || "Failed to request credential validation");
       }
+      validationKeysRef.current.delete(chapterId);
 
       setStatus((previous) =>
         previous

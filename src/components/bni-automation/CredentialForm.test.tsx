@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { CredentialForm } from "./CredentialForm";
+import { toast } from "sonner";
 
 vi.mock("sonner", () => ({
   toast: { success: vi.fn(), error: vi.fn() },
@@ -56,5 +57,18 @@ describe("CredentialForm automation commands", () => {
         body: JSON.stringify({ action: "VALIDATE", idempotencyKey: "command-key-1" }),
       }),
     );
+  });
+
+  it("reuses validation's receipt key when its response was lost", async () => {
+    const user = userEvent.setup();
+    vi.mocked(crypto.randomUUID).mockReturnValueOnce("first-validation-key" as never).mockReturnValueOnce("different-validation-key" as never);
+    vi.mocked(fetch).mockRejectedValueOnce(new Error("Response lost")).mockResolvedValue({ ok: true, json: async () => ({ success: true }) } as Response);
+    render(<CredentialForm chapterId="chapter-1" initialStatus={initialStatus} />);
+    await user.click(screen.getByRole("button", { name: "Validate Credentials" }));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Response lost"));
+    await user.click(screen.getByRole("button", { name: "Validate Credentials" }));
+    await waitFor(() => expect(vi.mocked(fetch).mock.calls.filter(([url]) => String(url).endsWith("/commands"))).toHaveLength(2));
+    const keys = vi.mocked(fetch).mock.calls.filter(([url]) => String(url).endsWith("/commands")).map(([,init]) => JSON.parse(String(init?.body)).idempotencyKey);
+    expect(keys).toEqual(["first-validation-key", "first-validation-key"]);
   });
 });
