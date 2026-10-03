@@ -96,12 +96,13 @@ export function prorateTenurePaise(
   const full = asNonNegativeInteger(fullTenurePaise, "fullTenurePaise");
   const remaining = asNonNegativeInteger(remainingDays, "remainingDays");
   const tenure = asNonNegativeInteger(tenureDays, "tenureDays");
-  if (tenure === 0n) throw new RangeError("tenureDays must be greater than zero");
+  if (tenure === BigInt(0)) throw new RangeError("tenureDays must be greater than zero");
   if (remaining > tenure) throw new RangeError("remainingDays cannot exceed tenureDays");
 
   // floor((2*numerator + denominator) / (2*denominator)) is HALF_UP for
   // non-negative rational numbers, including odd denominators.
-  const result = (2n * full * remaining + tenure) / (2n * tenure);
+  const two = BigInt(2);
+  const result = (two * full * remaining + tenure) / (two * tenure);
   if (result > BigInt(Number.MAX_SAFE_INTEGER)) {
     throw new RangeError("prorated paise exceeds Number.MAX_SAFE_INTEGER");
   }

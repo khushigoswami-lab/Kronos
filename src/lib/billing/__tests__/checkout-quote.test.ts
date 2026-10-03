@@ -49,6 +49,33 @@ describe("buildCheckoutQuote", () => {
     expect(quote.reservationState).toBe("NONE");
   });
 
+  it("evaluates a CUSTOM_FORMULA in INR_V1 against only prorated eligible lines", () => {
+    const quote = buildCheckoutQuote({
+      chapterId: "chapter-a",
+      customerId: "customer-a",
+      purchaseContext: "addon",
+      catalogVersion: "catalog-v7",
+      ruleVersion: "rules-v3",
+      now,
+      recurringLines: [{ key: "ppt", name: "Presentation Suite", fullTenurePaise: 1_500_000 }],
+      setupLine: { key: "setup", name: "Setup", paise: 500_000 },
+      voucher: {
+        code: "FORMULA1",
+        ruleVersion: "voucher-v10",
+        type: "CUSTOM_FORMULA",
+        valuePaise: 0,
+        customFormula: "1",
+        formulaTarget: "FINAL_PRICE",
+      },
+    });
+
+    expect(quote.lines).toEqual([
+      expect.objectContaining({ key: "ppt", payablePaise: 100, discountPaise: 1_483_416 }),
+      expect.objectContaining({ key: "setup", payablePaise: 500_000, discountPaise: 0 }),
+    ]);
+    expect(quote.totalPaise).toBe(500_100);
+  });
+
   it("uses a canonical immutable payload hash and a bounded expiry", () => {
     const first = build("signup");
     const second = build("signup");

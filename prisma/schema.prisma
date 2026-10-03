@@ -19,6 +19,7 @@ model User {
   lastLoginAt          DateTime?
   passwordResetToken   String?
   passwordResetExpires DateTime?
+  activationPending    Boolean             @default(false)
   allowedPages         String[]            @default([])
   createdAt            DateTime            @default(now())
   updatedAt            DateTime            @updatedAt
@@ -30,6 +31,9 @@ model User {
   member               Member?             @relation(fields: [memberId], references: [id], onDelete: Cascade)
   chapterAccesses      UserChapterAccess[]
   checkoutQuotes       CheckoutQuote[]     @relation("CheckoutQuoteActor")
+  pendingOnboardings   PendingOnboarding[] @relation("PendingOnboardingAdmin")
+  fulfillmentAudits    ChapterServiceFulfillmentAudit[] @relation("ServiceFulfillmentActor")
+  checkoutEvents       CheckoutEvent[]     @relation("CheckoutEventActor")
 
   @@index([email])
   @@index([chapterId])
@@ -102,6 +106,10 @@ model Chapter {
   audioTracks                  ChapterAudioTrack?
   designations                 ChapterDesignation[]
   checkoutQuotes               CheckoutQuote[]
+  pendingOnboardings           PendingOnboarding[]
+  servicePurchases             ChapterServicePurchase[]
+  voucherReservations          VoucherReservation[]
+  entitlementAudits            SubscriptionEntitlementAudit[]
   moduleSubscriptions          ChapterModuleSubscription[]
   chapterTheme                 ChapterTheme?
   importBatches                ImportBatch[]
@@ -929,6 +937,10 @@ model Module {
   name                    String
   description             String?
   pricePerMemberPerTenure Decimal                     @default(0)
+  billingModel            ModuleBillingModel          @default(PER_MEMBER_PER_TENURE)
+  oneTimePricePaise       Int?
+  voucherEligible         Boolean                     @default(true)
+  requiresModuleKey       String?
   currency                String                      @default("INR")
   status                  ModuleStatus                @default(ACTIVE)
   /// When false, module stays on marketing but is not selectable at signup checkout.
@@ -937,6 +949,8 @@ model Module {
   createdAt               DateTime                    @default(now())
   updatedAt               DateTime                    @updatedAt
   subscriptions           ChapterModuleSubscription[]
+  servicePurchases        ChapterServicePurchase[]
+  entitlementAudits       SubscriptionEntitlementAudit[]
   subFeatures             ModuleSubFeature[]
 
   @@index([status])
@@ -977,6 +991,7 @@ model ChapterModuleSubscription {
   chapter            Chapter               @relation(fields: [chapterId], references: [id], onDelete: Cascade)
   module             Module                @relation(fields: [moduleId], references: [id])
   payments           SubscriptionPayment[]
+  entitlementAudits  SubscriptionEntitlementAudit[]
 
   @@unique([chapterId, moduleId])
   @@index([chapterId])
@@ -1010,8 +1025,16 @@ model PendingCheckout {
   paymentId           String?  @unique
   signature           String?
   status              String   @default("pending")
+  quoteId             String?  @unique
   createdAt           DateTime @default(now())
   updatedAt           DateTime @updatedAt
+  quote               CheckoutQuote? @relation("CheckoutQuotePendingCheckout", fields: [quoteId], references: [id], onDelete: Restrict)
+  onboarding          PendingOnboarding? @relation("PendingOnboardingCheckout")
+  voucherReservations VoucherReservation[]
+  servicePurchases    ChapterServicePurchase[]
+  paymentAttempts     PaymentAttempt[]
+  checkoutEvents      CheckoutEvent[]
+  webhookEvents       PaymentWebhookEvent[]
 
   @@index([status])
   @@index([customerEmail])
@@ -1023,6 +1046,7 @@ model CheckoutQuote {
   chapterId                String
   actorUserId              String?
   onboardingCapabilityHash String?
+  pendingOnboardingId      String?
   customerEmail            String?
   purchaseContext          CheckoutQuoteContext
   status                   CheckoutQuoteStatus          @default(QUOTED)
@@ -1044,10 +1068,14 @@ model CheckoutQuote {
   updatedAt                DateTime                     @updatedAt
   chapter                  Chapter                      @relation(fields: [chapterId], references: [id], onDelete: Restrict)
   actor                    User?                        @relation("CheckoutQuoteActor", fields: [actorUserId], references: [id], onDelete: SetNull)
+  pendingOnboarding        PendingOnboarding?           @relation(fields: [pendingOnboardingId], references: [id], onDelete: Restrict)
+  pendingCheckout          PendingCheckout?             @relation("CheckoutQuotePendingCheckout")
+  voucherReservations      VoucherReservation[]
 
   @@index([chapterId, status, expiresAt])
   @@index([onboardingCapabilityHash, expiresAt])
   @@index([actorUserId, createdAt])
+  @@index([pendingOnboardingId, expiresAt])
   @@index([immutablePayloadHash])
 }
 
@@ -1227,6 +1255,11 @@ enum ModuleStatus {
   INACTIVE
 }
 
+enum ModuleBillingModel {
+  PER_MEMBER_PER_TENURE
+  ONE_TIME_PER_CHAPTER
+}
+
 enum AttendanceStatus {
   ABSENT
   SUB
@@ -1394,6 +1427,66 @@ enum VoucherDiscountType {
   CUSTOM_FORMULA
 }
 
+enum VoucherScope {
+  ALL_ELIGIBLE
+  SELECTED
+}
+
+enum VoucherReservationStatus {
+  RESERVED
+  REDEEMED
+  RELEASED
+}
+
+enum PendingOnboardingPurpose {
+  INITIAL_PURCHASE
+}
+
+enum PendingOnboardingStatus {
+  PENDING
+  COMPLETED
+  REVOKED
+}
+
+enum ServiceFulfillmentStatus {
+  REQUESTED
+  FULFILLED
+  CANCELLED
+}
+
+enum PaymentWebhookEventStatus {
+  RECEIVED
+  PROCESSING
+  PROCESSED
+  RETRY
+  FAILED
+}
+
+enum CheckoutEventType {
+  QUOTE_ACCEPTED
+  RESERVATION_CREATED
+  PAYMENT_VERIFIED
+  SETTLED
+  PAID_REVIEW
+  REPLAYED
+}
+
+enum EntitlementProvenance {
+  PAYMENT
+  VERIFIED_ZERO
+  ADMIN_GRANT
+  REFERENCE
+  LEGACY_APPROVED
+  NONE
+}
+
+enum EntitlementState {
+  ACTIVE
+  GRACE
+  EXPIRED
+  NONE
+}
+
 enum CheckoutQuoteContext {
   SIGNUP
   ADDON
@@ -1430,6 +1523,9 @@ model Voucher {
   minOrderValue      Decimal?
   maxDiscountCap     Decimal?
   minModuleCount     Int?
+  scope              VoucherScope         @default(ALL_ELIGIBLE)
+  applicableModuleKeys String[]           @default([])
+  applicableChapterIds String[]           @default([])
   applicableModules  String[]            @default([])
   applicableChapters String[]            @default([])
   maxUsesPerChapter  Int?                @default(1)
@@ -1442,7 +1538,190 @@ model Voucher {
   createdAt          DateTime            @default(now())
   updatedAt          DateTime            @updatedAt
   createdBy          String?
+  ruleVersions       VoucherRuleVersion[]
+  reservations       VoucherReservation[]
 
   @@index([code])
   @@index([isActive])
+}
+
+model PendingOnboarding {
+  id                         String                   @id @default(uuid())
+  chapterId                  String
+  adminUserId                String
+  customerEmail              String
+  purpose                    PendingOnboardingPurpose @default(INITIAL_PURCHASE)
+  acceptedPlanHash           String
+  capabilityHash             String
+  expiresAt                  DateTime
+  status                     PendingOnboardingStatus  @default(PENDING)
+  pendingCheckoutReferenceId String?                  @unique
+  createdAt                  DateTime                 @default(now())
+  updatedAt                  DateTime                 @updatedAt
+  chapter                    Chapter                  @relation(fields: [chapterId], references: [id], onDelete: Restrict)
+  adminUser                  User                     @relation("PendingOnboardingAdmin", fields: [adminUserId], references: [id], onDelete: Restrict)
+  pendingCheckout            PendingCheckout?         @relation("PendingOnboardingCheckout", fields: [pendingCheckoutReferenceId], references: [referenceId], onDelete: Restrict)
+  checkoutQuotes             CheckoutQuote[]
+
+  @@index([chapterId, status, expiresAt])
+  @@index([adminUserId, status])
+  @@index([customerEmail, expiresAt])
+}
+
+model ChapterServicePurchase {
+  id                     String                   @id @default(uuid())
+  chapterId              String
+  moduleId               String
+  checkoutReferenceId    String                   @unique
+  providerPaymentId      String?                  @unique
+  paidAmountPaise        BigInt
+  currency               String                   @default("INR")
+  paidAt                 DateTime
+  fulfillmentStatus      ServiceFulfillmentStatus @default(REQUESTED)
+  fulfillmentRequestedAt DateTime                 @default(now())
+  fulfilledAt            DateTime?
+  createdAt              DateTime                 @default(now())
+  updatedAt              DateTime                 @updatedAt
+  chapter                Chapter                  @relation(fields: [chapterId], references: [id], onDelete: Restrict)
+  module                 Module                   @relation(fields: [moduleId], references: [id], onDelete: Restrict)
+  checkout               PendingCheckout          @relation(fields: [checkoutReferenceId], references: [referenceId], onDelete: Restrict)
+  fulfillmentAudits      ChapterServiceFulfillmentAudit[]
+
+  @@unique([chapterId, moduleId])
+  @@index([moduleId])
+  @@index([fulfillmentStatus])
+}
+
+model ChapterServiceFulfillmentAudit {
+  id                String                   @id @default(uuid())
+  servicePurchaseId String
+  actorUserId       String?
+  status            ServiceFulfillmentStatus
+  note              String?
+  createdAt         DateTime                 @default(now())
+  servicePurchase   ChapterServicePurchase   @relation(fields: [servicePurchaseId], references: [id], onDelete: Restrict)
+  actor             User?                    @relation("ServiceFulfillmentActor", fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@index([servicePurchaseId, createdAt])
+}
+
+model VoucherRuleVersion {
+  id                   String              @id @default(uuid())
+  voucherId            String
+  version              Int
+  scope                VoucherScope
+  applicableModuleKeys String[]            @default([])
+  applicableChapterIds String[]            @default([])
+  discountType         VoucherDiscountType
+  discountValue        Decimal
+  customFormula        String?
+  formulaTarget        String?
+  minOrderValue        Decimal?
+  maxDiscountCap       Decimal?
+  minModuleCount       Int?
+  trialTenureMonths    Int?
+  validFrom            DateTime?
+  validUntil           DateTime?
+  createdBy            String?
+  createdAt            DateTime            @default(now())
+  voucher              Voucher             @relation(fields: [voucherId], references: [id], onDelete: Restrict)
+  reservations         VoucherReservation[]
+
+  @@unique([voucherId, version])
+  @@index([voucherId, createdAt])
+}
+
+model VoucherReservation {
+  id                         String                   @id @default(uuid())
+  voucherId                  String
+  voucherRuleVersionId       String
+  chapterId                  String
+  quoteId                    String?
+  pendingCheckoutReferenceId String                   @unique
+  status                     VoucherReservationStatus @default(RESERVED)
+  expiresAt                  DateTime
+  redeemedAt                 DateTime?
+  releasedAt                 DateTime?
+  createdAt                  DateTime                 @default(now())
+  updatedAt                  DateTime                 @updatedAt
+  voucher                    Voucher                  @relation(fields: [voucherId], references: [id], onDelete: Restrict)
+  voucherRuleVersion         VoucherRuleVersion       @relation(fields: [voucherRuleVersionId], references: [id], onDelete: Restrict)
+  chapter                    Chapter                  @relation(fields: [chapterId], references: [id], onDelete: Restrict)
+  quote                      CheckoutQuote?           @relation(fields: [quoteId], references: [id], onDelete: Restrict)
+  pendingCheckout            PendingCheckout          @relation(fields: [pendingCheckoutReferenceId], references: [referenceId], onDelete: Restrict)
+
+  @@index([voucherId, status, expiresAt])
+  @@index([chapterId, status, expiresAt])
+}
+
+model PaymentAttempt {
+  id                     String          @id @default(uuid())
+  checkoutReferenceId    String
+  provider               String
+  environment            String
+  providerPaymentId      String
+  providerSessionId      String?
+  status                 String
+  amountPaise            BigInt
+  currency               String
+  verifiedAt             DateTime?
+  sanitizedProviderFacts Json?
+  createdAt              DateTime        @default(now())
+  updatedAt              DateTime        @updatedAt
+  checkout               PendingCheckout @relation(fields: [checkoutReferenceId], references: [referenceId], onDelete: Restrict)
+
+  @@unique([provider, environment, providerPaymentId])
+  @@index([checkoutReferenceId, status])
+}
+
+model PaymentWebhookEvent {
+  id                     String                    @id @default(uuid())
+  checkoutReferenceId    String?
+  provider               String
+  environment            String
+  providerEventId        String?
+  rawBody                Bytes
+  rawBodySha256          String
+  status                 PaymentWebhookEventStatus @default(RECEIVED)
+  receivedAt             DateTime                  @default(now())
+  processedAt            DateTime?
+  sanitizedProviderFacts Json?
+  checkout               PendingCheckout?          @relation(fields: [checkoutReferenceId], references: [referenceId], onDelete: Restrict)
+
+  @@unique([provider, environment, rawBodySha256])
+  @@unique([provider, environment, providerEventId])
+  @@index([status, receivedAt])
+}
+
+model CheckoutEvent {
+  id                  String            @id @default(uuid())
+  checkoutReferenceId String
+  actorUserId         String?
+  type                CheckoutEventType
+  details             Json?
+  createdAt           DateTime          @default(now())
+  checkout            PendingCheckout   @relation(fields: [checkoutReferenceId], references: [referenceId], onDelete: Restrict)
+  actor               User?             @relation("CheckoutEventActor", fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@index([checkoutReferenceId, createdAt])
+}
+
+model SubscriptionEntitlementAudit {
+  id              String                     @id @default(uuid())
+  subscriptionId  String?
+  chapterId       String
+  moduleId        String
+  provenance      EntitlementProvenance
+  state           EntitlementState
+  sourceReference String?
+  manifestHash    String?
+  evidenceHash    String
+  evidence        Json?
+  createdAt       DateTime                   @default(now())
+  subscription    ChapterModuleSubscription? @relation(fields: [subscriptionId], references: [id], onDelete: SetNull)
+  chapter         Chapter                    @relation(fields: [chapterId], references: [id], onDelete: Restrict)
+  module          Module                     @relation(fields: [moduleId], references: [id], onDelete: Restrict)
+
+  @@index([chapterId, moduleId, createdAt])
+  @@index([manifestHash])
 }

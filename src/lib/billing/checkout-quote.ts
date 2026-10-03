@@ -1,10 +1,12 @@
 import { createHash } from "node:crypto";
+import type { Prisma, PrismaClient } from "@prisma/client";
 import {
   FIXED_HALF_YEAR_ACTUAL_DAYS,
   getCalendarTenure,
   getCheckoutQuoteExpiry,
   prorateTenurePaise,
 } from "./calendar-tenure";
+import { evaluateInrV1FormulaToPaise, type InrV1FormulaTarget } from "./inr-v1-formula";
 
 export const CHECKOUT_QUOTE_VERSION = "CHECKOUT_QUOTE_V1" as const;
 
@@ -18,6 +20,11 @@ export type QuoteVoucher = {
   valuePaise: number;
   /** Only for CUSTOM_FORMULA: server-evaluated eligible final total in paise. */
   customFinalPaise?: number;
+  /** Saved decimal-INR formula, evaluated only at this server quote boundary. */
+  customFormula?: string;
+  formulaTarget?: InrV1FormulaTarget;
+  /** Immutable snapshot of the formula result used to allocate the quote. */
+  evaluatedFinalPaise?: number;
   /** Empty means all recurring quote lines are eligible. Setup is never eligible. */
   applicableKeys?: string[];
 };
@@ -81,6 +88,20 @@ export type CheckoutQuote = {
   immutablePayloadHash: string;
 };
 
+export type QuoteChapterPurchaseInput = BuildCheckoutQuoteInput & {
+  prisma: PrismaClient;
+  actorUserId?: string;
+  pendingOnboardingId?: string;
+  onboardingCapabilityHash?: string;
+  customerEmail: string;
+  voucherRuleVersionId?: string;
+};
+
+export type PersistedCheckoutQuote = CheckoutQuote & {
+  id: string;
+  status: "QUOTED";
+};
+
 function positivePaise(value: number, name: string): number {
   if (!Number.isSafeInteger(value) || value < 0) {
     throw new TypeError(`${name} must be a non-negative safe integer`);
@@ -95,6 +116,8 @@ function quoteVoucher(voucher: QuoteVoucher | undefined): QuoteVoucher | null {
   }
   positivePaise(voucher.valuePaise, "voucher valuePaise");
   if (voucher.customFinalPaise !== undefined) positivePaise(voucher.customFinalPaise, "voucher customFinalPaise");
+  if (voucher.customFormula !== undefined && !voucher.customFormula.trim()) throw new TypeError("customFormula cannot be blank");
+  if (voucher.customFormula && voucher.customFinalPaise !== undefined) throw new TypeError("CUSTOM_FORMULA accepts a formula or an evaluated result, not both");
   return {
     ...voucher,
     code: voucher.code.trim().toUpperCase(),
@@ -106,13 +129,14 @@ function halfUpRatio(value: number, numerator: number, denominator: number): num
   if (!Number.isSafeInteger(value) || !Number.isSafeInteger(numerator) || !Number.isSafeInteger(denominator) || value < 0 || numerator < 0 || denominator <= 0) {
     throw new TypeError("ratio inputs must be non-negative safe integers with a positive denominator");
   }
-  const result = (2n * BigInt(value) * BigInt(numerator) + BigInt(denominator)) /
-    (2n * BigInt(denominator));
+  const two = BigInt(2);
+  const result = (two * BigInt(value) * BigInt(numerator) + BigInt(denominator)) /
+    (two * BigInt(denominator));
   if (result > BigInt(Number.MAX_SAFE_INTEGER)) throw new RangeError("ratio result exceeds Number.MAX_SAFE_INTEGER");
   return Number(result);
 }
 
-function finalEligiblePaise(eligibleTotal: number, voucher: QuoteVoucher): number {
+function finalEligiblePaise(eligibleTotal: number, eligibleModuleCount: number, voucher: QuoteVoucher): number {
   switch (voucher.type) {
     case "FIXED_TOTAL":
       return Math.min(eligibleTotal, voucher.valuePaise);
@@ -123,7 +147,18 @@ function finalEligiblePaise(eligibleTotal: number, voucher: QuoteVoucher): numbe
     case "FLAT_DISCOUNT":
       return Math.max(0, eligibleTotal - voucher.valuePaise);
     case "CUSTOM_FORMULA":
-      if (voucher.customFinalPaise === undefined) throw new TypeError("CUSTOM_FORMULA requires customFinalPaise");
+      if (voucher.customFormula) {
+        const evaluated = evaluateInrV1FormulaToPaise({
+          formula: voucher.customFormula,
+          formulaTarget: voucher.formulaTarget ?? "DISCOUNT",
+          eligibleSubtotalPaise: eligibleTotal,
+          moduleCount: eligibleModuleCount,
+        });
+        voucher.evaluatedFinalPaise = evaluated.finalPaise;
+        return evaluated.finalPaise;
+      }
+      if (voucher.customFinalPaise === undefined) throw new TypeError("CUSTOM_FORMULA requires customFormula or customFinalPaise");
+      voucher.evaluatedFinalPaise = voucher.customFinalPaise;
       return Math.min(eligibleTotal, voucher.customFinalPaise);
   }
 }
@@ -190,7 +225,7 @@ export function buildCheckoutQuote(input: BuildCheckoutQuoteInput): CheckoutQuot
   }
   const tenure = getCalendarTenure(input.now);
   const voucher = quoteVoucher(input.voucher);
-  const lines = input.recurringLines
+  const lines: CheckoutQuoteLine[] = input.recurringLines
     .slice()
     .sort((a, b) => a.key.localeCompare(b.key))
     .map((line) => {
@@ -238,7 +273,7 @@ export function buildCheckoutQuote(input: BuildCheckoutQuoteInput): CheckoutQuot
       line.kind === "RECURRING" && (!allowed || allowed.has(line.key)) ? [index] : [],
     );
     const eligibleTotal = eligibleIndices.reduce((sum, index) => sum + lines[index].proratedPaise, 0);
-    allocateLargestRemainder(lines, eligibleIndices, finalEligiblePaise(eligibleTotal, voucher));
+    allocateLargestRemainder(lines, eligibleIndices, finalEligiblePaise(eligibleTotal, eligibleIndices.length, voucher));
   }
 
   const createdAt = new Date(input.now.getTime());
@@ -266,4 +301,53 @@ export function buildCheckoutQuote(input: BuildCheckoutQuoteInput): CheckoutQuot
     expiresAt,
     immutablePayloadHash: hashImmutablePayload(immutablePayload),
   };
+}
+
+function checkoutContext(context: PurchaseContext): "SIGNUP" | "ADDON" | "RENEWAL" | "SEAT_UPGRADE" {
+  switch (context) {
+    case "signup": return "SIGNUP";
+    case "addon": return "ADDON";
+    case "renewal": return "RENEWAL";
+    case "seat_upgrade": return "SEAT_UPGRADE";
+  }
+}
+
+/**
+ * Persists a trusted, server-derived quote snapshot. It performs no capacity
+ * reservation, provider call, activation, or entitlement write; L binds it to
+ * an accepted checkout after authorization and staleness checks.
+ */
+export async function quoteChapterPurchase(input: QuoteChapterPurchaseInput): Promise<PersistedCheckoutQuote> {
+  const hasActor = Boolean(input.actorUserId);
+  const hasOnboarding = Boolean(input.pendingOnboardingId);
+  if (hasActor === hasOnboarding) throw new TypeError("quote requires exactly one billing actor or pending onboarding binding");
+  if (!input.customerEmail.trim()) throw new TypeError("customerEmail is required");
+
+  const quote = buildCheckoutQuote(input);
+  const { immutablePayloadHash, createdAt, expiresAt, ...immutablePayload } = quote;
+  const created = await input.prisma.checkoutQuote.create({
+    data: {
+      chapterId: input.chapterId,
+      actorUserId: input.actorUserId ?? null,
+      pendingOnboardingId: input.pendingOnboardingId ?? null,
+      onboardingCapabilityHash: input.onboardingCapabilityHash ?? null,
+      customerEmail: input.customerEmail.trim().toLowerCase(),
+      purchaseContext: checkoutContext(input.purchaseContext),
+      tenurePolicy: "FIXED_HALF_YEAR_ACTUAL_DAYS",
+      immutablePayload: {
+        ...immutablePayload,
+        createdAt: createdAt.toISOString(),
+        expiresAt: expiresAt.toISOString(),
+      } as Prisma.InputJsonValue,
+      immutablePayloadHash,
+      catalogVersion: quote.catalogVersion,
+      ruleVersion: quote.ruleVersion,
+      voucherRuleVersion: input.voucherRuleVersionId ?? quote.voucher?.ruleVersion ?? null,
+      preVoucherPaise: BigInt(quote.lines.reduce((sum, line) => sum + line.proratedPaise, 0)),
+      totalPaise: BigInt(quote.totalPaise),
+      currency: quote.currency,
+      expiresAt,
+    },
+  });
+  return { ...quote, id: created.id, status: "QUOTED" };
 }
