@@ -40,6 +40,7 @@ model User {
   provisioningNotifications ChapterProvisioningNotification[] @relation("ProvisioningRecipient")
   onboardingAccessGrants OnboardingAccessGrant[] @relation("OnboardingGrantUser")
   createdProfileConsolidations ProfileConsolidationLink[] @relation("ProfileConsolidationActor")
+  createdProfileChapterAliases ProfileConsolidationChapterLink[] @relation("ProfileChapterAliasActor")
 
   @@index([email])
   @@index([chapterId])
@@ -154,6 +155,8 @@ model Chapter {
   provisioningReceipts         ChapterProvisioningReceipt[]
   profileConsolidationSources  ProfileConsolidationLink[] @relation("ProfileConsolidationSourceChapter")
   profileConsolidationTargets  ProfileConsolidationLink[] @relation("ProfileConsolidationCanonicalChapter")
+  profileChapterAliasSource ProfileConsolidationChapterLink? @relation("ProfileChapterAliasSource")
+  profileChapterAliasTargets ProfileConsolidationChapterLink[] @relation("ProfileChapterAliasTarget")
 
   @@index([slug])
   @@index([status])
@@ -518,6 +521,25 @@ model ProfileSubmission {
 }
 
 /// Immutable exact-identity provenance. Migration never seeds live mappings.
+/// Immutable explicit public-profile selector authority. Never infers member identities.
+model ProfileConsolidationChapterLink {
+  id String @id @default(uuid())
+  sourceChapterId String @unique
+  canonicalChapterId String
+  evidenceManifestSha256 String
+  identityMethod String
+  sourceMemberCount Int
+  matchedMemberCount Int
+  unmatchedMemberCount Int
+  createdByUserId String
+  createdAt DateTime @default(now())
+  sourceChapter Chapter @relation("ProfileChapterAliasSource", fields: [sourceChapterId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  canonicalChapter Chapter @relation("ProfileChapterAliasTarget", fields: [canonicalChapterId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  createdByUser User @relation("ProfileChapterAliasActor", fields: [createdByUserId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([canonicalChapterId])
+}
+
 model ProfileConsolidationLink {
   id                     String @id @default(uuid())
   sourceChapterId        String
