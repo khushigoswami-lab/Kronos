@@ -108,6 +108,16 @@ export async function settleCheckout(input: SettleCheckoutInput): Promise<Settle
     }
 
     const facts = input.providerFacts;
+    if (facts && !matchingFacts(facts, { ...checkout, paymentId: null }, checkout.quote.totalPaise)) {
+      await tx.checkoutEvent.create({ data: { checkoutReferenceId: checkout.referenceId, type: "PAID_REVIEW", details: { reason: "unbound_provider_observation", ...safeFacts(facts) } } });
+      if (checkout.status !== "completed") await tx.pendingCheckout.update({ where: { referenceId: checkout.referenceId }, data: { status: "paid_review" } });
+      return { state: "PAID_REVIEW" };
+    }
+    if (facts?.status === "succeeded" && checkout.status === "completed" && checkout.paymentId !== facts.providerPaymentId) {
+      await recordAttempt(tx, checkout.referenceId, facts, "PAID_REVIEW");
+      await tx.checkoutEvent.create({ data: { checkoutReferenceId: checkout.referenceId, type: "PAID_REVIEW", details: { reason: "different_collection_after_settlement", ...safeFacts(facts) } } });
+      return { state: "PAID_REVIEW" };
+    }
     if (facts && !await recordAttempt(tx, checkout.referenceId, facts, facts.status)) {
       await tx.checkoutEvent.create({ data: { checkoutReferenceId: checkout.referenceId, type: "PAID_REVIEW", details: { reason: "payment_bound_to_another_checkout" } } });
       if (checkout.status !== "completed") await tx.pendingCheckout.update({ where: { referenceId: checkout.referenceId }, data: { status: "paid_review" } });
