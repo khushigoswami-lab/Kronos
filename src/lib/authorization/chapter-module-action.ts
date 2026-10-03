@@ -7,7 +7,6 @@ import { isPathOff, planForPath, type PlanKey } from "@/lib/plans";
 import type { AuthorizationResult, ChapterAction, ChapterActionActor } from "./chapter-action";
 
 const PPT_ACTIONS = new Set<string>(["ppt.read", "ppt.edit", "ppt.generate", "seating.edit", "profile.review.approve"]);
-type ModuleAction = ChapterAction | "traffic-lights.read" | "traffic-lights.edit";
 
 /**
  * Runs only after live explicit-chapter authorization. This helper never derives
@@ -15,7 +14,7 @@ type ModuleAction = ChapterAction | "traffic-lights.read" | "traffic-lights.edit
  */
 export async function enforceChapterModulePolicy(
   actor: ChapterActionActor,
-  capability: ModuleAction,
+  capability: ChapterAction,
   canonicalPage?: "/summary" | "/evolution",
 ): Promise<AuthorizationResult> {
   const chapterId = actor.chapterId?.trim();
@@ -44,8 +43,10 @@ export async function enforceChapterModulePolicy(
     key: module.key, state: module.state, provenance: module.provenance,
     currentPeriodStart: module.currentPeriodStart.toISOString(), currentPeriodEnd: module.currentPeriodEnd.toISOString(),
   })).sort((a, b) => a.key.localeCompare(b.key));
-  const permissionRevision = createHash("sha256").update(JSON.stringify({
+  const moduleEntitlementRevision = createHash("sha256").update(JSON.stringify({
     actorRevision: actor.permissionRevision, chapterId, moduleKey, page: page ?? null, modules: facts,
   })).digest("hex");
-  return { ok: true, actor: { ...actor, permissionRevision } };
+  // Different capability checks for the same actor must retain one identity
+  // revision: signed previews compare roles.manage with ppt.edit authority.
+  return { ok: true, actor: { ...actor, moduleEntitlementRevision } };
 }

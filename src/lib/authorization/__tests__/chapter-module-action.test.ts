@@ -18,7 +18,10 @@ describe("live explicit-chapter module policy after chapter authorization", () =
   it.each(["ACTIVE", "GRACE"])("preserves legitimate legacy/reference module %s and adds live evidence to revision", async state => {
     mocks.entitlements.mockResolvedValue({ modules: [entitlementRow("ppt", state, "REFERENCE")], planKeys: ["ppt"], serviceKeys: [] });
     const result = await enforceChapterModulePolicy(actor, "ppt.edit");
-    expect(result.ok).toBe(true); if (result.ok) expect(result.actor.permissionRevision).not.toBe(actor.permissionRevision);
+    expect(result.ok).toBe(true); if (result.ok) {
+      expect(result.actor.permissionRevision).toBe(actor.permissionRevision);
+      expect(result.actor.moduleEntitlementRevision).toMatch(/^[a-f0-9]{64}$/);
+    }
   });
   it("never trusts planKeys without matching live module state", async () => {
     mocks.entitlements.mockResolvedValue({ modules: [entitlementRow("ppt", "EXPIRED")], planKeys: ["ppt"], serviceKeys: [] });
@@ -55,11 +58,21 @@ describe("live explicit-chapter module policy after chapter authorization", () =
     mocks.settings.mockResolvedValue({ pagePlanMap: { [page]: "traffic-lights" } });
     expect((await enforceChapterModulePolicy(actor, "member.read", page)).ok).toBe(false);
   });
-  it("changes revision when provenance or dates change with the same role and module status", async () => {
+  it("changes only the module revision when provenance or dates change with the same role and module status", async () => {
     mocks.entitlements.mockResolvedValue({ modules: [entitlementRow()], planKeys: ["ppt"] });
     const first = await enforceChapterModulePolicy(actor, "ppt.edit");
     mocks.entitlements.mockResolvedValue({ modules: [{ ...entitlementRow(), provenance: "ADMIN_GRANT", currentPeriodEnd: new Date("2027-04-01Z") }], planKeys: ["ppt"] });
     const later = await enforceChapterModulePolicy(actor, "ppt.edit");
-    expect(first.ok && later.ok && first.actor.permissionRevision !== later.actor.permissionRevision).toBe(true);
+    expect(first.ok && later.ok && first.actor.moduleEntitlementRevision !== later.actor.moduleEntitlementRevision).toBe(true);
+    expect(first.ok && later.ok && first.actor.permissionRevision === later.actor.permissionRevision).toBe(true);
+  });
+  it("keeps a paid Chapter Admin dual-guard proof identity consistent and still denies expired PPT on the next call", async () => {
+    mocks.entitlements.mockResolvedValue({ modules: [entitlementRow()], planKeys: ["ppt"] });
+    const roles = await enforceChapterModulePolicy(actor, "roles.manage");
+    const ppt = await enforceChapterModulePolicy(actor, "ppt.edit");
+    expect(roles.ok && ppt.ok && roles.actor.permissionRevision === ppt.actor.permissionRevision).toBe(true);
+    expect(ppt.ok && ppt.actor.moduleEntitlementRevision).toMatch(/^[a-f0-9]{64}$/);
+    mocks.entitlements.mockResolvedValue({ modules: [entitlementRow("ppt", "EXPIRED")], planKeys: [] });
+    expect((await enforceChapterModulePolicy(actor, "ppt.edit")).ok).toBe(false);
   });
 });
