@@ -15,7 +15,8 @@ import { writeFile, mkdir, realpath, stat } from "node:fs/promises";
 import path from "path";
 import { createHash, randomUUID } from "crypto";
 import { auth } from "@/lib/auth";
-import { userMayAccessChapterRoute } from "@/lib/chapter-api-access";
+import { authorizeChapterAction } from "@/lib/authorization/chapter-action";
+import { prisma } from "@/lib/prisma";
 import {
   validateUpload,
   validateUploadBytes,
@@ -96,16 +97,17 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       );
     }
 
-    if (
-      session.user.role === "CHAPTER_ADMIN" &&
-      !(await userMayAccessChapterRoute(session.user, chapterId))
-    ) {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    }
-
     if (!isSafePathSegment(chapterId) || !isSafePathSegment(slideId)) {
       return NextResponse.json({ error: "Invalid path segment" }, { status: 400 });
     }
+
+    const chapterAction = await authorizeChapterAction(session, chapterId, "ppt.edit");
+    if (!chapterAction.ok) return chapterAction.response;
+    const slide = await prisma.slideDefinition.findFirst({
+      where: { id: slideId, chapterId },
+      select: { id: true },
+    });
+    if (!slide) return NextResponse.json({ error: "Slide not found" }, { status: 404 });
 
     const formData = await request.formData();
     const file = formData.get("file");

@@ -2,12 +2,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createHash } from "node:crypto";
 import { mkdir, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { NextRequest } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 
 vi.mock("@/lib/auth", () => ({ auth: vi.fn() }));
 vi.mock("@/lib/chapter-api-access", () => ({ userMayAccessChapterRoute: vi.fn() }));
+vi.mock("@/lib/authorization/chapter-action", () => ({ authorizeChapterAction: vi.fn() }));
+vi.mock("@/lib/prisma", () => ({ prisma: { slideDefinition: { findFirst: vi.fn() } } }));
 
 import { auth } from "@/lib/auth";
+import { authorizeChapterAction } from "@/lib/authorization/chapter-action";
+import { prisma } from "@/lib/prisma";
 import { GET } from "./route";
 
 const CHAPTER = "p08-test-chapter";
@@ -28,7 +32,9 @@ function request(sourceUrl = SOURCE_URL): NextRequest {
 describe("GET private slide transcode status", () => {
   beforeEach(async () => {
     vi.clearAllMocks();
-    vi.mocked(auth).mockResolvedValue({ user: { role: "SUPER_ADMIN", planKeys: ["ppt"] } } as never);
+    vi.mocked(auth).mockResolvedValue({ user: { id: "admin-user", role: "SUPER_ADMIN", planKeys: ["ppt"] } } as never);
+    vi.mocked(authorizeChapterAction).mockResolvedValue({ ok: true, actor: {} } as never);
+    vi.mocked(prisma.slideDefinition.findFirst).mockResolvedValue({ id: SLIDE } as never);
     sourcePath = path.join(process.cwd(), "public", "uploads", "slide-content", CHAPTER, SLIDE, "video-v1.mp4");
     await mkdir(path.dirname(sourcePath), { recursive: true });
     await writeFile(sourcePath, SOURCE_BYTES);
@@ -74,6 +80,41 @@ describe("GET private slide transcode status", () => {
     }) as Response;
 
     expect(response.status).toBe(401);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("rejects an LT receipt request for a foreign chapter before source resolution", async () => {
+    vi.mocked(auth).mockResolvedValue({
+      user: { id: "lt-user", role: "LT_MEMBER", chapterId: CHAPTER, planKeys: ["ppt"] },
+    } as never);
+    vi.mocked(authorizeChapterAction).mockResolvedValue({
+      ok: false,
+      response: NextResponse.json({ error: "Forbidden" }, { status: 403 }),
+    } as never);
+    vi.stubGlobal("fetch", vi.fn());
+
+    const response = await GET(request(), {
+      params: Promise.resolve({ chapterId: "foreign-chapter", slideId: SLIDE, jobId: JOB }),
+    }) as Response;
+
+    expect(response.status).toBe(403);
+    expect(authorizeChapterAction).toHaveBeenCalledWith(expect.anything(), "foreign-chapter", "ppt.edit");
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("rejects a receipt request whose slide is absent from the authorized chapter", async () => {
+    vi.mocked(prisma.slideDefinition.findFirst).mockResolvedValue(null as never);
+    vi.stubGlobal("fetch", vi.fn());
+
+    const response = await GET(request(), {
+      params: Promise.resolve({ chapterId: CHAPTER, slideId: "foreign-slide", jobId: JOB }),
+    }) as Response;
+
+    expect(response.status).toBe(404);
+    expect(prisma.slideDefinition.findFirst).toHaveBeenCalledWith({
+      where: { id: "foreign-slide", chapterId: CHAPTER },
+      select: { id: true },
+    });
     expect(fetch).not.toHaveBeenCalled();
   });
 

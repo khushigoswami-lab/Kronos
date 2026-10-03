@@ -3,7 +3,8 @@ import path from "node:path";
 import { readFile, realpath, stat } from "node:fs/promises";
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
-import { userMayAccessChapterRoute } from "@/lib/chapter-api-access";
+import { authorizeChapterAction } from "@/lib/authorization/chapter-action";
+import { prisma } from "@/lib/prisma";
 import { isSafePathSegment } from "@/lib/uploads/slide-content-upload";
 import { fetchVideoTranscode } from "@/lib/uploads/video-transcode";
 
@@ -35,15 +36,19 @@ function statusUrl(input: { chapterId: string; slideId: string; jobId: string; s
   return `/api/chapters/${encodeURIComponent(input.chapterId)}/slide-content/${encodeURIComponent(input.slideId)}/upload/transcodes/${encodeURIComponent(input.jobId)}/file?${query}`;
 }
 
-async function authorizeChapter(chapterId: string): Promise<NextResponse | null> {
+async function authorizeChapter(chapterId: string, slideId: string): Promise<NextResponse | null> {
   const session = await auth();
   if (!session?.user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   if (session.user.role !== "SUPER_ADMIN" && !(session.user.planKeys ?? []).includes("ppt")) {
     return NextResponse.json({ error: "This chapter does not have the ppt plan." }, { status: 403 });
   }
-  if (session.user.role === "CHAPTER_ADMIN" && !(await userMayAccessChapterRoute(session.user, chapterId))) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-  }
+  const chapterAction = await authorizeChapterAction(session, chapterId, "ppt.edit");
+  if (!chapterAction.ok) return chapterAction.response;
+  const slide = await prisma.slideDefinition.findFirst({
+    where: { id: slideId, chapterId },
+    select: { id: true },
+  });
+  if (!slide) return NextResponse.json({ error: "Slide not found" }, { status: 404 });
   return null;
 }
 
@@ -82,7 +87,7 @@ export async function resolvePrivateSlideTranscode(request: NextRequest, params:
   if (!UUID.test(jobId) || !isSafePathSegment(chapterId) || !isSafePathSegment(slideId)) {
     return { error: NextResponse.json({ error: "Invalid transcode request" }, { status: 400 }) };
   }
-  const authorization = await authorizeChapter(chapterId);
+  const authorization = await authorizeChapter(chapterId, slideId);
   if (authorization) return { error: authorization };
   const sourceUrl = request.nextUrl.searchParams.get("sourceUrl");
   if (!sourceUrl) return { error: NextResponse.json({ error: "sourceUrl is required" }, { status: 400 }) };
