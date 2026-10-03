@@ -5,8 +5,8 @@ import {
 } from "../chapter-designation-reconcile";
 
 const roles = [
-  { id: "role-president", name: "President", slug: "president", isActive: true },
-  { id: "role-vp", name: "Vice President", slug: "vice-president", isActive: true },
+  { id: "role-president", chapterId: "chapter-a", name: "President", slug: "president", isActive: true },
+  { id: "role-vp", chapterId: "chapter-a", name: "Vice President", slug: "vice-president", isActive: true },
 ] as const;
 
 const rows = [
@@ -58,6 +58,14 @@ describe("chapter designation reconciliation", () => {
       ownedMemberIds: ["member-a", "member-b"],
       roles,
     })).toThrow(/member/i);
+
+    expect(() => reconcileChapterDesignations({
+      scope: { kind: "CHAPTER", chapterId: "chapter-a" },
+      existing: rows,
+      desired: [{ memberId: "member-a", roleDefinitionId: "role-foreign", title: null, isPrimary: true, order: 0 }],
+      ownedMemberIds: ["member-a", "member-b"],
+      roles: [...roles, { id: "role-foreign", chapterId: "chapter-b", name: "Foreign", slug: "foreign", isActive: true }],
+    })).toThrow(/selected chapter/i);
   });
 
   it("creates, updates and removes only selected chapter rows with role snapshots for append-only events", () => {

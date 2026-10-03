@@ -22,6 +22,7 @@ export type DesiredChapterDesignation = Readonly<{
 
 export type ReconcileRole = Readonly<{
   id: string;
+  chapterId: string;
   name: string;
   slug: string;
   isActive: boolean;
@@ -135,7 +136,7 @@ export function reconcileChapterDesignations(input: Readonly<{
       throw new ChapterDesignationReconcileError("Every assignment member must belong to the selected chapter.");
     }
     const role = roles.get(desired.roleDefinitionId);
-    if (!role?.isActive) {
+    if (!role?.isActive || role.chapterId !== input.scope.chapterId) {
       throw new ChapterDesignationReconcileError("Every assignment must reference an active role in the selected chapter.");
     }
     const identity = assignmentIdentity(desired);
