@@ -12,7 +12,7 @@ const db = { $transaction: async (callback: (client: typeof tx) => unknown) => c
 function fixture(purchaseContext: string, tenurePolicy: string) {
   const payload = { chapterId: "chapter-1", currency: "INR", totalPaise: 100, lines: [] };
   const hash = commerceHash(payload);
-  const quote = { id: "quote-1", chapterId: "chapter-1", currency: "INR", totalPaise: 100n, purchaseContext, tenurePolicy, status: "ACCEPTED", acceptedCheckoutReferenceId: "order-1", immutablePayloadHash: hash, immutablePayload: { ...payload, immutablePayloadHash: hash } };
+  const quote = { id: "quote-1", chapterId: "chapter-1", currency: "INR", totalPaise: BigInt(100), purchaseContext, tenurePolicy, status: "ACCEPTED", acceptedCheckoutReferenceId: "order-1", immutablePayloadHash: hash, immutablePayload: { ...payload, immutablePayloadHash: hash } };
   tx.$queryRaw.mockResolvedValue([{ referenceId: "order-1" }]);
   tx.pendingCheckout.findUniqueOrThrow.mockResolvedValue({ referenceId: "order-1", status: "pending", quote });
   tx.checkoutQuote.findUniqueOrThrow.mockResolvedValue(quote);
