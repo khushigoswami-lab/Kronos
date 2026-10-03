@@ -16,10 +16,16 @@ interface CredentialStatus {
 
 export function BniAutomationTab() {
   const { selectedChapterId } = useChapterContext();
-  return <ChapterAutomationTab key={selectedChapterId ?? "none"} selectedChapterId={selectedChapterId} />;
+  const commandKeysRef = useRef(new Map<string, string>());
+  const validationKeysRef = useRef(new Map<string, string>());
+  return <ChapterAutomationTab key={selectedChapterId ?? "none"} selectedChapterId={selectedChapterId} commandKeysRef={commandKeysRef} validationKeysRef={validationKeysRef} />;
 }
 
-function ChapterAutomationTab({ selectedChapterId }: { selectedChapterId: string | null }) {
+function ChapterAutomationTab({ selectedChapterId, commandKeysRef, validationKeysRef }: {
+  selectedChapterId: string | null;
+  commandKeysRef: { current: Map<string, string> };
+  validationKeysRef: { current: Map<string, string> };
+}) {
   const [credentialStatus, setCredentialStatus] = useState<CredentialStatus | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [refreshTrigger, setRefreshTrigger] = useState(0);
@@ -122,6 +128,7 @@ function ChapterAutomationTab({ selectedChapterId }: { selectedChapterId: string
               chapterId={selectedChapterId}
               initialStatus={credentialStatus || undefined}
               onSaved={handleCredentialsSaved}
+              validationKeysRef={validationKeysRef}
             />
           )}
         </CardContent>
@@ -145,7 +152,7 @@ function ChapterAutomationTab({ selectedChapterId }: { selectedChapterId: string
             </div>
           </CardHeader>
           <CardContent>
-            <FetchStatusCard chapterId={selectedChapterId} refreshTrigger={refreshTrigger} />
+            <FetchStatusCard chapterId={selectedChapterId} refreshTrigger={refreshTrigger} commandKeysRef={commandKeysRef} />
           </CardContent>
         </Card>
       )}

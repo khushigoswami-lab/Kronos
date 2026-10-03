@@ -19,10 +19,13 @@ interface CredentialStatus {
 }
 
 export function BniAutomationSection({ chapterId, userRole }: BniAutomationSectionProps) {
-  return <ChapterAutomationSection key={chapterId} chapterId={chapterId} userRole={userRole} />;
+  const commandKeysRef = useRef(new Map<string, string>());
+  return <ChapterAutomationSection key={chapterId} chapterId={chapterId} userRole={userRole} commandKeysRef={commandKeysRef} />;
 }
 
-function ChapterAutomationSection({ chapterId }: BniAutomationSectionProps) {
+function ChapterAutomationSection({ chapterId, commandKeysRef }: BniAutomationSectionProps & {
+  commandKeysRef: { current: Map<string, string> };
+}) {
   const [credentialStatus, setCredentialStatus] = useState<CredentialStatus | null>(null);
   const [refreshTrigger, setRefreshTrigger] = useState(0);
   const activeRef = useRef(true);
@@ -101,7 +104,7 @@ function ChapterAutomationSection({ chapterId }: BniAutomationSectionProps) {
           </div>
 
           {/* Status Section */}
-          <FetchStatusCard chapterId={chapterId} refreshTrigger={refreshTrigger} />
+          <FetchStatusCard chapterId={chapterId} refreshTrigger={refreshTrigger} commandKeysRef={commandKeysRef} />
         </div>
       </CardContent>
     </Card>

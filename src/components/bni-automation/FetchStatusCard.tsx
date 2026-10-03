@@ -48,6 +48,7 @@ interface FetchStatus {
 interface FetchStatusCardProps {
   chapterId: string;
   refreshTrigger?: number;
+  commandKeysRef?: { current: Map<string, string> };
 }
 
 const REPORT_TYPE_LABELS: Record<ReportType, string> = {
@@ -57,8 +58,9 @@ const REPORT_TYPE_LABELS: Record<ReportType, string> = {
   VISITOR: "Visitor",
 };
 
-export function FetchStatusCard({ chapterId, refreshTrigger }: FetchStatusCardProps) {
-  const commandKeysRef = useRef(new Map<string, string>());
+export function FetchStatusCard({ chapterId, refreshTrigger, commandKeysRef: sharedKeys }: FetchStatusCardProps) {
+  const localKeys = useRef(new Map<string, string>());
+  const commandKeysRef = sharedKeys ?? localKeys;
   return <ChapterFetchStatusCard key={chapterId} chapterId={chapterId} refreshTrigger={refreshTrigger} commandKeysRef={commandKeysRef} />;
 }
 

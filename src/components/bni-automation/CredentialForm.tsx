@@ -18,14 +18,17 @@ interface CredentialFormProps {
     bniConnectChapterName?: string | null;
   };
   onSaved?: () => void;
+  validationKeysRef?: { current: Map<string, string> };
 }
 
 export function CredentialForm({
   chapterId,
   initialStatus,
   onSaved,
+  validationKeysRef: sharedKeys,
 }: CredentialFormProps) {
-  const validationKeysRef = useRef(new Map<string, string>());
+  const localKeys = useRef(new Map<string, string>());
+  const validationKeysRef = sharedKeys ?? localKeys;
   return <ChapterCredentialForm key={chapterId} chapterId={chapterId} initialStatus={initialStatus} onSaved={onSaved} validationKeysRef={validationKeysRef} />;
 }
 
