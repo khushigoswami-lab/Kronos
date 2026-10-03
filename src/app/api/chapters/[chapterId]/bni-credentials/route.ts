@@ -7,7 +7,7 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
-import { userMayAccessChapterRoute } from "@/lib/chapter-api-access";
+import { authorizeChapterAction } from "@/lib/authorization/chapter-action";
 import { prisma } from "@/lib/prisma";
 import { z } from "zod";
 import { encryptCredentials } from "@/lib/crypto/credentials";
@@ -52,16 +52,8 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
     const { chapterId } = await params;
     const session = await auth();
 
-    if (!session?.user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-
-    if (
-      session.user.role === "CHAPTER_ADMIN" &&
-      !(await userMayAccessChapterRoute(session.user, chapterId))
-    ) {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    }
+    const authorization = await authorizeChapterAction(session, chapterId, "chapter.manage");
+    if (!authorization.ok) return authorization.response;
 
     const credential = await prisma.bniCredential.findUnique({
       where: { chapterId },
@@ -84,7 +76,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
         isValidated: credential.isValidated,
         validationStatus: credential.validationStatus,
         lastValidatedAt: credential.lastValidatedAt,
-        validationError: credential.validationError,
+        hasValidationError: Boolean(credential.validationError),
         createdAt: credential.createdAt,
         updatedAt: credential.updatedAt,
       }),
@@ -104,16 +96,8 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     const { chapterId } = await params;
     const session = await auth();
 
-    if (!session?.user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-
-    if (
-      session.user.role === "CHAPTER_ADMIN" &&
-      !(await userMayAccessChapterRoute(session.user, chapterId))
-    ) {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    }
+    const authorization = await authorizeChapterAction(session, chapterId, "chapter.manage");
+    if (!authorization.ok) return authorization.response;
 
     const chapter = await prisma.chapter.findUnique({
       where: { id: chapterId },
@@ -181,8 +165,8 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
         iv: encrypted.iv,
         bniConnectChapterName: normalizedBniChapter ?? null,
         isValidated: false,
-        validationStatus: "INITIALIZING",
-        createdBy: session.user.id,
+        validationStatus: "PENDING_VALIDATION",
+        createdBy: authorization.actor.userId,
       },
       update: {
         encryptedUsername: encrypted.encryptedUsername,
@@ -192,7 +176,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
           ? { bniConnectChapterName: normalizedBniChapter }
           : {}),
         isValidated: false,
-        validationStatus: "INITIALIZING",
+        validationStatus: "PENDING_VALIDATION",
         validationError: null,
       },
     });
@@ -209,33 +193,9 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       },
     });
 
-    await prisma.bniFetchSchedule.upsert({
-      where: { chapterId },
-      create: {
-        chapterId,
-        isEnabled: true,
-      },
-      update: {
-        isEnabled: true,
-      },
-    });
-
-    const validationJob = await prisma.bniFetchJob.create({
-      data: {
-        chapterId,
-        reportTypes: ["SPONSOR"],
-        reportMonth: null,
-        priority: 100,
-        status: "PENDING",
-        triggeredBy: session.user.id,
-        triggerType: "VALIDATION",
-      },
-    });
-
     return NextResponse.json({
       success: true,
-      jobId: validationJob.id,
-      message: "Credentials saved, validation started",
+      message: "Credentials saved. Validate them explicitly before enabling automation.",
     });
   } catch (error) {
     console.error("Error saving credentials:", error);
@@ -252,16 +212,8 @@ export async function DELETE(request: NextRequest, { params }: RouteParams) {
     const { chapterId } = await params;
     const session = await auth();
 
-    if (!session?.user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-
-    if (
-      session.user.role === "CHAPTER_ADMIN" &&
-      !(await userMayAccessChapterRoute(session.user, chapterId))
-    ) {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    }
+    const authorization = await authorizeChapterAction(session, chapterId, "chapter.manage");
+    if (!authorization.ok) return authorization.response;
 
     await prisma.bniCredential.deleteMany({
       where: { chapterId },

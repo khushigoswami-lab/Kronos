@@ -64,6 +64,55 @@ describe("authorizeChapterAction", () => {
     expect(mockPrisma.chapter.findUnique).not.toHaveBeenCalled();
   });
 
+  it("allows an active own-chapter admin to manage a chapter", async () => {
+    const result = await authorizeChapterAction(session(), CHAPTER_A, "chapter.manage");
+
+    expect(result).toMatchObject({
+      ok: true,
+      actor: { capabilities: expect.arrayContaining(["chapter.manage"]) },
+    });
+  });
+
+  it("denies a foreign LT account from chapter management even with a live supporting grant", async () => {
+    mockPrisma.user.findUnique.mockResolvedValue({
+      ...activeAdmin,
+      role: "LT_MEMBER",
+      memberId: null,
+    });
+    mockPrisma.chapter.findUnique.mockResolvedValue({ id: CHAPTER_B, status: "ACTIVE" });
+    mockPrisma.userChapterAccess.findUnique.mockResolvedValue({
+      updatedAt: new Date("2026-10-03T00:02:00.000Z"),
+    });
+
+    const result = await authorizeChapterAction(session("LT_MEMBER"), CHAPTER_B, "chapter.manage");
+
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.response.status).toBe(403);
+  });
+
+  it("denies an inactive chapter admin old cookie from chapter management", async () => {
+    mockPrisma.user.findUnique.mockResolvedValue({ ...activeAdmin, status: "INACTIVE" });
+
+    const result = await authorizeChapterAction(session(), CHAPTER_A, "chapter.manage");
+
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.response.status).toBe(403);
+    expect(mockPrisma.chapter.findUnique).not.toHaveBeenCalled();
+  });
+
+  it("requires an explicit path chapter for super-admin chapter management", async () => {
+    mockPrisma.user.findUnique.mockResolvedValue({
+      ...activeAdmin,
+      role: "SUPER_ADMIN",
+      chapterId: null,
+    });
+
+    const result = await authorizeChapterAction(session("SUPER_ADMIN"), null, "chapter.manage");
+
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.response.status).toBe(400);
+  });
+
   it("uses the current database role rather than an old chapter-admin JWT", async () => {
     mockPrisma.user.findUnique.mockResolvedValue({
       ...activeAdmin,
