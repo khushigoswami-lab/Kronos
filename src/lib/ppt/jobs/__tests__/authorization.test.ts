@@ -45,7 +45,14 @@ describe("authorizePptChapterAction", () => {
 
     await expect(
       authorizePptChapterAction(session, "chapter-a", "ppt.generate"),
-    ).resolves.toMatchObject({ ok: true, chapterId: "chapter-a" });
+    ).resolves.toMatchObject({
+      ok: true,
+      chapterId: "chapter-a",
+      actor: expect.objectContaining({
+        userId: "user-a",
+        permissionRevision: "live-revision",
+      }),
+    });
 
     expect(mocks.authorizeChapterAction).toHaveBeenCalledWith(
       session,

@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import {
   authorizeChapterAction,
   type ChapterAction,
+  type ChapterActionActor,
 } from "@/lib/authorization/chapter-action";
 
 export type AuthorizedPptChapter =
@@ -14,7 +15,7 @@ export type AuthorizedPptChapter =
     };
 
 export type PptChapterActionAuthorization =
-  | { ok: true; chapterId: string }
+  | { ok: true; chapterId: string; actor: ChapterActionActor }
   | { ok: false; status: number; error: string };
 
 const UUID_RE =
@@ -49,7 +50,11 @@ export async function authorizePptChapterAction(
         error: "An explicit chapter context is required",
       };
     }
-    return { ok: true, chapterId: authorization.actor.chapterId };
+    return {
+      ok: true,
+      chapterId: authorization.actor.chapterId,
+      actor: authorization.actor,
+    };
   }
 
   let error = authorization.response.status === 401 ? "Unauthorized" : "Forbidden";

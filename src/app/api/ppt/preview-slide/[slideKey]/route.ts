@@ -9,6 +9,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { authorizePptChapterAction } from "@/lib/ppt/jobs/authorization";
+import { authorizeChapterAction } from "@/lib/authorization/chapter-action";
 import { prisma } from "@/lib/prisma";
 import { resolveEffectiveLayout } from "@/lib/ppt/resolve-effective-layout";
 import { masterLayoutDocumentSchema, type MasterLayoutDocument } from "@/lib/ppt/master-layout";
@@ -27,6 +28,10 @@ import {
   applyGeneratedSlideDefinitionConfig,
   buildChapterGeneratedSlides,
 } from "@/lib/ppt/build-chapter-generated-slides";
+import {
+  buildReviewedDraftRoleMappingSlides,
+} from "@/lib/ppt/draft-role-mapping-preview";
+import { RoleSlideLinkError } from "@/lib/ppt/role-slide-link-preview";
 
 const PPT_SERVICE_URL =
   process.env.PPT_SERVICE_URL ||
@@ -349,14 +354,43 @@ export async function POST(
   if (!authorization.ok) {
     return NextResponse.json({ error: authorization.error }, { status: authorization.status });
   }
+  const proposedRoleMapping = body?.proposedRoleMapping;
+  let mappingActor = authorization.actor;
+  if (proposedRoleMapping !== undefined) {
+    const roleAuthorization = await authorizeChapterAction(
+      session,
+      chapterId,
+      "roles.manage",
+    );
+    if (!roleAuthorization.ok) {
+      return roleAuthorization.response;
+    }
+    if (
+      roleAuthorization.actor.userId !== authorization.actor.userId ||
+      roleAuthorization.actor.chapterId !== authorization.actor.chapterId ||
+      roleAuthorization.actor.permissionRevision !== authorization.actor.permissionRevision
+    ) {
+      return NextResponse.json(
+        { error: "Authorization changed. Refresh and retry." },
+        { status: 409 },
+      );
+    }
+    mappingActor = authorization.actor;
+  }
 
-  const draft = masterLayoutDocumentSchema.safeParse(body.document);
-  if (!draft.success) {
+  const hasDraftDocument = Object.prototype.hasOwnProperty.call(body, "document");
+  const draft = hasDraftDocument
+    ? masterLayoutDocumentSchema.safeParse(body.document)
+    : null;
+  if (hasDraftDocument && draft && !draft.success) {
     return NextResponse.json({ error: "Invalid layout document", details: draft.error.flatten() }, { status: 400 });
+  }
+  if (!hasDraftDocument && proposedRoleMapping === undefined) {
+    return NextResponse.json({ error: "Invalid layout document" }, { status: 400 });
   }
   // Browser URLs and filesystem paths are not an asset authorization model.
   // Draft media must use LayoutAsset IDs, which are scoped below.
-  if (draft.data.elements.some((element) => element.type === "media" && (element.url || element.posterUrl))) {
+  if (draft?.success && draft.data.elements.some((element) => element.type === "media" && (element.url || element.posterUrl))) {
     return NextResponse.json({ error: "Draft media must reference approved layout assets" }, { status: 400 });
   }
 
@@ -367,20 +401,69 @@ export async function POST(
         slideKey: true,
         slideType: true,
         isCustom: true,
+        isArchived: true,
         templateKey: true,
         label: true,
         config: true,
+        masterLayoutId: true,
       },
     }),
     prisma.chapter.findUnique({
       where: { id: chapterId },
-      select: { isReferenceChapter: true, name: true, tagline: true, meetingDay: true },
+      select: {
+        isReferenceChapter: true,
+        name: true,
+        tagline: true,
+        meetingDay: true,
+        pptLayoutOption: true,
+        activeLayoutSnapshot: true,
+      },
     }),
     prisma.chapterTheme.findUnique({ where: { chapterId } }),
   ]);
   if (!slide || !chapter) return NextResponse.json({ error: "Slide not found" }, { status: 404 });
 
-  const draftAssetIds = collectDocumentAssetIds(draft.data).filter((id) => !id.startsWith("_seed/"));
+  const slideTemplateKey = slide.templateKey || SLIDE_TEMPLATE_MAP[slideKey] || "title_only";
+  let layoutSource = draft?.data ?? null;
+  if (!layoutSource) {
+    const chapterActiveSnapshot = resolveChapterLayoutSource({
+      option: chapter.pptLayoutOption,
+      activeSnapshot: (chapter.activeLayoutSnapshot ?? null) as MasterLayoutDocument | null,
+    });
+    let overrideDocument: MasterLayoutDocument | null = null;
+    if (slide.masterLayoutId) {
+      const override = await prisma.masterLayout.findUnique({
+        where: { id: slide.masterLayoutId },
+        select: { chapterId: true, document: true },
+      });
+      if (!override || override.chapterId !== chapterId) {
+        return NextResponse.json({ error: "Master layout not found" }, { status: 404 });
+      }
+      overrideDocument = (override.document ?? null) as MasterLayoutDocument | null;
+    } else {
+      const match = await prisma.masterLayout.findFirst({
+        where: {
+          chapterId,
+          isArchived: false,
+          OR: [
+            { name: `Default — ${slideTemplateKey}` },
+            { name: `Default — ${slideKey}` },
+            { name: `Default — ${slide.label}` },
+            { name: slideKey },
+            { name: slideTemplateKey },
+          ],
+        },
+        select: { document: true },
+      });
+      if (match?.document) overrideDocument = match.document as MasterLayoutDocument;
+    }
+    layoutSource = resolveEffectiveLayout({
+      slideOverrideDocument: overrideDocument,
+      chapterActiveSnapshot,
+    }).document;
+  }
+
+  const draftAssetIds = collectDocumentAssetIds(layoutSource).filter((id) => !id.startsWith("_seed/"));
   const themeAssetIds = chapterTheme
     ? [
         chapterTheme.bgAssetId,
@@ -409,8 +492,7 @@ export async function POST(
     return NextResponse.json({ error: "Layout asset not found" }, { status: 404 });
   }
 
-  const slideTemplateKey = slide.templateKey || SLIDE_TEMPLATE_MAP[slideKey] || "title_only";
-  let resolvedDocument = stampDocumentTemplateKey(draft.data, slideTemplateKey);
+  let resolvedDocument = stampDocumentTemplateKey(layoutSource, slideTemplateKey);
   if (chapterTheme && !chapter.isReferenceChapter) {
     const slideConfig = (slide.config as Record<string, unknown> | null) ?? {};
     const docHasTimer = resolvedDocument?.elements.some(
@@ -429,7 +511,38 @@ export async function POST(
 
   let data: Record<string, unknown> = {};
   let customSlideDef: { template: string; label: string; fields: unknown[] } | null = null;
-  if (slide.isCustom && slide.templateKey) {
+  if (proposedRoleMapping !== undefined) {
+    try {
+      const generated = {
+        slides: await buildReviewedDraftRoleMappingSlides({
+          chapterId,
+          actor: mappingActor,
+          routeSlide: {
+            slideKey: slide.slideKey,
+            slideType: slide.slideType,
+            isArchived: slide.isArchived,
+            config: slide.config,
+          },
+          proposedRoleMapping,
+        }),
+      };
+      applyGeneratedSlideDefinitionConfig(generated.slides, [slide]);
+      const generatedData = generated.slides[slideKey];
+      if (generatedData && typeof generatedData === "object") data = generatedData;
+    } catch (error) {
+      if (error instanceof RoleSlideLinkError) {
+        return NextResponse.json(
+          { error: error.message },
+          { status: error.status },
+        );
+      }
+      console.error("Reviewed role mapping preview failed", error);
+      return NextResponse.json(
+        { error: "Reviewed role mapping preview failed" },
+        { status: 500 },
+      );
+    }
+  } else if (slide.isCustom && slide.templateKey) {
     customSlideDef = { template: slide.templateKey, label: slide.label, fields: [] };
     data = (slide.config ?? {}) as Record<string, unknown>;
   } else {

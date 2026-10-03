@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { NextRequest } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
+import { RoleSlideLinkError } from "@/lib/ppt/role-slide-link-preview";
 
 const mocks = vi.hoisted(() => ({
   auth: vi.fn(),
@@ -13,11 +14,19 @@ const mocks = vi.hoisted(() => ({
   buildChapterGeneratedSlides: vi.fn(),
   applyGeneratedSlideDefinitionConfig: vi.fn(),
   authorizePptChapterAction: vi.fn(),
+  authorizeChapterAction: vi.fn(),
+  buildReviewedDraftRoleMappingSlides: vi.fn(),
 }));
 
 vi.mock("@/lib/auth", () => ({ auth: mocks.auth }));
 vi.mock("@/lib/ppt/jobs/authorization", () => ({
   authorizePptChapterAction: mocks.authorizePptChapterAction,
+}));
+vi.mock("@/lib/authorization/chapter-action", () => ({
+  authorizeChapterAction: mocks.authorizeChapterAction,
+}));
+vi.mock("@/lib/ppt/draft-role-mapping-preview", () => ({
+  buildReviewedDraftRoleMappingSlides: mocks.buildReviewedDraftRoleMappingSlides,
 }));
 vi.mock("@/lib/ppt/build-chapter-generated-slides", () => ({
   buildChapterGeneratedSlides: mocks.buildChapterGeneratedSlides,
@@ -56,7 +65,28 @@ describe("POST /api/ppt/preview-slide/[slideKey]", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.auth.mockResolvedValue({ user: { id: "user-a", role: "SUPER_ADMIN", chapterId: null } });
-    mocks.authorizePptChapterAction.mockResolvedValue({ ok: true, chapterId: "chapter-a" });
+    const actor = {
+      userId: "user-a",
+      role: "SUPER_ADMIN",
+      chapterId: "chapter-a",
+      memberId: null,
+      capabilities: ["ppt.edit", "roles.manage"],
+      permissionRevision: "live-revision",
+    };
+    mocks.authorizePptChapterAction.mockResolvedValue({ ok: true, chapterId: "chapter-a", actor });
+    mocks.authorizeChapterAction.mockResolvedValue({ ok: true, actor });
+    mocks.buildReviewedDraftRoleMappingSlides.mockImplementation(
+      async ({ proposedRoleMapping }: { proposedRoleMapping: unknown }) => {
+        if (
+          !proposedRoleMapping ||
+          typeof proposedRoleMapping !== "object" ||
+          typeof (proposedRoleMapping as { previewToken?: unknown }).previewToken !== "string"
+        ) {
+          throw new RoleSlideLinkError("Invalid reviewed role mapping preview", 400);
+        }
+        return { welcome: { name: "Reviewed role data" } };
+      },
+    );
     mocks.findSlide.mockResolvedValue({
       slideKey: "welcome",
       slideType: "STATIC",
@@ -153,6 +183,238 @@ describe("POST /api/ppt/preview-slide/[slideKey]", () => {
     expect(render).not.toHaveBeenCalled();
   });
 
+  it("rejects a raw proposed role/template selector before any renderer work", async () => {
+    const render = vi.fn(async () => new Response(new ArrayBuffer(3), { status: 200 }));
+    vi.stubGlobal("fetch", render);
+
+    const response = await POST(
+      request({
+        chapterId: "chapter-a",
+        slideId: "slide-a",
+        document,
+        previewMode: "draft",
+        proposedRoleMapping: {
+          roleId: "11111111-1111-4111-8111-111111111111",
+          slideKey: "slide_04_president_announcement_1",
+          templateKey: "sponsor_card",
+        },
+      }),
+      { params: Promise.resolve({ slideKey: "welcome" }) },
+    );
+
+    expect(response.status).toBe(400);
+    expect(render).not.toHaveBeenCalled();
+  });
+
+  it("requires the live roles.manage guard before a reviewed role-mapping preview lookup", async () => {
+    mocks.authorizeChapterAction.mockResolvedValueOnce({
+      ok: false,
+      response: NextResponse.json({ error: "Forbidden" }, { status: 403 }),
+    });
+    const render = vi.fn(async () => new Response(new ArrayBuffer(3), { status: 200 }));
+    vi.stubGlobal("fetch", render);
+
+    const response = await POST(
+      request({
+        chapterId: "chapter-a",
+        slideId: "slide-a",
+        document,
+        previewMode: "draft",
+        proposedRoleMapping: {
+          previewToken: "reviewed-token",
+          operations: [],
+          confirmedRoleIds: [],
+          roleId: "11111111-1111-4111-8111-111111111111",
+          slideKey: "welcome",
+          templateKey: "sponsor_card",
+        },
+      }),
+      { params: Promise.resolve({ slideKey: "welcome" }) },
+    );
+
+    expect(response.status).toBe(403);
+    expect(mocks.authorizeChapterAction).toHaveBeenCalledWith(
+      expect.objectContaining({ user: expect.objectContaining({ id: "user-a" }) }),
+      "chapter-a",
+      "roles.manage",
+    );
+    expect(mocks.findSlide).not.toHaveBeenCalled();
+    expect(mocks.buildReviewedDraftRoleMappingSlides).not.toHaveBeenCalled();
+    expect(render).not.toHaveBeenCalled();
+  });
+
+  it("passes a signed reviewed mapping through the live ppt and roles actor gates", async () => {
+    let payload: Record<string, unknown> | null = null;
+    global.fetch = vi.fn(async (_url: string, init?: RequestInit) => {
+      payload = JSON.parse(String(init?.body));
+      return new Response(new ArrayBuffer(3), { status: 200 });
+    }) as typeof fetch;
+    const proposedRoleMapping = {
+      previewToken: "reviewed-token",
+      operations: [],
+      confirmedRoleIds: [],
+      roleId: "11111111-1111-4111-8111-111111111111",
+      slideKey: "welcome",
+      templateKey: "sponsor_card",
+    };
+
+    const response = await POST(
+      request({
+        chapterId: "chapter-a",
+        slideId: "slide-a",
+        document,
+        previewMode: "draft",
+        proposedRoleMapping,
+      }),
+      { params: Promise.resolve({ slideKey: "welcome" }) },
+    );
+
+    expect(response.status).toBe(200);
+    expect(mocks.authorizePptChapterAction).toHaveBeenCalledWith(
+      expect.anything(),
+      "chapter-a",
+      "ppt.edit",
+    );
+    expect(mocks.authorizeChapterAction).toHaveBeenCalledWith(
+      expect.anything(),
+      "chapter-a",
+      "roles.manage",
+    );
+    expect(mocks.buildReviewedDraftRoleMappingSlides).toHaveBeenCalledWith(
+      expect.objectContaining({
+        chapterId: "chapter-a",
+        routeSlide: expect.objectContaining({ slideKey: "welcome" }),
+        proposedRoleMapping,
+      }),
+    );
+    expect(payload).toMatchObject({ data: { name: "Reviewed role data" } });
+  });
+
+  it("uses the saved current chapter layout when a reviewed mapping has no draft document", async () => {
+    mocks.findChapter.mockResolvedValueOnce({
+      isReferenceChapter: false,
+      name: "Chapter A",
+      tagline: "Grow",
+      meetingDay: "WEDNESDAY",
+      pptLayoutOption: "CUSTOM",
+      activeLayoutSnapshot: document,
+    });
+    let payload: Record<string, unknown> | null = null;
+    global.fetch = vi.fn(async (_url: string, init?: RequestInit) => {
+      payload = JSON.parse(String(init?.body));
+      return new Response(new ArrayBuffer(3), { status: 200 });
+    }) as typeof fetch;
+
+    const response = await POST(
+      request({
+        chapterId: "chapter-a",
+        slideId: "slide-a",
+        previewMode: "draft",
+        proposedRoleMapping: {
+          previewToken: "reviewed-token",
+          operations: [],
+          confirmedRoleIds: [],
+          roleId: "11111111-1111-4111-8111-111111111111",
+          slideKey: "welcome",
+          templateKey: "sponsor_card",
+        },
+      }),
+      { params: Promise.resolve({ slideKey: "welcome" }) },
+    );
+
+    expect(response.status).toBe(200);
+    if (!payload) throw new Error("Expected preview payload");
+    expect(payload).toMatchObject({
+      resolved_layouts: {
+        welcome: { ...document, templateKey: "welcome" },
+      },
+      data: { name: "Reviewed role data" },
+    });
+  });
+
+  it("keeps a document mandatory for an ordinary layout draft", async () => {
+    const render = vi.fn(async () => new Response(new ArrayBuffer(3), { status: 200 }));
+    vi.stubGlobal("fetch", render);
+
+    const response = await POST(
+      request({ chapterId: "chapter-a", slideId: "slide-a", previewMode: "draft" }),
+      { params: Promise.resolve({ slideKey: "welcome" }) },
+    );
+
+    expect(response.status).toBe(400);
+    expect(mocks.findSlide).not.toHaveBeenCalled();
+    expect(render).not.toHaveBeenCalled();
+  });
+
+  it("hides a foreign saved layout before a document-less reviewed mapping can render", async () => {
+    mocks.findSlide.mockResolvedValueOnce({
+      slideKey: "welcome",
+      slideType: "DESIGNATION",
+      isCustom: false,
+      isArchived: false,
+      templateKey: "sponsor_card",
+      label: "President",
+      config: {},
+      masterLayoutId: "layout-b",
+    });
+    mocks.findMasterLayout.mockResolvedValueOnce({
+      chapterId: "chapter-b",
+      document,
+    });
+    const render = vi.fn(async () => new Response(new ArrayBuffer(3), { status: 200 }));
+    vi.stubGlobal("fetch", render);
+
+    const response = await POST(
+      request({
+        chapterId: "chapter-a",
+        slideId: "slide-a",
+        previewMode: "draft",
+        proposedRoleMapping: {
+          previewToken: "reviewed-token",
+          operations: [],
+          confirmedRoleIds: [],
+          roleId: "11111111-1111-4111-8111-111111111111",
+          slideKey: "welcome",
+          templateKey: "sponsor_card",
+        },
+      }),
+      { params: Promise.resolve({ slideKey: "welcome" }) },
+    );
+
+    expect(response.status).toBe(404);
+    expect(mocks.buildReviewedDraftRoleMappingSlides).not.toHaveBeenCalled();
+    expect(render).not.toHaveBeenCalled();
+  });
+
+  it("does not render when current reviewed mapping proof is stale", async () => {
+    mocks.buildReviewedDraftRoleMappingSlides.mockRejectedValueOnce(
+      new RoleSlideLinkError("Default suggestions changed. Refresh the review.", 409),
+    );
+    const render = vi.fn(async () => new Response(new ArrayBuffer(3), { status: 200 }));
+    vi.stubGlobal("fetch", render);
+
+    const response = await POST(
+      request({
+        chapterId: "chapter-a",
+        slideId: "slide-a",
+        document,
+        previewMode: "draft",
+        proposedRoleMapping: {
+          previewToken: "reviewed-token",
+          operations: [],
+          confirmedRoleIds: [],
+          roleId: "11111111-1111-4111-8111-111111111111",
+          slideKey: "welcome",
+          templateKey: "sponsor_card",
+        },
+      }),
+      { params: Promise.resolve({ slideKey: "welcome" }) },
+    );
+
+    expect(response.status).toBe(409);
+    expect(render).not.toHaveBeenCalled();
+  });
+
   it("renders a validated draft in memory and makes no persistence request", async () => {
     let payload: Record<string, unknown> | null = null;
     global.fetch = vi.fn(async (_url: string, init?: RequestInit) => {
@@ -201,7 +463,7 @@ describe("POST /api/ppt/preview-slide/[slideKey]", () => {
       pptLayoutOption: "EXECUTIVE_VIEW",
       activeLayoutSnapshot: { ...document, background: { type: "color", value: "#FF0000" } },
     });
-    let payload: Record<string, any> | null = null;
+    let payload: Record<string, unknown> | null = null;
     global.fetch = vi.fn(async (_url: string, init?: RequestInit) => {
       payload = JSON.parse(String(init?.body));
       return new Response(new ArrayBuffer(3), { status: 200 });
@@ -214,7 +476,10 @@ describe("POST /api/ppt/preview-slide/[slideKey]", () => {
 
     expect(response.status).toBe(200);
     expect(payload).not.toBeNull();
-    const captured = payload as unknown as Record<string, any>;
+    if (!payload) throw new Error("Expected preview payload");
+    const captured = payload as {
+      resolved_layouts: Record<string, unknown>;
+    };
     expect(captured.resolved_layouts.welcome).toEqual({
       ...getPptLayoutPresetDocument("EXECUTIVE_VIEW"),
       templateKey: "welcome",
