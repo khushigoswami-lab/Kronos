@@ -128,6 +128,7 @@ class IsolatedTraefikFloorTests(unittest.TestCase):
                 "--log.level=DEBUG",
                 "--providers.docker=true",
                 "--providers.docker.exposedbydefault=false",
+                f"--providers.docker.constraints=Label(`profile-write-floor.owner`, `{cls.owner}`)",
                 f"--providers.docker.network={cls.network}",
                 "--entrypoints.web.address=:80",
                 "--entrypoints.metrics.address=:8082",
@@ -152,7 +153,8 @@ class IsolatedTraefikFloorTests(unittest.TestCase):
                 "python:3.12-alpine", "python", "/fixture/test_traefik_integration.py", "--serve-upstream",
             ).stdout.strip()
             try:
-                cls.wait_for(lambda: http("GET", f"http://127.0.0.1:{cls.web_port}/health")[0] == 200, "upstream router")
+                cls.wait_for(lambda: docker("exec", cls.upstream, "python", "-c", "import socket; s=socket.create_connection(('127.0.0.1',8080),timeout=2); s.close()", check=False).returncode == 0, "upstream socket readiness", timeout=30)
+                cls.wait_for(lambda: http("GET", f"http://127.0.0.1:{cls.web_port}/health")[0] == 200, "upstream router", timeout=20)
             except AssertionError as error:
                 upstream_logs = docker("logs", cls.upstream, check=False)
                 traefik_logs = docker("logs", cls.traefik, check=False)
