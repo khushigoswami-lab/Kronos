@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 const modules = [
@@ -164,11 +164,11 @@ describe("AdminVouchersPage scope selections", () => {
       })
     );
 
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     render(<AdminVouchersPage />);
     await waitFor(() => expect(screen.getByRole("button", { name: /create voucher/i })).toBeEnabled());
     await user.click(screen.getByRole("button", { name: /create voucher/i }));
-    await user.type(screen.getByLabelText(/voucher code/i), "SYNTHETIC_SCOPE");
+    fireEvent.change(screen.getByLabelText(/voucher code/i), { target: { value: "SYNTHETIC_SCOPE" } });
     await user.click(screen.getByRole("tab", { name: /module & chapter/i }));
 
     await user.click(screen.getByRole("checkbox", { name: "Traffic Lights" }));
@@ -180,6 +180,7 @@ describe("AdminVouchersPage scope selections", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(savedPayloads).toHaveLength(1);
     expect(savedPayloads[0]).toMatchObject({
+      code: "SYNTHETIC_SCOPE",
       applicableModules: ["traffic-lights", "ppt"],
       applicableChapters: ["chapter-kronos", "chapter-test-kronos"],
     });

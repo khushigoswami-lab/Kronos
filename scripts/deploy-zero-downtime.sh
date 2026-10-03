@@ -267,6 +267,22 @@ release_lock_acquire
 if ! release_assert_preservation_floor HEAD; then
     exit 1
 fi
+# A compatible checkout does not establish the age of the image being pulled.
+# While the host floor is active, only immutable Git commit tags are accepted.
+if [[ -e "$PROJECT_DIR/.preservation-release-floor" || -L "$PROJECT_DIR/.preservation-release-floor" ]]; then
+    if [[ ! "$IMAGE_TAG" =~ ^[0-9a-f]{8,40}$ ]]; then
+        log_error "preservation release floor requires an immutable commit image tag"
+        exit 1
+    fi
+    if ! IMAGE_COMMIT="$(git rev-parse --verify --end-of-options "${IMAGE_TAG}^{commit}" 2>/dev/null)" \
+        || [[ "$IMAGE_COMMIT" != "$IMAGE_TAG"* ]]; then
+        log_error "preservation image tag cannot be resolved to its matching commit"
+        exit 1
+    fi
+    if ! release_assert_preservation_floor "$IMAGE_COMMIT"; then
+        exit 1
+    fi
+fi
 
 # -- Step 4: Source production secrets --------------------------------------
 if [[ -f .env.production ]]; then

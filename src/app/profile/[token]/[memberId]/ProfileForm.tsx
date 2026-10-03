@@ -121,7 +121,9 @@ export function ProfileForm({
   const [memberEmail, setMemberEmail] = useState("");
   const [form, setForm] = useState<FormData>(EMPTY_FORM);
   const [error, setError] = useState("");
-  const [loadingProfile, setLoadingProfile] = useState(false);
+  // A preselected member's server HTML must stay locked until the initial
+  // bundle hydrates the form; early typing would otherwise be overwritten.
+  const [loadingProfile, setLoadingProfile] = useState(Boolean(preSelectedMemberId));
   // Snapshot of the live MemberProfile photo at form load. Drives the
   // PhotoCurrentVsProposed Current vs Proposed two-pane view. Captured
   // once per fetchProfileBundle so it doesn't drift as the user edits.
