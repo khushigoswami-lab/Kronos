@@ -3,7 +3,7 @@
     {
       "key": "traffic-lights",
       "name": "Traffic Lights",
-      "description": "Weekly red, amber, and green scores for every member — attendance, referrals, one-to-ones, CEUs, and more — so your leadership team knows who is thriving and who needs support.",
+      "description": "Weekly red, amber, and green scores for every member \u2014 attendance, referrals, one-to-ones, CEUs, and more \u2014 so your leadership team knows who is thriving and who needs support.",
       "pricePerMemberPerTenure": 12,
       "displayOrder": 1,
       "status": "ACTIVE"
@@ -22,6 +22,19 @@
       "description": "Chapter performance reports and exports.",
       "pricePerMemberPerTenure": 5,
       "displayOrder": 3,
+      "status": "INACTIVE"
+    },
+    {
+      "key": "ppt-setup-service",
+      "name": "PPT Setup & Chapter Branding",
+      "description": "Branding, layouts and Slide Manager setup, preview/export check and handover. Support fulfillment is recorded separately.",
+      "pricePerMemberPerTenure": 0,
+      "billingModel": "ONE_TIME_PER_CHAPTER",
+      "oneTimePricePaise": 500000,
+      "voucherEligible": false,
+      "requiresModuleKey": "ppt",
+      "purchasableAtSignup": true,
+      "displayOrder": 4,
       "status": "ACTIVE"
     }
   ],

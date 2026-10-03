@@ -9,6 +9,14 @@ export const createModuleSchema = z.object({
   status: z.enum(["ACTIVE", "INACTIVE"]).default("ACTIVE"),
   displayOrder: z.number().int().default(0),
   purchasableAtSignup: z.boolean().default(true),
+  billingModel: z.enum(["PER_MEMBER_PER_TENURE", "ONE_TIME_PER_CHAPTER"]).default("PER_MEMBER_PER_TENURE"),
+  oneTimePricePaise: z.number().int().nonnegative().nullable().optional(),
+  voucherEligible: z.boolean().default(true),
+  requiresModuleKey: z.string().min(1).nullable().optional(),
+}).superRefine((module, context) => {
+  if (module.billingModel === "ONE_TIME_PER_CHAPTER" && (module.oneTimePricePaise == null || !module.requiresModuleKey || module.voucherEligible)) {
+    context.addIssue({ code: z.ZodIssueCode.custom, message: "One-time services require an integer paise price, a required module, and voucher eligibility disabled" });
+  }
 });
 
 export const updateModuleSchema = z.object({
@@ -19,6 +27,10 @@ export const updateModuleSchema = z.object({
   status: z.enum(["ACTIVE", "INACTIVE"]).optional(),
   displayOrder: z.number().int().optional(),
   purchasableAtSignup: z.boolean().optional(),
+  billingModel: z.enum(["PER_MEMBER_PER_TENURE", "ONE_TIME_PER_CHAPTER"]).optional(),
+  oneTimePricePaise: z.number().int().nonnegative().nullable().optional(),
+  voucherEligible: z.boolean().optional(),
+  requiresModuleKey: z.string().min(1).nullable().optional(),
 });
 
 export const createSubFeatureSchema = z.object({

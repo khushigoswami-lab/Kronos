@@ -56,6 +56,7 @@ export class ZohoPaymentsClient {
     try {
       response = await fetch(url, {
         method: "POST",
+        signal: AbortSignal.timeout(10000),
         headers: {
           Authorization: `Zoho-oauthtoken ${accessToken}`,
           "Content-Type": "application/json",
@@ -72,13 +73,13 @@ export class ZohoPaymentsClient {
     try {
       data = JSON.parse(responseText);
     } catch {
-      console.error("[zoho_client] Non-JSON response from Zoho Payments:", responseText);
+      console.error("[zoho_client] Non-JSON response from Zoho Payments", response.status);
       throw new Error(`Invalid gateway response (HTTP ${response.status}).`);
     }
 
     if (!response.ok) {
       const errorMsg = data.message || data.error || responseText;
-      console.error(`[zoho_client] Session creation failed (HTTP ${response.status}):`, responseText);
+      console.error(`[zoho_client] Session creation failed (HTTP ${response.status})`);
       throw new Error(`Zoho session creation failed (HTTP ${response.status}): ${errorMsg}`);
     }
 
@@ -89,7 +90,7 @@ export class ZohoPaymentsClient {
       data.id;
 
     if (!paymentsSessionId) {
-      console.error("[zoho_client] Missing payments_session_id in Zoho response:", responseText);
+      console.error("[zoho_client] Missing payments_session_id in Zoho response");
       throw new Error("Zoho Payments gateway did not return a valid session ID.");
     }
 
@@ -127,6 +128,7 @@ export class ZohoPaymentsClient {
 
       const response = await fetch(url, {
         method: "GET",
+        signal: AbortSignal.timeout(10000),
         headers: {
           Authorization: `Zoho-oauthtoken ${accessToken}`,
           "Content-Type": "application/json",
@@ -134,10 +136,10 @@ export class ZohoPaymentsClient {
       });
 
       if (!response.ok) {
-        const errorText = await response.text();
+        await response.text();
         console.warn(
           `[zoho_client] GET /payments/${paymentId} returned HTTP ${response.status}:`,
-          errorText
+          "Provider details withheld"
         );
         return null;
       }
@@ -169,6 +171,7 @@ export class ZohoPaymentsClient {
 
       const response = await fetch(url, {
         method: "GET",
+        signal: AbortSignal.timeout(10000),
         headers: {
           Authorization: `Zoho-oauthtoken ${accessToken}`,
           "Content-Type": "application/json",

@@ -34,6 +34,7 @@ export type ServerRecurringQuoteLine = {
   name: string;
   /** Catalog-derived full fixed-tenure price, already including eligible seat quantity. */
   fullTenurePaise: number;
+  effectiveAt?: Date;
 };
 
 export type ServerSetupQuoteLine = {
@@ -230,8 +231,9 @@ export function buildCheckoutQuote(input: BuildCheckoutQuoteInput): CheckoutQuot
     .sort((a, b) => a.key.localeCompare(b.key))
     .map((line) => {
       if (!line.key.trim() || !line.name.trim()) throw new TypeError("recurring quote line key and name are required");
+      const lineTenure = line.effectiveAt ? getCalendarTenure(line.effectiveAt) : tenure;
       const fullTenurePaise = positivePaise(line.fullTenurePaise, `fullTenurePaise for ${line.key}`);
-      const proratedPaise = prorateTenurePaise(fullTenurePaise, tenure.remainingDays, tenure.tenureDays);
+      const proratedPaise = prorateTenurePaise(fullTenurePaise, lineTenure.remainingDays, lineTenure.tenureDays);
       return {
         key: line.key,
         name: line.name,
@@ -241,10 +243,10 @@ export function buildCheckoutQuote(input: BuildCheckoutQuoteInput): CheckoutQuot
         payablePaise: proratedPaise,
         discountPaise: 0,
         policy: tenure.policy,
-        startDate: tenure.startDate,
-        endExclusiveDate: tenure.endExclusiveDate,
-        tenureDays: tenure.tenureDays,
-        remainingDays: tenure.remainingDays,
+        startDate: lineTenure.startDate,
+        endExclusiveDate: lineTenure.endExclusiveDate,
+        tenureDays: lineTenure.tenureDays,
+        remainingDays: lineTenure.remainingDays,
       };
     });
 

@@ -22,6 +22,10 @@ export interface Module {
   name: string;
   description: string | null;
   pricePerMemberPerTenure: number;
+  billingModel: "PER_MEMBER_PER_TENURE" | "ONE_TIME_PER_CHAPTER";
+  oneTimePricePaise: number | null;
+  voucherEligible: boolean;
+  requiresModuleKey: string | null;
   currency: string;
   status: "ACTIVE" | "INACTIVE";
   displayOrder: number;

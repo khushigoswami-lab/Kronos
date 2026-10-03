@@ -13,8 +13,10 @@ export function paymentReturnPathForContext(
 export function safePaymentReturnPath(candidate: string | null | undefined): string {
   if (!candidate) return "/onboarding/purchase";
   const trimmed = candidate.trim();
-  if (!trimmed.startsWith("/") || trimmed.startsWith("//")) {
-    return "/onboarding/purchase";
-  }
-  return trimmed;
+  if (!trimmed.startsWith("/") || /[\\\x00-\x20]/.test(trimmed)) return "/onboarding/purchase";
+  try {
+    const parsed = new URL(trimmed, "https://checkout.invalid");
+    if (parsed.origin !== "https://checkout.invalid" || !/^(?:\/onboarding\/purchase|\/[a-z0-9-]+\/billing)$/.test(parsed.pathname)) return "/onboarding/purchase";
+    return parsed.pathname;
+  } catch { return "/onboarding/purchase"; }
 }

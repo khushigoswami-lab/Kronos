@@ -1,83 +1,13 @@
-import { describe, test, expect, vi } from "vitest";
-
-vi.mock("@/lib/prisma", () => ({
-  prisma: {
-    module: { findMany: vi.fn() },
-    chapter: { findUnique: vi.fn() },
-    member: { count: vi.fn() },
-  },
-}));
-vi.mock("@/lib/billing-settings", () => ({
-  getPlatformSettings: vi.fn().mockResolvedValue({ tenureMonths: 6, gracePeriodDays: 2 }),
-}));
-import { prisma } from "@/lib/prisma";
+import { NextRequest, NextResponse } from "next/server";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const m = vi.hoisted(() => ({ actor: vi.fn(), modules: vi.fn(), chapter: vi.fn(), entitlements: vi.fn() }));
+vi.mock("@/lib/prisma", () => ({ prisma: { module: { findMany: m.modules }, chapter: { findUnique: m.chapter } } }));
+vi.mock("@/lib/billing/purchase-actor", () => ({ purchaseActor: m.actor, purchaseErrorResponse: (e: { status: number }) => NextResponse.json({}, { status: e.status ?? 503 }) }));
+vi.mock("@/lib/billing/module-entitlements", () => ({ loadChapterModuleEntitlements: m.entitlements }));
 import { GET } from "./route";
-
-function makeRequest(url: string) {
-  return new Request(url) as unknown as Parameters<typeof GET>[0];
-}
-
-describe("GET /api/public/modules", () => {
-  test("returns active modules with their active sub-feature names flattened to strings, and null seat ceiling with no chapterId", async () => {
-    vi.mocked(prisma.module.findMany).mockResolvedValue([
-      {
-        key: "traffic-lights",
-        name: "Traffic Light",
-        description: null,
-        pricePerMemberPerTenure: 20,
-        currency: "INR",
-        purchasableAtSignup: true,
-        subFeatures: [{ name: "Evolution" }, { name: "Scoring System" }],
-      },
-    ] as never);
-
-    const response = await GET(makeRequest("https://x.test/api/public/modules"));
-    expect(response.status).toBe(200);
-    const body = await response.json();
-    expect(body.data).toEqual([
-      {
-        key: "traffic-lights",
-        name: "Traffic Light",
-        description: null,
-        pricePerMemberPerTenure: 20,
-        currency: "INR",
-        purchasableAtSignup: true,
-        subFeatures: ["Evolution", "Scoring System"],
-      },
-    ]);
-    expect(body.activeModuleKeys).toEqual([]);
-    expect(body.chapterSeatCeiling).toBeNull();
-    expect(prisma.chapter.findUnique).not.toHaveBeenCalled();
-  });
-
-  test("returns the chapter's seat ceiling when chapterId is given and resolves", async () => {
-    vi.mocked(prisma.module.findMany).mockResolvedValue([]);
-    vi.mocked(prisma.chapter.findUnique).mockResolvedValue({
-      id: "chapter-1",
-      seatCeiling: 60,
-      subscriptionRenewalDate: null,
-      moduleSubscriptions: [],
-    } as never);
-    vi.mocked(prisma.member.count).mockResolvedValue(40);
-
-    const response = await GET(
-      makeRequest("https://x.test/api/public/modules?chapterId=chapter-1")
-    );
-    const body = await response.json();
-    expect(body.chapterSeatCeiling).toBe(60);
-    expect(body.seatUpgrade).toBeNull();
-    expect(prisma.chapter.findUnique).toHaveBeenCalled();
-  });
-
-  test("returns null seat ceiling when chapterId doesn't resolve to a chapter", async () => {
-    vi.mocked(prisma.module.findMany).mockResolvedValue([]);
-    vi.mocked(prisma.chapter.findUnique).mockResolvedValue(null);
-    vi.mocked(prisma.member.count).mockResolvedValue(0);
-
-    const response = await GET(
-      makeRequest("https://x.test/api/public/modules?chapterId=missing")
-    );
-    const body = await response.json();
-    expect(body.chapterSeatCeiling).toBeNull();
-  });
+describe("public catalog with authorized chapter context", () => {
+  beforeEach(() => { vi.clearAllMocks(); m.modules.mockResolvedValue([{ key: "ppt", name: "PPT", pricePerMemberPerTenure: 25, billingModel: "PER_MEMBER_PER_TENURE", subFeatures: [{ name: "Slides" }] }]); m.actor.mockResolvedValue({}); m.chapter.mockResolvedValue({ seatCeiling: 60 }); m.entitlements.mockResolvedValue({ planKeys: ["ppt"], modules: [{ key: "ppt", state: "ACTIVE" }], serviceKeys: [], services: [] }); });
+  it("serves catalog without exposing chapter context", async () => { const result = await GET(new NextRequest("https://app.test/api/public/modules")); expect(result.status).toBe(200); expect((await result.json()).data[0]).toMatchObject({ key: "ppt", purchaseState: "AVAILABLE", subFeatures: ["Slides"] }); expect(m.actor).not.toHaveBeenCalled(); expect(m.chapter).not.toHaveBeenCalled(); });
+  it("rejects foreign chapter access before reading the catalog or entitlements", async () => { m.actor.mockRejectedValue({ status: 403 }); expect((await GET(new NextRequest("https://app.test/api/public/modules?chapterId=foreign"))).status).toBe(403); expect(m.modules).not.toHaveBeenCalled(); expect(m.entitlements).not.toHaveBeenCalled(); });
+  it("shows server entitlements and member ceiling only after chapter authorization", async () => { const result = await GET(new NextRequest("https://app.test/api/public/modules?chapterId=ch")); const data = await result.json(); expect(m.actor).toHaveBeenCalledWith(expect.anything(), "ch", true); expect(data.chapterSeatCeiling).toBe(60); expect(data.data[0].purchaseState).toBe("ACTIVE"); });
 });

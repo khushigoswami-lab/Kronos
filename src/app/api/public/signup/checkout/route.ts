@@ -2,10 +2,14 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { signupSchema, memberBandUpperBound } from "@/lib/validations/signup";
 import { reserveChapterSlugForCreate } from "@/lib/chapter-access";
-import { hashPassword, generateRandomPassword } from "@/lib/auth-utils";
+import { hashPassword } from "@/lib/auth-utils";
 import { seedDefaultRoles, seedDefaultSlides, type DefaultRoleSeed } from "@/lib/seedRoleDefaults";
 import { selectDefaultRolesForSignup } from "@/lib/role-defaults.mjs";
 import { sendAdminWelcomeEmail } from "@/lib/email";
+import { randomBytes, randomUUID } from "node:crypto";
+import { createOnboardingCapability } from "@/lib/billing/onboarding-capability";
+import { commerceHash } from "@/lib/billing/purchase-service";
+import { setOnboardingCookie } from "@/lib/billing/onboarding-session";
 
 // POST /api/public/signup/checkout — provisions a new self-serve chapter
 // + CHAPTER_ADMIN account. Named "checkout" for continuity with the
@@ -42,7 +46,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const generatedPassword = generateRandomPassword(16);
+    const generatedPassword = randomBytes(18).toString("base64url");
     const passwordHash = await hashPassword(generatedPassword);
     const seatCeiling = memberBandUpperBound(data.memberBandId);
     const ltRoleCount = data.skipLtSetup ? 0 : (data.ltRoleCount ?? 0);
@@ -50,7 +54,7 @@ export async function POST(request: NextRequest) {
       skipLtSetup: data.skipLtSetup,
       ltRoleCount,
     });
-    const chapter = await prisma.$transaction(async (tx) => {
+    const issued = await prisma.$transaction(async (tx) => {
       const slug = await reserveChapterSlugForCreate(tx, data.chapterName);
 
       const created = await tx.chapter.create({
@@ -61,6 +65,7 @@ export async function POST(request: NextRequest) {
           seatCeiling,
           ltRoleCount,
           ltSetupSkippedAt: data.skipLtSetup ? new Date() : null,
+          settings: { requireProfileOtp: true },
         },
       });
 
@@ -71,7 +76,7 @@ export async function POST(request: NextRequest) {
       }
       await seedDefaultSlides(tx, created.id);
 
-      await tx.user.create({
+      const admin = await tx.user.create({
         data: {
           email: adminEmail,
           passwordHash,
@@ -80,13 +85,16 @@ export async function POST(request: NextRequest) {
           firstName: data.adminFirstName,
           lastName: data.adminLastName,
           status: "INACTIVE",
+          activationPending: true,
           chapterAccesses: {
             create: { chapterId: created.id, kind: "PRIMARY" },
           },
         },
       });
 
-      return created;
+      const capability = createOnboardingCapability({ id: randomUUID(), chapterId: created.id, customerEmail: adminEmail, purpose: "INITIAL_PURCHASE", acceptedPlanHash: commerceHash({ seatCeiling, ltRoleCount, chapterId: created.id }), now: new Date() });
+      await tx.pendingOnboarding.create({ data: { ...capability.record, adminUserId: admin.id } });
+      return { chapter: created, capability };
     });
 
     try {
@@ -97,15 +105,13 @@ export async function POST(request: NextRequest) {
         data.chapterName,
         generatedPassword
       );
-    } catch (err) {
-      console.error("Failed to send welcome email", err);
-      // For local development without SMTP configured, print the password so the developer can log in!
-      console.log(`\n\n[LOCAL DEV] Admin Account Created!`);
-      console.log(`Email: ${adminEmail}`);
-      console.log(`Password: ${generatedPassword}\n\n`);
+    } catch {
+      console.error("Welcome email delivery failed; use the password recovery process");
     }
 
-    return NextResponse.json({ data: { chapterId: chapter.id } }, { status: 201 });
+    const response = NextResponse.json({ data: { chapterId: issued.chapter.id } }, { status: 201 });
+    setOnboardingCookie(response, issued.capability.record.id, issued.capability.secret, issued.capability.record.expiresAt);
+    return response;
   } catch (error: any) {
     console.error("Checkout error:", error);
     return NextResponse.json(

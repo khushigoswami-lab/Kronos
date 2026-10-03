@@ -1,8 +1,9 @@
 import { describe, test, expect, vi, afterEach } from "vitest";
-import { NextRequest } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { GET, POST } from "../route";
 
 vi.mock("@/lib/auth", () => ({ auth: vi.fn() }));
+vi.mock("@/lib/authorization/chapter-action", () => ({ authorizePlatformAction: vi.fn(async (session: { user?: { role?: string } } | null) => !session ? { ok: false, response: NextResponse.json({}, { status: 401 }) } : session.user?.role !== "SUPER_ADMIN" ? { ok: false, response: NextResponse.json({}, { status: 403 }) } : { ok: true, actor: { userId: "fixture-admin" } }) }));
 vi.mock("@/lib/prisma", () => ({
   prisma: {
     module: {

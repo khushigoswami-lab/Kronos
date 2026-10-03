@@ -47,6 +47,7 @@ describe("POST /api/public/signup/checkout", { timeout: 15000 }, () => {
 
   afterEach(async () => {
     if (emailToClean) {
+      await prisma.pendingOnboarding.deleteMany({ where: { customerEmail: emailToClean } });
       await prisma.user.deleteMany({ where: { email: emailToClean } });
       emailToClean = null;
     }
@@ -77,11 +78,17 @@ describe("POST /api/public/signup/checkout", { timeout: 15000 }, () => {
       where: { id: body.data.chapterId },
     });
     expect(chapter?.seatCeiling).toBe(60);
+    expect(chapter?.settings).toMatchObject({ requireProfileOtp: true });
+    expect(response.headers.get("set-cookie")).toMatch(/HttpOnly/i);
+    expect(response.headers.get("set-cookie")).toMatch(/Secure/i);
 
     const user = await prisma.user.findUnique({
       where: { email: payload.adminEmail },
     });
     expect(user?.status).toBe("INACTIVE");
+    expect(user?.activationPending).toBe(true);
+    const pending = await prisma.pendingOnboarding.findFirstOrThrow({ where: { chapterId: body.data.chapterId } });
+    expect(pending.capabilityHash).toMatch(/^[a-f0-9]{64}$/);
     expect(user?.role).toBe("CHAPTER_ADMIN");
     expect(user?.chapterId).toBe(body.data.chapterId);
 

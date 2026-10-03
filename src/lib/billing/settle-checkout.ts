@@ -1,4 +1,4 @@
-import type { Prisma, PrismaClient } from "@prisma/client";
+import type { Prisma, PrismaClient, PendingCheckout, CheckoutQuote } from "@prisma/client";
 
 type Transaction = Prisma.TransactionClient;
 
@@ -12,6 +12,7 @@ export type VerifiedProviderFacts = {
   currency: string;
   chapterId: string;
   customerEmail: string;
+  processedAt?: Date;
 };
 
 export type SettleCheckoutInput = {
@@ -19,6 +20,8 @@ export type SettleCheckoutInput = {
   checkoutReferenceId: string;
   providerFacts?: VerifiedProviderFacts;
   verifiedZero?: boolean;
+  /** L installs the atomic provisioning transition; false means collected review. */
+  fulfill?: (tx: Transaction, checkout: PendingCheckout & { quote: CheckoutQuote }) => Promise<boolean>;
 };
 
 export type SettlementResult = {
@@ -36,6 +39,7 @@ function safeFacts(facts: VerifiedProviderFacts) {
     currency: facts.currency,
     chapterId: facts.chapterId,
     customerEmail: facts.customerEmail.toLowerCase(),
+    ...(facts.processedAt ? { processedAt: facts.processedAt.toISOString() } : {}),
   };
 }
 
@@ -142,6 +146,12 @@ export async function settleCheckout(input: SettleCheckoutInput): Promise<Settle
     }
 
     if (facts) await recordAttempt(tx, checkout.referenceId, facts, "succeeded");
+    if (input.fulfill && !await input.fulfill(tx, { ...checkout, quote: checkout.quote })) {
+      if (facts) await tx.paymentAttempt.updateMany({ where: { checkoutReferenceId: checkout.referenceId, provider: facts.provider, environment: facts.environment, providerPaymentId: facts.providerPaymentId }, data: { status: "PAID_REVIEW" } });
+      await tx.pendingCheckout.update({ where: { referenceId: checkout.referenceId }, data: { status: "paid_review" } });
+      await tx.checkoutEvent.create({ data: { checkoutReferenceId: checkout.referenceId, type: "PAID_REVIEW", details: { reason: "purchase_no_longer_eligible" } } });
+      return { state: "PAID_REVIEW" };
+    }
     await tx.voucherReservation.updateMany({
       where: { pendingCheckoutReferenceId: checkout.referenceId, status: "RESERVED" },
       data: { status: "REDEEMED", redeemedAt: new Date() },
