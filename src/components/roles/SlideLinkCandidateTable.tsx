@@ -1,17 +1,20 @@
 "use client";
+import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { DESIGNATION_DISPLAY_MODES, DESIGNATION_TEMPLATES, LEGACY_TITLE_ONLY_SLIDE_KEY } from "@/lib/ppt/designation-template-registry";
 import type { SlideLinkCandidate } from "@/lib/ppt/role-slide-link-suggestions";
 import { canSelectDraftCandidate, type RoleLinkDraft, type DraftSlideLinkCandidate } from "./role-slide-link-draft";
-type Props = { draft: RoleLinkDraft[]; query: string; setQuery: (value: string) => void; change: (roleId: string, slideId: string, patch: Partial<Pick<DraftSlideLinkCandidate, "selected" | "templateKey" | "displayMode" | "displayOrder" | "removeConfirmed">>) => void; replace: (roleId: string, value: boolean) => void; selectFiltered: (value: boolean) => void; preview: (row: SlideLinkCandidate) => void; disabled: boolean };
+type Props = { draft: RoleLinkDraft[]; query: string; setQuery: (value: string) => void; change: (roleId: string, slideId: string, patch: Partial<Pick<DraftSlideLinkCandidate, "selected" | "templateKey" | "displayMode" | "displayOrder" | "removeConfirmed">>) => void; replace: (roleId: string, value: boolean) => void; selectFiltered: (value: boolean) => void; applyTemplate?: (key: string) => void; preview: (row: SlideLinkCandidate) => void; disabled: boolean };
 export const matchesSlideLinkFilter = (entry: RoleLinkDraft, row: SlideLinkCandidate, query: string) => `${entry.role.name} ${row.label} ${row.slideId}`.toLowerCase().includes(query.trim().toLowerCase());
 const control = "min-h-11 min-w-0 max-w-full rounded-md border bg-background px-3 text-base";
-export function SlideLinkCandidateTable({ draft, query, setQuery, change, replace, selectFiltered, preview, disabled }: Props) {
+export function SlideLinkCandidateTable({ draft, query, setQuery, change, replace, selectFiltered, applyTemplate, preview, disabled }: Props) {
+  const [bulkTemplate, setBulkTemplate] = useState("single_person"); const selected = draft.reduce((count, entry) => count + entry.candidates.filter((row) => row.selected).length, 0);
   const outside = draft.reduce((count, entry) => count + entry.candidates.filter((row) => row.selected && !matchesSlideLinkFilter(entry, row, query)).length, 0);
   return <div className="min-w-0 space-y-4">
     <div className="flex flex-col gap-2 sm:flex-row"><Input aria-label="Search role slide links" placeholder="Search roles or slides" value={query} onChange={(event) => setQuery(event.target.value)} className="min-h-11 min-w-0 text-base" disabled={disabled} /><Button variant="outline" disabled={disabled} onClick={() => selectFiltered(true)}>Select all filtered</Button><Button variant="ghost" disabled={disabled} onClick={() => selectFiltered(false)}>Clear filtered selection</Button></div>
     {outside > 0 && <p className="text-sm text-muted-foreground">{outside} selected links outside this filter remain included.</p>}
+    {applyTemplate && <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-end"><label className="min-w-0 text-sm flex flex-col gap-1">Template for all selected links<select aria-label="Bulk template for selected links" className={control} value={bulkTemplate} disabled={disabled || !selected} onChange={(event) => setBulkTemplate(event.target.value)}>{DESIGNATION_TEMPLATES.map((item) => <option key={item.key} value={item.key}>{item.label}</option>)}</select></label><Button variant="outline" disabled={disabled || !selected} onClick={() => applyTemplate(bulkTemplate)}>Use template for selected links</Button></div>}
     <fieldset disabled={disabled} className="min-w-0 space-y-4"><legend className="sr-only">Choose reviewed role slide links</legend>
       {draft.map((entry) => {
         const rows = entry.candidates.filter((row) => matchesSlideLinkFilter(entry, row, query)); if (!rows.length && query.trim()) return null;

@@ -13,6 +13,13 @@ function setup(candidates = Array.from({ length: 17 }, (_, i) => candidate(i)), 
   const props = { chapterId: "chapter-a", chapterName: "Owned chapter", preview, review, apply, undo, ...overrides }; const result = render(<BulkSlideLinkEditor {...props} />); return { ...result, props, review, apply, undo };
 }
 describe("bulk role links complete review/apply flow", () => {
+  it("bulk template override covers selected links outside the filter and clears a previously signed review", async () => {
+    const { review } = setup([candidate(0), candidate(1), candidate(2, { selected: false })]); fireEvent.click(screen.getByRole("button", { name: /Review changes/ })); await screen.findByRole("button", { name: "Apply 2 links" });
+    fireEvent.change(screen.getByLabelText("Search role slide links"), { target: { value: "Slide 0" } }); fireEvent.change(screen.getByLabelText("Bulk template for selected links"), { target: { value: "presenter_card" } }); fireEvent.click(screen.getByRole("button", { name: "Use template for selected links" }));
+    expect(screen.queryByRole("button", { name: "Apply 2 links" })).not.toBeInTheDocument(); expect(screen.getByRole("status")).toHaveTextContent("Updated 2 selected links; skipped 0 incompatible links");
+    fireEvent.click(screen.getByRole("button", { name: /Review changes/ })); await screen.findByRole("button", { name: "Apply 2 links" }); expect(review.mock.calls[1][0].draftOperations[0].mappings.map((row: { templateKey: string }) => row.templateKey)).toEqual(["presenter_card", "presenter_card"]);
+    fireEvent.change(screen.getByLabelText("Search role slide links"), { target: { value: "" } }); expect(screen.getByLabelText("Template for Slide 2 in President")).toHaveValue("sponsor_card"); expect(screen.getByLabelText("Select Slide 2 for President")).not.toBeChecked();
+  });
   it("shows all17 candidates and select-all-filtered keeps off-filter choices explicit", () => {
     setup(); expect(screen.getByLabelText("Select Slide 16 for President")).toBeChecked(); fireEvent.change(screen.getByLabelText("Search role slide links"), { target: { value: "Slide 16" } });
     expect(screen.getByText(/16 selected links outside this filter/i)).toBeInTheDocument(); fireEvent.click(screen.getByRole("button", { name: "Clear filtered selection" })); expect(screen.getByLabelText("Select Slide 16 for President")).not.toBeChecked();

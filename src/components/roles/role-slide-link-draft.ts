@@ -1,8 +1,18 @@
 import type { SuggestedRoleLinks, SlideLinkCandidate } from "@/lib/ppt/role-slide-link-suggestions";
 import { bulkApplyRequestSchema, type MappingOperation } from "@/lib/ppt/role-slide-link-contract";
-import { isCompatibleDesignationTemplate } from "@/lib/ppt/designation-template-registry";
+import { isCompatibleDesignationTemplate, DESIGNATION_TEMPLATE_KEYS } from "@/lib/ppt/designation-template-registry";
 export type DraftSlideLinkCandidate = SlideLinkCandidate & { removeConfirmed: boolean };
 export type RoleLinkDraft = Omit<SuggestedRoleLinks, "candidates"> & { replace: boolean; candidates: DraftSlideLinkCandidate[] };
+export function applyTemplateToSelected(draft: RoleLinkDraft[], templateKey: string): { draft: RoleLinkDraft[]; appliedCount: number; skippedCount: number } {
+  if (!DESIGNATION_TEMPLATE_KEYS.includes(templateKey as typeof DESIGNATION_TEMPLATE_KEYS[number])) throw new Error("Choose a supported general designation template.");
+  let appliedCount = 0; let skippedCount = 0;
+  const next = draft.map((entry) => ({ ...entry, candidates: entry.candidates.map((row) => {
+    if (!row.selected) return row;
+    if ((entry.role.mappings.length > 0 && !entry.replace) || !row.compatible || row.owner || !isCompatibleDesignationTemplate(templateKey, "DESIGNATION", row.displayMode, row.slideId)) { skippedCount++; return row; }
+    appliedCount++; return { ...row, templateKey, needsTemplate: false };
+  }) }));
+  return { draft: next, appliedCount, skippedCount };
+}
 export const canSelectDraftCandidate = (row: SlideLinkCandidate) => row.compatible && !row.owner && !!row.templateKey && isCompatibleDesignationTemplate(row.templateKey, "DESIGNATION", row.displayMode, row.slideId);
 export function createRoleLinkDraft(roles: SuggestedRoleLinks[]): RoleLinkDraft[] {
   return roles.map((entry) => ({ ...structuredClone(entry), replace: false, candidates: entry.candidates.map((row) => ({ ...row, removeConfirmed: false, selected: entry.role.mappings.length === 0 && row.selected && canSelectDraftCandidate(row) })) }));

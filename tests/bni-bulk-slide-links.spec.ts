@@ -1,5 +1,11 @@
 import { expect, test } from "@playwright/test";
 const path = "/tests/fixtures/bulk-slide-links/";
+test("bulk template change includes selected links outside the filter and clears the old review", async ({ page }) => {
+  await page.goto(path); await page.getByRole("button", { name: "Open role links" }).click(); await page.getByRole("button", { name: "Review changes (17 links)" }).click(); await expect(page.getByRole("button", { name: "Apply 17 links" })).toBeVisible();
+  await page.getByLabel("Search role slide links").fill("Slide 16"); await page.getByLabel("Bulk template for selected links").selectOption("presenter_card"); await page.getByRole("button", { name: "Use template for selected links" }).click();
+  await expect(page.getByRole("button", { name: "Apply 17 links" })).not.toBeVisible(); await expect(page.getByRole("status")).toHaveText("Updated 17 selected links; skipped 0 incompatible links.");
+  await page.getByRole("button", { name: "Review changes (17 links)" }).click(); const after = page.getByLabel("After links for President"); await expect(after.getByRole("listitem")).toHaveCount(17); expect((await after.getByRole("listitem").allTextContents()).every((text) => text.includes("Presenter card"))).toBe(true);
+});
 test("all candidates, filter selection and chapter scope remain complete on desktop/mobile", async ({ page }) => {
   await page.goto(path); await page.getByRole("button", { name: "Open role links" }).click(); await expect(page.getByLabel("Select Slide 16 for President")).toBeChecked();
   await page.getByLabel("Search role slide links").fill("Slide 16"); await expect(page.getByText("16 selected links outside this filter remain included.")).toBeVisible(); await page.getByRole("button", { name: "Clear filtered selection" }).click(); await expect(page.getByLabel("Select Slide 16 for President")).not.toBeChecked(); await page.getByRole("button", { name: "Select all filtered" }).click(); await expect(page.getByLabel("Select Slide 16 for President")).toBeChecked();

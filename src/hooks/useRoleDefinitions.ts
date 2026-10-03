@@ -2,6 +2,7 @@
 import { useEffect, useRef } from "react";
 import { useSession } from "next-auth/react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { actorCacheScope } from "@/lib/authorization/cache-scope";
 export class ApiError extends Error {
   constructor(message: string, public readonly status: number, public readonly body: unknown) { super(message); this.name = "ApiError"; }
 }
@@ -20,7 +21,7 @@ async function request<T>(url: string, options: RequestInit): Promise<T> {
 }
 function useRoleTransport(chapterId: string | null) {
   const { data: session, status } = useSession(); const actorId = status === "authenticated" ? session?.user?.id ?? null : null;
-  const scope = JSON.stringify([actorId, chapterId]); const current = useRef(scope); current.current = scope; const controllers = useRef(new Set<AbortController>()); const client = useQueryClient();
+  const scope = actorCacheScope(session?.user, chapterId); const current = useRef(scope); current.current = scope; const controllers = useRef(new Set<AbortController>()); const client = useQueryClient();
   useEffect(() => { const pending = controllers.current; return () => { pending.forEach((controller) => controller.abort()); pending.clear(); }; }, [scope]);
   const base = `/api/chapters/${encodeURIComponent(chapterId ?? "")}/role-definitions`;
   const mutate = async <T,>(suffix: string, method: string, body?: unknown): Promise<T> => {
@@ -32,11 +33,11 @@ function useRoleTransport(chapterId: string | null) {
     } finally { controllers.current.delete(controller); }
   };
   const invalidate = () => { void client.invalidateQueries({ queryKey: ["role-definitions", chapterId] }); void client.invalidateQueries({ queryKey: ["designations", chapterId] }); };
-  return { actorId, base, mutate, invalidate };
+  return { actorId, scope, base, mutate, invalidate };
 }
 export function useRoleDefinitions(chapterId: string | null, options?: { includeInactive?: boolean }) {
-  const { actorId, base } = useRoleTransport(chapterId); const includeInactive = options?.includeInactive ?? false;
-  const query = useQuery({ queryKey: ["role-definitions", chapterId, includeInactive, actorId], enabled: !!actorId && !!chapterId, retry: false, gcTime: 0,
+  const { actorId, scope, base } = useRoleTransport(chapterId); const includeInactive = options?.includeInactive ?? false;
+  const query = useQuery({ queryKey: ["role-definitions", chapterId, includeInactive, scope], enabled: !!actorId && !!chapterId, retry: false, gcTime: 0,
     queryFn: ({ signal }) => request<{ data: RoleDefinition[] }>(`${base}${includeInactive ? "?includeInactive=true" : ""}`, { signal }) });
   return { ...query, data: query.isError ? undefined : query.data };
 }

@@ -3,7 +3,7 @@ import { useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useRoleSlideLinks } from "@/hooks/useRoleSlideLinks";
-import { createRoleLinkDraft, replaceDraftRole, changeDraftCandidate, collectRoleLinkOperations, canSelectDraftCandidate } from "./role-slide-link-draft";
+import { createRoleLinkDraft, replaceDraftRole, changeDraftCandidate, collectRoleLinkOperations, canSelectDraftCandidate, applyTemplateToSelected } from "./role-slide-link-draft";
 import { SlideLinkCandidateTable, matchesSlideLinkFilter } from "./SlideLinkCandidateTable";
 import { SlideLinkPreview } from "./SlideLinkPreview";
 import type { SlideLinkCandidate } from "@/lib/ppt/role-slide-link-suggestions";
@@ -17,10 +17,11 @@ export function BulkSlideLinkEditor(props: BulkSlideLinkEditorProps) {
   const [error, setError] = useState(""); const [pending, setPending] = useState(false); const busy = useRef(false);
   const [result, setResult] = useState<RoleSlideLinkResult | null>(null); const undoKey = useRef<string | null>(null);
   const [previewTarget, setPreviewTarget] = useState<SlideLinkCandidate | null>(null);
+  const [templateResult, setTemplateResult] = useState("");
   let collected: ReturnType<typeof collectRoleLinkOperations> = { operations: [], confirmedRoleIds: [] }; let invalid = "";
   try { collected = collectRoleLinkOperations(draft); } catch (failure) { invalid = failure instanceof Error ? failure.message : "Review the selected links."; }
   const count = collected.operations.reduce((total, entry) => total + entry.mappings.length, 0);
-  const changed = (next: typeof draft) => { setDraft(next); setReviewed(null); setResult(null); setError(""); undoKey.current = null; };
+  const changed = (next: typeof draft) => { setDraft(next); setReviewed(null); setResult(null); setError(""); setTemplateResult(""); undoKey.current = null; };
   const run = async (action: () => Promise<void>) => {
     if (busy.current) return; busy.current = true; setPending(true); setError("");
     try { await action(); } catch (failure) { setError(failure instanceof Error ? failure.message : "Slide links could not be saved. Your selection has been retained."); }
@@ -33,9 +34,10 @@ export function BulkSlideLinkEditor(props: BulkSlideLinkEditorProps) {
   });
   return <div className="min-w-0 space-y-5">
     <div className="flex flex-wrap items-center justify-between gap-3"><p className="text-sm text-muted-foreground">{props.chapterName} · {collected.operations.length} {collected.operations.length === 1 ? "role" : "roles"} · {count} selected {count === 1 ? "link" : "links"}</p><span className="text-xs text-muted-foreground">Apply changes only after review</span></div>
-    <SlideLinkCandidateTable draft={draft} query={query} setQuery={setQuery} disabled={pending || !!result} change={(roleId, slideId, patch) => changed(changeDraftCandidate(draft, roleId, slideId, patch))} replace={(roleId, value) => changed(replaceDraftRole(draft, roleId, value))} preview={setPreviewTarget} selectFiltered={(value) => {
+    <SlideLinkCandidateTable draft={draft} query={query} setQuery={setQuery} disabled={pending || !!result} change={(roleId, slideId, patch) => changed(changeDraftCandidate(draft, roleId, slideId, patch))} replace={(roleId, value) => changed(replaceDraftRole(draft, roleId, value))} preview={setPreviewTarget} applyTemplate={(key) => { const next = applyTemplateToSelected(draft, key); changed(next.draft); setTemplateResult(`Updated ${next.appliedCount} selected links; skipped ${next.skippedCount} incompatible links.`); }} selectFiltered={(value) => {
       let next = draft; for (const entry of draft) for (const row of entry.candidates) if (matchesSlideLinkFilter(entry, row, query) && (!value || canSelectDraftCandidate(row))) next = changeDraftCandidate(next, entry.role.id, row.slideId, { selected: value }); changed(next);
     }} />
+    {templateResult && <p role="status" className="text-sm text-muted-foreground">{templateResult}</p>}
     {previewTarget && <SlideLinkPreview chapterId={props.chapterId} slideKey={previewTarget.slideId} label={previewTarget.label} />}
     {invalid && <p role="alert" className="text-sm text-destructive">{invalid}</p>}{error && <p role="alert" className="text-sm text-destructive">{error}</p>}
     {!result && <div className="flex flex-wrap gap-3"><Button disabled={pending || !!invalid || !collected.operations.length} onClick={review}>Review changes ({count} links)</Button>{props.refresh && <Button variant="outline" disabled={pending} onClick={() => run(async () => {
