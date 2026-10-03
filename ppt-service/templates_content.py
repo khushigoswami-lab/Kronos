@@ -145,7 +145,7 @@ def build_video_slide(prs, data=None):
         # top=0.15 (was 0.35) — title sits closer to top edge so it doesn't
         # collide with the video frame below. Title textbox height is 0.9",
         # so title now occupies 0.15"-1.05" instead of 0.35"-1.25".
-        _add_title(slide, title, font_size=40, color=RED, top=0.15)
+        register_shape(slide, "title", _add_title(slide, title, font_size=40, color=RED, top=0.15))
         # Inset leaves a clear margin above the top bar (y≤1.21") and below
         # the bottom bar (y≥6.41") so the theme frame remains visible through
         # the whole video playback.
@@ -157,7 +157,9 @@ def build_video_slide(prs, data=None):
         # as an inset block over the theme background.
         vid_left, vid_top, vid_w, vid_h = 0, 0, SLIDE_W, SLIDE_H
 
+    media_start = len(slide.shapes)
     _add_video_with_black_bg(slide, video_path, vid_left, vid_top, vid_w, vid_h, autoplay=True)
+    bind_new_shapes(slide, "video_path", media_start)
 
     return slide
 
