@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   ChapterDesignationReconcileError,
+  reconcileExactRoleRemoval,
   reconcileChapterDesignations,
 } from "../chapter-designation-reconcile";
 
@@ -88,6 +89,24 @@ describe("chapter designation reconciliation", () => {
       expect.objectContaining({ type: "ADD", role: { id: "role-vp", name: "Vice President", slug: "vice-president" } }),
       expect.objectContaining({ type: "REMOVE", role: { id: "role-vp", name: "Vice President", slug: "vice-president" } }),
     ]);
+    expect(plan.removals.map((row) => row.id)).not.toContain("foreign-row");
+  });
+
+  it("removes only exact target-role holders while preserving unrelated legacy rows unchanged", () => {
+    const plan = reconcileExactRoleRemoval({
+      chapterId: "chapter-a",
+      role: { id: "role-vp", chapterId: "chapter-a", name: "Vice President", slug: "vice-president" },
+      existing: [
+        ...rows,
+        { id: "legacy-unrelated", chapterId: "chapter-a", memberId: "member-a", roleDefinitionId: "role-president", title: "Legacy", isPrimary: false, order: 9 },
+      ],
+    });
+
+    expect(plan.removals.map((row) => row.id)).toEqual(["designation-vp"]);
+    expect(plan.unchanged.map((row) => row.id)).toEqual(["designation-pres", "legacy-unrelated"]);
+    expect(plan.events).toEqual([expect.objectContaining({
+      type: "REMOVE", designationId: "designation-vp", role: { id: "role-vp", name: "Vice President", slug: "vice-president" },
+    })]);
     expect(plan.removals.map((row) => row.id)).not.toContain("foreign-row");
   });
 });

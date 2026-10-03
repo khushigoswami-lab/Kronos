@@ -89,7 +89,7 @@ function snapshot(value: CurrentChapterDesignation | DesiredChapterDesignation, 
   };
 }
 
-function roleSnapshot(role: ReconcileRole): Pick<ReconcileRole, "id" | "name" | "slug"> {
+function roleSnapshot(role: Pick<ReconcileRole, "id" | "name" | "slug">): Pick<ReconcileRole, "id" | "name" | "slug"> {
   return { id: role.id, name: role.name, slug: role.slug };
 }
 
@@ -202,4 +202,41 @@ export function reconcileChapterDesignations(input: Readonly<{
   }
 
   return { unchanged, creates, updates, removals, events };
+}
+
+/**
+ * Bounded lifecycle helper for an exact local role ID. It deliberately avoids
+ * revalidating or rewriting unrelated historical assignment rows, including
+ * rows whose role/member has since become inactive. The lifecycle owner emits
+ * its separate DEACTIVATE/DELETE_ROLE event after using these REMOVE intents.
+ */
+export function reconcileExactRoleRemoval(input: Readonly<{
+  chapterId: string;
+  role: Readonly<Pick<ReconcileRole, "id" | "chapterId" | "name" | "slug">>;
+  existing: readonly CurrentChapterDesignation[];
+}>): ChapterDesignationReconcilePlan {
+  if (input.role.chapterId !== input.chapterId) {
+    throw new ChapterDesignationReconcileError("The role to remove must belong to the selected chapter.");
+  }
+  const unchanged: CurrentChapterDesignation[] = [];
+  const removals: CurrentChapterDesignation[] = [];
+  const events: RoleAssignmentEventIntent[] = [];
+  for (const row of input.existing) {
+    if (row.chapterId !== input.chapterId) continue;
+    if (row.roleDefinitionId !== input.role.id) {
+      unchanged.push(row);
+      continue;
+    }
+    removals.push(row);
+    events.push({
+      type: "REMOVE",
+      chapterId: input.chapterId,
+      designationId: row.id,
+      memberId: row.memberId,
+      role: roleSnapshot(input.role),
+      before: snapshot(row, row.id),
+      after: null,
+    });
+  }
+  return { unchanged, creates: [], updates: [], removals, events };
 }
