@@ -1365,3 +1365,35 @@ describe("authorizeChapterAction", () => {
     if (!unknown.ok) expect(unknown.response.status).toBe(403);
   });
 });
+
+describe("global role-default publication authority", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("allows only the currently active super admin", async () => {
+    mockPrisma.user.findUnique.mockResolvedValue({ ...activeAdmin, role: "SUPER_ADMIN", chapterId: null });
+    const result = await authorizePlatformAction(session("SUPER_ADMIN"), "role-defaults.manage");
+    expect(result.ok).toBe(true);
+    expect(mockPrisma.chapter.findUnique).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    null,
+    { ...activeAdmin, role: "SUPER_ADMIN", status: "INACTIVE" },
+    { ...activeAdmin, role: "CHAPTER_ADMIN" },
+    { ...activeAdmin, role: "LT_MEMBER" },
+  ])("rejects a stale super-admin claim against current state %j", async (user) => {
+    mockPrisma.user.findUnique.mockResolvedValue(user);
+    const result = await authorizePlatformAction(session("SUPER_ADMIN"), "role-defaults.manage");
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.response.status).toBe(403);
+  });
+
+  it("rejects anonymous callers without a lookup", async () => {
+    const result = await authorizePlatformAction(null, "role-defaults.manage");
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.response.status).toBe(401);
+    expect(mockPrisma.user.findUnique).not.toHaveBeenCalled();
+  });
+});

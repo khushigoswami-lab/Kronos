@@ -1,1 +1,2 @@
 scripts/profile-write-floor/*.sh text eol=lf
+prisma/migrations/20261003*/migration.sql text eol=lf

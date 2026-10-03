@@ -144,6 +144,9 @@ model Chapter {
   visitors                     Visitor[]
   permissionAudits             ChapterPermissionAudit[]
   pptDraft                     ChapterPptDraft?
+  roleDefaultVersionId         String?
+  roleDefaultVersion           RoleDefaultVersion?          @relation("ChapterRoleDefaults", fields: [roleDefaultVersionId], references: [id], onDelete: Restrict)
+  roleSlideLinkBatches          RoleSlideLinkBatch[]
 
   @@index([slug])
   @@index([status])
@@ -538,6 +541,8 @@ model RoleDefinition {
   chapter            Chapter              @relation(fields: [chapterId], references: [id], onDelete: Cascade)
   slideMappings      RoleSlideMapping[]
   seatingAssignments SeatingAssignment[]
+  defaultTemplateSlug String?
+  mappingRevision     Int                  @default(0)
 
   @@unique([chapterId, slug])
   @@index([chapterId, isActive])
@@ -1004,6 +1009,103 @@ model PlatformSettings {
   pagePlanMap     Json?
   updatedAt       DateTime @updatedAt
   updatedBy       String?
+  activeRoleDefaultVersionId String?
+  activeRoleDefaultVersion RoleDefaultVersion? @relation("ActiveRoleDefaults", fields: [activeRoleDefaultVersionId], references: [id], onDelete: Restrict)
+}
+
+/// Published snapshots are append-only at both service and database boundaries.
+model RoleDefaultVersion {
+  id                     String                     @id @default(uuid())
+  versionNumber          Int                        @unique
+  createdAt              DateTime                   @default(now())
+  createdBy              String
+  sourceKind             String
+  sourceReference        String?
+  sourceManifestHash     String
+  manifestHash           String
+  templates              RoleDefaultTemplate[]
+  blueprints             RoleDefaultSlideBlueprint[]
+  consumingChapters      Chapter[]                  @relation("ChapterRoleDefaults")
+  activePlatformSettings PlatformSettings[]         @relation("ActiveRoleDefaults")
+  linkBatches             RoleSlideLinkBatch[]
+}
+
+model RoleDefaultTemplate {
+  id            String                            @id @default(uuid())
+  versionId     String
+  slug          String
+  name          String
+  displayOrder  Int
+  isEnabled     Boolean
+  allowMultiple Boolean
+  frequency     RoleFrequency
+  displayMode   SlideDisplayMode
+  maxPerSlide   Int
+  maxSlidePages Int?
+  version       RoleDefaultVersion                @relation(fields: [versionId], references: [id], onDelete: Restrict)
+  mappings      RoleDefaultTemplateSlideMapping[]
+
+  @@unique([versionId, slug])
+  @@unique([id, versionId])
+}
+
+model RoleDefaultTemplateSlideMapping {
+  id           String              @id @default(uuid())
+  versionId    String
+  templateId   String
+  slideKey     String
+  displayOrder Int
+  displayMode  SlideDisplayMode
+  templateKey  String
+  template     RoleDefaultTemplate @relation(fields: [templateId, versionId], references: [id, versionId], onDelete: Restrict)
+
+  @@unique([versionId, slideKey])
+}
+
+model RoleDefaultSlideBlueprint {
+  id           String             @id @default(uuid())
+  versionId    String
+  slideKey     String
+  name         String
+  type         SlideType
+  displayOrder Int
+  config       Json
+  version      RoleDefaultVersion @relation(fields: [versionId], references: [id], onDelete: Restrict)
+
+  @@unique([versionId, slideKey])
+}
+
+enum RoleSlideLinkBatchOperation {
+  APPLY
+  UNDO
+}
+
+/// APPLY/UNDO receipts retain history; the only mutable field is one-way undoneAt.
+model RoleSlideLinkBatch {
+  id                     String                      @id @default(uuid())
+  chapterId              String
+  actorUserId            String
+  operation              RoleSlideLinkBatchOperation
+  idempotencyKey         String
+  canonicalRequestHash   String
+  previewIdentity        String?
+  pinnedDefaultVersionId String?
+  beforeMappings         Json
+  afterMappings          Json
+  beforeRevisions        Json
+  afterRevisions         Json
+  result                 Json
+  parentApplyReceiptId   String?
+  undoneAt               DateTime?
+  createdAt              DateTime                    @default(now())
+  chapter                Chapter                     @relation(fields: [chapterId], references: [id], onDelete: Restrict)
+  pinnedDefaultVersion   RoleDefaultVersion?         @relation(fields: [pinnedDefaultVersionId], references: [id], onDelete: Restrict)
+  parentApplyReceipt     RoleSlideLinkBatch?          @relation("RoleSlideBatchUndo", fields: [parentApplyReceiptId, chapterId], references: [id, chapterId], onDelete: Restrict)
+  undoReceipts           RoleSlideLinkBatch[]         @relation("RoleSlideBatchUndo")
+
+  @@unique([chapterId, operation, idempotencyKey])
+  @@unique([id, chapterId])
+  @@index([chapterId, createdAt])
 }
 
 model ModuleSubFeature {

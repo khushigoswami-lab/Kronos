@@ -50,7 +50,8 @@ export type PlatformAction =
   | "health.diagnostics"
   | "analytics.read"
   | "chapter-access.list"
-  | "chapter-access.manage";
+  | "chapter-access.manage"
+  | "role-defaults.manage";
 
 const SHOWRUNNER_CAPABILITIES: ChapterAction[] = [
   "ppt.read",
@@ -125,6 +126,7 @@ export async function authorizePlatformAction(
   const roleIsAllowed =
     (capability === "health.diagnostics" ||
       capability === "analytics.read" ||
+      capability === "role-defaults.manage" ||
       capability === "chapter-access.manage") &&
     user?.role === "SUPER_ADMIN";
   const chapterAccessListIsAllowed =
