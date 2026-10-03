@@ -23,13 +23,10 @@ import type { PptLayoutOption } from "@prisma/client";
 // (resolveEffectiveLayout + resolveChapterLayoutSource) so both deck paths
 // resolve identically.
 //
-// Reference-chapter exemption: when Chapter.isReferenceChapter is true
-// (historically the Kronos chapter), the payload is left untouched —
-// ppt-service keeps kronos_theme.pptx and skips chrome for that chapter, and
-// the one-click deck output stays byte-identical to pre-feature behavior.
-// Non-reference chapters get the injected identity + layouts so the selected
-// layout option renders. Theme merge (logo/header/footer/bg) is also skipped
-// for reference chapters so it never fights the baked theme.
+// A chapter retains its existing rendered base until a layout is explicitly
+// selected. An explicit per-slide MasterLayout or a non-blank chapter source
+// still travels through this same resolver. Theme merge stays disabled for
+// reference chapters so it cannot fight their baked theme.
 // ============================================================================
 
 export interface ChapterLayoutInjectionContext {
@@ -40,10 +37,14 @@ export interface ChapterLayoutInjectionContext {
   pptLayoutOption: PptLayoutOption | null | undefined;
   /** Published active-layout snapshot. */
   activeLayoutSnapshot: MasterLayoutDocument | null | undefined;
+  /** Selected active MasterLayout, used when its snapshot is pending materialization. */
+  activeMasterLayoutId?: string | null;
   /** Catalog rows needed for per-slide override resolution. */
   slideDefs: Array<{
     slideKey: string;
     templateKey: string | null;
+    /** Final template emitted by runtime generation, when it differs from the catalog row. */
+    effectiveTemplateKey?: string | null;
     label: string;
     masterLayoutId: string | null;
   }>;
@@ -54,6 +55,8 @@ export interface ChapterLayoutInjectionContext {
 export interface ChapterLayoutResolutionResult {
   resolvedLayouts: Record<string, MasterLayoutDocument | null>;
   assetLookup: Record<string, string>;
+  /** Exact renderer _origin_id values with an explicit layout selection. */
+  linkedLayoutKeys: string[];
 }
 
 export interface ResolveChapterSlideLayoutsOptions {
@@ -65,9 +68,10 @@ export interface ResolveChapterSlideLayoutsOptions {
 
 /**
  * Resolve the effective layout document for every slideKey the way
- * /generate-bundle does: per-slide override (incl. name-based fallback
- * match) → chapter source (selected preset, or the active snapshot for
- * CUSTOM) → blank.
+ * /generate-bundle does: per-slide override → selected chapter source
+ * (selected preset, or the active snapshot for CUSTOM) → blank. Catalog
+ * names are only a template lookup while resolving a selected source; they
+ * never create an implicit layout selection on their own.
  *
  * When `options.chapterTheme` is provided and the chapter is not a
  * reference chapter, each resolved document is enriched via
@@ -88,28 +92,86 @@ export function stampDocumentTemplateKey(
   return { ...doc, templateKey };
 }
 
+/**
+ * The renderer honors `_template_key` emitted by the role-mapping generator.
+ * Keep that runtime value ahead of the persisted and catalog fallbacks without
+ * attempting to infer a role, member, or mapping in this shared resolver.
+ */
+export function resolveEffectiveTemplateKey(input: {
+  slideKey: string;
+  effectiveTemplateKey?: string | null;
+  templateKey?: string | null;
+}): string | null {
+  const runtime = input.effectiveTemplateKey?.trim();
+  if (runtime) return runtime;
+  const persisted = input.templateKey?.trim();
+  if (persisted) return persisted;
+  return SLIDE_TEMPLATE_MAP[input.slideKey] || null;
+}
+
+/** Extract a generated renderer template without trusting or inferring bindings. */
+export function runtimeEffectiveTemplateKey(value: unknown): string | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const template = (value as Record<string, unknown>)._template_key;
+  return typeof template === "string" && template.trim() ? template.trim() : null;
+}
+
+/**
+ * Origin ids may include generated overflow suffixes. The base SlideDefinition
+ * owns the explicit layout link, so the renderer gets that same link for each
+ * concrete derived origin it will emit.
+ */
+export function expandLinkedLayoutKeys(
+  linkedLayoutKeys: readonly string[],
+  originIds: readonly string[],
+): string[] {
+  const linkedBase = new Set(linkedLayoutKeys);
+  const output = new Set(linkedLayoutKeys);
+  for (const originId of originIds) {
+    const baseKey = originId.split("__", 1)[0];
+    if (linkedBase.has(baseKey)) output.add(originId);
+  }
+  return [...output];
+}
+
 export function resolveChapterSlideLayouts(
   ctx: ChapterLayoutInjectionContext,
   assetRows: Array<{ id: string; chapterId: string; filename: string }>,
   options?: ResolveChapterSlideLayoutsOptions,
 ): ChapterLayoutResolutionResult {
-  const chapterSource = resolveChapterLayoutSource({
-    option: ctx.pptLayoutOption ?? null,
-    activeSnapshot: ctx.activeLayoutSnapshot ?? null,
-  });
-
   const layoutById = new Map(ctx.masterLayouts.map((l) => [l.id, l.document]));
   const layoutByName = ctx.masterLayouts;
+  const chapterSource = resolveChapterLayoutSource({
+    option: ctx.pptLayoutOption ?? null,
+    activeSnapshot:
+      ctx.activeLayoutSnapshot ??
+      (ctx.activeMasterLayoutId
+        ? (layoutById.get(ctx.activeMasterLayoutId) ?? null)
+        : null),
+  });
 
   const resolvedLayouts: Record<string, MasterLayoutDocument | null> = {};
+  const linkedLayoutKeys: string[] = [];
   for (const def of ctx.slideDefs) {
-    const template = def.templateKey || SLIDE_TEMPLATE_MAP[def.slideKey] || null;
-    let overrideDoc = def.masterLayoutId
+    const template = resolveEffectiveTemplateKey(def);
+    const explicitOverride = def.masterLayoutId
       ? (layoutById.get(def.masterLayoutId) ?? null)
       : null;
-    if (!overrideDoc) {
+    const hasSelectedChapterSource = Boolean(chapterSource);
+
+    // Inventory/catalog layouts are not selections. Every untouched chapter,
+    // including a non-reference chapter, keeps its existing baked output.
+    // A legacy name match can only help find the template for a selected
+    // active/preset source below.
+    if (!explicitOverride && !hasSelectedChapterSource) {
+      resolvedLayouts[def.slideKey] = null;
+      continue;
+    }
+
+    let overrideDoc = explicitOverride;
+    if (!overrideDoc && hasSelectedChapterSource) {
       const match = layoutByName.find((m) => {
-        const docTmpl = (m.document as any)?.templateKey;
+        const docTmpl = m.document.templateKey;
         const nameLower = m.name.toLowerCase();
         if (template) {
           if (docTmpl && String(docTmpl).toLowerCase() === template.toLowerCase()) return true;
@@ -126,6 +188,9 @@ export function resolveChapterSlideLayouts(
       chapterActiveSnapshot: chapterSource,
     });
     resolvedLayouts[def.slideKey] = stampDocumentTemplateKey(result.document, template);
+    if (explicitOverride || hasSelectedChapterSource) {
+      linkedLayoutKeys.push(def.slideKey);
+    }
   }
 
   const theme = options?.chapterTheme;
@@ -163,13 +228,14 @@ export function resolveChapterSlideLayouts(
     assetRows.filter((a) => referencedAssetIds.has(a.id)),
   );
 
-  return { resolvedLayouts, assetLookup };
+  return { resolvedLayouts, assetLookup, linkedLayoutKeys };
 }
 
 /**
  * Inject chapter identity + resolved layouts into the generate-full payload.
- * Returns a NEW body object (the input is not mutated). Leaves the body
- * untouched when the chapter is a reference chapter (see module header).
+ * Returns a NEW body object (the input is not mutated). Every unselected
+ * chapter remains untouched; an explicit layout selection injects the same
+ * identity, layouts, and linked origin keys for all chapters.
  */
 export function injectChapterLayouts(input: {
   body: Record<string, unknown>;
@@ -177,8 +243,10 @@ export function injectChapterLayouts(input: {
   isReferenceChapter: boolean;
   resolution: ChapterLayoutResolutionResult;
 }): Record<string, unknown> {
-  const { body, chapterId, isReferenceChapter, resolution } = input;
-  if (!chapterId || isReferenceChapter) return body;
+  const { body, chapterId, resolution } = input;
+  if (!chapterId) return body;
+  const hasResolvedLayout = Object.values(resolution.resolvedLayouts).some(Boolean);
+  if (resolution.linkedLayoutKeys.length === 0 && !hasResolvedLayout) return body;
 
   const out: Record<string, unknown> = { ...body };
   out.chapter_id = chapterId;
@@ -187,6 +255,9 @@ export function injectChapterLayouts(input: {
   }
   if (Object.keys(resolution.assetLookup).length > 0) {
     out.asset_lookup = resolution.assetLookup;
+  }
+  if (resolution.linkedLayoutKeys.length > 0) {
+    out.linked_layout_keys = resolution.linkedLayoutKeys;
   }
   return out;
 }

@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   findTheme: vi.fn(),
   findAssets: vi.fn(),
   findMasterLayout: vi.fn(),
+  findMasterLayouts: vi.fn(),
   findNamedLayout: vi.fn(),
   buildChapterGeneratedSlides: vi.fn(),
   applyGeneratedSlideDefinitionConfig: vi.fn(),
@@ -40,7 +41,11 @@ vi.mock("@/lib/prisma", () => ({
     chapter: { findUnique: mocks.findChapter, findFirst: mocks.findFirstChapter },
     chapterTheme: { findUnique: mocks.findTheme },
     layoutAsset: { findMany: mocks.findAssets },
-    masterLayout: { findUnique: mocks.findMasterLayout, findFirst: mocks.findNamedLayout },
+    masterLayout: {
+      findUnique: mocks.findMasterLayout,
+      findFirst: mocks.findNamedLayout,
+      findMany: mocks.findMasterLayouts,
+    },
   },
 }));
 
@@ -143,6 +148,7 @@ describe("POST /api/ppt/preview-slide/[slideKey]", () => {
     mocks.findFirstChapter.mockResolvedValue({ id: "chapter-a" });
     mocks.findAssets.mockResolvedValue([]);
     mocks.findMasterLayout.mockResolvedValue(null);
+    mocks.findMasterLayouts.mockResolvedValue([]);
     mocks.findNamedLayout.mockResolvedValue(null);
     mocks.buildChapterGeneratedSlides.mockResolvedValue({
       slides: { welcome: { chapter_name: "Chapter A generated", marker: "chapter-a" } },
@@ -630,7 +636,9 @@ describe("POST /api/ppt/preview-slide/[slideKey]", () => {
       config: {},
       masterLayoutId: "layout-a",
     });
-    mocks.findMasterLayout.mockResolvedValueOnce({ chapterId: "chapter-a", document: documentWithAsset });
+    mocks.findMasterLayouts.mockResolvedValueOnce([
+      { id: "layout-a", name: "Owned", document: documentWithAsset },
+    ]);
     mocks.findAssets.mockResolvedValueOnce([
       { id: "asset-b", chapterId: "chapter-b", filename: "other.png", width: 100, height: 100 },
     ]);

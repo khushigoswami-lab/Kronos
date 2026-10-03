@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
+  expandLinkedLayoutKeys,
   injectChapterLayouts,
   resolveChapterSlideLayouts,
   type ChapterLayoutInjectionContext,
@@ -84,10 +85,20 @@ function logoOnlyTheme(logoAssetId = "logo-asset-1"): ChapterThemeBrandFields {
 }
 
 describe("resolveChapterSlideLayouts", () => {
-  it("CUSTOM resolves slides to the active snapshot", () => {
+  it("injects a selected flag-false CUSTOM snapshot", () => {
     const result = resolveChapterSlideLayouts(makeContext(), []);
     expect(result.resolvedLayouts).toEqual({
       slide_a: { ...blankDoc, templateKey: "welcome" },
+    });
+    expect(result.linkedLayoutKeys).toEqual(["slide_a"]);
+    expect(injectChapterLayouts({
+      body: { slides: {} },
+      chapterId: "chapter-1",
+      isReferenceChapter: false,
+      resolution: result,
+    })).toMatchObject({
+      chapter_id: "chapter-1",
+      linked_layout_keys: ["slide_a"],
     });
   });
 
@@ -125,6 +136,135 @@ describe("resolveChapterSlideLayouts", () => {
       ...overrideDoc,
       templateKey: "welcome",
     });
+  });
+
+  it("uses the runtime effective template to select and stamp a designation layout", () => {
+    const runtimeDocument: MasterLayoutDocument = {
+      ...blankDoc,
+      background: { type: "color", value: "#134E4A" },
+    };
+    const result = resolveChapterSlideLayouts(
+      makeContext({
+        // A catalog name is only a template lookup once an actual chapter
+        // source has been selected. It must never create an implicit source.
+        activeLayoutSnapshot: blankDoc,
+        slideDefs: [{
+          slideKey: "slide_designation",
+          templateKey: "title_only",
+          effectiveTemplateKey: "sponsor_card",
+          label: "Designation",
+          masterLayoutId: null,
+        }],
+        masterLayouts: [{
+          id: "sponsor-layout",
+          name: "Default — sponsor_card",
+          document: runtimeDocument,
+        }],
+      }),
+      [],
+    );
+
+    expect(result.resolvedLayouts.slide_designation).toEqual({
+      ...runtimeDocument,
+      templateKey: "sponsor_card",
+    });
+    expect(result.linkedLayoutKeys).toEqual(["slide_designation"]);
+  });
+
+  it("marks only an explicit per-slide or selected chapter source as linked", () => {
+    const explicitDocument: MasterLayoutDocument = {
+      ...blankDoc,
+      background: { type: "color", value: "#0F172A" },
+    };
+    const explicit = resolveChapterSlideLayouts(
+      makeContext({
+        activeLayoutSnapshot: null,
+        slideDefs: [{
+          slideKey: "slide_a",
+          templateKey: "welcome",
+          label: "Welcome",
+          masterLayoutId: "layout-explicit",
+        }],
+        masterLayouts: [{ id: "layout-explicit", name: "Default — welcome", document: explicitDocument }],
+      }),
+      [],
+    );
+    const implicit = resolveChapterSlideLayouts(
+      makeContext({
+        activeLayoutSnapshot: null,
+        masterLayouts: [{ id: "layout-implicit", name: "Default — welcome", document: explicitDocument }],
+      }),
+      [],
+    );
+
+    expect(explicit.linkedLayoutKeys).toEqual(["slide_a"]);
+    expect(implicit.linkedLayoutKeys).toEqual([]);
+    expect(implicit.resolvedLayouts.slide_a).toBeNull();
+  });
+
+  it("keeps a flag-false CUSTOM deck untouched until an explicit link is selected, then restores that state after unlinking", () => {
+    const catalogDocument: MasterLayoutDocument = {
+      ...blankDoc,
+      background: { type: "color", value: "#155E75" },
+    };
+    const base = makeContext({
+      isReferenceChapter: false,
+      pptLayoutOption: "CUSTOM",
+      activeLayoutSnapshot: null,
+      masterLayouts: [{ id: "layout-a", name: "Default — welcome", document: catalogDocument }],
+    });
+
+    const initial = resolveChapterSlideLayouts(base, []);
+    const originalBody = { slides: { welcome: {} } };
+    expect(initial.resolvedLayouts.slide_a).toBeNull();
+    expect(initial.linkedLayoutKeys).toEqual([]);
+    expect(injectChapterLayouts({
+      body: originalBody,
+      chapterId: "chapter-1",
+      isReferenceChapter: false,
+      resolution: initial,
+    })).toBe(originalBody);
+
+    const selected = resolveChapterSlideLayouts({
+      ...base,
+      slideDefs: [{ ...base.slideDefs[0], masterLayoutId: "layout-a" }],
+    }, []);
+    expect(selected.resolvedLayouts.slide_a).toEqual({
+      ...catalogDocument,
+      templateKey: "welcome",
+    });
+    expect(selected.linkedLayoutKeys).toEqual(["slide_a"]);
+
+    const restored = resolveChapterSlideLayouts(base, []);
+    expect(restored.resolvedLayouts.slide_a).toBeNull();
+    expect(restored.linkedLayoutKeys).toEqual([]);
+    expect(injectChapterLayouts({
+      body: originalBody,
+      chapterId: "chapter-1",
+      isReferenceChapter: false,
+      resolution: restored,
+    })).toBe(originalBody);
+  });
+
+  it("uses the selected active master when its snapshot has not been materialized", () => {
+    const activeDocument: MasterLayoutDocument = {
+      ...blankDoc,
+      background: { type: "color", value: "#7C2D12" },
+    };
+    const result = resolveChapterSlideLayouts(
+      makeContext({
+        activeLayoutSnapshot: null,
+        activeMasterLayoutId: "active-layout",
+        masterLayouts: [{ id: "active-layout", name: "Applied", document: activeDocument }],
+      }),
+      [],
+    );
+
+    expect(result.resolvedLayouts.slide_a).toEqual({
+      ...activeDocument,
+      templateKey: "welcome",
+    });
+    expect(result.linkedLayoutKeys).toEqual(["slide_a"]);
   });
 
   it("builds assetLookup only for assets referenced by resolved documents", () => {
@@ -168,21 +308,23 @@ describe("resolveChapterSlideLayouts", () => {
     expect(result.assetLookup["logo-asset-1"]).toBeTruthy();
   });
 
-  it("skips theme merge for a reference chapter", () => {
+  it("keeps a reference chapter without a selected layout on its baked base", () => {
     const kronosId = "kronos-1";
     const result = resolveChapterSlideLayouts(
-      makeContext({ chapterId: kronosId, isReferenceChapter: true }),
+      makeContext({
+        chapterId: kronosId,
+        isReferenceChapter: true,
+        activeLayoutSnapshot: null,
+        masterLayouts: [{ id: "implicit-default", name: "Default — welcome", document: blankDoc }],
+      }),
       [{ id: "logo-asset-1", chapterId: kronosId, filename: "logo.png" }],
       {
         chapterTheme: logoOnlyTheme(),
         assetDimensions: { "logo-asset-1": { width: 200, height: 100 } },
       },
     );
-    expect(result.resolvedLayouts.slide_a).toEqual({
-      ...blankDoc,
-      templateKey: "welcome",
-    });
-    expect(result.resolvedLayouts.slide_a!.elements).toEqual([]);
+    expect(result.resolvedLayouts.slide_a).toBeNull();
+    expect(result.linkedLayoutKeys).toEqual([]);
 
     const body = { slides: { x: 1 } };
     const injected = injectChapterLayouts({
@@ -197,7 +339,11 @@ describe("resolveChapterSlideLayouts", () => {
 });
 
 describe("injectChapterLayouts", () => {
-  const resolution = { resolvedLayouts: { slide_a: blankDoc }, assetLookup: {} };
+  const resolution = {
+    resolvedLayouts: { slide_a: blankDoc },
+    assetLookup: {},
+    linkedLayoutKeys: ["slide_a"],
+  };
 
   it("injects chapter identity + layouts for a non-reference chapter", () => {
     const out = injectChapterLayouts({
@@ -210,19 +356,35 @@ describe("injectChapterLayouts", () => {
     expect(out.chapter_id).toBe("chapter-1");
     expect(out).not.toHaveProperty("kronos_chapter_id");
     expect(out.resolved_layouts).toEqual({ slide_a: blankDoc });
+    expect(out.linked_layout_keys).toEqual(["slide_a"]);
   });
 
-  it("leaves the payload untouched for a reference chapter", () => {
+  it("leaves the payload untouched for an unselected reference chapter", () => {
     const body = { slides: { x: 1 }, enabled: {} };
     const out = injectChapterLayouts({
       body,
       chapterId: "kronos-1",
       isReferenceChapter: true,
-      resolution,
+      resolution: { resolvedLayouts: { slide_a: null }, assetLookup: {}, linkedLayoutKeys: [] },
     });
     expect(out).toBe(body);
     expect(out).not.toHaveProperty("chapter_id");
     expect(out).not.toHaveProperty("resolved_layouts");
+  });
+
+  it("injects an explicitly selected layout for a reference chapter", () => {
+    const out = injectChapterLayouts({
+      body: { slides: {} },
+      chapterId: "kronos-1",
+      isReferenceChapter: true,
+      resolution,
+    });
+
+    expect(out).toMatchObject({
+      chapter_id: "kronos-1",
+      resolved_layouts: { slide_a: blankDoc },
+      linked_layout_keys: ["slide_a"],
+    });
   });
 
   it("injects for a non-reference chapter", () => {
@@ -236,14 +398,16 @@ describe("injectChapterLayouts", () => {
     expect(out).not.toHaveProperty("kronos_chapter_id");
   });
 
-  it("omits empty resolution maps", () => {
+  it("leaves every chapter payload untouched when no selected layout resolves", () => {
+    const body = {};
     const out = injectChapterLayouts({
-      body: {},
+      body,
       chapterId: "chapter-1",
       isReferenceChapter: false,
-      resolution: { resolvedLayouts: {}, assetLookup: {} },
+      resolution: { resolvedLayouts: {}, assetLookup: {}, linkedLayoutKeys: [] },
     });
-    expect(out.chapter_id).toBe("chapter-1");
+    expect(out).toBe(body);
+    expect(out).not.toHaveProperty("chapter_id");
     expect(out).not.toHaveProperty("resolved_layouts");
     expect(out).not.toHaveProperty("asset_lookup");
   });
@@ -257,5 +421,14 @@ describe("injectChapterLayouts", () => {
       resolution,
     });
     expect(body).toEqual({ slides: {} });
+  });
+});
+
+describe("expandLinkedLayoutKeys", () => {
+  it("propagates an explicit base link to concrete renderer overflow origins only", () => {
+    expect(expandLinkedLayoutKeys(
+      ["slide_designation"],
+      ["slide_designation", "slide_designation__1", "slide_other__1"],
+    )).toEqual(["slide_designation", "slide_designation__1"]);
   });
 });
