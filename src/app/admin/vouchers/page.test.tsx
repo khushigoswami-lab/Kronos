@@ -204,11 +204,11 @@ describe("AdminVouchersPage scope selections", () => {
       })
     );
 
-    const user = userEvent.setup();
+    const user = userEvent.setup({ delay: null });
     render(<AdminVouchersPage />);
     await waitFor(() => expect(screen.getByRole("button", { name: /create voucher/i })).toBeEnabled());
     await user.click(screen.getByRole("button", { name: /create voucher/i }));
-    await user.type(screen.getByLabelText(/voucher code/i), "SYNTHETIC_ERROR");
+    fireEvent.change(screen.getByLabelText(/voucher code/i), { target: { value: "SYNTHETIC_ERROR" } });
     await user.click(screen.getByRole("tab", { name: /module & chapter/i }));
 
     const moduleCheckbox = screen.getByRole("checkbox", { name: "Traffic Lights" });
