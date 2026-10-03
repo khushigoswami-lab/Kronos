@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma";
+import { parseCalendarDate } from "@/lib/dates/calendar-date";
 import { sendPostMeetingReportEmail } from "@/lib/email";
 import { createNotification } from "@/lib/notifications/create-notification";
 import {
@@ -21,12 +22,6 @@ export class DistributeError extends Error {
     super(message);
     this.name = "DistributeError";
   }
-}
-
-function parseMeetingDate(value: string): Date {
-  const d = new Date(`${value}T00:00:00.000Z`);
-  if (Number.isNaN(d.getTime())) throw new Error("Invalid date");
-  return d;
 }
 
 function uniqueEmails(
@@ -54,7 +49,8 @@ export async function distributePostMeetingReport(opts: {
   resent: boolean;
   whatsappSent: number;
 }> {
-  const meetingDate = parseMeetingDate(opts.meetingDateIso);
+  const meetingDate = parseCalendarDate(opts.meetingDateIso);
+  if (!meetingDate) throw new DistributeError("Invalid meetingDate (YYYY-MM-DD)", 400);
   const reportMonth = opts.meetingDateIso.slice(0, 7);
 
   const [chapter, members, attendanceRecords, activityRows, completion, todoCounts] =
