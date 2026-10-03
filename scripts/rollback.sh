@@ -35,18 +35,7 @@ ROLLBACK_TAG_REQUESTED="${1:-}"
 COMPOSE_FILES="-f docker-compose.yml -f docker-compose.prod.yml -f docker-compose.traefik.yml"
 log_info "Using compose files: $COMPOSE_FILES"
 
-# -- Step 3: Source production secrets --------------------------------------
-if [[ -f .env.production ]]; then
-    log_info "Sourcing .env.production"
-    set -a
-    # shellcheck disable=SC1091
-    source .env.production
-    set +a
-else
-    log_warn ".env.production not found — relying on environment variables"
-fi
-
-# -- Step 4: Serialize and determine rollback tag ---------------------------
+# -- Step 3: Serialize and determine rollback tag ---------------------------
 release_lock_acquire
 ROLLBACK_TAG="$ROLLBACK_TAG_REQUESTED"
 if [[ -z "$ROLLBACK_TAG" ]]; then
@@ -66,6 +55,21 @@ if [[ -z "$ROLLBACK_TAG" ]]; then
 fi
 
 log_info "Starting rollback to IMAGE_TAG=$ROLLBACK_TAG"
+
+if ! release_assert_preservation_floor "$ROLLBACK_TAG"; then
+    exit 1
+fi
+
+# -- Step 4: Source production secrets --------------------------------------
+if [[ -f .env.production ]]; then
+    log_info "Sourcing .env.production"
+    set -a
+    # shellcheck disable=SC1091
+    source .env.production
+    set +a
+else
+    log_warn ".env.production not found — relying on environment variables"
+fi
 
 # -- Step 5: Export IMAGE_TAG -----------------------------------------------
 export IMAGE_TAG="$ROLLBACK_TAG"
