@@ -45,6 +45,18 @@ export function useSaveDesignations(selectedChapterId?: string | null) {
   useEffect(() => { const active = controllers.current; return () => { active.forEach((controller) => controller.abort()); active.clear(); }; }, [scope]);
   return useMutation({ mutationFn: async ({ chapterId, assignments }: { chapterId: string; assignments: DesignationSaveRow[] }) => {
     if (!actorId || !chapterId || (selectedChapterId !== undefined && chapterId !== selectedChapterId)) throw new Error("Sign in and select the same chapter."); const controller = new AbortController(); controllers.current.add(controller);
-    try { const res = await fetch(`/api/chapters/${encodeURIComponent(chapterId)}/designations`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ assignments }), signal: controller.signal, cache: "no-store" }); const body = await res.json(); if (current.current !== scope || controller.signal.aborted) throw new DOMException("Actor changed", "AbortError"); if (!res.ok) throw new Error(body.error || "Failed to save designations"); return body; } finally { controllers.current.delete(controller); }
+    try { const res = await fetch(`/api/chapters/${encodeURIComponent(chapterId)}/designations`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ assignments }), signal: controller.signal, cache: "no-store" }); const body = await res.json(); if (current.current !== scope || controller.signal.aborted) throw new DOMException("Actor changed", "AbortError"); if (!res.ok) throw new Error(body.error || "Failed to save designations");
+      // Bulk writes may return only a count. Read server-owned identities before
+      // allowing an edited newly created assignment to be submitted again.
+      try {
+        const refreshed = await fetch(`/api/chapters/${encodeURIComponent(chapterId)}/designations`, { signal: controller.signal, cache: "no-store" });
+        const identities = await refreshed.json();
+        if (current.current !== scope || controller.signal.aborted) throw new DOMException("Actor changed", "AbortError");
+        if (!refreshed.ok || !Array.isArray(identities.data) || identities.data.some((row: { id?: unknown }) => typeof row.id !== "string")) throw new Error("Unable to reload assignment identities");
+        return identities as DesignationsResponse;
+      } catch (error) {
+        if (current.current !== scope || controller.signal.aborted) throw new DOMException("Actor changed", "AbortError");
+        throw Object.assign(new Error("Assignments were saved. Reload this page before editing again.", { cause: error }), { writeApplied: true });
+      } } finally { controllers.current.delete(controller); }
   }, onSuccess: (_, variables) => { void queryClient.invalidateQueries({ queryKey: ["designations", variables.chapterId] }); } });
 }

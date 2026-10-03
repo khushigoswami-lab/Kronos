@@ -9,6 +9,19 @@ function wrapper() { const client = new QueryClient({ defaultOptions: { queries:
 const response = (data: unknown, status = 200) => new Response(JSON.stringify(status === 200 ? { data } : data), { status });
 beforeEach(() => { state.actor = "actor-a"; state.revision = "revision-a"; vi.unstubAllGlobals(); });
 describe("designation actor and exact row transport", () => {
+  it("reads authoritative exact IDs after a summary-only successful write before resolving Save", async () => {
+    const rows = [{ id: "new-persisted-id", memberId: "member-a", roleDefinitionId: "role-a", title: "First", isPrimary: false, order: 8 }];
+    const fetch = vi.fn().mockResolvedValueOnce(new Response(JSON.stringify({ success: true, count: 1 }), { status: 200 })).mockResolvedValueOnce(response(rows)); vi.stubGlobal("fetch", fetch);
+    const { result } = renderHook(() => useSaveDesignations("chapter-a"), { wrapper: wrapper() }); let saved: unknown;
+    await act(async () => { saved = await result.current.mutateAsync({ chapterId: "chapter-a", assignments: [{ ...rows[0], id: undefined }] }); });
+    expect(fetch).toHaveBeenCalledTimes(2); expect(fetch.mock.calls[1][1]).toMatchObject({ cache: "no-store", signal: expect.any(AbortSignal) }); expect(saved).toMatchObject({ data: rows });
+  });
+  it("marks a successful write whose identity refresh is denied so another id-less save can be blocked", async () => {
+    const fetch = vi.fn().mockResolvedValueOnce(new Response(JSON.stringify({ success: true }), { status: 200 })).mockResolvedValueOnce(response({ error: "Forbidden" }, 403)); vi.stubGlobal("fetch", fetch);
+    const { result } = renderHook(() => useSaveDesignations("chapter-a"), { wrapper: wrapper() }); let error: unknown;
+    await act(async () => { error = await result.current.mutateAsync({ chapterId: "chapter-a", assignments: [] }).catch((failure) => failure); });
+    expect(error).toMatchObject({ writeApplied: true }); expect(fetch).toHaveBeenCalledTimes(2);
+  });
   it("refetches on a same-actor permission revision change and hides revoked cached rows", async () => {
     const fetch = vi.fn().mockResolvedValueOnce(response([{ id: "private" }])).mockResolvedValueOnce(response({ error: "Forbidden" }, 403)); vi.stubGlobal("fetch", fetch);
     const { result, rerender } = renderHook(() => useDesignations("chapter-a"), { wrapper: wrapper() }); await waitFor(() => expect(result.current.data?.data[0].id).toBe("private")); state.revision = "revoked"; rerender();

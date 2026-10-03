@@ -194,6 +194,7 @@ function DesignationsPageInner() {
   // and refreshed in handleSave after a successful write.
   const [baselineAssignments, setBaselineAssignments] = useState<RoleAssignment[]>([]);
   const [initialized, setInitialized] = useState(false);
+  const [identityRefreshRequired, setIdentityRefreshRequired] = useState(false);
   const [hasChanges, setHasChanges] = useState(false);
   const [editingRole, setEditingRole] = useState<RoleDefinition | null>(null);
   const [creatingRole, setCreatingRole] = useState(false);
@@ -341,26 +342,26 @@ function DesignationsPageInner() {
   // every keystroke in the form would tear down + reattach the global
   // listener (narrow race where Ctrl/Cmd+S could briefly be no-op).
   const handleSave = useCallback(async () => {
-    if (!selectedChapterId) return;
+    if (!selectedChapterId || identityRefreshRequired) return;
     if (hasDuplicates) {
       toast.error("Some members are assigned twice with the same sub-role. Type a distinct sub-role for each highlighted row.");
       return;
     }
     try {
-      await saveMutation.mutateAsync({
+      const saved = await saveMutation.mutateAsync({
         chapterId: selectedChapterId,
         assignments: assignmentSaveRows(assignments, baselineAssignments, new Set(roleDefinitions.filter((role) => !role.isActive).map((role) => role.id))),
       });
+      const persisted = saved.data.map((row) => ({ clientId: newClientId(), id: row.id, roleDefinitionId: row.roleDefinitionId, memberId: row.memberId, memberName: `${row.member.firstName} ${row.member.lastName}`, title: row.title, isPrimary: row.isPrimary, order: row.order }));
+      setAssignments(persisted);
+      setBaselineAssignments(persisted);
       setHasChanges(false);
-      // Refresh the baseline so the change-count reads zero until the user's
-      // next edit. Without this the sticky bar's counter would persist even
-      // though the DB is now in sync.
-      setBaselineAssignments(assignments);
       toast.success("Assignments saved");
     } catch (err) {
+      if (err && typeof err === "object" && "writeApplied" in err) setIdentityRefreshRequired(true);
       toast.error(err instanceof Error ? err.message : "Failed to save assignments");
     }
-  }, [selectedChapterId, hasDuplicates, saveMutation, assignments, baselineAssignments, roleDefinitions]);
+  }, [selectedChapterId, hasDuplicates, saveMutation, assignments, baselineAssignments, roleDefinitions, identityRefreshRequired]);
 
   // Derived change count for the sticky save bar label. Runs over a small
   // list (tens of rows at most) so memoization is fine; uses the pure diff
@@ -418,8 +419,8 @@ function DesignationsPageInner() {
         hasChanges={hasChanges}
         changeCount={changeCount}
         isSaving={saveMutation.isPending}
-        canSave={!hasDuplicates}
-        disabledReason={hasDuplicates ? "Resolve duplicate sub-roles before saving" : undefined}
+        canSave={!hasDuplicates && !identityRefreshRequired}
+        disabledReason={identityRefreshRequired ? "Assignments were saved. Reload this page before editing again." : hasDuplicates ? "Resolve duplicate sub-roles before saving" : undefined}
         onSave={handleSave}
       />
 
