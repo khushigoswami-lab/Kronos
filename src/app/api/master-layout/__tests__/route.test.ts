@@ -133,6 +133,43 @@ describe("GET /api/master-layout", () => {
     expect(body.needsBootstrap).toBe(false);
   });
 
+  it("returns a validated document templateKey as lightweight list metadata for regenerated names", async () => {
+    vi.mocked(auth as any).mockResolvedValue(adminSession());
+    vi.mocked(prisma.masterLayout.findMany).mockResolvedValue([
+      {
+        ...mockLayoutRow,
+        name: "Regenerated current deck",
+        document: defaultLayoutDocument("welcome"),
+      },
+    ]);
+
+    const res = await listGET(makeRequest("GET", "http://x/api/master-layout"));
+
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.layouts[0]).toMatchObject({
+      id: LAYOUT_ID,
+      name: "Regenerated current deck",
+      templateKey: "welcome",
+    });
+    expect(body.layouts[0]).not.toHaveProperty("document");
+  });
+
+  it("does not expose an unregistered document templateKey in list metadata", async () => {
+    vi.mocked(auth as any).mockResolvedValue(adminSession());
+    vi.mocked(prisma.masterLayout.findMany).mockResolvedValue([
+      {
+        ...mockLayoutRow,
+        document: { ...defaultLayoutDocument("welcome"), templateKey: "unknown_source_template" },
+      },
+    ]);
+
+    const res = await listGET(makeRequest("GET", "http://x/api/master-layout"));
+
+    expect(res.status).toBe(200);
+    expect((await res.json()).layouts[0].templateKey).toBeNull();
+  });
+
   it("flags needsBootstrap=true when chapter has zero layouts", async () => {
     vi.mocked(auth as any).mockResolvedValue(adminSession());
     vi.mocked(prisma.masterLayout.findMany).mockResolvedValue([]);
