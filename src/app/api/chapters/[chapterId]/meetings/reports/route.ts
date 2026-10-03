@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
+import { authorizeChapterAction } from "@/lib/authorization/chapter-action";
 import { prisma } from "@/lib/prisma";
-import { resolvePresidentAccess } from "@/lib/president/authorization";
 import {
   aggregatePostMeetingReport,
   extractMeetingActivity,
@@ -94,19 +94,15 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
   try {
     const session = await auth();
     const { chapterId } = await params;
-
-    if (!session?.user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-
-    const access = await resolvePresidentAccess(chapterId, session.user);
-    if (!access.canView) {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    }
+    const authorization = await authorizeChapterAction(session, chapterId, "meeting.report.read");
+    if (!authorization.ok) return authorization.response;
 
     const searchParams = new URL(request.url).searchParams;
     const meetingDateParam = searchParams.get("meetingDate");
-    const audience = parseAudience(searchParams.get("audience"));
+    const requestedAudience = parseAudience(searchParams.get("audience"));
+    // A linked plain member has a live report-read grant only for their own
+    // row. Do not let a caller-selected audience widen that result.
+    const audience = authorization.actor.reportCanManage ? requestedAudience : "member";
     if (!meetingDateParam || !/^\d{4}-\d{2}-\d{2}$/.test(meetingDateParam)) {
       return NextResponse.json(
         { error: "meetingDate is required (YYYY-MM-DD)" },
@@ -117,7 +113,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
     const meetingDate = parseMeetingDate(meetingDateParam);
     const reportMonth = meetingDateParam.slice(0, 7);
 
-    const [members, attendanceRecords, activityRows, completion, todoCounts, currentUser] = await Promise.all([
+    const [members, attendanceRecords, activityRows, completion, todoCounts] = await Promise.all([
       prisma.member.findMany({
         where: { chapterId, status: "ACTIVE" },
         select: {
@@ -178,10 +174,6 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
         by: ["isCompleted"],
         where: { chapterId },
         _count: { _all: true },
-      }),
-      prisma.user.findUnique({
-        where: { id: session.user.id },
-        select: { memberId: true },
       }),
     ]);
 
@@ -247,7 +239,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
     const shapedReport = shapeReportForAudience(
       report,
       audience,
-      currentUser?.memberId ?? null,
+      authorization.actor.memberId,
     );
 
     return NextResponse.json({
@@ -260,7 +252,8 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
             reportGeneratedAt: completion.reportGeneratedAt?.toISOString() ?? null,
           }
         : null,
-      canManage: access.canManage,
+      canManage: authorization.actor.reportCanManage ?? false,
+      canViewRoleHolders: authorization.actor.reportCanViewRoleHolders ?? false,
     });
   } catch (error) {
     console.error("Error fetching post-meeting report:", error);

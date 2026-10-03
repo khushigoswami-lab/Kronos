@@ -1,10 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
-import { prisma } from "@/lib/prisma";
 import {
-  resolvePresidentApprover,
-  resolveShowrunnerAccess,
-} from "@/lib/showrunner/authorization";
+  authorizeChapterAction,
+  type ChapterActionActor,
+} from "@/lib/authorization/chapter-action";
+import { prisma } from "@/lib/prisma";
 import {
   applyApprovedChange,
   assertTargetInChapter,
@@ -17,6 +17,10 @@ type RouteParams = {
   params: Promise<{ chapterId: string; proposalId: string }>;
 };
 
+function canApproveProposal(actor: ChapterActionActor): boolean {
+  return actor.role === "SUPER_ADMIN" || actor.memberId === null || actor.isPresident === true;
+}
+
 // PATCH /api/chapters/:chapterId/president-updates/:proposalId
 // President review: APPROVED applies the suggested change to the target in
 // the same transaction as the status flip; REJECTED leaves all data untouched.
@@ -24,12 +28,9 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
   try {
     const session = await auth();
     const { chapterId, proposalId } = await params;
-    if (!session?.user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-
-    const isApprover = await resolvePresidentApprover(chapterId, session.user);
-    if (!isApprover) {
+    const authorization = await authorizeChapterAction(session, chapterId, "meeting.build.read");
+    if (!authorization.ok) return authorization.response;
+    if (!canApproveProposal(authorization.actor)) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
 
@@ -90,13 +91,13 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
             existing.targetId,
             change,
             chapterId,
-            session.user.id,
+            authorization.actor.userId,
           );
           return tx.presidentUpdateProposal.update({
             where: { id: proposalId },
             data: {
               status: "APPROVED",
-              reviewedBy: session.user.id,
+              reviewedBy: authorization.actor.userId,
               reviewedAt: now,
               reviewNote: parsed.data.reviewNote ?? null,
             },
@@ -127,7 +128,7 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
         where: { id: proposalId },
         data: {
           status: "REJECTED",
-          reviewedBy: session.user.id,
+          reviewedBy: authorization.actor.userId,
           reviewedAt: now,
           reviewNote: parsed.data.reviewNote ?? null,
         },

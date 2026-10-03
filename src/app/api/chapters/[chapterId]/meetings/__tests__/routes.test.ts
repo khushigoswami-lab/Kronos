@@ -1,8 +1,16 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { NextRequest } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 
-const { mockPrisma, mockAuth, mockSendPostMeetingReportEmail, mockCreateNotification, mockResolveWhatsApp } = vi.hoisted(() => {
+const {
+  mockPrisma,
+  mockAuth,
+  mockAuthorizeChapterAction,
+  mockSendPostMeetingReportEmail,
+  mockCreateNotification,
+  mockResolveWhatsApp,
+} = vi.hoisted(() => {
   const mockAuth = vi.fn();
+  const mockAuthorizeChapterAction = vi.fn();
   const mockSendPostMeetingReportEmail = vi.fn();
   const mockCreateNotification = vi.fn();
   const mockResolveWhatsApp = vi.fn();
@@ -22,6 +30,7 @@ const { mockPrisma, mockAuth, mockSendPostMeetingReportEmail, mockCreateNotifica
   return {
     mockPrisma,
     mockAuth,
+    mockAuthorizeChapterAction,
     mockSendPostMeetingReportEmail,
     mockCreateNotification,
     mockResolveWhatsApp,
@@ -30,6 +39,9 @@ const { mockPrisma, mockAuth, mockSendPostMeetingReportEmail, mockCreateNotifica
 
 vi.mock("@/lib/prisma", () => ({ prisma: mockPrisma }));
 vi.mock("@/lib/auth", () => ({ auth: mockAuth }));
+vi.mock("@/lib/authorization/chapter-action", () => ({
+  authorizeChapterAction: mockAuthorizeChapterAction,
+}));
 vi.mock("@/lib/email", () => ({
   sendPostMeetingReportEmail: mockSendPostMeetingReportEmail,
 }));
@@ -77,6 +89,23 @@ function mockPlainMemberSession() {
   mockPrisma.user.findUnique.mockResolvedValue({
     memberId: "m1",
     member: { designations: [] },
+  });
+}
+
+function mockReportAuthorization(overrides: Record<string, unknown> = {}) {
+  mockAuthorizeChapterAction.mockResolvedValue({
+    ok: true,
+    actor: {
+      userId: "u1",
+      role: "CHAPTER_ADMIN",
+      chapterId: CHAPTER_ID,
+      memberId: null,
+      capabilities: ["meeting.report.read"],
+      permissionRevision: "live-revision",
+      reportCanManage: true,
+      reportCanViewRoleHolders: true,
+      ...overrides,
+    },
   });
 }
 
@@ -164,6 +193,7 @@ describe("meetings/reports route", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockManagerSession();
+    mockReportAuthorization();
     mockPrisma.member.findMany.mockResolvedValue([
       {
         id: "m1",
@@ -240,6 +270,11 @@ describe("meetings/reports route", () => {
     expect(json.report.extras.roleCompletion).toEqual({ completed: 2, open: 3, total: 5 });
     expect(json.report.extras.missingDataAlerts).toHaveLength(1);
     expect(json.canManage).toBe(true);
+    expect(mockAuthorizeChapterAction).toHaveBeenCalledWith(
+      expect.anything(),
+      CHAPTER_ID,
+      "meeting.report.read",
+    );
   });
 
   it("GET requires meetingDate", async () => {
@@ -250,17 +285,46 @@ describe("meetings/reports route", () => {
     expect(res.status).toBe(400);
   });
 
-  it("GET allows plain members to view", async () => {
+  it("GET forces a live plain member to their own audience even when president is requested", async () => {
     mockPlainMemberSession();
+    mockReportAuthorization({
+      userId: "u2",
+      role: "CHAPTER_ADMIN",
+      memberId: "m1",
+      reportCanManage: false,
+      reportCanViewRoleHolders: false,
+    });
     const res = await GET(
       makeRequest(
-        `http://x/api/chapters/${CHAPTER_ID}/meetings/reports?meetingDate=${MEETING_DATE}`,
+        `http://x/api/chapters/${CHAPTER_ID}/meetings/reports?meetingDate=${MEETING_DATE}&audience=president`,
       ),
       makeParams(),
     );
     expect(res.status).toBe(200);
     const json = await res.json();
     expect(json.canManage).toBe(false);
+    expect(json.report.members).toEqual([
+      expect.objectContaining({ memberId: "m1" }),
+    ]);
+  });
+
+  it("GET returns the central denial before report data queries", async () => {
+    mockAuthorizeChapterAction.mockResolvedValue({
+      ok: false,
+      response: NextResponse.json({ error: "Forbidden" }, { status: 403 }),
+    });
+
+    const res = await GET(
+      makeRequest(
+        `http://x/api/chapters/${CHAPTER_ID}/meetings/reports?meetingDate=${MEETING_DATE}`,
+      ),
+      makeParams(),
+    );
+
+    expect(res.status).toBe(403);
+    expect(mockPrisma.member.findMany).not.toHaveBeenCalled();
+    expect(mockPrisma.attendanceRecord.findMany).not.toHaveBeenCalled();
+    expect(mockPrisma.rawActivityData.findMany).not.toHaveBeenCalled();
   });
 
   it("GET returns VP audience with summary, missing data alerts, and member table", async () => {
@@ -306,6 +370,13 @@ describe("meetings/reports route", () => {
 
   it("GET returns member audience with only the current user's member row", async () => {
     mockPlainMemberSession();
+    mockReportAuthorization({
+      userId: "u2",
+      role: "CHAPTER_ADMIN",
+      memberId: "m1",
+      reportCanManage: false,
+      reportCanViewRoleHolders: false,
+    });
     const res = await GET(
       makeRequest(
         `http://x/api/chapters/${CHAPTER_ID}/meetings/reports?meetingDate=${MEETING_DATE}&audience=member`,

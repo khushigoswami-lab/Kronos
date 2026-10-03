@@ -9,6 +9,7 @@ export const CHAPTER_ACTIONS = [
   "meeting.registration.read",
   "meeting.build.read",
   "meeting.build.edit",
+  "meeting.report.read",
   "meeting.script.manage",
   "president.todo.read",
   "president.todo.manage",
@@ -36,6 +37,9 @@ export type ChapterActionActor = {
   capabilities: ChapterAction[];
   permissionRevision: string;
   isPresident?: boolean;
+  /** Explicit legacy-report audience flags for meeting.report.read only. */
+  reportCanManage?: boolean;
+  reportCanViewRoleHolders?: boolean;
 };
 
 export type AuthorizationResult =
@@ -100,6 +104,8 @@ const MEETING_BUILD_CAPABILITIES: ChapterAction[] = [
   "meeting.build.read",
   "meeting.build.edit",
 ];
+
+const MEETING_REPORT_CAPABILITIES: ChapterAction[] = ["meeting.report.read"];
 
 const MEETING_SCRIPT_CAPABILITIES: ChapterAction[] = ["meeting.script.manage"];
 
@@ -286,6 +292,80 @@ export async function authorizeChapterAction(
           designationRevision || "none",
         ].join(":"),
         isPresident,
+      },
+    };
+  }
+
+  // Meeting reports retain their pre-existing primary-chapter audience
+  // contract. In particular, a linked plain Chapter Admin may read only the
+  // member-shaped report; it must not inherit the wider President-todo
+  // manager audience. Supporting grants never become report authority.
+  if (MEETING_REPORT_CAPABILITIES.includes(capability)) {
+    if (user.role !== "SUPER_ADMIN" && user.chapterId !== targetChapterId) {
+      return denied("Forbidden", 403);
+    }
+
+    let designationRevision = "none";
+    let reportCanManage: boolean;
+    let reportCanViewRoleHolders: boolean;
+
+    if (user.role === "SUPER_ADMIN") {
+      reportCanManage = true;
+      reportCanViewRoleHolders = true;
+    } else if (user.role !== "CHAPTER_ADMIN" && user.role !== "LT_MEMBER") {
+      return denied("Forbidden", 403);
+    } else if (!memberId) {
+      // A live, same-primary operator account retains the full report
+      // workflow because it has no linked member audience to constrain.
+      reportCanManage = true;
+      reportCanViewRoleHolders = true;
+    } else {
+      const member = await prisma.member.findFirst({
+        where: { id: memberId, chapterId: targetChapterId, status: "ACTIVE" },
+        select: { id: true, chapterId: true, status: true },
+      });
+      if (!member) return denied("Forbidden", 403);
+
+      const designations = await prisma.chapterDesignation.findMany({
+        where: {
+          chapterId: targetChapterId,
+          memberId,
+          roleDefinition: { chapterId: targetChapterId, isActive: true },
+        },
+        select: {
+          updatedAt: true,
+          roleDefinition: { select: { slug: true, isActive: true, updatedAt: true } },
+        },
+      });
+      designationRevision = designations
+        .map((designation) =>
+          `${revisionPart(designation.updatedAt)}:${revisionPart(designation.roleDefinition.updatedAt)}`,
+        )
+        .sort()
+        .join(",");
+      const isRoleHolder = designations.some(
+        (designation) => designation.roleDefinition.isActive,
+      );
+      reportCanManage = isRoleHolder;
+      reportCanViewRoleHolders = isRoleHolder;
+    }
+
+    return {
+      ok: true,
+      actor: {
+        userId: user.id,
+        role: user.role,
+        chapterId: targetChapterId,
+        memberId,
+        capabilities: [...MEETING_REPORT_CAPABILITIES],
+        permissionRevision: [
+          revisionPart(user.updatedAt),
+          revisionPart(chapter.updatedAt),
+          "none",
+          designationRevision || "none",
+        ].join(":"),
+        reportCanManage,
+        reportCanViewRoleHolders,
       },
     };
   }

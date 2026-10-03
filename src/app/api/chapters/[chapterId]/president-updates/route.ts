@@ -1,10 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
-import { prisma } from "@/lib/prisma";
 import {
-  resolvePresidentApprover,
-  resolveShowrunnerAccess,
-} from "@/lib/showrunner/authorization";
+  authorizeChapterAction,
+  type ChapterActionActor,
+} from "@/lib/authorization/chapter-action";
+import { prisma } from "@/lib/prisma";
 import { validateChangeForTarget } from "@/lib/showrunner/proposal-apply";
 import { createPresidentUpdateProposalSchema } from "@/lib/validations/showrunner";
 
@@ -39,6 +39,10 @@ function serializeProposal(proposal: {
   };
 }
 
+function canApproveProposal(actor: ChapterActionActor): boolean {
+  return actor.role === "SUPER_ADMIN" || actor.memberId === null || actor.isPresident === true;
+}
+
 // GET /api/chapters/:chapterId/president-updates
 // Proposals are coordination between the Showrunner (submitter) and the
 // President (approver) — plain member logins get 403.
@@ -47,12 +51,11 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
   try {
     const session = await auth();
     const { chapterId } = await params;
-    if (!session?.user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-    const access = await resolveShowrunnerAccess(chapterId, session.user);
-    const isApprover = await resolvePresidentApprover(chapterId, session.user);
-    if (!access.canView || (!access.canManage && !isApprover)) {
+    const authorization = await authorizeChapterAction(session, chapterId, "meeting.build.read");
+    if (!authorization.ok) return authorization.response;
+    const canManage = authorization.actor.capabilities.includes("meeting.build.edit");
+    const isApprover = canApproveProposal(authorization.actor);
+    if (!canManage && !isApprover) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
 
@@ -67,7 +70,7 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
       data: proposals.map((p) =>
         serializeProposal(p as Parameters<typeof serializeProposal>[0]),
       ),
-      canManage: access.canManage,
+      canManage,
       isPresident: isApprover,
     });
   } catch (error) {
@@ -80,13 +83,8 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
   try {
     const session = await auth();
     const { chapterId } = await params;
-    if (!session?.user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-    const access = await resolveShowrunnerAccess(chapterId, session.user);
-    if (!access.canManage) {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    }
+    const authorization = await authorizeChapterAction(session, chapterId, "meeting.build.edit");
+    if (!authorization.ok) return authorization.response;
 
     const body = await request.json().catch(() => null);
     const parsed = createPresidentUpdateProposalSchema.safeParse(body);
@@ -120,7 +118,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
         title: parsed.data.title,
         description: parsed.data.description ?? null,
         suggestedChanges: parsed.data.suggestedChanges as object,
-        submittedBy: session.user.id,
+        submittedBy: authorization.actor.userId,
       },
       select: PROPOSAL_SELECT,
     });

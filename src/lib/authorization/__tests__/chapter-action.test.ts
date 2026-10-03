@@ -509,6 +509,219 @@ describe("authorizeChapterAction", () => {
     expect(mockPrisma.member.findFirst).not.toHaveBeenCalled();
   });
 
+  it("keeps a linked plain chapter admin audience-limited for meeting reports", async () => {
+    mockPrisma.user.findUnique.mockResolvedValue({
+      ...activeAdmin,
+      memberId: "member-a",
+    });
+    mockPrisma.member.findFirst.mockResolvedValue({
+      id: "member-a",
+      chapterId: CHAPTER_A,
+      status: "ACTIVE",
+    });
+
+    const result = await authorizeChapterAction(session(), CHAPTER_A, "meeting.report.read");
+
+    expect(result).toMatchObject({
+      ok: true,
+      actor: {
+        memberId: "member-a",
+        capabilities: ["meeting.report.read"],
+        reportCanManage: false,
+        reportCanViewRoleHolders: false,
+      },
+    });
+  });
+
+  it("allows an active own-chapter designation holder to see the full meeting report", async () => {
+    mockPrisma.user.findUnique.mockResolvedValue({
+      ...activeAdmin,
+      role: "LT_MEMBER",
+      memberId: "member-a",
+    });
+    mockPrisma.member.findFirst.mockResolvedValue({
+      id: "member-a",
+      chapterId: CHAPTER_A,
+      status: "ACTIVE",
+    });
+    mockPrisma.chapterDesignation.findMany.mockResolvedValue([
+      {
+        updatedAt: new Date("2026-10-03T00:01:00.000Z"),
+        roleDefinition: {
+          slug: "vice-president",
+          isActive: true,
+          updatedAt: new Date("2026-10-03T00:01:00.000Z"),
+        },
+      },
+    ]);
+
+    const result = await authorizeChapterAction(
+      session("LT_MEMBER"),
+      CHAPTER_A,
+      "meeting.report.read",
+    );
+
+    expect(result).toMatchObject({
+      ok: true,
+      actor: {
+        capabilities: ["meeting.report.read"],
+        reportCanManage: true,
+        reportCanViewRoleHolders: true,
+      },
+    });
+    expect(mockPrisma.chapterDesignation.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          chapterId: CHAPTER_A,
+          memberId: "member-a",
+          roleDefinition: { chapterId: CHAPTER_A, isActive: true },
+        }),
+      }),
+    );
+  });
+
+  it("does not turn a supporting grant into meeting-report authority", async () => {
+    mockPrisma.user.findUnique.mockResolvedValue({
+      ...activeAdmin,
+      role: "LT_MEMBER",
+      memberId: null,
+    });
+    mockPrisma.chapter.findUnique.mockResolvedValue({ id: CHAPTER_B, status: "ACTIVE" });
+    mockPrisma.userChapterAccess.findUnique.mockResolvedValue({
+      updatedAt: new Date("2026-10-03T00:02:00.000Z"),
+    });
+
+    const result = await authorizeChapterAction(
+      session("LT_MEMBER"),
+      CHAPTER_B,
+      "meeting.report.read",
+    );
+
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.response.status).toBe(403);
+    expect(mockPrisma.userChapterAccess.findUnique).not.toHaveBeenCalled();
+  });
+
+  it("denies an inactive old session before meeting-report data is read", async () => {
+    mockPrisma.user.findUnique.mockResolvedValue({ ...activeAdmin, status: "INACTIVE" });
+
+    const result = await authorizeChapterAction(session(), CHAPTER_A, "meeting.report.read");
+
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.response.status).toBe(403);
+    expect(mockPrisma.chapter.findUnique).not.toHaveBeenCalled();
+  });
+
+  it.each(["CHAPTER_ADMIN", "LT_MEMBER"])(
+    "allows an active same-primary unlinked %s operator to see the full meeting report",
+    async (role) => {
+      mockPrisma.user.findUnique.mockResolvedValue({
+        ...activeAdmin,
+        role,
+        memberId: null,
+      });
+
+      const result = await authorizeChapterAction(
+        session(role),
+        CHAPTER_A,
+        "meeting.report.read",
+      );
+
+      expect(result).toMatchObject({
+        ok: true,
+        actor: {
+          memberId: null,
+          capabilities: ["meeting.report.read"],
+          reportCanManage: true,
+          reportCanViewRoleHolders: true,
+        },
+      });
+      expect(mockPrisma.member.findFirst).not.toHaveBeenCalled();
+    },
+  );
+
+  it("allows an active super admin to see the full meeting report only with a path chapter", async () => {
+    mockPrisma.user.findUnique.mockResolvedValue({
+      ...activeAdmin,
+      role: "SUPER_ADMIN",
+      chapterId: null,
+    });
+
+    const result = await authorizeChapterAction(
+      session("SUPER_ADMIN"),
+      CHAPTER_A,
+      "meeting.report.read",
+    );
+
+    expect(result).toMatchObject({
+      ok: true,
+      actor: {
+        chapterId: CHAPTER_A,
+        reportCanManage: true,
+        reportCanViewRoleHolders: true,
+      },
+    });
+  });
+
+  it("does not let an active foreign role definition widen a meeting report", async () => {
+    mockPrisma.user.findUnique.mockResolvedValue({
+      ...activeAdmin,
+      role: "LT_MEMBER",
+      memberId: "member-a",
+    });
+    mockPrisma.member.findFirst.mockResolvedValue({
+      id: "member-a",
+      chapterId: CHAPTER_A,
+      status: "ACTIVE",
+    });
+    mockPrisma.chapterDesignation.findMany.mockImplementation(async ({ where }) => {
+      if (where.roleDefinition?.chapterId === CHAPTER_A) return [];
+      return [
+        {
+          updatedAt: new Date("2026-10-03T00:01:00.000Z"),
+          roleDefinition: {
+            slug: "president",
+            isActive: true,
+            updatedAt: new Date("2026-10-03T00:01:00.000Z"),
+          },
+        },
+      ];
+    });
+
+    const result = await authorizeChapterAction(
+      session("LT_MEMBER"),
+      CHAPTER_A,
+      "meeting.report.read",
+    );
+
+    expect(result).toMatchObject({
+      ok: true,
+      actor: { reportCanManage: false, reportCanViewRoleHolders: false },
+    });
+  });
+
+  it.each(["foreign", "inactive"])(
+    "denies a linked %s member before meeting-report data is read",
+    async () => {
+      mockPrisma.user.findUnique.mockResolvedValue({
+        ...activeAdmin,
+        role: "LT_MEMBER",
+        memberId: "member-a",
+      });
+      mockPrisma.member.findFirst.mockResolvedValue(null);
+
+      const result = await authorizeChapterAction(
+        session("LT_MEMBER"),
+        CHAPTER_A,
+        "meeting.report.read",
+      );
+
+      expect(result.ok).toBe(false);
+      if (!result.ok) expect(result.response.status).toBe(403);
+      expect(mockPrisma.chapterDesignation.findMany).not.toHaveBeenCalled();
+    },
+  );
+
   it("allows an active same-primary unlinked LT operator to manage meeting scripts", async () => {
     mockPrisma.user.findUnique.mockResolvedValue({
       ...activeAdmin,

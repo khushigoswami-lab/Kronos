@@ -1,8 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { NextRequest } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 
-const { mockPrisma, mockAuth } = vi.hoisted(() => {
+const { mockPrisma, mockAuth, mockAuthorizeChapterAction } = vi.hoisted(() => {
   const mockAuth = vi.fn();
+  const mockAuthorizeChapterAction = vi.fn();
   const mockPrisma = {
     user: { findUnique: vi.fn() },
     presidentUpdateProposal: {
@@ -24,11 +25,14 @@ const { mockPrisma, mockAuth } = vi.hoisted(() => {
     },
     $transaction: vi.fn(),
   };
-  return { mockPrisma, mockAuth };
+  return { mockPrisma, mockAuth, mockAuthorizeChapterAction };
 });
 
 vi.mock("@/lib/prisma", () => ({ prisma: mockPrisma }));
 vi.mock("@/lib/auth", () => ({ auth: mockAuth }));
+vi.mock("@/lib/authorization/chapter-action", () => ({
+  authorizeChapterAction: mockAuthorizeChapterAction,
+}));
 
 import { GET, POST } from "../route";
 import { PATCH } from "../[proposalId]/route";
@@ -64,6 +68,13 @@ function mockShowrunnerSession() {
     memberId: "m1",
     member: { designations: [{ roleDefinition: { slug: "showrunner" } }] },
   }));
+  mockMeetingBuildAuthorization({
+    userId: "live-showrunner",
+    role: "LT_MEMBER",
+    memberId: "m1",
+    capabilities: ["meeting.build.read", "meeting.build.edit"],
+    isPresident: false,
+  });
 }
 
 /** User with the president designation (can approve, cannot manage). */
@@ -75,6 +86,13 @@ function mockPresidentSession() {
     memberId: "m2",
     member: { designations: [{ roleDefinition: { slug: "president" } }] },
   }));
+  mockMeetingBuildAuthorization({
+    userId: "live-president",
+    role: "LT_MEMBER",
+    memberId: "m2",
+    capabilities: ["meeting.build.read"],
+    isPresident: true,
+  });
 }
 
 function mockPlainMemberSession() {
@@ -85,6 +103,40 @@ function mockPlainMemberSession() {
     memberId: "m3",
     member: { designations: [] },
   }));
+  mockMeetingBuildAuthorization({
+    userId: "live-plain",
+    role: "LT_MEMBER",
+    memberId: "m3",
+    capabilities: ["meeting.build.read"],
+    isPresident: false,
+  });
+}
+
+function mockMeetingBuildAuthorization(actor: {
+  userId: string;
+  role: string;
+  memberId: string | null;
+  capabilities: string[];
+  isPresident: boolean;
+}) {
+  mockAuthorizeChapterAction.mockImplementation(
+    async (_session: unknown, _chapterId: string, capability: string) => {
+      if (!actor.capabilities.includes(capability)) {
+        return {
+          ok: false,
+          response: NextResponse.json({ error: "Forbidden" }, { status: 403 }),
+        };
+      }
+      return {
+        ok: true,
+        actor: {
+          ...actor,
+          chapterId: CHAPTER_ID,
+          permissionRevision: "live-revision",
+        },
+      };
+    },
+  );
 }
 
 const proposalRow = {
@@ -119,6 +171,11 @@ describe("president-updates routes", () => {
     expect(json.data).toHaveLength(1);
     expect(json.data[0].status).toBe("PENDING");
     expect(json.canManage).toBe(true);
+    expect(mockAuthorizeChapterAction).toHaveBeenCalledWith(
+      expect.anything(),
+      CHAPTER_ID,
+      "meeting.build.read",
+    );
   });
 
   it("GET returns 403 for plain members (coordination is showrunner ↔ president)", async () => {
@@ -146,7 +203,7 @@ describe("president-updates routes", () => {
         data: expect.objectContaining({
           chapterId: CHAPTER_ID,
           targetType: "PRESIDENT_TODO",
-          submittedBy: "u-showrunner",
+          submittedBy: "live-showrunner",
         }),
       }),
     );
@@ -177,6 +234,7 @@ describe("president-updates routes", () => {
       makeParams(),
     );
     expect(res.status).toBe(403);
+    expect(mockPrisma.presidentUpdateProposal.create).not.toHaveBeenCalled();
   });
 
   it("PATCH approves a proposal and applies the change in one transaction", async () => {
@@ -216,6 +274,11 @@ describe("president-updates routes", () => {
         data: expect.objectContaining({ chapterId: CHAPTER_ID, title: "Follow up call" }),
       }),
     );
+    expect(mockPrisma.presidentUpdateProposal.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ reviewedBy: "live-president" }),
+      }),
+    );
   });
 
   it("PATCH rejection leaves the target untouched", async () => {
@@ -253,6 +316,57 @@ describe("president-updates routes", () => {
       makeProposalParams(),
     );
     expect(res.status).toBe(403);
+    expect(mockAuthorizeChapterAction).toHaveBeenCalledWith(
+      expect.anything(),
+      CHAPTER_ID,
+      "meeting.build.read",
+    );
+    expect(mockPrisma.presidentUpdateProposal.findFirst).not.toHaveBeenCalled();
+  });
+
+  it("POST returns the central denial before validation or a proposal write", async () => {
+    mockAuthorizeChapterAction.mockResolvedValue({
+      ok: false,
+      response: NextResponse.json({ error: "Forbidden" }, { status: 403 }),
+    });
+
+    const res = await POST(
+      makeRequest(`http://x/api/chapters/${CHAPTER_ID}/president-updates`, "POST", {
+        targetType: "PRESIDENT_TODO",
+        title: "X",
+        suggestedChanges: { action: "create", title: "Y" },
+      }),
+      makeParams(),
+    );
+
+    expect(res.status).toBe(403);
+    expect(mockPrisma.presidentUpdateProposal.create).not.toHaveBeenCalled();
+  });
+
+  it("PATCH rejects a known foreign approval target before target or proposal writes", async () => {
+    mockPresidentSession();
+    mockPrisma.presidentUpdateProposal.findFirst.mockResolvedValue({
+      id: PROPOSAL_ID,
+      status: "PENDING",
+      targetType: "PRESIDENT_TODO",
+      targetId: "foreign-todo",
+      suggestedChanges: { action: "update", title: "Wrong chapter" },
+    });
+    mockPrisma.$transaction.mockImplementation(async (fn: (tx: typeof MOCK_TX) => Promise<unknown>) => {
+      mockPrisma.presidentTodo.findUnique.mockResolvedValue({ chapterId: "chapter-other" });
+      return fn(MOCK_TX);
+    });
+
+    const res = await PATCH(
+      makeRequest(`http://x/api/chapters/${CHAPTER_ID}/president-updates/${PROPOSAL_ID}`, "PATCH", {
+        status: "APPROVED",
+      }),
+      makeProposalParams(),
+    );
+
+    expect(res.status).toBe(404);
+    expect(mockPrisma.presidentTodo.update).not.toHaveBeenCalled();
+    expect(mockPrisma.presidentUpdateProposal.update).not.toHaveBeenCalled();
   });
 
   it("PATCH returns 409 for already-reviewed proposals", async () => {
