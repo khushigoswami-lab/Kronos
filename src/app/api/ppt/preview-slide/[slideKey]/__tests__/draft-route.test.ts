@@ -60,8 +60,8 @@ const document = {
   slots: [],
 };
 
-function request(body: Record<string, unknown>) {
-  return new NextRequest("http://x/api/ppt/preview-slide/welcome", {
+function request(body: Record<string, unknown>, pathKey = "welcome") {
+  return new NextRequest(`http://x/api/ppt/preview-slide/${pathKey}`, {
     method: "POST",
     body: JSON.stringify(body),
     headers: { "Content-Type": "application/json" },
@@ -79,6 +79,7 @@ describe("POST /api/ppt/preview-slide/[slideKey]", () => {
     expect(mocks.buildChapterGeneratedSlides).not.toHaveBeenCalled(); expect(mocks.buildReviewedDraftRoleMappingSlides).not.toHaveBeenCalled();
     const payload = JSON.parse(render.mock.calls[0][1]!.body as string); expect(payload.data).toEqual({}); expect(payload.customSlideDef.template).toBe("sponsor_card"); expect(payload.resolved_layouts.welcome.templateKey).toBe("sponsor_card");
     expect(response.headers.get("X-Ppt-Preview-Content")).toBe("unassigned-template");
+    expect(payload).not.toHaveProperty("linked_layout_keys");
     expect(mocks.findNamedLayout).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ chapterId: "chapter-a", OR: expect.arrayContaining([{ name: "single_person" }]) }) }));
   });
   it("renders sponsor sequence empty chrome without changing its selected mapping or inventing a unit", async () => {
@@ -89,6 +90,7 @@ describe("POST /api/ppt/preview-slide/[slideKey]", () => {
     expect(response.status).toBe(200); const payload = JSON.parse(render.mock.calls[0][1]!.body as string);
     expect(payload.customSlideDef.template).toBe("title_only"); expect(payload.data).toEqual({}); expect(payload.resolved_layouts.welcome.templateKey).toBe("sponsor_video_sequence");
     expect(response.headers.get("X-Ppt-Preview-Template")).toBe("sponsor_video_sequence"); expect(mocks.buildChapterGeneratedSlides).not.toHaveBeenCalled(); expect(mocks.buildReviewedDraftRoleMappingSlides).not.toHaveBeenCalled();
+    expect(payload).not.toHaveProperty("linked_layout_keys");
   });
   it.each(["foreign", "archived", "static", "owned"])("rejects a %s mapping anywhere in a new role's complete set before rendering", async (failure) => {
     mocks.findSlide.mockResolvedValue({ slideKey: "welcome", slideType: "DESIGNATION", isArchived: false, isCustom: true, templateKey: "single_person", label: "Owned", config: {} });
@@ -332,6 +334,7 @@ describe("POST /api/ppt/preview-slide/[slideKey]", () => {
       }),
     );
     expect(payload).toMatchObject({ data: { name: "Reviewed role data" } });
+    expect(payload).not.toHaveProperty("linked_layout_keys");
   });
 
   it("uses the saved current chapter layout when a reviewed mapping has no draft document", async () => {
@@ -374,6 +377,7 @@ describe("POST /api/ppt/preview-slide/[slideKey]", () => {
       },
       data: { name: "Reviewed role data" },
     });
+    expect(payload).not.toHaveProperty("linked_layout_keys");
   });
 
   it("keeps a document mandatory for an ordinary layout draft", async () => {
@@ -477,6 +481,7 @@ describe("POST /api/ppt/preview-slide/[slideKey]", () => {
       chapter_id: "chapter-a",
       previewMode: "draft",
       resolved_layouts: { welcome: { ...document, templateKey: "welcome" } },
+      linked_layout_keys: ["welcome"],
     });
   });
 
@@ -652,4 +657,142 @@ describe("POST /api/ppt/preview-slide/[slideKey]", () => {
     expect(response.status).toBe(404);
     expect(global.fetch).not.toHaveBeenCalled();
   });
+
+  describe("ordinary draft selected layout parity", () => {
+    it.each([
+      {
+        slideKey: "slide_blank",
+        templateKey: "title_only",
+        label: "Blank Title",
+        slideType: "STATIC",
+        data: { title: "Custom Title Fact" },
+        editedBbox: { x: 2.0, y: 1.5, w: 9.0, h: 2.5 },
+      },
+      {
+        slideKey: "slide_video_feature",
+        templateKey: "video",
+        label: "Video Feature",
+        slideType: "STATIC",
+        data: { title: "Featured Video" },
+        editedBbox: { x: 1.2, y: 0.8, w: 10.5, h: 1.5 },
+      },
+      {
+        slideKey: "slide_photo_display",
+        templateKey: "image_slide",
+        label: "Photo Display",
+        slideType: "STATIC",
+        data: { title: "Chapter Photo" },
+        editedBbox: { x: 1.0, y: 0.6, w: 11.0, h: 1.8 },
+      },
+      {
+        slideKey: "slide_37_champions",
+        templateKey: "champions_auto",
+        label: "Champions",
+        slideType: "RULES_BASED",
+        data: { title: "Monthly Champions", top_givers: ["Alice", "Bob"] },
+        editedBbox: { x: 0.8, y: 0.5, w: 11.7, h: 1.4 },
+      },
+    ])(
+      "forwards exact selected key and stamped edited document for ordinary draft $templateKey",
+      async ({ slideKey, templateKey, label, slideType, data, editedBbox }) => {
+        const draftDocument = {
+          ...document,
+          slots: [
+            {
+              id: "slot-title",
+              name: "title",
+              kind: "title" as const,
+              bbox: editedBbox,
+              defaultFont: { family: "Arial", size: 30, weight: 600 as const, color: "#111111" },
+              align: "center" as const,
+            },
+          ],
+        };
+        mocks.findSlide.mockResolvedValueOnce({
+          slideKey,
+          slideType,
+          isCustom: false,
+          isArchived: false,
+          templateKey,
+          label,
+          config: data,
+        });
+        mocks.buildChapterGeneratedSlides.mockResolvedValueOnce({
+          slides: { [slideKey]: data },
+          warnings: [],
+        });
+
+        let capturedPayload: Record<string, unknown> | null = null;
+        global.fetch = vi.fn(async (_url: string, init?: RequestInit) => {
+          capturedPayload = JSON.parse(String(init?.body));
+          return new Response(new ArrayBuffer(3), { status: 200 });
+        }) as typeof fetch;
+
+        const response = await POST(
+          request(
+            { chapterId: "chapter-a", slideId: `slide-${slideKey}`, document: draftDocument, previewMode: "draft" },
+            slideKey,
+          ),
+          { params: Promise.resolve({ slideKey }) },
+        );
+
+        expect(response.status).toBe(200);
+        expect(response.headers.get("X-Ppt-Preview-Mode")).toBe("draft");
+        expect(capturedPayload).not.toBeNull();
+        expect(capturedPayload).toMatchObject({
+          chapter_id: "chapter-a",
+          previewMode: "draft",
+          linked_layout_keys: [slideKey],
+          resolved_layouts: {
+            [slideKey]: {
+              ...draftDocument,
+              templateKey,
+            },
+          },
+        });
+        const resolvedLayout = (capturedPayload as unknown as { resolved_layouts: Record<string, { slots: Array<{ bbox: unknown }> }> }).resolved_layouts[slideKey];
+        expect(resolvedLayout.slots[0].bbox).toEqual(editedBbox);
+        expect(mocks.buildChapterGeneratedSlides).toHaveBeenCalledWith("chapter-a", {});
+      },
+    );
+
+    it("preserves chapter layout assets in asset_lookup when ordinary draft references approved asset", async () => {
+      const docWithAsset = {
+        ...document,
+        elements: [
+          {
+            id: "draft-img-1",
+            type: "image" as const,
+            bbox: { x: 1, y: 1, w: 3, h: 2 },
+            assetId: "asset-approved-1",
+          },
+        ],
+      };
+      mocks.findAssets.mockResolvedValueOnce([
+        { id: "asset-approved-1", chapterId: "chapter-a", filename: "approved.png", width: 300, height: 200 },
+      ]);
+      let capturedPayload: Record<string, unknown> | null = null;
+      global.fetch = vi.fn(async (_url: string, init?: RequestInit) => {
+        capturedPayload = JSON.parse(String(init?.body));
+        return new Response(new ArrayBuffer(3), { status: 200 });
+      }) as typeof fetch;
+
+      const response = await POST(
+        request({ chapterId: "chapter-a", slideId: "slide-a", document: docWithAsset, previewMode: "draft" }),
+        { params: Promise.resolve({ slideKey: "welcome" }) },
+      );
+
+      expect(response.status).toBe(200);
+      expect(capturedPayload).toMatchObject({
+        chapter_id: "chapter-a",
+        previewMode: "draft",
+        linked_layout_keys: ["welcome"],
+        resolved_layouts: {
+          welcome: { ...docWithAsset, templateKey: "welcome" },
+        },
+      });
+      expect((capturedPayload as unknown as { asset_lookup: Record<string, unknown> }).asset_lookup).toHaveProperty("asset-approved-1");
+    });
+  });
 });
+
