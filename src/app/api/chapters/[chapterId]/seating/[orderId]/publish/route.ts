@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { auth } from "@/lib/auth";
-import { userMayEditSeating } from "@/lib/seating/seating-access";
+import { authorizeChapterAction } from "@/lib/authorization/chapter-action";
 import { prisma } from "@/lib/prisma";
 import { mapSeatingOrder, resolvedOrderInclude } from "@/lib/seating/api-contract";
 import { claimDraftVersion, SeatingError, validateDraftAssignments } from "@/lib/seating/draft-store";
@@ -14,13 +14,8 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
   try {
     const session = await auth();
     const { chapterId, orderId } = await params;
-    if (!session?.user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    if (session.user.role !== "SUPER_ADMIN" && !(session.user.planKeys ?? []).includes("ppt")) {
-      return NextResponse.json({ error: "This chapter does not have the ppt plan." }, { status: 403 });
-    }
-    if (session.user.role !== "SUPER_ADMIN" && !(await userMayEditSeating(session.user, chapterId))) {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    }
+    const access = await authorizeChapterAction(session, chapterId, "seating.edit");
+    if (!access.ok) return access.response;
 
     const order = await prisma.seatingOrder.findUnique({ where: { id: orderId } });
     if (!order || order.chapterId !== chapterId) return NextResponse.json({ error: "Not found" }, { status: 404 });
@@ -58,7 +53,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       await tx.seatingAssignment.deleteMany({ where: { orderId } });
       return tx.seatingOrder.update({
         where: { id: orderId },
-        data: { status: "PUBLISHED", publishedAt: new Date(), publishedBy: session.user.id, updatedAt, assignments: { create: assignments } },
+        data: { status: "PUBLISHED", publishedAt: new Date(), publishedBy: access.actor.userId, updatedAt, assignments: { create: assignments } },
         include: resolvedOrderInclude,
       });
     });

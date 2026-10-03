@@ -3,7 +3,7 @@ import Papa from "papaparse";
 import * as XLSX from "xlsx";
 import { z } from "zod";
 import { auth } from "@/lib/auth";
-import { userMayEditSeating } from "@/lib/seating/seating-access";
+import { authorizeChapterAction } from "@/lib/authorization/chapter-action";
 import { prisma } from "@/lib/prisma";
 import { detectFileFormat } from "@/lib/import/excel-parser";
 import { isSeatingMember } from "@/lib/seating/member-eligibility";
@@ -75,13 +75,8 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
   try {
     const session = await auth();
     const { chapterId } = await params;
-    if (!session?.user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    if (session.user.role !== "SUPER_ADMIN" && !(session.user.planKeys ?? []).includes("ppt")) {
-      return NextResponse.json({ error: "This chapter does not have the ppt plan." }, { status: 403 });
-    }
-    if (!(await userMayEditSeating(session.user, chapterId))) {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    }
+    const access = await authorizeChapterAction(session, chapterId, "seating.edit");
+    if (!access.ok) return access.response;
     if (!(await prisma.chapter.findUnique({ where: { id: chapterId }, select: { id: true } }))) {
       return NextResponse.json({ error: "Chapter not found" }, { status: 404 });
     }

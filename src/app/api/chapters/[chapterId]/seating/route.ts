@@ -1,22 +1,17 @@
 ﻿import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
-import { userMayAccessChapterRoute } from "@/lib/chapter-api-access";
+import { authorizeChapterAction } from "@/lib/authorization/chapter-action";
 import { prisma } from "@/lib/prisma";
 import { mapSeatingOrder, resolvedOrderInclude } from "@/lib/seating/api-contract";
 import { createDraftAssignments, replaceDraftAssignments, SeatingError } from "@/lib/seating/draft-store";
 import type { SeatAssignmentInput } from "@/lib/validations/seating";
-import { userMayEditSeating } from "@/lib/seating/seating-access";
 
 type RouteParams = { params: Promise<{ chapterId: string }> };
 
 async function checkAccess(chapterId: string, editing = false) {
   const session = await auth();
-  if (!session?.user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  if (session.user.role !== "SUPER_ADMIN" && !(session.user.planKeys ?? []).includes("ppt")) {
-    return NextResponse.json({ error: "This chapter does not have the ppt plan." }, { status: 403 });
-  }
-  const allowed = editing ? await userMayEditSeating(session.user, chapterId) : await userMayAccessChapterRoute(session.user, chapterId);
-  if (!allowed) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  const access = await authorizeChapterAction(session, chapterId, editing ? "seating.edit" : "ppt.read");
+  if (!access.ok) return access.response;
   if (!(await prisma.chapter.findUnique({ where: { id: chapterId }, select: { id: true } }))) return NextResponse.json({ error: "Chapter not found" }, { status: 404 });
   return null;
 }
