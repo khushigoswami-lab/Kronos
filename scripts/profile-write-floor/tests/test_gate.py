@@ -1,5 +1,6 @@
 ﻿import importlib.util
 import json
+import subprocess
 import threading
 import unittest
 from http.client import HTTPConnection
@@ -63,6 +64,15 @@ class GateTests(unittest.TestCase):
         self.assertEqual(status, 503)
         self.assertNotIn(b"/api/", body)
         self.assertNotIn(b"member", body)
+
+    def test_indexed_shell_blob_uses_lf_only_for_linux_execution(self):
+        result = subprocess.run(
+            ["git", "show", ":scripts/profile-write-floor/gate-docker.sh"],
+            cwd=ROOT.parents[1],
+            check=True,
+            capture_output=True,
+        )
+        self.assertNotIn(b"\r", result.stdout)
 
 
 if __name__ == "__main__":

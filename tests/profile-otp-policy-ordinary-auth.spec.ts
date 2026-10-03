@@ -21,6 +21,7 @@ let appPort = 0;
 let prisma: PrismaClient | undefined;
 let app: ChildProcess | undefined;
 let mailbox: MailboxCapture | undefined;
+let databaseContainerId = "";
 
 function freePort(): Promise<number> {
   return new Promise((resolve, reject) => {
@@ -72,7 +73,9 @@ test.beforeAll(async () => {
   mailbox = await startMailboxCapture();
   databaseUrl = `postgresql://postgres:${databasePassword}@127.0.0.1:${databasePort}/${databaseName}?schema=public`;
   baseUrl = `http://127.0.0.1:${appPort}`;
-  execFileSync("docker", ["run", "--detach", "--rm", "--name", databaseContainer, "--label", `profile-write-floor.owner=${owner}`, "--env", `POSTGRES_PASSWORD=${databasePassword}`, "--env", `POSTGRES_DB=${databaseName}`, "--publish", `127.0.0.1:${databasePort}:5432`, "postgres:16-alpine"], { cwd: repoRoot, windowsHide: true });
+  const existing = spawnSync("docker", ["inspect", databaseContainer], { windowsHide: true, stdio: "ignore" });
+  if (existing.status === 0) throw new Error(`Refusing to reuse existing fixture container ${databaseContainer}`);
+  databaseContainerId = execFileSync("docker", ["run", "--detach", "--name", databaseContainer, "--label", `profile-write-floor.owner=${owner}`, "--env", `POSTGRES_PASSWORD=${databasePassword}`, "--env", `POSTGRES_DB=${databaseName}`, "--publish", `127.0.0.1:${databasePort}:5432`, "postgres:16-alpine"], { cwd: repoRoot, windowsHide: true, encoding: "utf8" }).trim();
   await waitForDatabase();
   execFileSync(process.execPath, ["node_modules/prisma/build/index.js", "db", "push", "--skip-generate"], { cwd: repoRoot, env: fixtureEnv(), windowsHide: true });
   prisma = new PrismaClient({ datasources: { db: { url: databaseUrl } } });
@@ -86,8 +89,13 @@ test.afterAll(async () => {
   if (app?.exitCode === null) app.kill();
   await prisma?.$disconnect();
   await mailbox?.close();
-  const labels = spawnSync("docker", ["inspect", databaseContainer, "--format", "{{json .Config.Labels}}"], { encoding: "utf8", windowsHide: true });
-  if (labels.status === 0 && JSON.parse(labels.stdout)["profile-write-floor.owner"] === owner) spawnSync("docker", ["rm", "--force", databaseContainer], { windowsHide: true, stdio: "ignore" });
+  const inspect = spawnSync("docker", ["inspect", databaseContainer, "--format", "{{json .}}"], { encoding: "utf8", windowsHide: true });
+  if (inspect.status === 0) {
+    const record = JSON.parse(inspect.stdout) as { Id: string; Config: { Labels?: Record<string, string> } };
+    if (record.Id === databaseContainerId && record.Config.Labels?.["profile-write-floor.owner"] === owner) {
+      spawnSync("docker", ["rm", "--force", databaseContainer], { windowsHide: true, stdio: "ignore" });
+    }
+  }
 });
 
 test("uses the production OTP email path and grants ordinary browser access without auth bypass", async ({ page, context }) => {
