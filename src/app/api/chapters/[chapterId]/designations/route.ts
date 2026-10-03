@@ -1,12 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
-import { userMayAccessChapterRoute } from "@/lib/chapter-api-access";
 import { authorizeChapterAction } from "@/lib/authorization/chapter-action";
+import { enforceChapterModulePolicy } from "@/lib/authorization/chapter-module-action";
 import { prisma } from "@/lib/prisma";
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
-import { isChapterOperator } from "@/lib/authorization";
-import { applyChapterDesignationReconciliation, ChapterDesignationReconcileError } from "@/lib/roles/chapter-designation-reconcile";
+import { applyChapterDesignationReconciliation, ChapterDesignationReconcileError, lockAndReadChapterDesignationScope, type DesiredChapterDesignation } from "@/lib/roles/chapter-designation-reconcile";
 
 interface RouteParams {
   params: Promise<{ chapterId: string }>;
@@ -17,7 +16,7 @@ const assignSchema = z.object({
   memberId: z.string().uuid(),
   roleDefinitionId: z.string().uuid(),
   isPrimary: z.boolean().default(false),
-  title: z.string().trim().max(120).nullable().optional(),
+  title: z.string().max(120).nullable().optional(),
   order: z.number().int().min(0).max(10000).optional(),
 }).strict();
 
@@ -31,23 +30,10 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
     const session = await auth();
     const { chapterId } = await params;
 
-    if (!session?.user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-
-    if (session.user.role !== "SUPER_ADMIN" && !(session.user.planKeys ?? []).includes("ppt")) {
-      return NextResponse.json(
-        { error: "This chapter does not have the ppt plan." },
-        { status: 403 }
-      );
-    }
-
-    if (
-      session.user.role === "CHAPTER_ADMIN" &&
-      !(await userMayAccessChapterRoute(session.user, chapterId))
-    ) {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    }
+    const access = await authorizeChapterAction(session, chapterId, "member.read");
+    if (!access.ok) return access.response;
+    const pptPolicy = await enforceChapterModulePolicy(access.actor, "ppt.read");
+    if (!pptPolicy.ok) return pptPolicy.response;
 
     const designations = await prisma.chapterDesignation.findMany({
       where: { chapterId },
@@ -131,55 +117,83 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       return NextResponse.json({ data: rows, count: rows.length });
     }
 
-    // Single assignment — manual findFirst + update/create (compound unique index is expression-based)
+    // The legacy single-assignment command becomes a complete, locked member
+    // snapshot before reaching the canonical writer. That keeps every other
+    // active and historical holder row intact.
     const parsed = assignSchema.parse(body);
+    const designationId = await prisma.$transaction(async (tx) => {
+      const scope = { kind: "MEMBER" as const, chapterId, memberId: parsed.memberId };
+      const current = await lockAndReadChapterDesignationScope(tx, scope);
+      const retained = current.map((row) => ({
+        id: row.id,
+        memberId: row.memberId,
+        roleDefinitionId: row.roleDefinitionId,
+        title: row.title,
+        isPrimary: row.isPrimary,
+        order: row.order,
+      }));
+      const exactTitle = parsed.title ?? null;
+      const sameHolder = current.filter((row) => row.roleDefinitionId === parsed.roleDefinitionId);
+      const exactTuple = sameHolder.filter((row) => row.title === exactTitle);
+      let targetId = parsed.id;
+      let desired: DesiredChapterDesignation[];
 
-    const existing = await prisma.chapterDesignation.findFirst({
-      where: {
-        chapterId,
-        roleDefinitionId: parsed.roleDefinitionId,
-        memberId: parsed.memberId,
-        title: parsed.title ?? null,
+      if (parsed.id) {
+        const existing = current.find((row) => row.id === parsed.id);
+        if (!existing) throw new ChapterDesignationReconcileError("An existing designation ID must belong to the selected chapter and member.");
+        desired = retained.map((row) => row.id === existing.id ? {
+          ...row,
+          memberId: parsed.memberId,
+          roleDefinitionId: parsed.roleDefinitionId,
+          title: parsed.title ?? existing.title,
+          isPrimary: parsed.isPrimary,
+          order: parsed.order ?? existing.order,
+        } : row);
+      } else {
+        if (exactTuple.length > 1) throw new ChapterDesignationReconcileError("Legacy designation matching is ambiguous. Reload the current assignment IDs.");
+        if (sameHolder.length && exactTuple.length === 0) throw new ChapterDesignationReconcileError("A title change for an existing holder requires its designation ID.");
+        const existing = exactTuple[0];
+        targetId = existing?.id;
+        const target = {
+          ...(existing ? { id: existing.id } : {}),
+          memberId: parsed.memberId,
+          roleDefinitionId: parsed.roleDefinitionId,
+          title: exactTitle,
+          isPrimary: parsed.isPrimary,
+          order: parsed.order ?? existing?.order ?? 0,
+        };
+        desired = existing
+          ? retained.map((row) => row.id === existing.id ? target : row)
+          : [...retained, target];
+      }
+
+      await applyChapterDesignationReconciliation(tx, {
+        scope,
+        desired,
+        actorUserId: access.actor.userId,
+        requestId: request.headers.get("x-request-id"),
+      });
+
+      if (targetId) return targetId;
+      const created = await tx.chapterDesignation.findMany({
+        where: { chapterId, memberId: parsed.memberId, roleDefinitionId: parsed.roleDefinitionId, title: exactTitle },
+        select: { id: true },
+      });
+      if (created.length !== 1) throw new ChapterDesignationReconcileError("The new designation could not be identified safely.");
+      return created[0].id;
+    });
+    const designation = await prisma.chapterDesignation.findUniqueOrThrow({
+      where: { id: designationId },
+      include: {
+        roleDefinition: {
+          select: {
+            id: true, name: true, slug: true, allowMultiple: true,
+            frequency: true, displayOrder: true, maxPerSlide: true, displayMode: true,
+          },
+        },
+        member: { select: { id: true, firstName: true, lastName: true, company: true } },
       },
     });
-
-    const designation = existing
-      ? await prisma.chapterDesignation.update({
-          where: { id: existing.id },
-          data: {
-            isPrimary: parsed.isPrimary,
-            title: parsed.title ?? null,
-            updatedBy: access.actor.userId,
-          },
-          include: {
-            roleDefinition: {
-              select: {
-                id: true, name: true, slug: true, allowMultiple: true,
-                frequency: true, displayOrder: true, maxPerSlide: true, displayMode: true,
-              },
-            },
-            member: { select: { id: true, firstName: true, lastName: true, company: true } },
-          },
-        })
-      : await prisma.chapterDesignation.create({
-          data: {
-            chapterId,
-            memberId: parsed.memberId,
-            roleDefinitionId: parsed.roleDefinitionId,
-            isPrimary: parsed.isPrimary,
-            title: parsed.title ?? null,
-            updatedBy: access.actor.userId,
-          },
-          include: {
-            roleDefinition: {
-              select: {
-                id: true, name: true, slug: true, allowMultiple: true,
-                frequency: true, displayOrder: true, maxPerSlide: true, displayMode: true,
-              },
-            },
-            member: { select: { id: true, firstName: true, lastName: true, company: true } },
-          },
-        });
 
     return NextResponse.json({ data: designation });
   } catch (error) {
@@ -211,30 +225,47 @@ export async function DELETE(request: NextRequest, { params }: RouteParams) {
     const session = await auth();
     const { chapterId } = await params;
 
-    if (!session?.user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-
-    if (!(await isChapterOperator(session.user, chapterId))) {
-      return NextResponse.json({ error: "Forbidden: Chapter Admin access required" }, { status: 403 });
-    }
+    const access = await authorizeChapterAction(session, chapterId, "roles.manage");
+    if (!access.ok) return access.response;
 
     const body = await request.json();
-    const { designationId } = body;
+    const designationId = z.object({ designationId: z.string().uuid() }).strict().parse(body).designationId;
 
-    if (!designationId) {
-      return NextResponse.json({ error: "designationId required" }, { status: 400 });
-    }
-
-    await prisma.chapterDesignation.delete({
-      where: {
-        id: designationId,
-        chapterId,
-      },
+    await prisma.$transaction(async (tx) => {
+      const target = await tx.chapterDesignation.findFirst({
+        where: { id: designationId, chapterId },
+        select: { memberId: true },
+      });
+      if (!target) throw new ChapterDesignationReconcileError("Designation not found in the selected chapter.");
+      const scope = { kind: "MEMBER" as const, chapterId, memberId: target.memberId };
+      const current = await lockAndReadChapterDesignationScope(tx, scope);
+      if (!current.some((designation) => designation.id === designationId)) {
+        throw new ChapterDesignationReconcileError("Designation not found in the selected chapter.");
+      }
+      await applyChapterDesignationReconciliation(tx, {
+        scope,
+        desired: current
+          .filter((designation) => designation.id !== designationId)
+          .map((designation) => ({
+            id: designation.id,
+            memberId: designation.memberId,
+            roleDefinitionId: designation.roleDefinitionId,
+            title: designation.title,
+            isPrimary: designation.isPrimary,
+            order: designation.order,
+          })),
+        actorUserId: access.actor.userId,
+        requestId: request.headers.get("x-request-id"),
+      });
+      if (await tx.chapterDesignation.findUnique({ where: { id: designationId }, select: { id: true } })) {
+        throw new ChapterDesignationReconcileError("Inactive role assignments are readonly.");
+      }
     });
 
     return NextResponse.json({ success: true });
   } catch (error) {
+    if (error instanceof z.ZodError) return NextResponse.json({ error: "Validation error", details: error.flatten() }, { status: 400 });
+    if (error instanceof ChapterDesignationReconcileError) return NextResponse.json({ error: error.message }, { status: 409 });
     console.error("Error deleting designation:", error);
     return NextResponse.json({ error: "Internal server error" }, { status: 500 });
   }

@@ -3,7 +3,7 @@ import { z } from "zod";
 const assignmentSchema = z.object({
   id: z.string().uuid("Invalid designation ID").optional(),
   roleDefinitionId: z.string().uuid("Invalid role definition ID"),
-  title: z.string().trim().max(160).nullable(),
+  title: z.string().max(120).nullable(),
   isPrimary: z.boolean(),
   order: z.number().int().min(0).max(10000),
 }).strict();

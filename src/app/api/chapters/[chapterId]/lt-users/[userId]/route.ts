@@ -3,7 +3,7 @@ import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { authorizeChapterAction } from "@/lib/authorization/chapter-action";
 import { updateLtUserSchema } from "@/lib/validations/lt-user";
-import { applyChapterDesignationReconciliation, ChapterDesignationReconcileError } from "@/lib/roles/chapter-designation-reconcile";
+import { applyChapterDesignationReconciliation, ChapterDesignationReconcileError, lockAndReadChapterDesignationScope, type DesiredChapterDesignation } from "@/lib/roles/chapter-designation-reconcile";
 
 type RouteParams = { params: Promise<{ chapterId: string; userId: string }> };
 
@@ -115,9 +115,11 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
       }
     }
 
-    // Validate roleDefinitionIds if provided
+    // Validate requested role IDs in this chapter. The canonical writer locks
+    // them again with the member snapshot before it makes any change.
+    let validRoles: Awaited<ReturnType<typeof prisma.roleDefinition.findMany>> = [];
     if (selectedRoleIds && selectedRoleIds.length > 0) {
-      const validRoles = await prisma.roleDefinition.findMany({
+      validRoles = await prisma.roleDefinition.findMany({
         where: {
           id: { in: selectedRoleIds },
           chapterId,
@@ -129,25 +131,6 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
           { status: 400 },
         );
       }
-    }
-
-    const storedDesignations = targetUser.memberId && roleDefinitionIds !== undefined
-      ? await prisma.chapterDesignation.findMany({
-          where: { chapterId, memberId: targetUser.memberId },
-          select: { roleDefinitionId: true },
-        })
-      : [];
-    const designationRemovalRequested = storedDesignations ?? [];
-    if (
-      roleDefinitionIds !== undefined &&
-      designationRemovalRequested.some(
-        (designation) => !roleDefinitionIds.includes(designation.roleDefinitionId),
-      )
-    ) {
-      return NextResponse.json(
-        { error: "Role removal must use the designation management workflow" },
-        { status: 409 },
-      );
     }
 
     const updatedUser = await prisma.$transaction(async (tx) => {
@@ -169,29 +152,50 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
         });
       }
 
-      // 3. Add only missing designations. This account endpoint must not erase
-      // an existing member's designation history.
+      // 3. Reconcile exact assignment snapshots. Legacy role IDs retain every
+      // selected existing row by ID, title, primary flag, and raw order; they
+      // may add only active roles that do not already have a holder.
       if (targetUser.memberId && assignments !== undefined) {
         await applyChapterDesignationReconciliation(tx, {
           scope: { kind: "MEMBER", chapterId, memberId: targetUser.memberId },
           desired: assignments.map((assignment) => ({ ...assignment, memberId: targetUser.memberId! })),
-          actorUserId: session.user.id,
+          actorUserId: access.actor.userId,
           requestId: request.headers.get("x-request-id"),
         });
       } else if (targetUser.memberId && roleDefinitionIds !== undefined) {
-        const existingRoleIds = new Set(designationRemovalRequested.map((designation) => designation.roleDefinitionId));
-        const missingRoleIds = roleDefinitionIds.filter((roleId) => !existingRoleIds.has(roleId));
-        for (let i = 0; i < missingRoleIds.length; i++) {
-          await tx.chapterDesignation.create({
-            data: {
-              chapterId,
-              memberId: targetUser.memberId,
-              roleDefinitionId: missingRoleIds[i],
-              order: i,
-              isPrimary: designationRemovalRequested.length === 0 && i === 0,
-            },
+        const scope = { kind: "MEMBER" as const, chapterId, memberId: targetUser.memberId };
+        const current = await lockAndReadChapterDesignationScope(tx, scope);
+        const selected = new Set(roleDefinitionIds);
+        const roleById = new Map(validRoles.map((role) => [role.id, role]));
+        const desired: DesiredChapterDesignation[] = current
+          .filter((designation) => selected.has(designation.roleDefinitionId))
+          .map((designation) => ({
+            id: designation.id,
+            memberId: designation.memberId,
+            roleDefinitionId: designation.roleDefinitionId,
+            title: designation.title,
+            isPrimary: designation.isPrimary,
+            order: designation.order,
+          }));
+        let nextOrder = Math.max(-1, ...current.map((designation) => designation.order)) + 1;
+        for (const roleId of roleDefinitionIds) {
+          if (current.some((designation) => designation.roleDefinitionId === roleId)) continue;
+          const role = roleById.get(roleId);
+          if (!role?.isActive) throw new ChapterDesignationReconcileError("Inactive roles cannot receive a new designation.");
+          desired.push({
+            memberId: targetUser.memberId,
+            roleDefinitionId: roleId,
+            title: null,
+            isPrimary: current.length === 0 && desired.length === 0,
+            order: nextOrder++,
           });
         }
+        await applyChapterDesignationReconciliation(tx, {
+          scope,
+          desired,
+          actorUserId: access.actor.userId,
+          requestId: request.headers.get("x-request-id"),
+        });
       }
 
       return user;

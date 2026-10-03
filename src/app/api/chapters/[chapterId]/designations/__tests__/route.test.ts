@@ -1,73 +1,56 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
-vi.mock("@/lib/auth", () => ({
-  auth: vi.fn(),
-}));
+const authorization = vi.hoisted(() => ({ action: vi.fn(), policy: vi.fn() }));
 
-vi.mock("@/lib/auth/get-session-user", () => ({
-  getSessionUser: vi.fn(),
-}));
-
-vi.mock("@/lib/chapter-api-access", () => ({
-  userMayAccessChapterRoute: vi.fn(),
-}));
-
-vi.mock("@/lib/prisma", () => ({
-  prisma: {
-    chapterDesignation: { findMany: vi.fn() },
-  },
-}));
+vi.mock("@/lib/auth", () => ({ auth: vi.fn() }));
+vi.mock("@/lib/authorization/chapter-action", () => ({ authorizeChapterAction: authorization.action }));
+vi.mock("@/lib/authorization/chapter-module-action", () => ({ enforceChapterModulePolicy: authorization.policy }));
+vi.mock("@/lib/prisma", () => ({ prisma: { chapterDesignation: { findMany: vi.fn() } } }));
 
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { userMayAccessChapterRoute } from "@/lib/chapter-api-access";
 import { GET } from "../route";
 
-function buildRequest(): NextRequest {
+function request() {
   return new NextRequest("http://localhost/api/chapters/chapter-1/designations");
 }
 
 beforeEach(() => {
   vi.clearAllMocks();
-  (userMayAccessChapterRoute as ReturnType<typeof vi.fn>).mockResolvedValue(true);
-  (prisma.chapterDesignation.findMany as ReturnType<typeof vi.fn>).mockResolvedValue([]);
+  authorization.action.mockResolvedValue({ ok: true, actor: { userId: "actor", role: "LT_MEMBER", chapterId: "chapter-1", capabilities: ["member.read"] } });
+  authorization.policy.mockResolvedValue({ ok: true, actor: { userId: "actor" } });
+  vi.mocked(prisma.chapterDesignation.findMany).mockResolvedValue([] as never);
 });
 
-describe("GET /api/chapters/:chapterId/designations — ppt plan gate", () => {
-  it("returns 403 when the chapter's CHAPTER_ADMIN session lacks the ppt plan", async () => {
-    (auth as ReturnType<typeof vi.fn>).mockResolvedValue({
-      user: { role: "CHAPTER_ADMIN", chapterId: "chapter-1", planKeys: ["traffic-lights"] },
-    });
+describe("GET /api/chapters/:chapterId/designations", () => {
+  it("returns the current PPT module-policy denial after live member.read authorization", async () => {
+    vi.mocked(auth).mockResolvedValue({ user: { id: "actor", role: "CHAPTER_ADMIN" } } as never);
+    authorization.policy.mockResolvedValue({ ok: false, response: new Response(null, { status: 403 }) });
 
-    const response = await GET(buildRequest(), {
-      params: Promise.resolve({ chapterId: "chapter-1" }),
-    });
+    const response = await GET(request(), { params: Promise.resolve({ chapterId: "chapter-1" }) });
 
     expect(response.status).toBe(403);
+    expect(prisma.chapterDesignation.findMany).not.toHaveBeenCalled();
   });
 
-  it("succeeds when the session has the ppt plan", async () => {
-    (auth as ReturnType<typeof vi.fn>).mockResolvedValue({
-      user: { role: "CHAPTER_ADMIN", chapterId: "chapter-1", planKeys: ["ppt"] },
-    });
+  it("denies before querying designations when the live member.read action is revoked", async () => {
+    vi.mocked(auth).mockResolvedValue({ user: { id: "actor", role: "LT_MEMBER" } } as never);
+    authorization.action.mockResolvedValue({ ok: false, response: new Response(null, { status: 403 }) });
 
-    const response = await GET(buildRequest(), {
-      params: Promise.resolve({ chapterId: "chapter-1" }),
-    });
+    const response = await GET(request(), { params: Promise.resolve({ chapterId: "chapter-1" }) });
 
-    expect(response.status).toBe(200);
+    expect(response.status).toBe(403);
+    expect(prisma.chapterDesignation.findMany).not.toHaveBeenCalled();
   });
 
-  it("SUPER_ADMIN succeeds without needing the ppt plan", async () => {
-    (auth as ReturnType<typeof vi.fn>).mockResolvedValue({
-      user: { role: "SUPER_ADMIN", chapterId: null, planKeys: [] },
-    });
+  it("allows a current member.read actor after the PPT policy passes", async () => {
+    vi.mocked(auth).mockResolvedValue({ user: { id: "actor", role: "LT_MEMBER" } } as never);
 
-    const response = await GET(buildRequest(), {
-      params: Promise.resolve({ chapterId: "chapter-1" }),
-    });
+    const response = await GET(request(), { params: Promise.resolve({ chapterId: "chapter-1" }) });
 
     expect(response.status).toBe(200);
+    expect(authorization.action).toHaveBeenCalledWith(expect.anything(), "chapter-1", "member.read");
+    expect(authorization.policy).toHaveBeenCalledWith(expect.objectContaining({ userId: "actor" }), "ppt.read");
   });
 });

@@ -430,6 +430,15 @@ async function lockScopedDesignations(tx: ChapterDesignationTransaction, scope: 
     FROM "ChapterDesignation" WHERE "chapterId" = ${scope.chapterId} FOR UPDATE`;
 }
 
+/** Reads an exact scope after its chapter and designation rows are locked. */
+export async function lockAndReadChapterDesignationScope(
+  tx: ChapterDesignationTransaction,
+  scope: DesignationScope,
+): Promise<readonly CurrentChapterDesignation[]> {
+  await lockChapter(tx, scope.chapterId);
+  return lockScopedDesignations(tx, scope);
+}
+
 async function lockRoles(
   tx: ChapterDesignationTransaction,
   chapterId: string,
