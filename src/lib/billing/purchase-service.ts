@@ -20,6 +20,9 @@ export function commerceHash(value: unknown): string {
   return createHash("sha256").update(JSON.stringify(sorted(JSON.parse(JSON.stringify(value))))).digest("hex");
 }
 function verifyPurchaseQuote(quote: StoredQuote) {
+  if (quote.purchaseContext === "LEGACY_RECOVERY" || quote.tenurePolicy === "LEGACY_ACCEPTED_TERMS") {
+    throw new PurchaseError(409, "Historical payment requires its audited recovery transition");
+  }
   const snapshot = quote.immutablePayload as unknown as PurchaseSnapshot;
   if (!snapshot || !Array.isArray(snapshot.lines) || snapshot.immutablePayloadHash !== quote.immutablePayloadHash || commerceHash({ ...snapshot, immutablePayloadHash: undefined }) !== quote.immutablePayloadHash || snapshot.chapterId !== quote.chapterId || snapshot.currency !== quote.currency || !Number.isSafeInteger(snapshot.totalPaise) || BigInt(snapshot.totalPaise) !== quote.totalPaise) throw new PurchaseError(409, "Quote integrity verification failed; reconciliation required");
 }
