@@ -1,9 +1,8 @@
 /**
  * R11 / M34 — every mutation handler that writes to one of the four
  * affected models (SlideDefinition, RoleDefinition, RoleSlideMapping,
- * ChapterDesignation) MUST stamp `updatedBy` from the current session
- * user — and gracefully fall back to `null` when no session is present
- * (cron / scheduled / unauthenticated paths).
+ * ChapterDesignation) MUST stamp `updatedBy` from an authenticated actor.
+ * Unauthenticated requests are denied before a mutation is attempted.
  *
  * This pins three representative routes:
  *   1. SlideDefinition PUT — direct content edit on a slide row.
@@ -244,10 +243,9 @@ describe("R11 M34 — designation single POST writes updatedBy", () => {
     });
   });
 
-  it("uses null updatedBy when session helper returns null", async () => {
+  it("denies an unauthenticated designation write before persistence", async () => {
+    vi.mocked(auth).mockResolvedValue(null as never);
     vi.mocked(getSessionUser).mockResolvedValue(null);
-    vi.mocked(prisma.chapterDesignation.findFirst).mockResolvedValue(null);
-    vi.mocked(prisma.chapterDesignation.create).mockResolvedValue({} as never);
 
     const { POST } = await import("../../../designations/route");
     const req = new NextRequest(
@@ -262,11 +260,10 @@ describe("R11 M34 — designation single POST writes updatedBy", () => {
         }),
       },
     );
-    await POST(req, { params: Promise.resolve({ chapterId: CHAPTER_ID }) });
+    const response = await POST(req, { params: Promise.resolve({ chapterId: CHAPTER_ID }) });
 
-    const createCall = vi.mocked(prisma.chapterDesignation.create).mock.calls[0][0] as {
-      data: Record<string, unknown>;
-    };
-    expect(createCall.data).toMatchObject({ updatedBy: null });
+    expect(response.status).toBe(401);
+    expect(prisma.chapterDesignation.findFirst).not.toHaveBeenCalled();
+    expect(prisma.chapterDesignation.create).not.toHaveBeenCalled();
   });
 });
