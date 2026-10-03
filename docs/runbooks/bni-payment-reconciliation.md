@@ -6,9 +6,23 @@ Configure separate redirect and webhook signing keys. The server environment mus
 
 Provide PAYMENTS_RECONCILE_SECRET to the application and the scheduler through a protected environment file. Never put its value in a command argument, repository, unit body, screenshot or receipt. PAYMENTS_INTERNAL_ORIGIN points to the internal application. The script reads both values from its environment.
 
-Install a systemd oneshot service as the application operator with EnvironmentFile pointing at that protected file and ExecStart pointing at scripts/billing/reconcile-checkouts.sh in the pinned release. Pair it with a timer using OnBootSec=1min, OnUnitActiveSec=5min, Persistent=true. Root release owner installs/enables the timer after the atomic commerce release; source delivery does not prove installation.
+The pinned release contains `ops/systemd/bni-payments-reconcile.service` and `.timer`. The timer starts one minute after boot and every five minutes thereafter. The service has a250-second bound around the240-second HTTP request; systemd does not launch a second instance while the oneshot is active. Root release owner installs/enables it after the atomic commerce release. Source delivery and a local fixture do not prove production installation.
 
-Acceptance: verify timer next/last run, trigger one controlled run, confirm HTTP success and statuses, and verify that invalid/missing internal authentication returns401 with no provider calls. Record only order reference, environment, method, amount and state. A provider timeout remains retryable. Failed attempts on an active session do not release capacity or grant access. An unknown session-creation outcome stays creating_session and requires a reference lookup by the operator; never automatically create another session to test it.
+Render the exact units for review before installation (paths below are examples; use the verified pinned release and application user):
+
+```sh
+bash /opt/bni/releases/RELEASE_SHA/scripts/billing/install-reconciliation.sh --dry-run \
+  --release-dir /opt/bni/releases/RELEASE_SHA \
+  --environment-file /etc/bni/payments-reconcile.env --user bni
+```
+
+The installer never reads or prints environment contents. Keep the environment file root-owned with mode600 or640; systemd loads it before changing to the configured service user. Use absolute paths without spaces or systemd specifiers. The release operator first retains any existing unit files and their enabled/active state as rollback evidence, then executes the same command without `--dry-run` using root privileges. Installation verifies both units with `systemd-analyze verify`, writes them to `/etc/systemd/system`, reloads systemd and enables the timer. It does not create provider sessions or change application credentials. Ensure the service user can read the pinned release and reach the configured internal origin.
+
+Verify the installed result with `systemctl cat bni-payments-reconcile.service bni-payments-reconcile.timer`, `systemctl list-timers bni-payments-reconcile.timer --all`, and a controlled `systemctl start bni-payments-reconcile.service`. Record `Result`, `ExecMainStatus`, last/next trigger timestamps and sanitized route outcomes. Keep secrets out of command arguments, journal excerpts and receipts. Do not run `systemctl show --property=Environment` for evidence. A source dry run and native loopback tests are distinct from this operator acceptance.
+
+If the worker must be stopped, disable/stop only `bni-payments-reconcile.timer` and retain all quotes, sessions, inbox events, attempts and paid-review facts. Restore the previously captured compatible unit files or fix forward; restart the timer only after the retained backlog can be reconciled. Stopping a timer is not cancellation or evidence that a new charge is safe.
+
+Acceptance: verify timer next/last run, trigger one controlled run, confirm HTTP success and statuses, and verify that invalid/missing internal authentication returns401 with no provider calls. Record only order reference, environment, method, amount and state. A provider timeout remains retryable. Failed attempts on an active session do not release capacity or grant access. The sweep moves an interrupted creating_session order into session_review for an authoritative reference lookup; never automatically create another session to test it.
 
 Monitor nonempty paid_review, creating_session, session_review and RETRY inbox records. The scheduled sweep includes interrupted creating_session records and makes their unknown outcome explicit as session_review. The stored payload.providerSessionAttempt contains the original startedAt, recovery=MANUAL_RECONCILIATION_REQUIRED, a reason and any unverified provider-returned candidateSessionId. A candidate is not bound until authoritative retrieval validates the configured merchant/environment/API, reference, chapter, customer, currency and amount. Creation is never automatically reissued for an unknown outcome; its voucher and onboarding reservation remain retained.
 

@@ -1,0 +1,16 @@
+[Unit]
+Description=Reconcile retained BNI payment sessions
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=@SERVICE_USER@
+EnvironmentFile=@ENVIRONMENT_FILE@
+ExecStart=/usr/bin/bash @RELEASE_DIR@/scripts/billing/reconcile-checkouts.sh
+TimeoutStartSec=250
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6

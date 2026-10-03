@@ -1,0 +1,12 @@
+[Unit]
+Description=Reconcile BNI payments every five minutes
+
+[Timer]
+OnBootSec=1min
+OnUnitActiveSec=5min
+AccuracySec=1s
+Persistent=true
+Unit=bni-payments-reconcile.service
+
+[Install]
+WantedBy=timers.target
