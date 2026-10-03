@@ -259,7 +259,16 @@ log_info "Starting zero-downtime deploy with IMAGE_TAG=$IMAGE_TAG"
 COMPOSE_FILES="-f docker-compose.yml -f docker-compose.prod.yml -f docker-compose.traefik.yml"
 log_info "Using compose files: $COMPOSE_FILES"
 
-# -- Step 3: Source production secrets --------------------------------------
+# -- Step 3: Assert preservation floor before any sensitive release action --
+# The accepted release receipt is advanced only after app/PPT image identity
+# and smoke checks pass.  A failed backup, pull, migration, or readiness gate
+# therefore leaves rollback pointed at the currently serving release.
+release_lock_acquire
+if ! release_assert_preservation_floor HEAD; then
+    exit 1
+fi
+
+# -- Step 4: Source production secrets --------------------------------------
 if [[ -f .env.production ]]; then
     log_info "Sourcing .env.production"
     set -a
@@ -274,15 +283,11 @@ fi
 DB_USER="${DB_USER:-bni_user}"
 DB_NAME="${DB_NAME:-bni_tlr}"
 
-# -- Step 4: Record intent without changing accepted release state ----------
-# The accepted release receipt is advanced only after app/PPT image identity
-# and smoke checks pass.  A failed backup, pull, migration, or readiness gate
-# therefore leaves rollback pointed at the currently serving release.
-release_lock_acquire
+# -- Step 5: Record intent without changing accepted release state ----------
 release_record_attempt "$IMAGE_TAG" started
 check_free_space
 
-# -- Step 5: Create DB backup ----------------------------------------------
+# -- Step 6: Create DB backup ----------------------------------------------
 log_info "Creating pre-migration database backup..."
 mkdir -p backups
 BACKUP_FILE="backups/pre-migrate-$(date '+%Y%m%d-%H%M%S').sql"

@@ -884,5 +884,191 @@ else
     fail "wrong-ID forward worker preserves accepted app and PPT pair"
 fi
 
+# A preservation floor is an operator-owned host policy.  Its positive and
+# negative ancestry proof uses real Git objects so a mocked exit code cannot
+# turn an old rollback into an acceptable candidate.
+new_case preservation-floor-real-git-ancestry
+set +e
+(
+    set -euo pipefail
+    cd "$CASE_DIR"
+    git init -q
+    git config user.email release-fixture@example.test
+    git config user.name 'Release Fixture'
+    printf 'old\n' > history
+    git add history
+    git commit -q -m old
+    old_commit="$(git rev-parse HEAD)"
+    printf 'floor\n' >> history
+    git commit -aq -m floor
+    floor_commit="$(git rev-parse HEAD)"
+    printf 'candidate\n' >> history
+    git commit -aq -m candidate
+    candidate_commit="$(git rev-parse HEAD)"
+
+    PROJECT_DIR="$CASE_DIR"
+    log_info() { :; }
+    log_warn() { :; }
+    log_error() { :; }
+    cat > "$CASE_DIR/bin/stat" <<'MOCK'
+#!/usr/bin/env bash
+if [[ "$1" == -c && "$2" == %a ]]; then
+    printf '%s\n' "${TASK_FLOOR_MODE:-600}"
+    exit 0
+fi
+exec /usr/bin/stat "$@"
+MOCK
+    chmod +x "$CASE_DIR/bin/stat"
+    PATH="$CASE_DIR/bin:$PATH"
+    source ./scripts/lib/release-safety.sh
+
+    # Absence leaves the historical release path untouched, even when the
+    # caller has no resolvable commit reference.
+    release_assert_preservation_floor nonexistent-ref
+
+    printf 'version=1\nfloor_commit=%s\n' "$floor_commit" > .preservation-release-floor
+    chmod 600 .preservation-release-floor
+    release_assert_preservation_floor "$candidate_commit"
+    if TASK_FLOOR_MODE=644 release_assert_preservation_floor "$candidate_commit"; then
+        exit 1
+    fi
+    if release_assert_preservation_floor "$old_commit"; then
+        exit 1
+    fi
+    if release_assert_preservation_floor 0000000000000000000000000000000000000000; then
+        exit 1
+    fi
+
+    printf 'version=1\nfloor_commit=%s\nextra=value\n' "$floor_commit" > .preservation-release-floor
+    chmod 600 .preservation-release-floor
+    if release_assert_preservation_floor "$candidate_commit"; then
+        exit 1
+    fi
+
+    printf 'version=1\nfloor_commit=0000000000000000000000000000000000000000\n' > .preservation-release-floor
+    chmod 600 .preservation-release-floor
+    if release_assert_preservation_floor "$candidate_commit"; then
+        exit 1
+    fi
+) > "$CASE_DIR/output" 2>&1
+status=$?
+set -e
+if [[ "$status" -eq 0 ]]; then
+    pass "preservation floor accepts only a real descendant and fails closed for invalid references"
+else
+    fail "preservation floor accepts only a real descendant and fails closed for invalid references"
+fi
+
+write_preservation_floor_git() {
+    cat > "$CASE_DIR/bin/git" <<'MOCK'
+#!/usr/bin/env bash
+set -euo pipefail
+printf '%s\n' "$*" >> "${TASK_GIT_LOG:?}"
+ref="${@: -1}"
+case "$1" in
+    rev-parse)
+        case "$ref" in
+            'HEAD^{commit}'|'OLD_TAG^{commit}') printf '%s\n' 1111111111111111111111111111111111111111 ;;
+            '2222222222222222222222222222222222222222^{commit}') printf '%s\n' 2222222222222222222222222222222222222222 ;;
+            *) exit 88 ;;
+        esac
+        ;;
+    merge-base)
+        [[ "$2" == --is-ancestor ]]
+        exit 1
+        ;;
+    *) exit 89 ;;
+esac
+MOCK
+    chmod +x "$CASE_DIR/bin/git"
+}
+
+write_preservation_floor_env_and_docker() {
+    cat > "$CASE_DIR/.env.production" <<'ENV'
+printf 'ENV_SOURCED\n' > "${TASK_ENV_RECEIPT:?}"
+CI_REGISTRY=registry.example.com
+CI_REGISTRY_USER=fixture
+CI_REGISTRY_PASSWORD=fixture
+CI_REGISTRY_IMAGE=registry.example.com
+ENV
+    cat > "$CASE_DIR/bin/docker" <<'MOCK'
+#!/usr/bin/env bash
+printf 'DOCKER_REACHED\n' > "${TASK_DOCKER_RECEIPT:?}"
+exit 97
+MOCK
+    cat > "$CASE_DIR/bin/stat" <<'MOCK'
+#!/usr/bin/env bash
+if [[ "$1" == -c && "$2" == %a ]]; then
+    printf '%s\n' "${TASK_FLOOR_MODE:-600}"
+    exit 0
+fi
+exec /usr/bin/stat "$@"
+MOCK
+    chmod +x "$CASE_DIR/bin/docker" "$CASE_DIR/bin/stat"
+}
+
+# A rejected current checkout must stop the forward release before secrets are
+# sourced, backup is attempted, images are pulled, or traffic can change.
+new_case preservation-floor-deploy-old-head
+printf 'version=1\nfloor_commit=2222222222222222222222222222222222222222\n' > "$CASE_DIR/.preservation-release-floor"
+chmod 600 "$CASE_DIR/.preservation-release-floor"
+write_preservation_floor_git
+write_preservation_floor_env_and_docker
+set +e
+(cd "$CASE_DIR" && PATH="$CASE_DIR/bin:$PATH" TASK_GIT_LOG="$CASE_DIR/git.log" \
+    TASK_ENV_RECEIPT="$CASE_DIR/env.receipt" TASK_DOCKER_RECEIPT="$CASE_DIR/docker.receipt" \
+    bash ./scripts/deploy-zero-downtime.sh CANDIDATE_TAG) > "$CASE_DIR/output" 2>&1
+status=$?
+set -e
+if [[ "$status" -ne 0 && ! -e "$CASE_DIR/env.receipt" && ! -e "$CASE_DIR/docker.receipt" ]] \
+    && grep -q 'merge-base --is-ancestor' "$CASE_DIR/git.log"; then
+    pass "preservation floor rejects an old deploy checkout before environment or Docker operations"
+else
+    fail "preservation floor rejects an old deploy checkout before environment or Docker operations"
+fi
+
+# An explicit old rollback tag is equally unsafe.  It must be rejected before
+# credentials or image operations rather than being treated as an operator
+# override of the preservation floor.
+new_case preservation-floor-rollback-old-cli
+printf 'version=1\nfloor_commit=2222222222222222222222222222222222222222\n' > "$CASE_DIR/.preservation-release-floor"
+chmod 600 "$CASE_DIR/.preservation-release-floor"
+write_preservation_floor_git
+write_preservation_floor_env_and_docker
+set +e
+(cd "$CASE_DIR" && PATH="$CASE_DIR/bin:$PATH" TASK_GIT_LOG="$CASE_DIR/git.log" \
+    TASK_ENV_RECEIPT="$CASE_DIR/env.receipt" TASK_DOCKER_RECEIPT="$CASE_DIR/docker.receipt" \
+    bash ./scripts/rollback.sh OLD_TAG) > "$CASE_DIR/output" 2>&1
+status=$?
+set -e
+if [[ "$status" -ne 0 && ! -e "$CASE_DIR/env.receipt" && ! -e "$CASE_DIR/docker.receipt" ]] \
+    && grep -q 'merge-base --is-ancestor' "$CASE_DIR/git.log"; then
+    pass "preservation floor rejects an explicit old rollback before environment or Docker operations"
+else
+    fail "preservation floor rejects an explicit old rollback before environment or Docker operations"
+fi
+
+# The automatic rollback path resolves the accepted receipt only after the
+# lock. Its inherited default must meet the same preservation floor as a CLI
+# request before an environment, registry credential, or image operation.
+new_case preservation-floor-rollback-default
+printf 'version=1\nfloor_commit=2222222222222222222222222222222222222222\n' > "$CASE_DIR/.preservation-release-floor"
+printf 'previous_tag=OLD_TAG\n' > "$CASE_DIR/.release-accepted"
+chmod 600 "$CASE_DIR/.preservation-release-floor"
+write_preservation_floor_git
+write_preservation_floor_env_and_docker
+set +e
+(cd "$CASE_DIR" && PATH="$CASE_DIR/bin:$PATH" TASK_GIT_LOG="$CASE_DIR/git.log" \
+    TASK_ENV_RECEIPT="$CASE_DIR/env.receipt" TASK_DOCKER_RECEIPT="$CASE_DIR/docker.receipt" \
+    bash ./scripts/rollback.sh) > "$CASE_DIR/output" 2>&1
+status=$?
+set -e
+if [[ "$status" -ne 0 && ! -e "$CASE_DIR/env.receipt" && ! -e "$CASE_DIR/docker.receipt" ]] \
+    && grep -q 'merge-base --is-ancestor' "$CASE_DIR/git.log"; then
+    pass "preservation floor rejects an inherited accepted rollback before environment or Docker operations"
+else
+    fail "preservation floor rejects an inherited accepted rollback before environment or Docker operations"
+fi
+
 printf '\nRan %s tests, %s failures\n' "$TESTS" "$FAILS"
 [[ "$FAILS" -eq 0 ]]

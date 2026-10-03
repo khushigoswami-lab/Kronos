@@ -86,6 +86,69 @@ release_previous_tag() {
     fi
 }
 
+# A root-owned preservation capture can establish the oldest Git commit that
+# this host may deploy or roll back to. The file is intentionally local policy
+# rather than a repository artifact: a capture predates the release that
+# enforces it, and no signing secret is needed inside the application checkout.
+#
+# Contract when present: a regular, non-symlink 0600 file with exactly:
+#   version=1
+#   floor_commit=<40 lowercase hex SHA>
+# The absent-file path intentionally preserves legacy release behavior.
+release_assert_preservation_floor() {
+    local candidate_ref="$1"
+    # Host policy has one canonical location; caller environment cannot bypass it.
+    local floor_file="$PROJECT_DIR/.preservation-release-floor"
+    local floor_line_count
+    local floor_mode
+    local -a floor_lines=()
+    local floor_commit
+    local resolved_floor
+    local resolved_candidate
+
+    if [[ ! -e "$floor_file" && ! -L "$floor_file" ]]; then
+        return 0
+    fi
+
+    if [[ -L "$floor_file" || ! -f "$floor_file" ]]; then
+        log_error "preservation release floor must be a regular non-symlink file"
+        return 1
+    fi
+
+    if ! floor_mode="$(stat -c '%a' -- "$floor_file" 2>/dev/null)" || [[ "$floor_mode" != "600" ]]; then
+        log_error "preservation release floor must have mode 0600"
+        return 1
+    fi
+
+    if ! floor_line_count="$(wc -l < "$floor_file" 2>/dev/null)"; then
+        log_error "preservation release floor cannot be read"
+        return 1
+    fi
+    floor_line_count="$(tr -d '[:space:]' <<< "$floor_line_count")"
+    if [[ "$floor_line_count" != "2" ]] || ! mapfile -t floor_lines < "$floor_file" \
+        || [[ "${#floor_lines[@]}" -ne 2 ]] || [[ "${floor_lines[0]}" != "version=1" ]] \
+        || [[ ! "${floor_lines[1]}" =~ ^floor_commit=([0-9a-f]{40})$ ]]; then
+        log_error "preservation release floor is malformed"
+        return 1
+    fi
+    floor_commit="${BASH_REMATCH[1]}"
+
+    if ! resolved_floor="$(git rev-parse --verify --end-of-options "${floor_commit}^{commit}" 2>/dev/null)"; then
+        log_error "preservation release floor commit cannot be resolved locally"
+        return 1
+    fi
+    if ! resolved_candidate="$(git rev-parse --verify --end-of-options "${candidate_ref}^{commit}" 2>/dev/null)"; then
+        log_error "preservation release candidate commit cannot be resolved locally"
+        return 1
+    fi
+    if ! git merge-base --is-ancestor "$resolved_floor" "$resolved_candidate"; then
+        log_error "release candidate is older than the preservation release floor"
+        return 1
+    fi
+
+    log_info "release candidate $resolved_candidate descends from preservation floor $resolved_floor"
+}
+
 release_newest_container_id() {
     local svc="$1"
     local ids
