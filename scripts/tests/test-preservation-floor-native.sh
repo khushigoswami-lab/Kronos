@@ -63,4 +63,36 @@ for mode in deploy rollback-explicit rollback-default; do
     grep -q 'older than the preservation release floor' "$SANDBOX/$mode.log"
     printf 'PASS %s ignores malicious override before environment/registry/backup/migration/traffic\n' "$mode"
 done
-printf 'Ran 7 native preservation floor checks\n'
+git checkout -q --detach "$candidate"
+git branch mutable-image-alias "$candidate"
+git branch deadbeef "$candidate"
+for tag in "$old" "${old:0:8}" mutable-image-alias 00000000 deadbeef; do
+    status=0
+    PATH="$PWD/bin:$PATH" bash ./scripts/deploy-zero-downtime.sh "$tag" > "$SANDBOX/image-tag.log" 2>&1 || status=$?
+    if [[ "$status" == 88 || -e env.receipt ]]; then
+        echo 'FAIL compatible HEAD allowed unsafe image tag to source production environment'; exit 1
+    fi
+    [[ "$status" -ne 0 && "$status" -ne 88 ]]
+    [[ ! -e env.receipt && ! -e docker.receipt && ! -d backups && ! -e .last-deploy-attempt ]]
+    printf 'PASS compatible HEAD rejects unsafe image tag before every sensitive action\n'
+done
+git checkout -q --detach "$old"
+status=0
+PATH="$PWD/bin:$PATH" bash ./scripts/deploy-zero-downtime.sh "$candidate" > "$SANDBOX/old-head.log" 2>&1 || status=$?
+[[ "$status" -ne 0 && "$status" -ne 88 && ! -e env.receipt && ! -e docker.receipt ]]
+printf 'PASS compatible image does not bypass old checkout HEAD\n'
+git checkout -q --detach "$candidate"
+for tag in "$candidate" "${candidate:0:8}" "${floor:0:8}"; do
+    status=0
+    PATH="$PWD/bin:$PATH" bash ./scripts/deploy-zero-downtime.sh "$tag" > "$SANDBOX/compatible.log" 2>&1 || status=$?
+    [[ "$status" == 88 && -e env.receipt && ! -e docker.receipt && ! -d backups && ! -e .last-deploy-attempt ]]
+    rm -- env.receipt
+    printf 'PASS authoritative full/prefix compatible image reaches environment boundary\n'
+done
+# Absent floor keeps the existing tag contract, including legacy mutable tags.
+rm -- .preservation-release-floor
+status=0
+PATH="$PWD/bin:$PATH" bash ./scripts/deploy-zero-downtime.sh mutable-image-alias > "$SANDBOX/absent.log" 2>&1 || status=$?
+[[ "$status" == 88 && -e env.receipt && ! -e docker.receipt ]]
+printf 'PASS absent floor preserves legacy image-tag behavior\n'
+printf 'Ran 17 native preservation floor checks\n'
