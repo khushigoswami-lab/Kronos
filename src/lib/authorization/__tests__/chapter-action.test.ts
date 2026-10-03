@@ -897,6 +897,27 @@ describe("authorizeChapterAction", () => {
     expect(result).toMatchObject({ ok: true, actor: { userId: "actor-1" } });
   });
 
+  it.each(["chapters.read", "chapters.create", "users.read", "users.manage"] as const)(
+    "accepts a live active super admin without a chapter for %s",
+    async (capability) => {
+      mockPrisma.user.findUnique.mockResolvedValue({
+        ...activeAdmin,
+        role: "SUPER_ADMIN",
+        chapterId: null,
+      });
+
+      const result = await authorizePlatformAction(
+        session("CHAPTER_ADMIN"),
+        capability as never,
+      );
+
+      expect(result).toMatchObject({
+        ok: true,
+        actor: { userId: "actor-1", role: "SUPER_ADMIN", chapterId: null },
+      });
+    },
+  );
+
   it("requires an identified session before analytics authority reads live state", async () => {
     const result = await authorizePlatformAction(null, "analytics.read");
 

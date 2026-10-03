@@ -51,7 +51,22 @@ export type PlatformAction =
   | "analytics.read"
   | "chapter-access.list"
   | "chapter-access.manage"
-  | "role-defaults.manage";
+  | "role-defaults.manage"
+  | "chapters.read"
+  | "chapters.create"
+  | "users.read"
+  | "users.manage";
+
+const SUPER_ADMIN_PLATFORM_ACTIONS: readonly PlatformAction[] = [
+  "health.diagnostics",
+  "analytics.read",
+  "chapter-access.manage",
+  "chapters.read",
+  "chapters.create",
+  "users.read",
+  "users.manage",
+  "role-defaults.manage",
+];
 
 const SHOWRUNNER_CAPABILITIES: ChapterAction[] = [
   "ppt.read",
@@ -124,10 +139,7 @@ export async function authorizePlatformAction(
     },
   });
   const roleIsAllowed =
-    (capability === "health.diagnostics" ||
-      capability === "analytics.read" ||
-      capability === "role-defaults.manage" ||
-      capability === "chapter-access.manage") &&
+    SUPER_ADMIN_PLATFORM_ACTIONS.includes(capability) &&
     user?.role === "SUPER_ADMIN";
   const chapterAccessListIsAllowed =
     capability === "chapter-access.list" &&

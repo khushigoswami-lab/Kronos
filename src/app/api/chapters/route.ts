@@ -7,19 +7,14 @@ import { Prisma } from "@prisma/client";
 import { seedDefaultRoles, seedDefaultSlides } from "@/lib/seedRoleDefaults";
 import { seedActiveModuleSubscriptions } from "@/lib/seed-active-modules";
 import { reserveChapterSlugForCreate } from "@/lib/chapter-access";
+import { authorizePlatformAction } from "@/lib/authorization/chapter-action";
 
 // GET /api/chapters - List all chapters (super_admin only)
 export async function GET(request: NextRequest) {
   try {
     const session = await auth();
-
-    if (!session?.user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-
-    if (session.user.role !== "SUPER_ADMIN") {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    }
+    const authorization = await authorizePlatformAction(session, "chapters.read");
+    if (!authorization.ok) return authorization.response;
 
     const { searchParams } = new URL(request.url);
     const query = chapterQuerySchema.parse({
@@ -82,14 +77,8 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   try {
     const session = await auth();
-
-    if (!session?.user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-
-    if (session.user.role !== "SUPER_ADMIN") {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    }
+    const authorization = await authorizePlatformAction(session, "chapters.create");
+    if (!authorization.ok) return authorization.response;
 
     const body = await request.json();
     const data = createChapterSchema.parse(body);
@@ -110,7 +99,10 @@ export async function POST(request: NextRequest) {
           timezone: data.timezone,
           meetingDay: data.meetingDay,
           seatCeiling,
-          settings: (data.settings || {}) as Prisma.InputJsonValue,
+          settings: {
+            ...(data.settings ?? {}),
+            requireProfileOtp: true,
+          } as Prisma.InputJsonValue,
         },
         include: {
           _count: {
