@@ -103,5 +103,7 @@ describe("GET /api/ppt/preview-pptx-file live actor boundary", () => {
     expect(mocks.existsSync).toHaveBeenCalledOnce();
     expect(mocks.readFile).toHaveBeenCalledOnce();
     expect(render).toHaveBeenCalledOnce();
+    expect(response.headers.get("cache-control")).toBe("private, no-store");
+    expect(response.headers.get("vary")).toBe("Cookie");
   });
 });
