@@ -17,6 +17,8 @@ import { GET as getCollection } from "../route";
 import { GET as getDetail } from "../[id]/route";
 
 const expectedDatabaseUrl = "postgresql://profile_fixture:profile_fixture@127.0.0.1:55605/bni_profile_guard_review";
+const fixtureDatabaseUrl = process.env.BNI_PROFILE_SUBMISSION_GUARD_TEST_DATABASE_URL;
+const describeWithOwnedFixture = fixtureDatabaseUrl === undefined ? describe.skip : describe;
 
 let chapterAId = "";
 let chapterBId = "";
@@ -26,6 +28,7 @@ let superAdminId = "";
 let chapterAdminAId = "";
 let ltAId = "";
 let inactiveAdminId = "";
+let prismaConnected = false;
 
 function session(userId: string, staleRole: "SUPER_ADMIN" | "LT_MEMBER") {
   mockAuth.mockResolvedValue({ user: { id: userId, role: staleRole } });
@@ -45,11 +48,13 @@ function detail(chapterId: string, submissionId: string) {
   );
 }
 
-describe("profile submission GET handlers with live PostgreSQL authority", () => {
+// This destructive fixture runs only when its explicit owned-database opt-in is set.
+describeWithOwnedFixture("profile submission GET handlers with live PostgreSQL authority", () => {
   beforeAll(async () => {
-    expect(process.env.BNI_PROFILE_SUBMISSION_GUARD_TEST_DATABASE_URL).toBe(expectedDatabaseUrl);
+    expect(fixtureDatabaseUrl).toBe(expectedDatabaseUrl);
     expect(process.env.DATABASE_URL).toBe(expectedDatabaseUrl);
     await prisma.$connect();
+    prismaConnected = true;
   });
 
   beforeEach(async () => {
@@ -112,7 +117,9 @@ describe("profile submission GET handlers with live PostgreSQL authority", () =>
   });
 
   afterAll(async () => {
-    await prisma.$disconnect();
+    if (prismaConnected) {
+      await prisma.$disconnect();
+    }
   });
 
   it("preserves current SUPER_ADMIN, chapter-admin, and LT own-chapter reads despite stale claims", async () => {
