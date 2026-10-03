@@ -72,6 +72,11 @@ export type LayoutLibrary = {
 // the doc cache) and updateListEntry (replace in place) — both just need
 // the LayoutListEntry projection of a LayoutFull.
 function toListEntry(layout: LayoutFull): LayoutListEntry {
+  const documentTemplateKey = layout.document.templateKey;
+  const templateKey = layout.templateKey ??
+    (documentTemplateKey && (TEMPLATE_KEYS as readonly string[]).includes(documentTemplateKey)
+      ? (documentTemplateKey as TemplateKey)
+      : null);
   return {
     id: layout.id,
     chapterId: layout.chapterId,
@@ -82,6 +87,7 @@ function toListEntry(layout: LayoutFull): LayoutListEntry {
     isArchived: layout.isArchived,
     createdAt: layout.createdAt,
     updatedAt: layout.updatedAt,
+    templateKey,
   };
 }
 

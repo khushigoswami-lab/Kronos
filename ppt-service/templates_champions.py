@@ -36,6 +36,7 @@ from theme import (
     _add_rounded_photo, _add_title,
     fit_font_size,
 )
+from linked_bindings import register_shape, register_shapes
 
 
 # ── Layout constants ─────────────────────────────────────────────────
@@ -131,21 +132,21 @@ def _build_zero_members(slide):
 def _build_single_member(slide, member):
     """N=1: mirror sponsor_card geometry exactly per locked spec."""
     # Photo LEFT 4x4 at (0.55, 1.5)
-    _add_rounded_photo(
+    register_shape(slide, "photos", _add_rounded_photo(
         slide, member.get('photo', '') or '',
         Inches(_SINGLE_PHOTO_LEFT), Inches(_SINGLE_PHOTO_TOP),
         Inches(_SINGLE_PHOTO_W), Inches(_SINGLE_PHOTO_H),
         crop_x=member.get('photo_crop_x'),
         crop_y=member.get('photo_crop_y'),
         crop_zoom=member.get('photo_crop_zoom'),
-    )
+    ))
 
     right_w = SLIDE_W - Inches(_SINGLE_RIGHT_LEFT) - Inches(0.5)
 
     # Subtitle (role/company) BLACK 24pt at (5.0, 2.5)
     subtitle = _compose_subtitle(member)
     if subtitle:
-        _add_text(
+        subtitle_shape = _add_text(
             slide, subtitle,
             left=_SINGLE_RIGHT_LEFT, top=_SINGLE_SUBTITLE_TOP,
             width=right_w / 914400.0, height=1.2,
@@ -164,17 +165,18 @@ def _build_single_member(slide, member):
         accent.fill.solid()
         accent.fill.fore_color.rgb = RED
         accent.line.fill.background()
+        register_shapes(slide, "subtitles", (subtitle_shape, accent))
 
     # Name RED 36pt at (5.0, 5.0). Fit ladder 36 → 30 → 26.
     name = (member.get('name') or '').strip()
     if name:
-        _add_text(
+        register_shape(slide, "names", _add_text(
             slide, name,
             left=_SINGLE_RIGHT_LEFT, top=_SINGLE_NAME_TOP,
             width=right_w / 914400.0, height=1.2,
             size=36, color=RED, bold=True, align=PP_ALIGN.LEFT,
             floor_thresholds=[(18, 36), (28, 30), (40, 26), (60, 22), (90, 18)],
-        )
+        ))
 
 
 def _build_grid(slide, members):
@@ -216,19 +218,19 @@ def _build_grid(slide, members):
         photo_left = _GRID_ORIGIN_LEFT + pad_x + col * (card_w + pad_x)
         photo_top = _GRID_ORIGIN_TOP + pad_y_top + row * (card_h + gap_y)
 
-        _add_rounded_photo(
+        register_shape(slide, "photos", _add_rounded_photo(
             slide, member.get('photo', '') or '',
             Inches(photo_left), Inches(photo_top),
             Inches(photo_w), Inches(photo_h),
             crop_x=member.get('photo_crop_x'),
             crop_y=member.get('photo_crop_y'),
             crop_zoom=member.get('photo_crop_zoom'),
-        )
+        ))
 
         # Name RED 22pt centered under photo (full card width, fit ladder).
         name = (member.get('name') or '').strip()
         if name:
-            _add_text(
+            register_shape(slide, "names", _add_text(
                 slide, name,
                 left=photo_left,
                 top=photo_top + photo_h + 0.05,
@@ -237,12 +239,12 @@ def _build_grid(slide, members):
                 size=22, color=RED, bold=True,
                 align=PP_ALIGN.CENTER,
                 floor_thresholds=[(14, 22), (20, 18), (28, 16), (40, 14)],
-            )
+            ))
 
         # Role/company BLACK 14pt under name (optional).
         subtitle = _compose_subtitle(member)
         if subtitle:
-            _add_text(
+            register_shape(slide, "subtitles", _add_text(
                 slide, subtitle,
                 left=photo_left,
                 top=photo_top + photo_h + 0.05 + _GRID_NAME_RESERVE,
@@ -251,7 +253,7 @@ def _build_grid(slide, members):
                 size=14, color=BLACK, bold=False,
                 align=PP_ALIGN.CENTER,
                 floor_thresholds=[(28, 14), (44, 12), (60, 11)],
-            )
+            ))
 
 
 def build_champions_auto_slide(prs, data=None):
@@ -277,7 +279,7 @@ def build_champions_auto_slide(prs, data=None):
         title = explicit_title
     else:
         title = "Champion of the Month" if count == 1 else "Champions of the Month"
-    _add_title(slide, title, font_size=40, color=RED, top=0.35, bold=True)
+    register_shape(slide, "title", _add_title(slide, title, font_size=40, color=RED, top=0.35, bold=True))
 
     if count == 0:
         _build_zero_members(slide)

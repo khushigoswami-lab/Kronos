@@ -5,7 +5,43 @@ import { authorizeChapterAction } from "@/lib/authorization/chapter-action";
 import { prisma } from "@/lib/prisma";
 import { createMasterLayoutSchema } from "@/lib/validations/master-layout";
 import { defaultLayoutDocument, defaultLayoutName } from "@/lib/ppt/layout-defaults";
-import { TEMPLATE_KEYS } from "@/lib/ppt/template-slots";
+import { masterLayoutDocumentSchema } from "@/lib/ppt/master-layout";
+import { TEMPLATE_KEYS, type TemplateKey } from "@/lib/ppt/template-slots";
+
+// The list response deliberately omits the potentially large document JSON.
+// MasterLayout has no scalar template-key column, so select it only long enough
+// to derive validated metadata and strip it before serializing the response.
+const masterLayoutListSelect = {
+  id: true,
+  chapterId: true,
+  name: true,
+  description: true,
+  document: true,
+  thumbnailUrl: true,
+  schemaVersion: true,
+  isArchived: true,
+  createdAt: true,
+  updatedAt: true,
+} satisfies Prisma.MasterLayoutSelect;
+
+type MasterLayoutListRow = Prisma.MasterLayoutGetPayload<{
+  select: typeof masterLayoutListSelect;
+}>;
+
+function validatedTemplateKey(document: unknown): TemplateKey | null {
+  const parsed = masterLayoutDocumentSchema.safeParse(document);
+  const templateKey = parsed.success ? parsed.data.templateKey : undefined;
+  return templateKey && (TEMPLATE_KEYS as readonly string[]).includes(templateKey)
+    ? (templateKey as TemplateKey)
+    : null;
+}
+
+function toMasterLayoutListEntry({ document, ...layout }: MasterLayoutListRow) {
+  return {
+    ...layout,
+    templateKey: validatedTemplateKey(document),
+  };
+}
 
 // GET /api/master-layout — list MasterLayouts for the current user's chapter.
 // SUPER_ADMIN can pass `?chapterId=...` to read another chapter's library.
@@ -28,17 +64,7 @@ export async function GET(request: NextRequest) {
         chapterId,
         ...(includeArchived ? {} : { isArchived: false }),
       },
-      select: {
-        id: true,
-        chapterId: true,
-        name: true,
-        description: true,
-        thumbnailUrl: true,
-        schemaVersion: true,
-        isArchived: true,
-        createdAt: true,
-        updatedAt: true,
-      },
+      select: masterLayoutListSelect,
       orderBy: [{ isArchived: "asc" }, { updatedAt: "desc" }],
     });
 
@@ -67,22 +93,15 @@ export async function GET(request: NextRequest) {
           chapterId,
           ...(includeArchived ? {} : { isArchived: false }),
         },
-        select: {
-          id: true,
-          chapterId: true,
-          name: true,
-          description: true,
-          thumbnailUrl: true,
-          schemaVersion: true,
-          isArchived: true,
-          createdAt: true,
-          updatedAt: true,
-        },
+        select: masterLayoutListSelect,
         orderBy: [{ isArchived: "asc" }, { updatedAt: "desc" }],
       });
     }
 
-    return NextResponse.json({ layouts, needsBootstrap: layouts.length === 0 });
+    return NextResponse.json({
+      layouts: layouts.map(toMasterLayoutListEntry),
+      needsBootstrap: layouts.length === 0,
+    });
   } catch (err) {
     console.error("[GET /api/master-layout] failed:", err);
     return NextResponse.json({ error: "Internal Server Error" }, { status: 500 });

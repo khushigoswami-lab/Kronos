@@ -53,6 +53,10 @@ import { POST as bootstrapPOST } from "../bootstrap/route";
 import { defaultLayoutDocument, defaultLayoutName } from "@/lib/ppt/layout-defaults";
 import { TEMPLATE_KEYS } from "@/lib/ppt/template-slots";
 
+const authMock = auth as unknown as {
+  mockResolvedValue(value: Session | null): void;
+};
+
 const CHAPTER_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const OTHER_CHAPTER_ID = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 const LAYOUT_ID = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
@@ -131,6 +135,43 @@ describe("GET /api/master-layout", () => {
     const body = await res.json();
     expect(body.layouts).toHaveLength(1);
     expect(body.needsBootstrap).toBe(false);
+  });
+
+  it("returns a validated document templateKey as lightweight list metadata for regenerated names", async () => {
+    vi.mocked(auth as any).mockResolvedValue(adminSession());
+    vi.mocked(prisma.masterLayout.findMany).mockResolvedValue([
+      {
+        ...mockLayoutRow,
+        name: "Regenerated current deck",
+        document: defaultLayoutDocument("welcome"),
+      },
+    ]);
+
+    const res = await listGET(makeRequest("GET", "http://x/api/master-layout"));
+
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.layouts[0]).toMatchObject({
+      id: LAYOUT_ID,
+      name: "Regenerated current deck",
+      templateKey: "welcome",
+    });
+    expect(body.layouts[0]).not.toHaveProperty("document");
+  });
+
+  it("does not expose an unregistered document templateKey in list metadata", async () => {
+    vi.mocked(auth as any).mockResolvedValue(adminSession());
+    vi.mocked(prisma.masterLayout.findMany).mockResolvedValue([
+      {
+        ...mockLayoutRow,
+        document: { ...defaultLayoutDocument("welcome"), templateKey: "unknown_source_template" },
+      },
+    ]);
+
+    const res = await listGET(makeRequest("GET", "http://x/api/master-layout"));
+
+    expect(res.status).toBe(200);
+    expect((await res.json()).layouts[0].templateKey).toBeNull();
   });
 
   it("flags needsBootstrap=true when chapter has zero layouts", async () => {
@@ -409,6 +450,58 @@ describe("GET /api/master-layout/[id]", () => {
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(body.layout.id).toBe(LAYOUT_ID);
+  });
+
+  it("returns a zero-slot external presentation document unchanged without a write", async () => {
+    const sourceDocument = {
+      version: 1,
+      templateKey: "external_pptx",
+      size: { w: 13.333, h: 7.5, unit: "in" },
+      background: { type: "solid", color: "#13294B" },
+      elements: [{ id: "source-chrome", type: "rect", bbox: { x: 0, y: 0, w: 13.333, h: 7.5 } }],
+      slots: [],
+      meta: { sourceStaticMode: "overlay" },
+    };
+    authMock.mockResolvedValue(adminSession());
+    vi.mocked(prisma.masterLayout.findFirst).mockResolvedValue({
+      ...mockLayoutRow,
+      document: sourceDocument,
+    });
+
+    const res = await singleGET(
+      makeRequest("GET", `http://x/api/master-layout/${LAYOUT_ID}`),
+      getParams(),
+    );
+
+    expect(res.status).toBe(200);
+    expect((await res.json()).layout.document).toEqual(sourceDocument);
+    expect(prisma.masterLayout.update).not.toHaveBeenCalled();
+  });
+
+  it("returns an unselected template-less empty legacy document unchanged without a write", async () => {
+    const legacyDocument = {
+      version: 1,
+      size: { w: 13.333, h: 7.5, unit: "in" },
+      background: { type: "solid", color: "#F4F1EA" },
+      elements: [{ id: "legacy-source-element", type: "text", text: "SOURCE TEXT" }],
+      slots: [],
+      legacySourceMarker: "preserve-exact-stored-document",
+    };
+    authMock.mockResolvedValue(adminSession());
+    vi.mocked(prisma.masterLayout.findFirst).mockResolvedValue({
+      ...mockLayoutRow,
+      name: "Imported legacy composition",
+      document: legacyDocument,
+    });
+
+    const res = await singleGET(
+      makeRequest("GET", `http://x/api/master-layout/${LAYOUT_ID}`),
+      getParams(),
+    );
+
+    expect(res.status).toBe(200);
+    expect((await res.json()).layout.document).toEqual(legacyDocument);
+    expect(prisma.masterLayout.update).not.toHaveBeenCalled();
   });
 
   it("blocks cross-chapter reads with 403", async () => {

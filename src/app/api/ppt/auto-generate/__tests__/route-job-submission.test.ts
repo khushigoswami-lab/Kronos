@@ -29,7 +29,11 @@ const mocks = vi.hoisted(() => ({
     },
     member: { findMany: vi.fn() },
     slideDefinition: { findMany: vi.fn() },
+    masterLayout: { findMany: vi.fn() },
+    layoutAsset: { findMany: vi.fn() },
+    chapterTheme: { findUnique: vi.fn() },
   },
+  buildChapterGeneratedSlides: vi.fn(),
   buildDesignationSlides: vi.fn(),
   buildRulesBasedSlides: vi.fn(),
   buildDataDrivenSlides: vi.fn(),
@@ -51,6 +55,10 @@ vi.mock("@/lib/ppt", () => ({
   buildDesignationSlides: mocks.buildDesignationSlides,
   buildRulesBasedSlides: mocks.buildRulesBasedSlides,
   buildDataDrivenSlides: mocks.buildDataDrivenSlides,
+}));
+vi.mock("@/lib/ppt/build-chapter-generated-slides", () => ({
+  buildChapterGeneratedSlides: mocks.buildChapterGeneratedSlides,
+  applyGeneratedSlideDefinitionConfig: vi.fn(),
 }));
 vi.mock("@/lib/ppt/seating-members", () => ({
   loadPublishedSeatingMembers: mocks.loadPublishedSeatingMembers,
@@ -91,10 +99,16 @@ function chapterAdminSession(chapterId: string) {
 function chapter() {
   return {
     id: CHAPTER_ID,
+    name: "Fixture chapter",
+    slug: "fixture-chapter",
     meetingDay: "WEDNESDAY",
     timezone: "Asia/Kolkata",
     slipCutoffDayOffset: -1,
     slipCutoffTimeOfDay: "21:30",
+    pptLayoutOption: "CUSTOM",
+    activeLayoutSnapshot: null,
+    activeMasterLayoutId: null,
+    isReferenceChapter: false,
   };
 }
 
@@ -321,5 +335,80 @@ describe.skip("POST /api/ppt/auto-generate job submission", () => {
     expect(response.status).toBe(502);
     expect(await response.json()).toEqual({ error: "PPT service unavailable" });
     expect(mocks.submitPptJob).not.toHaveBeenCalled();
+  });
+});
+
+describe("POST /api/ppt/auto-generate layout linkage", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.auth.mockResolvedValue(chapterAdminSession(CHAPTER_ID));
+    mocks.authorizePptChapterAction.mockResolvedValue({ ok: true, chapterId: CHAPTER_ID });
+    mocks.prisma.chapter.findUnique.mockResolvedValue(chapter());
+    mocks.prisma.slideDefinition.findMany.mockResolvedValue(definitions());
+    mocks.prisma.masterLayout.findMany.mockResolvedValue([]);
+    mocks.prisma.layoutAsset.findMany.mockResolvedValue([]);
+    mocks.prisma.chapterTheme.findUnique.mockResolvedValue(null);
+    mocks.buildChapterGeneratedSlides.mockResolvedValue({
+      slides: { slide_01_welcome: { title: "Welcome" } },
+      warnings: [],
+    });
+    mocks.applySlideStyleOverrides.mockImplementation(() => undefined);
+    mocks.prepareExternalPptxPayload.mockReturnValue({});
+    mocks.resolveAssetPathsDeep.mockImplementation((value) => value);
+    mocks.collectExternalAttachments.mockResolvedValue([]);
+    mocks.submitPptJob.mockResolvedValue(queuedSubmission());
+  });
+
+  it("keeps an unselected flag-false chapter payload free of inventory layouts", async () => {
+    const inventoryDocument = {
+      version: 1,
+      size: { w: 13.333, h: 7.5, unit: "in" },
+      background: { type: "color", value: "#7C2D12" },
+      elements: [],
+      slots: [],
+    };
+    mocks.prisma.masterLayout.findMany.mockResolvedValue([
+      { id: "inventory-layout", name: "Default — title_only", document: inventoryDocument },
+    ]);
+
+    const response = await POST(validRequest());
+
+    expect(response.status).toBe(202);
+    const payload = mocks.submitPptJob.mock.calls[0][0].payload;
+    expect(payload).not.toHaveProperty("chapter_id");
+    expect(payload).not.toHaveProperty("resolved_layouts");
+    expect(payload).not.toHaveProperty("linked_layout_keys");
+  });
+
+  it("sends an explicitly linked reference layout and exact origin key", async () => {
+    const selectedDocument = {
+      version: 1,
+      size: { w: 13.333, h: 7.5, unit: "in" },
+      background: { type: "color", value: "#1D4ED8" },
+      elements: [],
+      slots: [],
+    };
+    mocks.prisma.chapter.findUnique.mockResolvedValue({
+      ...chapter(),
+      isReferenceChapter: true,
+    });
+    mocks.prisma.slideDefinition.findMany.mockResolvedValue([{
+      ...definitions()[0],
+      masterLayoutId: "layout-selected",
+    }]);
+    mocks.prisma.masterLayout.findMany.mockResolvedValue([
+      { id: "layout-selected", name: "Explicit", document: selectedDocument },
+    ]);
+
+    const response = await POST(validRequest());
+
+    expect(response.status).toBe(202);
+    expect(mocks.submitPptJob.mock.calls[0][0].payload).toMatchObject({
+      chapter_id: CHAPTER_ID,
+      linked_layout_keys: ["slide_01_welcome"],
+      resolved_layouts: {
+        slide_01_welcome: { ...selectedDocument, templateKey: "title_only" },
+      },
+    });
   });
 });

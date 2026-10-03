@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isFieldSlotKindCompatible, TEMPLATE_FIELDS } from "./template-fields";
 
 // ============================================================================
 // MasterLayoutDocument — JSON schema for the PPT master slide editor
@@ -49,7 +50,7 @@ const strokeSchema = z.object({
 
 const fontSpecSchema = z.object({
   family: z.string().min(1).max(64),
-  size: z.number().int().min(4).max(200),
+  size: z.number().finite().min(4).max(200),
   weight: z.union([z.literal(400), z.literal(500), z.literal(600), z.literal(700)]),
   color: hexColor,
   italic: z.boolean().optional(),
@@ -214,6 +215,17 @@ const slotBase = {
   /** @deprecated Pre-MR-2b admin-given label. Kept for backwards compat. */
   label: z.string().max(120).optional(),
   bbox: bboxSchema,
+  /** Synthetic empty-field defaults keep native data flow until resized. */
+  nativeGeometrySeed: bboxSchema.refine((bbox) => bbox.w > 0 && bbox.h > 0, "Native geometry must have positive dimensions").optional(),
+  /** Native PowerPoint text padding, in inches, retained during reconstruction. */
+  textFrame: z.object({
+    marginLeft: positiveInches.max(13.333),
+    marginTop: positiveInches.max(7.5),
+    marginRight: positiveInches.max(13.333),
+    marginBottom: positiveInches.max(7.5),
+    unit: z.literal("in"),
+    wordWrap: z.boolean().optional(),
+  }).optional(),
 };
 
 const photoGridSlotSchema = z.object({
@@ -228,7 +240,10 @@ const photoGridSlotSchema = z.object({
   overrideImages: z.array(z.string()).optional(),
   photoCount: z.number().int().min(1).max(10).optional(),
   /** Product-media slots use this to prepare video/photos for their geometry. */
-  mediaFit: z.enum(["contain", "cover"]).optional(),
+  mediaFit: z.enum(["contain", "cover", "stretch"]).optional(),
+  mediaType: z.enum(["image", "video"]).optional(),
+  autoPlay: z.boolean().optional(),
+  emptyState: z.object({ type: z.literal("solid"), color: hexColor }).optional(),
   captionConfig: z
     .object({
       enabled: z.boolean(),
@@ -329,23 +344,57 @@ export const masterLayoutDocumentSchema = z.object({
   meta: z
     .object({
       notes: z.string().max(2000).optional(),
+      /** Reconstructed masters replace source static shapes after exact binding. */
+      sourceStaticMode: z.enum(["overlay", "replace"]).optional(),
     })
     .optional(),
 }).superRefine((document, context) => {
+  const fields = document.templateKey ? TEMPLATE_FIELDS[document.templateKey as keyof typeof TEMPLATE_FIELDS] : undefined;
+  if (document.templateKey && !fields) {
+    context.addIssue({ code: "custom", path: ["templateKey"], message: "Choose a supported slide type" });
+  }
+  if (fields) {
+    const names = new Set<string>();
+    const allowed = new Set(fields.map((field) => field.name));
+    if (document.templateKey === "image_slide") { allowed.add("image_path"); allowed.add("photo"); }
+    if ((document.templateKey === "i_have" || document.templateKey === "external_pptx") && document.slots.length) {
+      context.addIssue({ code: "custom", path: ["slots"], message: "This slide type preserves its content without editable field positions" });
+    }
+    let imagePositions = 0;
+    document.slots.forEach((slot, index) => {
+      if (!slot.name || !allowed.has(slot.name)) {
+        context.addIssue({ code: "custom", path: ["slots", index, "name"], message: "Choose a field supported by this slide type" });
+      } else if (names.has(slot.name)) {
+        context.addIssue({ code: "custom", path: ["slots", index, "name"], message: "Each field can have only one position" });
+      }
+      const field = fields.find((candidate) => candidate.name === slot.name);
+      const expectedKind = field?.kind ?? (document.templateKey === "image_slide" ? "photo_grid" : undefined);
+      if (expectedKind && !isFieldSlotKindCompatible(expectedKind, slot.kind)) {
+        context.addIssue({ code: "custom", path: ["slots", index, "kind"], message: "Use a content position suitable for this field" });
+      }
+      if (slot.name) names.add(slot.name);
+      if (document.templateKey === "image_slide" && (slot.name === "image" || slot.name === "image_path" || slot.name === "photo")) imagePositions += 1;
+    });
+    if (imagePositions > 1) context.addIssue({ code: "custom", path: ["slots"], message: "Use only one image field position" });
+  }
+  if (document.templateKey === "external_pptx" && document.meta?.sourceStaticMode === "replace") {
+    context.addIssue({ code: "custom", path: ["meta", "sourceStaticMode"],
+      message: "Imported presentations preserve their original content and require overlay composition" });
+  }
   document.slots.forEach((slot, index) => {
-    if (slot.kind !== "photo_grid" || slot.name !== "product_media") return;
+    if (slot.kind !== "photo_grid") return;
     if (slot.bbox.w <= 0) {
       context.addIssue({
         code: "custom",
         path: ["slots", index, "bbox", "w"],
-        message: "Product media width must be positive",
+        message: "Media width must be positive",
       });
     }
     if (slot.bbox.h <= 0) {
       context.addIssue({
         code: "custom",
         path: ["slots", index, "bbox", "h"],
-        message: "Product media height must be positive",
+        message: "Media height must be positive",
       });
     }
   });

@@ -4,9 +4,6 @@ import { auth } from "@/lib/auth";
 import { authorizeChapterAction } from "@/lib/authorization/chapter-action";
 import { prisma } from "@/lib/prisma";
 import { updateMasterLayoutSchema } from "@/lib/validations/master-layout";
-import { defaultLayoutDocument } from "@/lib/ppt/layout-defaults";
-import { TEMPLATE_KEYS, type TemplateKey } from "@/lib/ppt/template-slots";
-import { parseTemplateKeyFromName } from "@/app/layouts/lib/template-key-parse";
 
 type RouteParams = { params: Promise<{ id: string }> };
 
@@ -26,21 +23,6 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
     });
     if (!layout) {
       return NextResponse.json({ error: "Not Found" }, { status: 404 });
-    }
-
-    // Auto-upgrade legacy empty document to rich canonical BNI layout
-    const doc = layout.document as any;
-    if (!doc?.slots || doc.slots.length === 0) {
-      const templateKey = (doc?.templateKey ?? parseTemplateKeyFromName(layout.name)) as TemplateKey | undefined;
-      const effectiveKey = (templateKey && (TEMPLATE_KEYS as readonly string[]).includes(templateKey))
-        ? templateKey
-        : ("single_person" as TemplateKey);
-      const upgradedDoc = defaultLayoutDocument(effectiveKey);
-      await prisma.masterLayout.update({
-        where: { id: layout.id },
-        data: { document: upgradedDoc as any },
-      });
-      layout.document = upgradedDoc as any;
     }
 
     return NextResponse.json({ layout });

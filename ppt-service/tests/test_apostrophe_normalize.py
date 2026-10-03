@@ -14,9 +14,15 @@ User decision: keep both apostrophes the SAME glyph (curly U+2019) across
 JS / DB / Python, normalizing the Python side rather than the JS side.
 
 This test asserts no straight apostrophe survives in the affected files.
+The seed bootstrap now emits empty shells, so it must not duplicate labels
+merely to satisfy a source-text assertion. Its output is checked separately.
 """
-import os
+import json
 from pathlib import Path
+import runpy
+import shutil
+import subprocess
+import sys
 
 PPT_SERVICE_DIR = Path(__file__).resolve().parent.parent
 
@@ -50,10 +56,10 @@ def test_no_straight_apostrophe_in_treasurers():
     )
 
 
-def test_curly_apostrophe_present_in_each_file():
-    """Each of the three files must contain at least one curly variant."""
+def test_curly_apostrophe_present_in_actual_label_owners():
+    """Catalog and renderer own visible labels; bootstrap owns only empty IDs."""
     missing = []
-    for path in FILES_TO_CHECK:
+    for path in FILES_TO_CHECK[:2]:
         text = path.read_text(encoding="utf-8")
         if CURLY not in text:
             missing.append(path.name)
@@ -61,3 +67,19 @@ def test_curly_apostrophe_present_in_each_file():
         f"Files missing curly U+2019 'Treasurer’s': {missing}. "
         "Expected the apostrophe to be normalized, not removed."
     )
+
+
+def test_seed_bootstrap_emits_only_empty_catalog_shells_in_owned_sandbox(tmp_path):
+    # Never import the real seed module: its top-level code writes beside itself.
+    # Execute exact source copies in an owned temporary directory instead.
+    for filename in ("seed_data.py", "meeting_config.py"):
+        shutil.copyfile(PPT_SERVICE_DIR / filename, tmp_path / filename)
+    catalog = runpy.run_path(str(tmp_path / "meeting_config.py"))["MEETING_SLIDES"]
+    subprocess.run([sys.executable, "-B", str(tmp_path / "seed_data.py")],
+                   cwd=tmp_path, check=True, capture_output=True, timeout=20)
+    output = json.loads((tmp_path / "data" / "meeting_data.json").read_text(encoding="utf-8"))
+    assert set(output) == {"slides", "enabled"}
+    assert output["enabled"] == {}
+    assert set(output["slides"]) == {slide["id"] for slide in catalog}
+    assert output["slides"]
+    assert all(shell == {} for shell in output["slides"].values())

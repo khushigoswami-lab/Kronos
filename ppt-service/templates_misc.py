@@ -7,6 +7,7 @@ from pptx.util import Inches, Pt
 from pptx.dml.color import RGBColor
 from pptx.enum.text import PP_ALIGN, MSO_ANCHOR
 from pptx.enum.shapes import MSO_SHAPE
+from linked_bindings import register_shape, register_shapes, bind_new_shapes
 
 from theme import (
     RED, DARK_RED, BLACK, WHITE, GRAY, DARK_GRAY,
@@ -95,7 +96,7 @@ def _build_single_visitor_slide(prs, title, chunk, chunk_offset):
     """
     slide = prs.slides.add_slide(prs.slide_layouts[11])
 
-    _add_title(slide, title, font_size=48, color=RED, top=0.15)
+    register_shape(slide, "title", _add_title(slide, title, font_size=48, color=RED, top=0.15))
 
     if not chunk:
         return slide
@@ -116,6 +117,7 @@ def _build_single_visitor_slide(prs, title, chunk, chunk_offset):
     rows = len(chunk) + 1  # +1 for header
     table_shape = slide.shapes.add_table(rows, cols, int(table_left), int(table_top),
                                           int(table_w), int(row_h * rows))
+    register_shape(slide, "visitors", table_shape)
     table = table_shape.table
 
     # Column widths (locked — do not change without auditing the fit-ladder).
@@ -238,6 +240,7 @@ def build_title_only_slide(prs, data=None):
             left=Inches(1.0), top=top_pos,
             width=Inches(11.0), height=Inches(1.5),
         )
+        register_shape(slide, "title", txBox)
         tf = txBox.text_frame
         tf.word_wrap = True
         tf.vertical_anchor = MSO_ANCHOR.MIDDLE
@@ -255,6 +258,7 @@ def build_title_only_slide(prs, data=None):
             left=Inches(1.0), top=Inches(2.5),
             width=Inches(11.0), height=Inches(1.5),
         )
+        register_shape(slide, "subtitle", sub_box)
         tf2 = sub_box.text_frame
         tf2.word_wrap = True
         tf2.vertical_anchor = MSO_ANCHOR.MIDDLE
@@ -336,6 +340,7 @@ def build_speaker_rotation_slide(prs, data=None):
         left=Inches(0.5), top=Inches(0.2),
         width=Inches(10.0), height=Inches(0.8),
     )
+    register_shape(slide, "title", title_box)
     tf = title_box.text_frame
     p = tf.paragraphs[0]
     p.text = data.get('title', 'Speaker Rotation')
@@ -400,6 +405,7 @@ def build_speaker_rotation_slide(prs, data=None):
     ]
     box_w = Inches(6.0)
 
+    slot_shapes = []
     for i, slot in enumerate(slots[:4]):
         if i >= len(positions):
             break
@@ -412,6 +418,7 @@ def build_speaker_rotation_slide(prs, data=None):
                 left=int(left + Inches(1.25)), top=int(top),
                 width=int(Inches(3.5)), height=int(Inches(0.6)),
             )
+            slot_shapes.append(date_box)
             date_box.fill.solid()
             date_box.fill.fore_color.rgb = RED
             date_box.line.fill.background()
@@ -428,6 +435,7 @@ def build_speaker_rotation_slide(prs, data=None):
             left=int(left), top=int(top + Inches(0.8)),
             width=int(box_w), height=int(Inches(1.5)),
         )
+        slot_shapes.append(names_box)
         tf = names_box.text_frame
         tf.word_wrap = True
         p = tf.paragraphs[0]
@@ -439,6 +447,8 @@ def build_speaker_rotation_slide(prs, data=None):
 
         # team_label rendering removed (C7 — schema simplified, kept only date + names).
 
+    register_shapes(slide, "slots", slot_shapes)
+
     # Launchpad
     launchpad = data.get('launchpad', '')
     if launchpad:
@@ -446,6 +456,7 @@ def build_speaker_rotation_slide(prs, data=None):
             left=Inches(5.5), top=Inches(3.5),
             width=Inches(6.0), height=Inches(0.5),
         )
+        register_shape(slide, "launchpad", lp_box)
         tf = lp_box.text_frame
         p = tf.paragraphs[0]
         p.text = f"Launchpad: {launchpad}"
@@ -467,7 +478,7 @@ def build_big_value_slide(prs, data=None):
 
     title = data.get('title', '')
     if title:
-        _add_title(slide, title, font_size=38, color=RED, top=0.15, bold=True, italic=True)
+        register_shape(slide, "title", _add_title(slide, title, font_size=38, color=RED, top=0.15, bold=True, italic=True))
 
     # Accept either top-level {value, label} or {stats: [{value, label}, …]} shape.
     # The latter lets upstream Node code that emits stats arrays reuse this template
@@ -498,6 +509,7 @@ def build_big_value_slide(prs, data=None):
             left=Inches(0.5), top=Inches(1.8),
             width=SLIDE_W - Inches(1.0), height=Inches(3.3),
         )
+        register_shape(slide, "value", val_box)
         tf = val_box.text_frame
         # C4: word_wrap=False is the structural guarantee that long Indian-style
         # numbers stay on one line — even if the auto-shrunk font is borderline.
@@ -515,6 +527,7 @@ def build_big_value_slide(prs, data=None):
             left=Inches(1.0), top=Inches(5.2),
             width=SLIDE_W - Inches(2.0), height=Inches(0.9),
         )
+        register_shape(slide, "label", lbl_box)
         tf = lbl_box.text_frame
         p = tf.paragraphs[0]
         p.text = label
@@ -545,12 +558,14 @@ def build_core_values_slide(prs, data=None):
     slide = prs.slides.add_slide(prs.slide_layouts[11])
 
     title = data.get('title', 'Our Core Values')
-    _add_title(slide, title, font_size=38, color=RED, top=0.15, bold=True, italic=True)
+    register_shape(slide, "title", _add_title(slide, title, font_size=38, color=RED, top=0.15, bold=True, italic=True))
 
     values = data.get('values', [])
     if not values:
         # No payload → empty chrome only. Never paint reference BNI copy.
         return slide
+
+    values_start = len(slide.shapes)
 
     # Source coordinates (in inches) — measured from the BNI Kronos 15-Apr deck.
     icon_size = Inches(1.0)
@@ -646,6 +661,7 @@ def build_core_values_slide(prs, data=None):
         label_left = icon_left + icon_size + label_gap
         render_one(v, icon_left, label_left, row4_centered_top)
 
+    bind_new_shapes(slide, "values", values_start)
     return slide
 
 
@@ -678,11 +694,11 @@ def build_image_slide(prs, data=None):
             img_left = (SLIDE_W - img_w) / 2
             img_top = SAFE_TOP + (max_h - img_h) // 2
             try:
-                slide.shapes.add_picture(
+                register_shape(slide, "image", slide.shapes.add_picture(
                     image_path,
                     left=int(img_left), top=int(img_top),
                     width=int(img_w), height=int(img_h),
-                )
+                ))
             except Exception:
                 pass
         return slide
@@ -692,7 +708,7 @@ def build_image_slide(prs, data=None):
     title_color = BLACK if tc_str == 'black' else RED
     italic = str(data.get('italic_title', '')).lower() in ('true', '1', 'yes')
     if title:
-        _add_title(slide, title, font_size=38, color=title_color, top=0.15, bold=True, italic=italic)
+        register_shape(slide, "title", _add_title(slide, title, font_size=38, color=title_color, top=0.15, bold=True, italic=italic))
 
     image_path = data.get('image', '') or data.get('photo', '')
     if image_path and os.path.exists(image_path):
@@ -712,11 +728,11 @@ def build_image_slide(prs, data=None):
         # Centre vertically within the body zone too
         img_top = max_top + (max_h - img_h) / 2
         try:
-            slide.shapes.add_picture(
+            register_shape(slide, "image", slide.shapes.add_picture(
                 image_path,
                 left=int(img_left), top=int(img_top),
                 width=int(img_w), height=int(img_h),
-            )
+            ))
         except Exception:
             pass
     else:
@@ -726,6 +742,7 @@ def build_image_slide(prs, data=None):
             left=int((SLIDE_W - Inches(8.0)) / 2), top=int(Inches(1.5)),
             width=int(Inches(8.0)), height=int(Inches(4.5)),
         )
+        register_shape(slide, "image", ph)
         ph.fill.solid()
         ph.fill.fore_color.rgb = RGBColor(0xF5, 0xF5, 0xF5)
         ph.line.color.rgb = RGBColor(0xDD, 0xDD, 0xDD)
@@ -764,6 +781,7 @@ def build_member_stats_slide(prs, data=None):
         left=Inches(0.5), top=Inches(0.80),
         width=Inches(10.0), height=Inches(0.7),
     )
+    register_shape(slide, "name", name_box)
     tf = name_box.text_frame
     tf.word_wrap = True
     tf.vertical_anchor = MSO_ANCHOR.TOP
@@ -784,6 +802,7 @@ def build_member_stats_slide(prs, data=None):
             left=Inches(0.5), top=Inches(1.55),
             width=Inches(10.0), height=Inches(0.5),
         )
+        register_shape(slide, "company", comp_box)
         tf = comp_box.text_frame
         tf.word_wrap = True
         tf.vertical_anchor = MSO_ANCHOR.TOP
@@ -812,6 +831,7 @@ def build_member_stats_slide(prs, data=None):
     # 1.55" comp top + 0.50" comp height + 0.10" safety + extra = 2.20"
     start_top = Inches(2.20)
 
+    stats_start = len(slide.shapes)
     for idx, stat in enumerate(stats):
         col = idx % cols
         left = start_left + col * (box_w + gap_x)
@@ -852,6 +872,7 @@ def build_member_stats_slide(prs, data=None):
         p.font.bold = True
         p.alignment = PP_ALIGN.CENTER
 
+    bind_new_shapes(slide, "stats", stats_start)
     return slide
 
 
@@ -873,7 +894,7 @@ def build_renewal_columns_slide(prs, data=None):
     slide = prs.slides.add_slide(prs.slide_layouts[11])
 
     title = data.get('title', "Secretary Treasurer’s Report")
-    _add_title(slide, title, font_size=36, color=RED, top=0.15, bold=True)
+    register_shape(slide, "title", _add_title(slide, title, font_size=36, color=RED, top=0.15, bold=True))
 
     # Subtitle
     subtitle = data.get('subtitle', 'Upcoming Renewals:')
@@ -881,6 +902,7 @@ def build_renewal_columns_slide(prs, data=None):
         left=Inches(0.8), top=Inches(1.1),
         width=SLIDE_W - Inches(1.6), height=Inches(0.5),
     )
+    register_shape(slide, "subtitle", sub_box)
     tf = sub_box.text_frame
     p = tf.paragraphs[0]
     p.text = subtitle
@@ -910,6 +932,10 @@ def build_renewal_columns_slide(prs, data=None):
     start_left = int((SLIDE_W - total_w) / 2)
 
     for i, (header, names_str, name_color) in enumerate(columns):
+        # Filtering may move column 2 to the first visual position. Binding
+        # identity follows the original exact source field, never that position.
+        column_number = next(index + 1 for index, column in enumerate(raw_columns)
+                             if column is columns[i])
         left = int(start_left + i * (col_w + col_gap))
 
         # Column border box
@@ -927,6 +953,7 @@ def build_renewal_columns_slide(prs, data=None):
             left=left + Inches(0.2), top=int(col_top + Inches(0.15)),
             width=int(col_w - Inches(0.4)), height=Inches(0.5),
         )
+        register_shape(slide, f"col{column_number}_header", hdr_box)
         tf = hdr_box.text_frame
         p = tf.paragraphs[0]
         p.text = header
@@ -945,6 +972,7 @@ def build_renewal_columns_slide(prs, data=None):
             left=left + Inches(0.3), top=int(col_top + Inches(0.7)),
             width=int(col_w - Inches(0.6)), height=int(col_height - Inches(1.0)),
         )
+        register_shape(slide, f"col{column_number}_names", names_box)
         tf = names_box.text_frame
         tf.word_wrap = True
         for j, name in enumerate(names):
@@ -980,7 +1008,7 @@ def build_investment_card_slide(prs, data=None):
     slide = prs.slides.add_slide(prs.slide_layouts[11])
 
     title = data.get('title', 'TOTAL ANNUAL INVESTMENT')
-    _add_title(slide, title, font_size=44, color=RED, top=0.15, bold=True)
+    register_shape(slide, "title", _add_title(slide, title, font_size=44, color=RED, top=0.15, bold=True))
 
     # Two cards side by side. card_w bumped from 5.5" → 6.0" to use more
     # of the slide; row total = 12.6" leaves 0.367" margin each side.
@@ -1006,6 +1034,7 @@ def build_investment_card_slide(prs, data=None):
     ]
 
     for i, (header, items_str) in enumerate(cards):
+        side = "left" if i == 0 else "right"
         left = int(start_left + i * (card_w + card_gap))
 
         # Card background
@@ -1033,6 +1062,7 @@ def build_investment_card_slide(prs, data=None):
             left=left + Inches(0.3), top=int(card_top + Inches(0.3)),
             width=int(card_w - Inches(0.6)), height=Inches(0.7),
         )
+        register_shapes(slide, f"{side}_header", (hdr_box, hdr_txt))
         tf = hdr_txt.text_frame
         tf.word_wrap = True
         p = tf.paragraphs[0]
@@ -1055,6 +1085,7 @@ def build_investment_card_slide(prs, data=None):
             left=left + Inches(0.5), top=int(card_top + Inches(1.4)),
             width=int(card_w - Inches(1.0)), height=int(card_height - Inches(1.8)),
         )
+        register_shape(slide, f"{side}_items", items_box)
         tf = items_box.text_frame
         tf.word_wrap = True
         for j, item in enumerate(items):

@@ -1269,6 +1269,7 @@ def preview_slide():
         resolved_layouts = payload.get('resolved_layouts') or {}
         resolved_document = payload.get('resolved_document')
         asset_lookup = payload.get('asset_lookup') or {}
+        linked_layout_keys = payload.get('linked_layout_keys') or []
 
         if resolved_document and slide_key and slide_key not in resolved_layouts:
             resolved_layouts[slide_key] = resolved_document
@@ -1335,6 +1336,7 @@ def preview_slide():
                     'kronos_chapter_id': kronos_chapter_id,
                     'resolved_layouts': resolved_layouts,
                     'asset_lookup': asset_lookup,
+                    'linked_layout_keys': linked_layout_keys,
                 },
                 sort_keys=True,
                 default=str,
@@ -1353,6 +1355,7 @@ def preview_slide():
                 slides_config, pptx_path,
                 chapter_id=chapter_id, kronos_chapter_id=kronos_chapter_id,
                 resolved_layouts=resolved_layouts, asset_lookup=asset_lookup,
+                linked_layout_keys=linked_layout_keys,
             )
 
             png_dir = os.path.join(tmp_dir, 'png')

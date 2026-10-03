@@ -18,6 +18,7 @@ from theme import (
 )
 from member_intro_media import prepare_intro_media, prepare_intro_poster
 from master_layout import _hex_to_rgb, _render_missing_asset_placeholder, _render_text, render_chrome
+from linked_bindings import bind_new_shapes, register_shape
 
 log = logging.getLogger(__name__)
 
@@ -417,6 +418,7 @@ def build_weekly_presentation_slide(prs, data=None, resolved_layout=None, asset_
         photo_left = int((LEFT_W - photo_w) / 2)
         photo_top = int(Inches(1.5))
         photo_path = data.get('photo', '')
+        photo_start = len(slide.shapes)
         if photo_path and os.path.exists(photo_path):
             slide.shapes.add_picture(
                 photo_path,
@@ -432,6 +434,7 @@ def build_weekly_presentation_slide(prs, data=None, resolved_layout=None, asset_
             ph.fill.solid()
             ph.fill.fore_color.rgb = RGBColor(0xCC, 0xCC, 0xCC)
             ph.line.fill.background()
+        bind_new_shapes(slide, "photo", photo_start)
 
         # Member name (red, bold)
         name = data.get('name', '')
@@ -449,11 +452,13 @@ def build_weekly_presentation_slide(prs, data=None, resolved_layout=None, asset_
             p.font.color.rgb = RED
             p.font.bold = True
             p.alignment = PP_ALIGN.CENTER
+            register_shape(slide, "name", name_box)
 
         # Company logo (if available) or company name text
         company_logo = data.get('company_logo', '')
         company = data.get('company', '')
         if company_logo and os.path.exists(company_logo):
+            company_logo_start = len(slide.shapes)
             clogo_w = Inches(2.6)
             clogo_h = Inches(0.9)
             slide.shapes.add_picture(
@@ -462,6 +467,7 @@ def build_weekly_presentation_slide(prs, data=None, resolved_layout=None, asset_
                 top=int(Inches(5.45)),
                 width=clogo_w, height=clogo_h,
             )
+            bind_new_shapes(slide, "company_logo", company_logo_start)
         elif company:
             comp_box = slide.shapes.add_textbox(
                 left=int(Inches(0.15)), top=int(Inches(5.45)),
@@ -475,10 +481,12 @@ def build_weekly_presentation_slide(prs, data=None, resolved_layout=None, asset_
             p.font.color.rgb = DARK_GRAY
             p.font.bold = False
             p.alignment = PP_ALIGN.CENTER
+            register_shape(slide, "company", comp_box)
 
         # Category label at bottom of left panel (red pill)
         biz_type = data.get('business_type', '')
         if biz_type:
+            business_type_start = len(slide.shapes)
             short_cat = biz_type.split('>')[-1].strip() if '>' in biz_type else biz_type
             cat_label_h = Inches(0.55)
             cat_label_top = int(SLIDE_H - cat_label_h - Inches(0.15))
@@ -503,12 +511,18 @@ def build_weekly_presentation_slide(prs, data=None, resolved_layout=None, asset_
             p.font.color.rgb = WHITE
             p.font.bold = True
             p.alignment = PP_ALIGN.CENTER
+            bind_new_shapes(slide, "business_type", business_type_start)
 
         # Video fills right panel (full height minus bottom bar)
         vid_left = int(LEFT_W)
         vid_w = int(SLIDE_W - LEFT_W)
         vid_h = int(SLIDE_H - BOTTOM_H)
+        media_start = len(slide.shapes)
         _add_video_with_black_bg(slide, video_path, vid_left, 0, vid_w, vid_h, autoplay=True)
+        if intro_path:
+            bind_new_shapes(slide, "member_intro_media", media_start)
+        elif data.get('video_path'):
+            bind_new_shapes(slide, "video_path", media_start)
 
         # Bottom bar (right side only): red background
         bottom_top = int(SLIDE_H - BOTTOM_H)
@@ -527,8 +541,10 @@ def build_weekly_presentation_slide(prs, data=None, resolved_layout=None, asset_
         timer_left = int(SLIDE_W - timer_w - Inches(0.2))
         timer_top = int(bottom_top + (BOTTOM_H - timer_h) / 2)
         if data.get('show_timer') or data.get('showTimer'):
+            timer_start = len(slide.shapes)
             _add_countdown_badge(slide, timer, timer_left, timer_top, timer_w, timer_h,
                                  audio_mode='silent', audio_file=audio_file)
+            bind_new_shapes(slide, "timer", timer_start)
 
         # "Next Presenter" text (left portion of red bar)
         next_pres = data.get('next_presenter', '')
@@ -545,6 +561,7 @@ def build_weekly_presentation_slide(prs, data=None, resolved_layout=None, asset_
             p.font.color.rgb = WHITE
             p.font.bold = True
             p.alignment = PP_ALIGN.CENTER
+            register_shape(slide, "next_presenter", next_box)
 
     else:
         # === PHOTO MODE LAYOUT (no video) ===
@@ -571,6 +588,7 @@ def build_weekly_presentation_slide(prs, data=None, resolved_layout=None, asset_
         p.font.bold = True
         p.font.name = 'Calibri'
         p.alignment = PP_ALIGN.CENTER
+        register_shape(slide, "title", txBox)
 
         # Photo on left — pill-shaped.
         # Optional 3pt score-color ring (prev-month) from data dict; falls
@@ -579,6 +597,7 @@ def build_weekly_presentation_slide(prs, data=None, resolved_layout=None, asset_
         photo_h = Inches(4.5)
         photo_left = Inches(0.55)
         photo_top = Inches(1.5)
+        photo_start = len(slide.shapes)
         _add_rounded_photo(
             slide, data.get('photo', ''), photo_left, photo_top, photo_w, photo_h,
             ring_color_hex=data.get('photo_ring_color'), ring_pt=6,
@@ -586,6 +605,7 @@ def build_weekly_presentation_slide(prs, data=None, resolved_layout=None, asset_
             crop_y=data.get('photo_crop_y'),
             crop_zoom=data.get('photo_crop_zoom'),
         )
+        bind_new_shapes(slide, "photo", photo_start)
 
         # ── Right column — 4 stacked fields, no-overlap layout ──
         # Field        Top     Height  Base  Floor  Color       Weight
@@ -632,6 +652,7 @@ def build_weekly_presentation_slide(prs, data=None, resolved_layout=None, asset_
             p.font.bold = True
             p.font.name = 'Calibri'
             p.alignment = PP_ALIGN.LEFT
+            register_shape(slide, "name", name_box)
 
         # Category / Business Type — BLACK, bold, Calibri (40 → 18)
         # R16: max 30→40pt, height 0.95"→1.10" to fit worst-case 2-line wrap.
@@ -655,6 +676,7 @@ def build_weekly_presentation_slide(prs, data=None, resolved_layout=None, asset_
             p.font.bold = True
             p.font.name = 'Calibri'
             p.alignment = PP_ALIGN.LEFT
+            register_shape(slide, "business_type", biz_box)
 
         # Company — RED, bold, Calibri (48 → 20)
         # R16: max 26→48pt, bold False→True, top 3.60"→3.75" (category bottom
@@ -677,6 +699,7 @@ def build_weekly_presentation_slide(prs, data=None, resolved_layout=None, asset_
             p.font.bold = True
             p.font.name = 'Calibri'
             p.alignment = PP_ALIGN.LEFT
+            register_shape(slide, "company", comp_box)
 
         # Next Presenter — NEXT_GRAY, regular, Calibri (20 → 14)
         # Fix #3: max 24→20pt, height 0.70"→0.85", anchor MIDDLE. Top shifts
@@ -700,6 +723,7 @@ def build_weekly_presentation_slide(prs, data=None, resolved_layout=None, asset_
             p.font.bold = False
             p.font.name = 'Calibri'
             p.alignment = PP_ALIGN.LEFT
+            register_shape(slide, "next_presenter", next_box)
 
         # Countdown badge — only added when showTimer is explicitly enabled
         timer_w = Inches(1.3)
@@ -707,8 +731,10 @@ def build_weekly_presentation_slide(prs, data=None, resolved_layout=None, asset_
         timer_left = Inches(10.2)
         timer_top = SLIDE_H - timer_h
         if data.get('show_timer') or data.get('showTimer'):
+            timer_start = len(slide.shapes)
             _add_countdown_badge(slide, timer, timer_left, timer_top, timer_w, timer_h,
                                  audio_mode='silent', audio_file=audio_file)
+            bind_new_shapes(slide, "timer", timer_start)
 
     return slide
 
@@ -804,7 +830,8 @@ def build_referrals_testimonials_slide(prs, data=None):
         has_video = video_path and not _is_url and os.path.exists(video_path)
 
     # --- helper to draw one stat box ---
-    def _draw_stat_box(slide, left, top, width, height, value, label):
+    def _draw_stat_box(slide, left, top, width, height, value, label, binding_name=None):
+        stat_start = len(slide.shapes)
         # Transparent background (no fill, no border)
         bg = slide.shapes.add_shape(
             MSO_SHAPE.ROUNDED_RECTANGLE,
@@ -842,6 +869,8 @@ def build_referrals_testimonials_slide(prs, data=None):
         p2.font.name = 'Calibri'
         p2.font.bold = False
         p2.alignment = PP_ALIGN.CENTER
+        if binding_name:
+            bind_new_shapes(slide, binding_name, stat_start)
 
     slide = prs.slides.add_slide(prs.slide_layouts[11])
 
@@ -877,6 +906,7 @@ def build_referrals_testimonials_slide(prs, data=None):
         photo_left = int((LEFT_W - photo_w) / 2)
         photo_top = int(Inches(1.25))
         photo_path = data.get('photo', '')
+        photo_start = len(slide.shapes)
         if photo_path and os.path.exists(photo_path):
             slide.shapes.add_picture(photo_path, left=photo_left, top=photo_top, width=photo_w, height=photo_h)
         else:
@@ -884,6 +914,7 @@ def build_referrals_testimonials_slide(prs, data=None):
             ph.fill.solid()
             ph.fill.fore_color.rgb = RGBColor(0xCC, 0xCC, 0xCC)
             ph.line.fill.background()
+        bind_new_shapes(slide, "photo", photo_start)
 
         # Member name
         name = data.get('name', '')
@@ -901,6 +932,7 @@ def build_referrals_testimonials_slide(prs, data=None):
             p.font.color.rgb = RED
             p.font.bold = True
             p.alignment = PP_ALIGN.CENTER
+            register_shape(slide, "name", name_box)
 
         # Company
         company = data.get('company', '')
@@ -916,6 +948,7 @@ def build_referrals_testimonials_slide(prs, data=None):
             p.font.size = Pt(11)
             p.font.color.rgb = DARK_GRAY
             p.alignment = PP_ALIGN.CENTER
+            register_shape(slide, "company", comp_box)
 
         # Stat boxes -- 3 across in left panel
         stat_data = [
@@ -930,11 +963,15 @@ def build_referrals_testimonials_slide(prs, data=None):
         box_start_x = (LEFT_W - total_w) / 2
         for i, (val, lbl) in enumerate(stat_data):
             bx = box_start_x + i * (box_w + Inches(0.05))
-            _draw_stat_box(slide, bx, box_top, box_w, box_h, val, lbl)
+            _draw_stat_box(
+                slide, bx, box_top, box_w, box_h, val, lbl,
+                ("referrals", "one_to_ones", "ceus")[i],
+            )
 
         # Category label
         biz_type = data.get('business_type', '')
         if biz_type:
+            business_type_start = len(slide.shapes)
             short_cat = biz_type.split('>')[-1].strip() if '>' in biz_type else biz_type
             cat_label_h = Inches(0.45)
             cat_label_top = int(SLIDE_H - cat_label_h - Inches(0.08))
@@ -958,12 +995,18 @@ def build_referrals_testimonials_slide(prs, data=None):
             p.font.color.rgb = WHITE
             p.font.bold = True
             p.alignment = PP_ALIGN.CENTER
+            bind_new_shapes(slide, "business_type", business_type_start)
 
         # Video fills right panel
         vid_left = int(LEFT_W)
         vid_w = int(SLIDE_W - LEFT_W)
         vid_h = int(SLIDE_H - BOTTOM_H)
+        media_start = len(slide.shapes)
         _add_video_with_black_bg(slide, video_path, vid_left, 0, vid_w, vid_h, autoplay=True)
+        if intro_path:
+            bind_new_shapes(slide, "member_intro_media", media_start)
+        elif data.get('video_path'):
+            bind_new_shapes(slide, "video_path", media_start)
 
         # Bottom bar
         bottom_top = int(SLIDE_H - BOTTOM_H)
@@ -982,7 +1025,9 @@ def build_referrals_testimonials_slide(prs, data=None):
         timer_top = int(bottom_top + (BOTTOM_H - timer_h) / 2)
         # M36: R&T countdown is SILENT (must not interrupt presenter audio).
         if data.get('show_timer') or data.get('showTimer'):
+            timer_start = len(slide.shapes)
             _add_countdown_badge(slide, timer, timer_left, timer_top, timer_w, timer_h, audio_mode='silent')
+            bind_new_shapes(slide, "timer", timer_start)
 
         next_pres = data.get('next_presenter', '')
         if next_pres:
@@ -998,6 +1043,7 @@ def build_referrals_testimonials_slide(prs, data=None):
             p.font.color.rgb = WHITE
             p.font.bold = True
             p.alignment = PP_ALIGN.CENTER
+            register_shape(slide, "next_presenter", next_box)
 
     else:
         # === PHOTO MODE — photo left, name/business center, stats right ===
@@ -1025,6 +1071,7 @@ def build_referrals_testimonials_slide(prs, data=None):
         p.font.bold = True
         p.font.name = 'Calibri'
         p.alignment = PP_ALIGN.CENTER
+        register_shape(slide, "title", txBox)
 
         # Photo on left — pill-shaped.
         # Optional 3pt score-color ring (prev-month) from data dict; falls
@@ -1033,6 +1080,7 @@ def build_referrals_testimonials_slide(prs, data=None):
         photo_h = Inches(4.5)
         photo_left = Inches(0.55)
         photo_top = Inches(1.5)
+        photo_start = len(slide.shapes)
         _add_rounded_photo(
             slide, data.get('photo', ''), photo_left, photo_top, photo_w, photo_h,
             ring_color_hex=data.get('photo_ring_color'), ring_pt=6,
@@ -1040,6 +1088,7 @@ def build_referrals_testimonials_slide(prs, data=None):
             crop_y=data.get('photo_crop_y'),
             crop_zoom=data.get('photo_crop_zoom'),
         )
+        bind_new_shapes(slide, "photo", photo_start)
 
         # ── Right column — 4 stacked fields, no-overlap layout ──
         # Same spec as build_weekly_presentation_slide PHOTO MODE.
@@ -1073,6 +1122,7 @@ def build_referrals_testimonials_slide(prs, data=None):
             p.font.bold = True
             p.font.name = 'Calibri'
             p.alignment = PP_ALIGN.LEFT
+            register_shape(slide, "name", name_box)
 
         # Category / Business Type — BLACK, bold, Calibri (28 → 14)
         # R11 M38: FFF cards intentionally omit Category.
@@ -1100,6 +1150,7 @@ def build_referrals_testimonials_slide(prs, data=None):
             p.font.bold = True
             p.font.name = 'Calibri'
             p.alignment = PP_ALIGN.LEFT
+            register_shape(slide, "business_type", biz_box)
 
         # Company — RED, regular, Calibri (24 → 14)
         # R11 M38: FFF cards intentionally omit Company.
@@ -1127,6 +1178,7 @@ def build_referrals_testimonials_slide(prs, data=None):
             p.font.bold = True
             p.font.name = 'Calibri'
             p.alignment = PP_ALIGN.LEFT
+            register_shape(slide, "company", comp_box)
 
         # Next Presenter — NEXT_GRAY, regular, Calibri (20 → 12)
         next_pres = data.get('next_presenter', '')
@@ -1148,6 +1200,7 @@ def build_referrals_testimonials_slide(prs, data=None):
             p.font.bold = False
             p.font.name = 'Calibri'
             p.alignment = PP_ALIGN.LEFT
+            register_shape(slide, "next_presenter", next_box)
 
         # Stats stacked vertically on the right column
         # R11 M38: FFF cards intentionally omit the Stats column.
@@ -1163,7 +1216,10 @@ def build_referrals_testimonials_slide(prs, data=None):
             box_start_top = Inches(1.5)
             for i, (val, lbl) in enumerate(stat_data):
                 bx_top = box_start_top + i * (box_h + box_gap)
-                _draw_stat_box(slide, STAT_LEFT, bx_top, box_w, box_h, val, lbl)
+                _draw_stat_box(
+                    slide, STAT_LEFT, bx_top, box_w, box_h, val, lbl,
+                    ("referrals", "one_to_ones", "ceus")[i],
+                )
 
             # Countdown badge — very bottom, between LT19 logo and right edge.
             # FFF cards skip the timer (no presentation countdown).
@@ -1173,6 +1229,8 @@ def build_referrals_testimonials_slide(prs, data=None):
             timer_left = Inches(10.2)
             timer_top = SLIDE_H - timer_h
             if data.get('show_timer') or data.get('showTimer'):
+                timer_start = len(slide.shapes)
                 _add_countdown_badge(slide, timer, timer_left, timer_top, timer_w, timer_h, audio_mode='silent')
+                bind_new_shapes(slide, "timer", timer_start)
 
     return slide

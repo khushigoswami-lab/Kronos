@@ -259,6 +259,26 @@ def _render_rect(slide, el: dict) -> None:
         pass
 
 
+def _apply_text_frame(tf, spec: dict) -> None:
+    """Apply an explicit native text-frame contract without discarding padding."""
+    from math import isfinite
+    if not isinstance(spec, dict) or spec.get("unit") != "in":
+        raise ValueError("native text-frame unit must be in")
+    values = {}
+    for name, limit in (("marginLeft", 13.333), ("marginRight", 13.333),
+                        ("marginTop", 7.5), ("marginBottom", 7.5)):
+        value = spec.get(name)
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not isfinite(value) or not 0 <= value <= limit:
+            raise ValueError("invalid native text-frame padding")
+        values[name] = Inches(value)
+    wrap = spec.get("wordWrap", True)
+    if not isinstance(wrap, bool):
+        raise ValueError("invalid native text-frame word wrap")
+    tf.margin_left, tf.margin_right = values["marginLeft"], values["marginRight"]
+    tf.margin_top, tf.margin_bottom = values["marginTop"], values["marginBottom"]
+    tf.word_wrap = wrap
+
+
 def _render_text(slide, el: dict) -> None:
     bbox = el["bbox"]
     txBox = slide.shapes.add_textbox(
@@ -277,6 +297,8 @@ def _render_text(slide, el: dict) -> None:
     tf.margin_right = 0
     tf.margin_top = 0
     tf.margin_bottom = 0
+    if el.get("textFrame") is not None:
+        _apply_text_frame(tf, el["textFrame"])
     align = el.get("verticalAlign", "top")
     tf.vertical_anchor = {
         "top": MSO_ANCHOR.TOP,

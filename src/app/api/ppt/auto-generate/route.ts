@@ -28,8 +28,10 @@ import { z } from "zod";
 import { PPT_DECK_TYPES, slideIdsForDeckType } from "@/lib/ppt/deck-type";
 import { orderSlideKeysBySequence } from "@/lib/ppt/apply-ppt-sequence";
 import {
+  expandLinkedLayoutKeys,
   resolveChapterSlideLayouts,
   injectChapterLayouts,
+  runtimeEffectiveTemplateKey,
 } from "@/lib/ppt/chapter-layout-injection";
 import { buildLayoutAssetDimensions } from "@/lib/ppt/layout-asset-lookup";
 import type { MasterLayoutDocument } from "@/lib/ppt/master-layout";
@@ -56,6 +58,7 @@ type ChapterWithCutoff = {
   slipCutoffTimeOfDay: string;
   pptLayoutOption?: any;
   activeLayoutSnapshot?: any;
+  activeMasterLayoutId?: string | null;
   isReferenceChapter: boolean;
 };
 
@@ -72,6 +75,7 @@ async function getChapterById(chapterId: string): Promise<ChapterWithCutoff | nu
       slipCutoffTimeOfDay: true,
       pptLayoutOption: true,
       activeLayoutSnapshot: true,
+      activeMasterLayoutId: true,
       isReferenceChapter: true,
     },
   });
@@ -496,10 +500,7 @@ export async function POST(request: NextRequest) {
     // Reference chapters (Kronos) bake the chapter name into theme chrome /
     // logo — keep the welcome line as bare "WELCOME TO" to match the
     // official deck title extract.
-    if (
-      (chapter.isReferenceChapter || chapter.slug === "kronos") &&
-      slides["slide_01_welcome"]
-    ) {
+    if (chapter.isReferenceChapter && slides["slide_01_welcome"]) {
       slides["slide_01_welcome"] = {
         ...slides["slide_01_welcome"],
         chapter_name: "",
@@ -611,76 +612,80 @@ export async function POST(request: NextRequest) {
       // standalones don't ship.
       applyInterleaveSuppression(resolvedMeetingData, allSlideDefs);
 
-      // Skip MasterLayout fan-out for reference chapters (baked theme).
-      // Matching only on slug/KRONOS_CHAPTER_ID previously failed on staging
-      // when that env still pointed at prod's UUID — injectChapterLayouts then
-      // embedded ~140 layout docs into an already large member deck and the
-      // Next worker died (Cloudflare plain 502). Probe confirmed
-      // generators+submit succeed without this fan-out.
+      // The shared resolver keeps an unselected reference chapter on its baked
+      // base, but allows an explicit selected per-slide or chapter layout to
+      // travel through exactly like preview and manual export.
       let payloadToSubmit: Record<string, unknown> = resolvedMeetingData;
-      const isReferenceChapter =
-        Boolean(chapter.isReferenceChapter) || chapter.slug === "kronos";
+      const isReferenceChapter = Boolean(chapter.isReferenceChapter);
       markAutoGenerateStep("layout-gate", {
         isReferenceChapter,
         slug: chapter.slug,
       });
-      if (!isReferenceChapter) {
-        try {
-          const chapterMasterLayouts = prisma.masterLayout?.findMany
-            ? await prisma.masterLayout.findMany({
-                where: { chapterId, isArchived: false },
-                select: { id: true, name: true, document: true },
-              })
-            : [];
-          const layoutAssets = prisma.layoutAsset?.findMany
-            ? await prisma.layoutAsset.findMany({
-                where: { chapterId },
-                select: {
-                  id: true,
-                  chapterId: true,
-                  filename: true,
-                  width: true,
-                  height: true,
-                },
-              })
-            : [];
-          const chapterTheme = prisma.chapterTheme?.findUnique
-            ? await prisma.chapterTheme.findUnique({ where: { chapterId } })
-            : null;
-          const layoutResolution = resolveChapterSlideLayouts(
-            {
-              chapterId,
-              isReferenceChapter,
-              pptLayoutOption: chapter.pptLayoutOption,
-              activeLayoutSnapshot:
-                chapter.activeLayoutSnapshot as MasterLayoutDocument | null,
-              slideDefs: allSlideDefs.map((d) => ({
-                slideKey: d.slideKey,
-                templateKey: d.templateKey,
-                label: d.label,
-                masterLayoutId: d.masterLayoutId,
-              })),
-              masterLayouts: chapterMasterLayouts.map((l) => ({
-                id: l.id,
-                name: l.name,
-                document: l.document as MasterLayoutDocument,
-              })),
-            },
-            layoutAssets,
-            {
-              chapterTheme,
-              assetDimensions: buildLayoutAssetDimensions(layoutAssets),
-            },
-          );
-          payloadToSubmit = injectChapterLayouts({
-            body: resolvedMeetingData,
+      try {
+        const chapterMasterLayouts = prisma.masterLayout?.findMany
+          ? await prisma.masterLayout.findMany({
+              where: { chapterId, isArchived: false },
+              select: { id: true, name: true, document: true },
+            })
+          : [];
+        const layoutAssets = prisma.layoutAsset?.findMany
+          ? await prisma.layoutAsset.findMany({
+              where: { chapterId },
+              select: {
+                id: true,
+                chapterId: true,
+                filename: true,
+                width: true,
+                height: true,
+              },
+            })
+          : [];
+        const chapterTheme = prisma.chapterTheme?.findUnique
+          ? await prisma.chapterTheme.findUnique({ where: { chapterId } })
+          : null;
+        const layoutResolution = resolveChapterSlideLayouts(
+          {
             chapterId,
             isReferenceChapter,
-            resolution: layoutResolution,
-          });
-        } catch (err) {
-          console.warn("[auto-generate] layout injection error:", err);
-        }
+            pptLayoutOption: chapter.pptLayoutOption,
+            activeLayoutSnapshot:
+              chapter.activeLayoutSnapshot as MasterLayoutDocument | null,
+            activeMasterLayoutId: chapter.activeMasterLayoutId,
+            slideDefs: allSlideDefs.map((d) => ({
+              slideKey: d.slideKey,
+              templateKey: d.templateKey,
+              effectiveTemplateKey: runtimeEffectiveTemplateKey(
+                resolvedMeetingData.slides[d.slideKey],
+              ),
+              label: d.label,
+              masterLayoutId: d.masterLayoutId,
+            })),
+            masterLayouts: chapterMasterLayouts.map((l) => ({
+              id: l.id,
+              name: l.name,
+              document: l.document as MasterLayoutDocument,
+            })),
+          },
+          layoutAssets,
+          {
+            chapterTheme,
+            assetDimensions: buildLayoutAssetDimensions(layoutAssets),
+          },
+        );
+        payloadToSubmit = injectChapterLayouts({
+          body: resolvedMeetingData,
+          chapterId,
+          isReferenceChapter,
+          resolution: {
+            ...layoutResolution,
+            linkedLayoutKeys: expandLinkedLayoutKeys(
+              layoutResolution.linkedLayoutKeys,
+              Object.keys(resolvedMeetingData.slides),
+            ),
+          },
+        });
+      } catch (err) {
+        console.warn("[auto-generate] layout injection error:", err);
       }
 
       markAutoGenerateStep("attachments-start", {

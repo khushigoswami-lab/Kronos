@@ -24,8 +24,10 @@ import { createPptJobFingerprint } from "@/lib/ppt/jobs/fingerprint";
 import { addPublicPptJobUrls } from "@/lib/ppt/jobs/types";
 import { buildZipDownloadFilename } from "../auto-generate/cutoff";
 import {
+  expandLinkedLayoutKeys,
   resolveChapterSlideLayouts,
   injectChapterLayouts,
+  runtimeEffectiveTemplateKey,
 } from "@/lib/ppt/chapter-layout-injection";
 import { buildLayoutAssetDimensions } from "@/lib/ppt/layout-asset-lookup";
 import {
@@ -219,7 +221,13 @@ export async function POST(request: NextRequest) {
     try {
       const chapter = await prisma.chapter.findUnique({
         where: { id: chapterId },
-        select: { name: true, pptLayoutOption: true, activeLayoutSnapshot: true, isReferenceChapter: true },
+        select: {
+          name: true,
+          pptLayoutOption: true,
+          activeLayoutSnapshot: true,
+          activeMasterLayoutId: true,
+          isReferenceChapter: true,
+        },
       });
       chapterName = chapter?.name ?? null;
 
@@ -244,9 +252,13 @@ export async function POST(request: NextRequest) {
           isReferenceChapter: Boolean(chapter?.isReferenceChapter),
           pptLayoutOption: chapter?.pptLayoutOption,
           activeLayoutSnapshot: chapter?.activeLayoutSnapshot as MasterLayoutDocument | null,
+          activeMasterLayoutId: chapter?.activeMasterLayoutId,
           slideDefs: slideDefinitions.map((d) => ({
             slideKey: d.slideKey,
             templateKey: d.templateKey,
+            effectiveTemplateKey: runtimeEffectiveTemplateKey(
+              (resolvedPayload.slides as Record<string, unknown> | undefined)?.[d.slideKey],
+            ),
             label: d.label ?? d.slideKey,
             masterLayoutId: d.masterLayoutId ?? null,
           })),
@@ -266,7 +278,19 @@ export async function POST(request: NextRequest) {
         body: resolvedPayload,
         chapterId,
         isReferenceChapter: Boolean(chapter?.isReferenceChapter),
-        resolution: layoutResolution,
+        resolution: {
+          ...layoutResolution,
+          linkedLayoutKeys: expandLinkedLayoutKeys(
+            layoutResolution.linkedLayoutKeys,
+            Object.keys(
+              (resolvedPayload.slides &&
+              typeof resolvedPayload.slides === "object" &&
+              !Array.isArray(resolvedPayload.slides))
+                ? resolvedPayload.slides as Record<string, unknown>
+                : {},
+            ),
+          ),
+        },
       });
     } catch {
       // Non-fatal if chapter lookup fails or is unmocked
