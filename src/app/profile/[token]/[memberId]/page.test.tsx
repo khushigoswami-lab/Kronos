@@ -5,6 +5,8 @@ import ProfileFormPage from "./page";
 const mocks = vi.hoisted(() => ({
   resolveChapterByToken: vi.fn(),
   findFirst: vi.fn(),
+  findProfile: vi.fn(),
+  resolveAlias: vi.fn(),
   findTheme: vi.fn(),
   findLayoutAsset: vi.fn(),
 }));
@@ -16,6 +18,8 @@ vi.mock("@/lib/public-token", () => ({
 vi.mock("@/lib/prisma", () => ({
   prisma: {
     member: { findFirst: mocks.findFirst },
+    memberProfile: { findFirst: mocks.findProfile },
+    $queryRaw: vi.fn(),
     chapterTheme: { findUnique: mocks.findTheme },
     layoutAsset: { findFirst: mocks.findLayoutAsset },
   },
@@ -24,6 +28,11 @@ vi.mock("@/lib/prisma", () => ({
 vi.mock("./GooglePlacesScript", () => ({
   GooglePlacesScript: () => null,
 }));
+
+vi.mock("@/lib/profile-consolidation-route-adapter", () => ({
+  resolvePublicProfileAliasRoute: mocks.resolveAlias,
+}));
+
 
 vi.mock("./ProfileForm", () => ({
   ProfileForm: ({
@@ -59,6 +68,8 @@ describe("ProfileFormPage", () => {
     vi.clearAllMocks();
     mocks.resolveChapterByToken.mockResolvedValue(KRONOS);
     mocks.findFirst.mockResolvedValue({ id: "member-a" });
+    mocks.findProfile.mockResolvedValue({ id: "profile-a" });
+    mocks.resolveAlias.mockResolvedValue({ kind: "RETAIN_SOURCE" });
     mocks.findTheme.mockResolvedValue({ logoAssetId: "kronos1-logo", logos: [] });
     mocks.findLayoutAsset.mockResolvedValue({
       chapterId: "chapter-kronos1",
@@ -122,6 +133,32 @@ describe("ProfileFormPage", () => {
       digest: "NEXT_REDIRECT;replace;/profile/kronos/member-a;307;",
     });
 
+    expect(mocks.findFirst).not.toHaveBeenCalled();
+  });
+
+  it("redirects an exact mapped legacy member before the source inactive-member guard", async () => {
+    mocks.resolveChapterByToken.mockResolvedValue({
+      ...KRONOS,
+      id: "source-chapter",
+      slug: "test-kronos",
+    });
+    mocks.findProfile.mockResolvedValue({ id: "source-profile" });
+    mocks.resolveAlias.mockResolvedValue({
+      kind: "CANONICAL_REDIRECT",
+      canonicalUrl: "/profile/kronos/canonical-member",
+    });
+
+    await expect(ProfileFormPage({
+      params: Promise.resolve({ token: "test-kronos", memberId: "source-member" }),
+    })).rejects.toMatchObject({
+      digest: "NEXT_REDIRECT;replace;/profile/kronos/canonical-member;307;",
+    });
+
+    expect(mocks.resolveAlias).toHaveBeenCalledWith({
+      sourceChapterId: "source-chapter",
+      sourceMemberId: "source-member",
+      sourceProfileId: "source-profile",
+    }, expect.anything());
     expect(mocks.findFirst).not.toHaveBeenCalled();
   });
 

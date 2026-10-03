@@ -1,6 +1,7 @@
 import { notFound, redirect } from "next/navigation";
 import { resolveChapterByToken } from "@/lib/public-token";
 import { resolveChapterProfileLogoUrl } from "@/lib/chapter-public-logo";
+import { resolvePublicProfileChapterAlias } from "@/lib/profile-chapter-alias";
 import { prisma } from "@/lib/prisma";
 import { MemberSelector } from "./MemberSelector";
 
@@ -17,15 +18,9 @@ export default async function ProfileTokenPage({
   const chapter = await resolveChapterByToken(token);
   if (!chapter) notFound();
 
-  // Only the reviewed duplicate chapter landing is consolidated. Existing
-  // member/status links continue to resolve their original chapter identity.
-  if (chapter.id === "199125fb-203f-43b3-bdd9-6dec7ff78a3e") {
-    const canonical = await prisma.chapter.findFirst({
-      where: { id: "289a3115-e6a5-4836-af88-f85cf1afc58e", slug: "kronos", status: "ACTIVE" },
-      select: { id: true },
-    });
-    if (!canonical) notFound();
-    redirect("/profile/kronos");
+  const aliasDecision = await resolvePublicProfileChapterAlias(chapter.id, prisma);
+  if (aliasDecision.kind === "CANONICAL_REDIRECT") {
+    redirect(aliasDecision.canonicalUrl);
   }
 
   if (chapter.matchedBy === "token") {

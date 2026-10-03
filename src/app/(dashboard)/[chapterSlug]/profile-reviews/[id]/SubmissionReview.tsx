@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import Image from "next/image";
@@ -118,6 +119,23 @@ export default function SubmissionReview({ id }: SubmissionReviewProps) {
   const reviewMutation = useReviewSubmission();
   const [showRejectForm, setShowRejectForm] = useState(false);
   const [rejectReason, setRejectReason] = useState("");
+  const reviewProfile = data?.data as { memberProfileId?: unknown } | undefined;
+  const profileId = typeof reviewProfile?.memberProfileId === "string" ? reviewProfile.memberProfileId : null;
+  const consolidationHistory = useQuery({
+    queryKey: ["profile-consolidation-history", chapterId, profileId],
+    queryFn: async () => {
+      const response = await fetch(`/api/chapters/${chapterId}/profiles/${profileId}/history`);
+      if (!response.ok) throw new Error("Failed to load retained profile history");
+      return response.json() as Promise<{
+        data: {
+          consolidated: boolean;
+          draftChoice: string;
+          sourceHistory: Array<{ id: string; source: string; triggeredAt: string; kind: string; entityKind?: string; revision?: number }>;
+        };
+      }>;
+    },
+    enabled: Boolean(chapterId && profileId),
+  });
 
   if (!chapterId) {
     return (
@@ -227,6 +245,26 @@ export default function SubmissionReview({ id }: SubmissionReviewProps) {
             )}
           </div>
         </div>
+      )}
+
+      {consolidationHistory.data?.data.consolidated && (
+        <section aria-label="Retained source profile history" className="rounded-lg border border-border bg-muted/30 p-4 mb-6">
+          <h2 className="font-medium text-foreground">Retained source profile history</h2>
+          <p className="text-sm text-muted-foreground mt-1">
+            Source records remain preserved. A canonical profile update requires its own current verification.
+          </p>
+          <p className="text-sm text-muted-foreground mt-2">
+            Draft choice: {consolidationHistory.data.data.draftChoice}
+          </p>
+          <ul className="mt-2 space-y-1 text-sm text-muted-foreground">
+            {consolidationHistory.data.data.sourceHistory.map((snapshot) => (
+              <li key={snapshot.id}>
+                {snapshot.kind === "PRESERVATION" ? snapshot.entityKind : "Legacy"} revision {snapshot.revision ?? "—"}
+                {" · "}{new Date(snapshot.triggeredAt).toLocaleDateString()}
+              </li>
+            ))}
+          </ul>
+        </section>
       )}
 
       {/* Diff table */}

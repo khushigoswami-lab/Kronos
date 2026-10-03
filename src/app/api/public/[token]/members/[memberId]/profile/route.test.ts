@@ -9,7 +9,11 @@ vi.mock("@/lib/email", () => ({
   sendProfileSubmissionConfirmationEmail: vi.fn(), sendProfileSubmissionAdminNotificationEmail: vi.fn(),
 }));
 vi.mock("@/lib/profile-preservation", () => ({
-  canonicalJsonSha256: vi.fn(() => "legacy-hash"), submitProfileRevision: vi.fn(),
+  appendProfileRevision: vi.fn(), canonicalJsonSha256: vi.fn(() => "legacy-hash"), submitProfileRevision: vi.fn(),
+}));
+vi.mock("@/lib/profile-consolidation-route-adapter", () => ({
+  resolvePublicProfileAliasForScopedMember: vi.fn(),
+  preparePublicProfileAliasMutationConflictWithPrisma: vi.fn(),
 }));
 
 import { prisma } from "@/lib/prisma";
@@ -20,8 +24,12 @@ import {
   sendProfileSubmissionAdminNotificationEmail,
   sendProfileSubmissionConfirmationEmail,
 } from "@/lib/email";
-import { submitProfileRevision } from "@/lib/profile-preservation";
-import { POST } from "./route";
+import { appendProfileRevision, submitProfileRevision } from "@/lib/profile-preservation";
+import {
+  preparePublicProfileAliasMutationConflictWithPrisma,
+  resolvePublicProfileAliasForScopedMember,
+} from "@/lib/profile-consolidation-route-adapter";
+import { GET, POST } from "./route";
 
 const params = { params: Promise.resolve({ token: "token", memberId: "member-1" }) };
 const payload = {
@@ -40,14 +48,25 @@ beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(resolveChapterByToken).mockResolvedValue({ id: "chapter-1", name: "Kronos", settings: {} } as never);
   vi.mocked(prisma.member.findFirst).mockResolvedValue({
-    id: "member-1", chapterId: "chapter-1", firstName: "Sasha", lastName: "Patel", email: "sasha@example.com",
+  id: "member-1", chapterId: "chapter-1", firstName: "Sasha", lastName: "Patel", email: "sasha@example.com",
+  status: "ACTIVE",
   } as never);
   vi.mocked(requireProfileAccess).mockResolvedValue({ ok: true, required: false } as never);
+  vi.mocked(resolvePublicProfileAliasForScopedMember).mockResolvedValue({ kind: "RETAIN_SOURCE" });
   vi.mocked(submitProfileRevision).mockResolvedValue(write);
   vi.mocked(prisma.$transaction).mockImplementation(async (callback: any) => callback({}));
 });
 
 describe("profile submission preservation adapter", () => {
+  it("redirects a fully mapped source GET before reading profile data", async () => {
+    vi.mocked(resolvePublicProfileAliasForScopedMember).mockResolvedValue({
+      kind: "CANONICAL_REDIRECT", canonicalUrl: "/profile/canonical/member", sourceProfileId: "source-profile",
+    });
+    const response = await GET(new NextRequest("http://localhost/profile"), params);
+    expect(response.status).toBe(307);
+    expect(response.headers.get("location")).toContain("/profile/canonical/member");
+  });
+
   it("keeps an OFF existing chapter compatible while stripping the legacy OTP body", async () => {
     const response = await POST(request(payload), params);
 
@@ -118,5 +137,28 @@ describe("profile submission preservation adapter", () => {
       requestId: "legacy:submit:legacy-hash", legacy: true,
     }));
     expect(sendProfileSubmissionConfirmationEmail).toHaveBeenCalledOnce();
+  });
+
+  it("archives an authorized source submission then requires canonical re-verification without a canonical write", async () => {
+    vi.mocked(resolvePublicProfileAliasForScopedMember).mockResolvedValue({
+      kind: "CANONICAL_REDIRECT", canonicalUrl: "/profile/canonical/member", sourceProfileId: "source-profile",
+    });
+    vi.mocked(preparePublicProfileAliasMutationConflictWithPrisma).mockResolvedValue({
+      kind: "ALIAS_MUTATION_CONFLICT", status: 409, canonicalUrl: "/profile/canonical/member",
+      requiresCanonicalOtpReverification: true,
+      sourceArchive: { chapterId: "chapter-1", memberId: "member-1", sourceEvent: "profile_consolidation.alias_mutation_conflict", envelope: {} as never },
+    });
+
+    const response = await POST(request(payload), params);
+
+    expect(response.status).toBe(409);
+    expect(preparePublicProfileAliasMutationConflictWithPrisma).toHaveBeenCalledWith(expect.objectContaining({
+      sourceChapterId: "chapter-1", sourceMemberId: "member-1", sourceProfileId: "source-profile", mutationKind: "SUBMISSION",
+    }), expect.anything());
+    expect(appendProfileRevision).toHaveBeenCalledWith({}, expect.objectContaining({
+      chapterId: "chapter-1", memberId: "member-1", sourceEvent: "profile_consolidation.alias_mutation_conflict",
+    }));
+    expect(submitProfileRevision).not.toHaveBeenCalled();
+    expect(sendProfileSubmissionConfirmationEmail).not.toHaveBeenCalled();
   });
 });

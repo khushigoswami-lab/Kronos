@@ -1,9 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { resolveChapterByToken } from "@/lib/public-token";
 import { prisma } from "@/lib/prisma";
-import { canonicalJsonSha256, saveProfileDraftRevision } from "@/lib/profile-preservation";
+import { appendProfileRevision, canonicalJsonSha256, saveProfileDraftRevision } from "@/lib/profile-preservation";
 import { requireProfileAccess } from "@/lib/profile-access";
 import { resolveTrustedProfileOtpRecipient } from "@/lib/profile-otp-policy";
+import {
+  preparePublicProfileAliasMutationConflictWithPrisma,
+  resolvePublicProfileAliasForScopedMember,
+} from "@/lib/profile-consolidation-route-adapter";
 
 type RouteParams = { params: Promise<{ token: string; memberId: string }> };
 
@@ -13,7 +17,7 @@ type RouteParams = { params: Promise<{ token: string; memberId: string }> };
  * Existing chapters without the setting remain OFF until an administrator
  * explicitly enables profile verification.
  */
-export async function GET(_request: NextRequest, { params }: RouteParams) {
+export async function GET(request: NextRequest, { params }: RouteParams) {
   const { token, memberId } = await params;
 
   const chapter = await resolveChapterByToken(token);
@@ -22,13 +26,23 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
   }
 
   const member = await prisma.member.findFirst({
-    where: { id: memberId, chapterId: chapter.id, status: "ACTIVE" },
-    select: { id: true, email: true },
+    where: { id: memberId, chapterId: chapter.id },
+    select: { id: true, email: true, status: true },
   });
   if (!member) {
     return NextResponse.json({ error: "Member not found" }, { status: 404 });
   }
-  const access = await requireProfileAccess(_request, {
+  const alias = await resolvePublicProfileAliasForScopedMember({
+    sourceChapterId: chapter.id,
+    sourceMemberId: memberId,
+  }, prisma);
+  if (alias.kind === "CANONICAL_REDIRECT") {
+    return NextResponse.redirect(new URL(alias.canonicalUrl, request.url), 307);
+  }
+  if (member.status !== "ACTIVE") {
+    return NextResponse.json({ error: "Member not found" }, { status: 404 });
+  }
+  const access = await requireProfileAccess(request, {
     chapterSettings: chapter.settings,
     chapterId: chapter.id,
     memberId,
@@ -64,10 +78,49 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
   }
 
   const member = await prisma.member.findFirst({
-    where: { id: memberId, chapterId: chapter.id, status: "ACTIVE" },
-    select: { id: true, email: true },
+    where: { id: memberId, chapterId: chapter.id },
+    select: { id: true, email: true, status: true },
   });
   if (!member) {
+    return NextResponse.json({ error: "Member not found" }, { status: 404 });
+  }
+
+  const alias = await resolvePublicProfileAliasForScopedMember({
+    sourceChapterId: chapter.id,
+    sourceMemberId: memberId,
+  }, prisma);
+  if (alias.kind === "CANONICAL_REDIRECT") {
+    const sourceAccess = await requireProfileAccess(request, {
+      chapterSettings: chapter.settings,
+      chapterId: chapter.id,
+      memberId,
+      recipient: resolveTrustedProfileOtpRecipient(member.email),
+    });
+    if (!sourceAccess.ok) return sourceAccess.response;
+
+    const receivedPayload = await request.json().catch(() => null);
+    const requestId = typeof receivedPayload?.requestId === "string" && receivedPayload.requestId.length > 0
+      ? receivedPayload.requestId
+      : `legacy:draft-alias:${canonicalJsonSha256(receivedPayload)}`;
+    const conflict = await preparePublicProfileAliasMutationConflictWithPrisma({
+      sourceChapterId: chapter.id,
+      sourceMemberId: memberId,
+      sourceProfileId: alias.sourceProfileId,
+      requestId,
+      mutationKind: "DRAFT",
+      receivedPayload,
+    }, prisma);
+    if (conflict.kind !== "ALIAS_MUTATION_CONFLICT") {
+      return NextResponse.json({ error: "Profile alias changed; retry the canonical profile URL" }, { status: 409 });
+    }
+    await prisma.$transaction((tx) => appendProfileRevision(tx, conflict.sourceArchive));
+    return NextResponse.json({
+      error: "This profile has moved to its canonical member record",
+      canonicalUrl: conflict.canonicalUrl,
+      requiresCanonicalOtpReverification: true,
+    }, { status: conflict.status });
+  }
+  if (member.status !== "ACTIVE") {
     return NextResponse.json({ error: "Member not found" }, { status: 404 });
   }
 

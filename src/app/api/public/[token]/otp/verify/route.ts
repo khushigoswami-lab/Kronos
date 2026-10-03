@@ -11,6 +11,7 @@ import {
   newProfileAccessGrantNonce,
 } from "@/lib/profile-access-grant-service";
 import { getProfileOtpPolicy, resolveTrustedProfileOtpRecipient } from "@/lib/profile-otp-policy";
+import { resolvePublicProfileAliasForScopedMember } from "@/lib/profile-consolidation-route-adapter";
 
 export async function POST(
   request: NextRequest,
@@ -30,10 +31,24 @@ export async function POST(
   }
 
   const member = await prisma.member.findFirst({
-    where: { id: memberId, chapterId: chapter.id, status: "ACTIVE" },
-    select: { id: true, email: true },
+    where: { id: memberId, chapterId: chapter.id },
+    select: { id: true, email: true, status: true },
   });
   if (!member) {
+    return NextResponse.json({ error: "Member not found" }, { status: 404 });
+  }
+  const alias = await resolvePublicProfileAliasForScopedMember({
+    sourceChapterId: chapter.id,
+    sourceMemberId: memberId,
+  }, prisma);
+  if (alias.kind === "CANONICAL_REDIRECT") {
+    return NextResponse.json({
+      error: "This profile has moved to its canonical member record",
+      canonicalUrl: alias.canonicalUrl,
+      requiresCanonicalOtpReverification: true,
+    }, { status: 409 });
+  }
+  if (member.status !== "ACTIVE") {
     return NextResponse.json({ error: "Member not found" }, { status: 404 });
   }
   if (!getProfileOtpPolicy(chapter.settings).required) {

@@ -9,10 +9,12 @@ vi.mock("@/lib/profile-access-grant-service", () => ({
   issueProfileAccessGrant: vi.fn(),
   newProfileAccessGrantNonce: vi.fn(() => "nonce-for-profile-grant-test"),
 }));
+vi.mock("@/lib/profile-consolidation-route-adapter", () => ({ resolvePublicProfileAliasForScopedMember: vi.fn() }));
 
 import { prisma } from "@/lib/prisma";
 import { resolveChapterByToken } from "@/lib/public-token";
 import { issueProfileAccessGrant } from "@/lib/profile-access-grant-service";
+import { resolvePublicProfileAliasForScopedMember } from "@/lib/profile-consolidation-route-adapter";
 import { POST } from "./route";
 
 const TOKEN = "valid-token-1234567890";
@@ -29,7 +31,8 @@ function request(body: unknown) {
 beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(resolveChapterByToken).mockResolvedValue({ id: CHAPTER_ID, settings: { requireProfileOtp: true } } as never);
-  vi.mocked(prisma.member.findFirst).mockResolvedValue({ id: MEMBER_ID, email: "Real@Example.com" } as never);
+  vi.mocked(prisma.member.findFirst).mockResolvedValue({ id: MEMBER_ID, email: "Real@Example.com", status: "ACTIVE" } as never);
+  vi.mocked(resolvePublicProfileAliasForScopedMember).mockResolvedValue({ kind: "RETAIN_SOURCE" });
   vi.mocked(issueProfileAccessGrant).mockResolvedValue({ ok: true, grantId: "grant-1", expiresAt: new Date(Date.now() + 30_000) } as never);
   vi.mocked(prisma.$transaction).mockImplementation(async (callback: any) => callback({}));
   vi.stubEnv("PROFILE_ACCESS_SIGNING_KEY", "test-signing-key");
@@ -76,5 +79,23 @@ describe("POST /api/public/:token/otp/verify", () => {
     expect(await response.json()).toEqual({ verified: true, otpRequired: false });
     expect(prisma.$transaction).not.toHaveBeenCalled();
     expect(response.headers.get("set-cookie")).toBeNull();
+  });
+
+  it("rejects a mapped source verification before consuming an OTP or issuing a grant", async () => {
+    vi.mocked(resolvePublicProfileAliasForScopedMember).mockResolvedValue({
+      kind: "CANONICAL_REDIRECT", canonicalUrl: "/profile/canonical/member", sourceProfileId: "source-profile",
+    });
+    const response = await POST(request({ memberId: MEMBER_ID, code: "123456" }), params);
+    expect(response.status).toBe(409);
+    expect(issueProfileAccessGrant).not.toHaveBeenCalled();
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it("keeps an unscoped foreign verification at 404 with no grant transaction", async () => {
+    vi.mocked(prisma.member.findFirst).mockResolvedValue(null);
+    const response = await POST(request({ memberId: "foreign-member", code: "123456" }), params);
+    expect(response.status).toBe(404);
+    expect(resolvePublicProfileAliasForScopedMember).not.toHaveBeenCalled();
+    expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 });
