@@ -69,7 +69,10 @@ export type PlatformAction =
   | "page-plan-map.read"
   | "page-plan-map.manage"
   | "scoring-rules.read"
-  | "scoring-rules.manage";
+  | "scoring-rules.manage"
+  | "billing-settings.read"
+  | "billing-settings.manage"
+  | "modules.manage";
 
 const SUPER_ADMIN_PLATFORM_ACTIONS: readonly PlatformAction[] = [
   "health.diagnostics",
@@ -83,6 +86,9 @@ const SUPER_ADMIN_PLATFORM_ACTIONS: readonly PlatformAction[] = [
   "page-plan-map.read",
   "page-plan-map.manage",
   "scoring-rules.manage",
+  "billing-settings.read",
+  "billing-settings.manage",
+  "modules.manage",
 ];
 
 const SHOWRUNNER_CAPABILITIES: ChapterAction[] = [

@@ -1742,6 +1742,25 @@ describe("live global scoring-rule authority", () => {
   });
 });
 
+describe("live platform billing and module administration", () => {
+  beforeEach(() => vi.clearAllMocks());
+  it.each(["billing-settings.read", "billing-settings.manage", "modules.manage"] as const)("allows %s only to current active, non-pending Super Admin", async (action) => {
+    mockPrisma.user.findUnique.mockResolvedValue({ ...activeAdmin, role: "SUPER_ADMIN", activationPending: false });
+    expect((await authorizePlatformAction(session(), action as Parameters<typeof authorizePlatformAction>[1])).ok).toBe(true);
+    for (const facts of [
+      { role: "CHAPTER_ADMIN", status: "ACTIVE", activationPending: false },
+      { role: "LT_MEMBER", status: "ACTIVE", activationPending: false },
+      { role: "SUPER_ADMIN", status: "INACTIVE", activationPending: false },
+      { role: "SUPER_ADMIN", status: "ACTIVE", activationPending: true },
+    ]) {
+      mockPrisma.user.findUnique.mockResolvedValue({ ...activeAdmin, ...facts });
+      const result = await authorizePlatformAction(session("SUPER_ADMIN"), action as Parameters<typeof authorizePlatformAction>[1]);
+      expect(result.ok).toBe(false);
+      if (!result.ok) expect(result.response.status).toBe(403);
+    }
+  });
+});
+
 describe("live President meeting completion", () => {
   beforeEach(() => {
     vi.clearAllMocks();
