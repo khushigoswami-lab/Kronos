@@ -160,6 +160,33 @@ CREATE TRIGGER role_default_blueprint_immutable
 BEFORE UPDATE OR DELETE ON "RoleDefaultSlideBlueprint"
 FOR EACH ROW EXECUTE FUNCTION bni_reject_role_default_snapshot_mutation();
 
+-- Component insertion is permitted only during the transaction that inserts
+-- its version. After commit, even an append would invalidate manifestHash.
+CREATE FUNCTION bni_guard_role_default_component_insert()
+RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE
+  parent_xid bigint;
+BEGIN
+  SELECT xmin::text::bigint INTO parent_xid
+    FROM "RoleDefaultVersion" WHERE id = NEW."versionId";
+  IF parent_xid IS DISTINCT FROM (txid_current() % 4294967296) THEN
+    RAISE EXCEPTION 'Role default snapshot composition is sealed after creation'
+      USING ERRCODE = '23514';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+CREATE TRIGGER role_default_template_insert_sealed
+BEFORE INSERT ON "RoleDefaultTemplate"
+FOR EACH ROW EXECUTE FUNCTION bni_guard_role_default_component_insert();
+CREATE TRIGGER role_default_mapping_insert_sealed
+BEFORE INSERT ON "RoleDefaultTemplateSlideMapping"
+FOR EACH ROW EXECUTE FUNCTION bni_guard_role_default_component_insert();
+CREATE TRIGGER role_default_blueprint_insert_sealed
+BEFORE INSERT ON "RoleDefaultSlideBlueprint"
+FOR EACH ROW EXECUTE FUNCTION bni_guard_role_default_component_insert();
+
 ALTER TABLE "RoleSlideLinkBatch" ADD CONSTRAINT "RoleSlideLinkBatch_parent_operation_check"
 CHECK ((operation = 'APPLY' AND "parentApplyReceiptId" IS NULL)
     OR (operation = 'UNDO' AND "parentApplyReceiptId" IS NOT NULL));
