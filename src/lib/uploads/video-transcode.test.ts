@@ -41,4 +41,20 @@ describe("waitForPublicVideoTranscode", () => {
     await expect(waitForPublicVideoTranscode({ ...input, deadlineMs: 20, pollMs: 1 })).resolves.toBeNull();
     expect(fetch).toHaveBeenCalledTimes(1);
   }, 500);
+
+  it("keeps the receipt deadline active after headers while JSON is stalled", async () => {
+    vi.stubGlobal("fetch", vi.fn((_url: RequestInfo | URL, init?: RequestInit) => {
+      const body = new ReadableStream({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode('{"status":'));
+          init?.signal?.addEventListener("abort", () => controller.error(
+            Object.assign(new Error("body deadline exceeded"), { name: "AbortError" }),
+          ), { once: true });
+        },
+      });
+      return Promise.resolve(new Response(body));
+    }));
+    await expect(waitForPublicVideoTranscode({ ...input, deadlineMs: 20, pollMs: 1 })).resolves.toBeNull();
+    expect(fetch).toHaveBeenCalledTimes(1);
+  }, 500);
 });

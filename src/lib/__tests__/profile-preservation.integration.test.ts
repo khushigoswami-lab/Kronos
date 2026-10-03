@@ -14,6 +14,8 @@ const migrationPath = path.resolve(
   "prisma/migrations/20261003120000_profile_preservation/migration.sql",
 );
 let databaseUrl = "";
+let createdContainerId: string | undefined;
+const fixtureOwner = `bni-profile-preservation-${process.pid}`;
 
 function docker(args: string[], input?: string): string {
   return execFileSync("docker", args, { encoding: "utf8", input }).trim();
@@ -76,8 +78,9 @@ async function loadActualPublicProfileRoutes() {
 describeIntegration("profile preservation migration bridge", () => {
   beforeAll(async () => {
     expect(existsSync(migrationPath)).toBe(true);
-    docker([
+    createdContainerId = docker([
       "run", "-d", "--rm", "--name", containerName,
+      "--label", `bni.campaign.fixture=${fixtureOwner}`,
       "-p", "127.0.0.1::5432",
       "-e", "POSTGRES_PASSWORD=postgres",
       "-e", "POSTGRES_DB=profiles",
@@ -148,9 +151,10 @@ describeIntegration("profile preservation migration bridge", () => {
   }, 30_000);
 
   afterAll(() => {
-    if (enabled) {
+    if (enabled && createdContainerId) {
       try {
-        docker(["rm", "-f", containerName]);
+        const owner = docker(["inspect", "--format", '{{index .Config.Labels "bni.campaign.fixture"}}', createdContainerId]);
+        if (owner === fixtureOwner) docker(["rm", "-f", createdContainerId]);
       } catch {
         // The container may already have been removed by Docker after a test failure.
       }

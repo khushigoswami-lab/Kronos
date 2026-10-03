@@ -47,21 +47,14 @@ export async function fetchVideoTranscode(
   init: RequestInit = {},
   input: { signal?: AbortSignal; timeoutMs?: number } = {},
 ): Promise<Response> {
-  const controller = new AbortController();
   const timeoutMs = Math.max(1, input.timeoutMs ?? VIDEO_TRANSCODE_SERVICE_TIMEOUT_MS);
-  const timeout = setTimeout(() => controller.abort(), timeoutMs);
-  const abortFromCaller = () => controller.abort();
-  input.signal?.addEventListener("abort", abortFromCaller, { once: true });
-  try {
-    return await fetch(url, {
-      ...init,
-      cache: "no-store",
-      signal: controller.signal,
-    });
-  } finally {
-    clearTimeout(timeout);
-    input.signal?.removeEventListener("abort", abortFromCaller);
-  }
+  // A fetch resolves when headers arrive. Keep this deadline attached to its
+  // body too, so a stalled JSON receipt cannot escape the polling budget.
+  const deadlineSignal = AbortSignal.timeout(timeoutMs);
+  const signal = input.signal
+    ? AbortSignal.any([input.signal, deadlineSignal])
+    : deadlineSignal;
+  return fetch(url, { ...init, cache: "no-store", signal });
 }
 
 export function publicVideoTranscodeStatusUrl(input: {
