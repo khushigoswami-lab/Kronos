@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
-import { userMayAccessChapterRoute } from "@/lib/chapter-api-access";
+import { authorizeChapterAction } from "@/lib/authorization/chapter-action";
 import { prisma } from "@/lib/prisma";
 import {
   createActivityDataSchema,
@@ -18,17 +18,8 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
     const { chapterId } = await params;
     const session = await auth();
 
-    if (!session?.user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-
-    // Chapter admins can only access their own chapter
-    if (
-      session.user.role === "CHAPTER_ADMIN" &&
-      !(await userMayAccessChapterRoute(session.user, chapterId))
-    ) {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    }
+    const authorization = await authorizeChapterAction(session, chapterId, "traffic-lights.read");
+    if (!authorization.ok) return authorization.response;
 
     const { searchParams } = new URL(request.url);
     const query = activityDataQuerySchema.parse({
@@ -120,17 +111,8 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     const { chapterId } = await params;
     const session = await auth();
 
-    if (!session?.user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-
-    // Chapter admins can only access their own chapter
-    if (
-      session.user.role === "CHAPTER_ADMIN" &&
-      !(await userMayAccessChapterRoute(session.user, chapterId))
-    ) {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    }
+    const authorization = await authorizeChapterAction(session, chapterId, "traffic-lights.edit");
+    if (!authorization.ok) return authorization.response;
 
     const body = await request.json();
     const data = createActivityDataSchema.parse(body);
@@ -174,7 +156,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
         sponsorships: data.sponsorships,
         source: "MANUAL",
         importedAt: new Date(),
-        importedBy: session.user.id,
+        importedBy: authorization.actor.userId,
       },
       create: {
         memberId: data.memberId,
@@ -194,7 +176,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
         tyfcbCurrency: data.tyfcbCurrency,
         sponsorships: data.sponsorships,
         source: "MANUAL",
-        importedBy: session.user.id,
+        importedBy: authorization.actor.userId,
       },
     });
 
