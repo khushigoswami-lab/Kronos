@@ -8,6 +8,8 @@ import sys
 import pytest
 from PIL import Image
 from pptx import Presentation
+from pptx.dml.color import RGBColor
+from pptx.util import Inches
 
 THIS_DIR = os.path.dirname(os.path.abspath(__file__))
 PPT_SERVICE_DIR = os.path.dirname(THIS_DIR)
@@ -157,10 +159,24 @@ def test_champions_marks_exact_title_and_member_groups_by_source_count(tmp_path,
     assert _texts(bound_shapes(slide, "title")) == [f"CHAMP-TITLE-{count}"]
     assert [_photo_sha256(shape) for shape in bound_shapes(slide, "photos")] == expected_hashes
     assert _texts(bound_shapes(slide, "names")) == [f"CHAMP-NAME-{index:02d}" for index in range(1, count + 1)]
-    assert _texts(bound_shapes(slide, "subtitles")) == [
+    expected_subtitles = [
         f"CHAMP-ROLE-{index:02d} · CHAMP-COMPANY-{index:02d}"
         for index in range(1, count + 1)
     ]
+    subtitles = bound_shapes(slide, "subtitles")
+    if count == 1:
+        # The one-card creator binds the subtitle together with its red accent;
+        # both objects must remain available to move as one dynamic group.
+        assert _texts(subtitles) == [expected_subtitles[0], ""]
+        subtitle, accent = subtitles
+        assert subtitle.has_text_frame is True
+        assert accent.has_text_frame is True
+        assert (accent.left, accent.top, accent.width, accent.height) == (
+            Inches(5), Inches(4), Inches(1.5), Inches(0.08),
+        )
+        assert accent.fill.fore_color.rgb == RGBColor(0xC8, 0x10, 0x2E)
+    else:
+        assert _texts(subtitles) == expected_subtitles
     _assert_disjoint_bindings(slide)
 
 
