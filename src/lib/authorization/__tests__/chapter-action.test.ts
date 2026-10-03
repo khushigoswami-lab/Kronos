@@ -1741,3 +1741,29 @@ describe("live global scoring-rule authority", () => {
     }
   });
 });
+
+describe("live President meeting completion", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockPrisma.user.findUnique.mockResolvedValue({ ...activeAdmin, role: "LT_MEMBER", memberId: "member-a" });
+    mockPrisma.chapter.findUnique.mockResolvedValue(activeChapter);
+    mockPrisma.member.findFirst.mockResolvedValue({ id: "member-a", chapterId: CHAPTER_A, status: "ACTIVE" });
+    mockPrisma.chapterDesignation.findMany.mockResolvedValue([{ updatedAt: new Date("2026-10-03T00:00:00Z"), roleDefinition: { slug: "president", isActive: true, updatedAt: new Date("2026-10-03T00:00:00Z") } }]);
+    mockModulePolicy.mockImplementation(async (actor) => ({ ok: true, actor }));
+  });
+  it("allows the current owned President without requiring Showrunner", async () => {
+    expect((await authorizeChapterAction(session("LT_MEMBER"), CHAPTER_A, "meeting.complete" as Parameters<typeof authorizeChapterAction>[2])).ok).toBe(true);
+  });
+  it("denies Showrunner-only or unlinked LT completion", async () => {
+    mockPrisma.chapterDesignation.findMany.mockResolvedValue([{ updatedAt: new Date(), roleDefinition: { slug: "showrunner", isActive: true, updatedAt: new Date() } }]);
+    expect((await authorizeChapterAction(session("LT_MEMBER"), CHAPTER_A, "meeting.complete" as Parameters<typeof authorizeChapterAction>[2])).ok).toBe(false);
+    mockPrisma.user.findUnique.mockResolvedValue({ ...activeAdmin, role: "LT_MEMBER", memberId: null });
+    expect((await authorizeChapterAction(session("LT_MEMBER"), CHAPTER_A, "meeting.complete" as Parameters<typeof authorizeChapterAction>[2])).ok).toBe(false);
+  });
+  it("retains linked current Chapter Admin completion but denies supporting context", async () => {
+    mockPrisma.user.findUnique.mockResolvedValue({ ...activeAdmin, memberId: "member-a" });
+    expect((await authorizeChapterAction(session(), CHAPTER_A, "meeting.complete" as Parameters<typeof authorizeChapterAction>[2])).ok).toBe(true);
+    mockPrisma.chapter.findUnique.mockResolvedValue({ ...activeChapter, id: CHAPTER_B });
+    expect((await authorizeChapterAction(session(), CHAPTER_B, "meeting.complete" as Parameters<typeof authorizeChapterAction>[2])).ok).toBe(false);
+  });
+});

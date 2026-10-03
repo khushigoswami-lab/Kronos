@@ -12,6 +12,7 @@ export const CHAPTER_ACTIONS = [
   "meeting.registration.read",
   "meeting.build.read",
   "meeting.build.edit",
+  "meeting.complete",
   "meeting.report.read",
   "meeting.script.manage",
   "president.todo.read",
@@ -311,6 +312,36 @@ async function resolveChapterActionAuthority(
         isPresident,
       },
     };
+  }
+
+  // Completing a meeting retains the President or current Chapter Admin
+  // contract. A Showrunner designation alone does not confer this action.
+  if (capability === "meeting.complete") {
+    if (user.role !== "SUPER_ADMIN" && user.chapterId !== targetChapterId) {
+      return denied("Forbidden", 403);
+    }
+    let designationRevision = "none";
+    let isPresident = false;
+    if (user.role !== "SUPER_ADMIN" && user.role !== "CHAPTER_ADMIN") {
+      if (user.role !== "LT_MEMBER" || !memberId) return denied("Forbidden", 403);
+      const member = await prisma.member.findFirst({
+        where: { id: memberId, chapterId: targetChapterId, status: "ACTIVE" },
+        select: { id: true },
+      });
+      if (!member) return denied("Forbidden", 403);
+      const designations = await prisma.chapterDesignation.findMany({
+        where: { chapterId: targetChapterId, memberId, roleDefinition: { chapterId: targetChapterId, isActive: true } },
+        select: { updatedAt: true, roleDefinition: { select: { slug: true, isActive: true, updatedAt: true } } },
+      });
+      isPresident = designations.some((row) => row.roleDefinition.isActive && row.roleDefinition.slug === "president");
+      if (!isPresident) return denied("Forbidden", 403);
+      designationRevision = designations.map((row) => `${revisionPart(row.updatedAt)}:${revisionPart(row.roleDefinition.updatedAt)}`).sort().join(",");
+    }
+    return { ok: true, actor: {
+      userId: user.id, role: user.role, chapterId: targetChapterId, memberId,
+      capabilities: ["meeting.complete"], isPresident,
+      permissionRevision: [revisionPart(user.updatedAt), revisionPart(chapter.updatedAt), "none", designationRevision || "none"].join(":"),
+    } };
   }
 
   // Meeting reports retain their pre-existing primary-chapter audience
