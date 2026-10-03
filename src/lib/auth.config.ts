@@ -145,8 +145,19 @@ export const authConfig: NextAuthConfig = {
         "/onboarding/payment/return",
         "/demo",
       ];
+      // These four legacy global PPT endpoints are permanently bodyless 410
+      // handlers. Let only their exact paths reach the route so every method
+      // returns Gone consistently; every functional PPT endpoint remains
+      // behind middleware and its live route-level authorization.
+      const retiredPptRoutes = new Set([
+        "/api/ppt",
+        "/api/ppt/members",
+        "/api/ppt/stats",
+        "/api/ppt/seating-arrangement",
+      ]);
       if (
         publicRoutes.includes(pathname) ||
+        retiredPptRoutes.has(pathname) ||
         pathname.startsWith("/onboarding/payment/") ||
         pathname.startsWith("/meeting") ||
         pathname === "/profile" ||

@@ -96,6 +96,6 @@ export const config = {
      * are redirected to the dashboard).
      */
     "/",
-    "/((?!api/auth|api/internal|api/health|api/ppt|api/profile|profile(?:/|$)|_next/static|_next/image|favicon.ico|.*\\..*).*)",
+    "/((?!api/auth|api/internal|api/health|api/profile|profile(?:/|$)|_next/static|_next/image|favicon.ico|.*\\..*).*)",
   ],
 };
