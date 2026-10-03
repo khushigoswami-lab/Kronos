@@ -128,15 +128,33 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
 
     const { memberId, email, password: rawPassword, phone, roleDefinitionIds, allowedPages } = parsed.data;
 
-    // Verify member exists in this chapter
+    // A login can be linked only to the requested chapter's active existing
+    // member. Do not infer identities or reactivate a member through account
+    // provisioning.
     const member = await prisma.member.findFirst({
       where: { id: memberId, chapterId },
     });
 
     if (!member) {
+      const existingMember = await prisma.member.findUnique({
+        where: { id: memberId },
+        select: { chapterId: true, status: true },
+      });
+      if (existingMember?.chapterId === chapterId && existingMember.status !== "ACTIVE") {
+        return NextResponse.json(
+          { error: "Only active members can receive a Leadership Team login" },
+          { status: 400 },
+        );
+      }
       return NextResponse.json(
         { error: "Member not found in this chapter" },
         { status: 404 },
+      );
+    }
+    if (member.status !== "ACTIVE") {
+      return NextResponse.json(
+        { error: "Only active members can receive a Leadership Team login" },
+        { status: 400 },
       );
     }
 
@@ -148,7 +166,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     if (existingMemberUser) {
       return NextResponse.json(
         { error: "This member already has a login account" },
-        { status: 400 },
+        { status: 409 },
       );
     }
 
@@ -160,7 +178,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     if (existingEmail) {
       return NextResponse.json(
         { error: "A user with this email address already exists" },
-        { status: 400 },
+        { status: 409 },
       );
     }
 
@@ -209,20 +227,23 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
         });
       }
 
-      // 3. Sync ChapterDesignations
-      // Remove existing designations for this member and create new selected ones
-      await tx.chapterDesignation.deleteMany({
+      // 3. Add the requested role assignments only. Existing designations
+      // may predate this account and are never erased by provisioning.
+      const existingDesignations = await tx.chapterDesignation.findMany({
         where: { chapterId, memberId: member.id },
+        select: { roleDefinitionId: true },
       });
+      const existingRoleIds = new Set(existingDesignations.map((designation) => designation.roleDefinitionId));
+      const missingRoleIds = roleDefinitionIds.filter((roleId) => !existingRoleIds.has(roleId));
 
-      for (let i = 0; i < roleDefinitionIds.length; i++) {
+      for (let i = 0; i < missingRoleIds.length; i++) {
         await tx.chapterDesignation.create({
           data: {
             chapterId,
             memberId: member.id,
-            roleDefinitionId: roleDefinitionIds[i],
+            roleDefinitionId: missingRoleIds[i],
             order: i,
-            isPrimary: i === 0,
+            isPrimary: existingDesignations.length === 0 && i === 0,
           },
         });
       }

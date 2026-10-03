@@ -16,6 +16,27 @@ interface SidebarProps {
   onClose?: () => void;
 }
 
+export function maySeeDesignationNavItem(
+  item: Pick<(typeof DASHBOARD_NAV)[number], "href" | "requiredDesignations">,
+  options: {
+    isLtMember: boolean;
+    isChapterAdmin: boolean;
+    isSuperAdmin: boolean;
+    userDesignations: string[];
+    allowedPages: string[];
+  },
+): boolean {
+  const isOperator = options.isChapterAdmin || options.isSuperAdmin;
+  if (
+    item.requiredDesignations &&
+    !isOperator &&
+    !item.requiredDesignations.some((slug) => options.userDesignations.includes(slug))
+  ) {
+    return false;
+  }
+  return !options.isLtMember || options.allowedPages.length === 0 || options.allowedPages.includes(item.href);
+}
+
 export function Sidebar({ onClose }: SidebarProps) {
   const pathname = usePathname();
   const params = useParams();
@@ -147,18 +168,13 @@ export function Sidebar({ onClose }: SidebarProps) {
           }
           // Operator only (e.g. Billing)
           if (item.operatorOnly && !isOperator) return false;
-          // LT Member granular page permissions
-          if (isLtMember && allowedPages.length > 0) {
-            return allowedPages.includes(item.href);
-          }
-          // Designation-specific items (President Dashboard, Showrunner)
-          if (item.requiredDesignations) {
-            const hasDesignation = item.requiredDesignations.some((slug) =>
-              userDesignations.includes(slug)
-            );
-            if (!hasDesignation && !isChapterAdmin && !isSuperAdmin) return false;
-          }
-          return true;
+          return maySeeDesignationNavItem(item, {
+            isLtMember,
+            isChapterAdmin,
+            isSuperAdmin,
+            userDesignations,
+            allowedPages,
+          });
         }).map((item) => {
           // Pages marked rootLevel live outside (dashboard)/[chapterSlug] — no slug prefix
           const itemHref = (!item.rootLevel && currentChapterSlug) ? `/${currentChapterSlug}${item.href}` : item.href;

@@ -136,6 +136,25 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
       }
     }
 
+    const storedDesignations = targetUser.memberId && roleDefinitionIds !== undefined
+      ? await prisma.chapterDesignation.findMany({
+          where: { chapterId, memberId: targetUser.memberId },
+          select: { roleDefinitionId: true },
+        })
+      : [];
+    const designationRemovalRequested = storedDesignations ?? [];
+    if (
+      roleDefinitionIds !== undefined &&
+      designationRemovalRequested.some(
+        (designation) => !roleDefinitionIds.includes(designation.roleDefinitionId),
+      )
+    ) {
+      return NextResponse.json(
+        { error: "Role removal must use the designation management workflow" },
+        { status: 409 },
+      );
+    }
+
     const updatedUser = await prisma.$transaction(async (tx) => {
       // 1. Update user fields
       const user = await tx.user.update({
@@ -155,20 +174,19 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
         });
       }
 
-      // 3. Update designations if provided
+      // 3. Add only missing designations. This account endpoint must not erase
+      // an existing member's designation history.
       if (targetUser.memberId && roleDefinitionIds !== undefined) {
-        await tx.chapterDesignation.deleteMany({
-          where: { chapterId, memberId: targetUser.memberId },
-        });
-
-        for (let i = 0; i < roleDefinitionIds.length; i++) {
+        const existingRoleIds = new Set(designationRemovalRequested.map((designation) => designation.roleDefinitionId));
+        const missingRoleIds = roleDefinitionIds.filter((roleId) => !existingRoleIds.has(roleId));
+        for (let i = 0; i < missingRoleIds.length; i++) {
           await tx.chapterDesignation.create({
             data: {
               chapterId,
               memberId: targetUser.memberId,
-              roleDefinitionId: roleDefinitionIds[i],
+              roleDefinitionId: missingRoleIds[i],
               order: i,
-              isPrimary: i === 0,
+              isPrimary: designationRemovalRequested.length === 0 && i === 0,
             },
           });
         }
@@ -218,14 +236,16 @@ export async function DELETE(_request: NextRequest, { params }: RouteParams) {
       return NextResponse.json({ error: "LT user not found" }, { status: 404 });
     }
 
-    // Delete the User login record (leaves the Member record and designations intact)
-    await prisma.user.delete({
+    // Revoke the login while retaining the account, linked member, and role
+    // history. A later explicit PATCH status=ACTIVE is the only re-enable path.
+    await prisma.user.update({
       where: { id: userId },
+      data: { status: "INACTIVE" },
     });
 
     return NextResponse.json({
       ok: true,
-      message: "LT account login deleted successfully",
+      message: "LT account login revoked successfully",
     });
   } catch (error) {
     console.error("Error deleting LT user:", error);

@@ -109,7 +109,7 @@ export const ROLE_PAGE_PRESETS: Record<string, string[]> = {
     "/evolution",
     "/members",
   ],
-  showrunner: ["/showrunner", "/slide-manager", "/seating", "/layouts"],
+  showrunner: ["/showrunner", "/slide-manager", "/seating", "/layouts", "/slide-rules"],
   secretary: ["/attendance", "/members", "/evolution"],
   "secretary-treasurer": ["/attendance", "/members", "/evolution"],
 };

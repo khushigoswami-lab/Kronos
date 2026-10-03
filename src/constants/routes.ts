@@ -120,6 +120,14 @@ export const DASHBOARD_NAV: NavItem[] = [
     rootLevel: true,
   },
   {
+    title: "Slide Rules",
+    href: "/slide-rules",
+    icon: BookOpen,
+    description: "Meeting presentation deck and recognition rules",
+    requiredPlan: "ppt",
+    requiredDesignations: ["showrunner"],
+  },
+  {
     title: "President",
     href: "/president-dashboard",
     icon: Award,
@@ -200,14 +208,6 @@ export const ADMIN_NAV: NavItem[] = [
     icon: Ticket,
     description: "Manage discount and promo voucher codes",
     superAdminOnly: true,
-  },
-  {
-    title: "Slide Rules",
-    href: "/slide-rules",
-    icon: BookOpen,
-    description: "Meeting presentation deck and recognition rules",
-    operatorOnly: true,
-    requiredPlan: "ppt",
   },
 ];
 

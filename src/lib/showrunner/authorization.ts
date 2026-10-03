@@ -1,20 +1,8 @@
 import { prisma } from "@/lib/prisma";
 
-// ============================================================================
-// Showrunner module authorization — who may run the meeting build and who may
-// approve President-data updates.
-//
-// Rules:
-//   - SUPER_ADMIN: full access (manage + approve).
-//   - Chapter operator accounts (chapterId matches, NOT linked to a member):
-//     full access — they run the chapter even if not role holders themselves.
-//   - Chapter users linked to a member holding the "showrunner" designation:
-//     full Showrunner access (manage the meeting build, submit proposals).
-//   - Chapter users linked to a member holding the "president" designation:
-//     may view meeting data and approve/reject proposals, but not manage.
-//   - Plain chapter member logins: read-only meeting data access.
-//   - Users of other chapters: no access.
-// ============================================================================
+// Showrunner authority is resolved from the current primary account, linked
+// active Member, and active chapter-local designation. Session claims identify
+// the user only; they never elevate a stale role, chapter, or designation.
 
 export interface ShowrunnerSessionUser {
   id: string;
@@ -31,105 +19,142 @@ export interface ShowrunnerAccess {
   isPresident: boolean;
 }
 
-/** Designation slugs that grant the showrunner / president capabilities. */
 export const SHOWRUNNER_ROLE_SLUG = "showrunner";
 export const PRESIDENT_ROLE_SLUG = "president";
 
-/**
- * Whether the user's linked member holds a designation whose role has the
- * given slug. Operator accounts (no memberId) are NOT role holders — callers
- * treat them as privileged separately.
- */
-export async function hasDesignationBySlug(
-  userId: string,
-  slug: string,
-): Promise<boolean> {
-  const user = await prisma.user.findUnique({
+const NO_SHOWRUNNER_ACCESS: ShowrunnerAccess = {
+  canManage: false,
+  canView: false,
+  isPresident: false,
+};
+
+async function getLiveChapterUser(userId: string, chapterId: string) {
+  return prisma.user.findUnique({
     where: { id: userId },
     select: {
+      role: true,
+      status: true,
+      chapterId: true,
       memberId: true,
       member: {
         select: {
+          id: true,
+          chapterId: true,
+          status: true,
           designations: {
+            where: {
+              chapterId,
+              roleDefinition: { chapterId, isActive: true },
+            },
             select: { roleDefinition: { select: { slug: true } } },
           },
         },
       },
     },
   });
-  if (!user?.memberId || !user.member) return false;
-  return user.member.designations.some((d) => d.roleDefinition.slug === slug);
+}
+
+function isActivePrimaryChapterUser(
+  record: Awaited<ReturnType<typeof getLiveChapterUser>>,
+  chapterId: string,
+): boolean {
+  return Boolean(
+    record &&
+      record.status === "ACTIVE" &&
+      (record.role === "SUPER_ADMIN" || record.chapterId === chapterId),
+  );
+}
+
+function activeRoleSlugs(
+  record: NonNullable<Awaited<ReturnType<typeof getLiveChapterUser>>>,
+  chapterId: string,
+): string[] | null {
+  if (
+    !record.memberId ||
+    !record.member ||
+    record.member.chapterId !== chapterId ||
+    record.member.status !== "ACTIVE"
+  ) {
+    return null;
+  }
+  return record.member.designations.map((designation) => designation.roleDefinition.slug);
+}
+
+/**
+ * General designation query for non-authorizing displays. Authorization callers
+ * must use the chapter-scoped live resolver below.
+ */
+export async function hasDesignationBySlug(userId: string, slug: string): Promise<boolean> {
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: {
+      status: true,
+      memberId: true,
+      member: {
+        select: {
+          status: true,
+          designations: {
+            where: { roleDefinition: { isActive: true } },
+            select: { roleDefinition: { select: { slug: true } } },
+          },
+        },
+      },
+    },
+  });
+  return Boolean(
+    user?.status === "ACTIVE" &&
+      user.memberId &&
+      user.member?.status === "ACTIVE" &&
+      user.member.designations.some((designation) => designation.roleDefinition.slug === slug),
+  );
 }
 
 export async function resolveShowrunnerAccess(
   chapterId: string,
   user: ShowrunnerSessionUser | null | undefined,
 ): Promise<ShowrunnerAccess> {
-  if (!user) {
-    return { canManage: false, canView: false, isPresident: false };
+  if (!user?.id) return NO_SHOWRUNNER_ACCESS;
+
+  const record = await getLiveChapterUser(user.id, chapterId);
+  if (!isActivePrimaryChapterUser(record, chapterId) || !record) {
+    return NO_SHOWRUNNER_ACCESS;
   }
-  if (user.role === "SUPER_ADMIN") {
+  if (record.role === "SUPER_ADMIN") {
     return { canManage: true, canView: true, isPresident: true };
   }
-  if (user.chapterId !== chapterId) {
-    return { canManage: false, canView: false, isPresident: false };
+  if (record.role !== "CHAPTER_ADMIN" && record.role !== "LT_MEMBER") {
+    return NO_SHOWRUNNER_ACCESS;
   }
-  const record = await prisma.user.findUnique({
-    where: { id: user.id },
-    select: {
-      memberId: true,
-      member: {
-        select: {
-          designations: {
-            select: { roleDefinition: { select: { slug: true } } },
-          },
-        },
-      },
-    },
-  });
-  if (!record?.memberId || !record.member) {
-    // Operator account (not linked to a member)
-    return { canManage: true, canView: true, isPresident: false };
+
+  const roleSlugs = activeRoleSlugs(record, chapterId);
+  if (!roleSlugs) {
+    // Retain the established same-primary operator workflow without allowing
+    // an unlinked LT session to impersonate an operator.
+    return record.role === "CHAPTER_ADMIN"
+      ? { canManage: true, canView: true, isPresident: false }
+      : NO_SHOWRUNNER_ACCESS;
   }
-  const isShowrunner = record.member.designations.some(
-    (d) => d.roleDefinition.slug === SHOWRUNNER_ROLE_SLUG,
-  );
-  const isPresident = record.member.designations.some(
-    (d) => d.roleDefinition.slug === PRESIDENT_ROLE_SLUG,
-  );
+
   return {
-    canManage: isShowrunner,
+    canManage: roleSlugs.includes(SHOWRUNNER_ROLE_SLUG),
     canView: true,
-    isPresident,
+    isPresident: roleSlugs.includes(PRESIDENT_ROLE_SLUG),
   };
 }
 
-/**
- * Who may approve/reject a President update proposal: SUPER_ADMIN, the
- * chapter operator, or the member holding the "president" designation.
- */
+/** Who may approve/reject an existing President update proposal. */
 export async function resolvePresidentApprover(
   chapterId: string,
   user: ShowrunnerSessionUser | null | undefined,
 ): Promise<boolean> {
-  if (!user) return false;
-  if (user.role === "SUPER_ADMIN") return true;
-  if (user.chapterId !== chapterId) return false;
-  const record = await prisma.user.findUnique({
-    where: { id: user.id },
-    select: {
-      memberId: true,
-      member: {
-        select: {
-          designations: {
-            select: { roleDefinition: { select: { slug: true } } },
-          },
-        },
-      },
-    },
-  });
-  if (!record?.memberId || !record.member) return true; // operator account
-  return record.member.designations.some(
-    (d) => d.roleDefinition.slug === PRESIDENT_ROLE_SLUG,
-  );
+  if (!user?.id) return false;
+
+  const record = await getLiveChapterUser(user.id, chapterId);
+  if (!isActivePrimaryChapterUser(record, chapterId) || !record) return false;
+  if (record.role === "SUPER_ADMIN") return true;
+  if (record.role !== "CHAPTER_ADMIN" && record.role !== "LT_MEMBER") return false;
+
+  const roleSlugs = activeRoleSlugs(record, chapterId);
+  if (!roleSlugs) return record.role === "CHAPTER_ADMIN";
+  return roleSlugs.includes(PRESIDENT_ROLE_SLUG);
 }

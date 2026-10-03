@@ -53,7 +53,6 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       where: { id: userId },
       data: {
         passwordHash,
-        status: "ACTIVE", // Re-activate account on password reset
       },
     });
 
