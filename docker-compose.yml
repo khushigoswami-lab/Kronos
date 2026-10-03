@@ -21,8 +21,6 @@ services:
       - ZOHO_API_KEY=${ZOHO_API_KEY:-1003.2d44007cbc28ce3285119f4ac758d854.702587377c1ecdb22019c757d7c668f0}
       - NEXT_PUBLIC_ZOHO_API_KEY=${NEXT_PUBLIC_ZOHO_API_KEY:-1003.2d44007cbc28ce3285119f4ac758d854.702587377c1ecdb22019c757d7c668f0}
       - ZOHO_SIGNING_KEY=${ZOHO_SIGNING_KEY:-33bce460c378b518cd75e8372954318721ad02684482916738f52259ee0b43f4f1dd9bb383c4a4fd612653851f609d30}
-      - BYPASS_PROFILE_OTP=true
-      - NEXT_PUBLIC_BYPASS_PROFILE_OTP=true
     volumes:
       - member_photos:/app/public/uploads/members
       - profile_uploads:/app/public/uploads/profile
