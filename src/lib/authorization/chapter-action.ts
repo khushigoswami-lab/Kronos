@@ -143,6 +143,7 @@ export async function authorizePlatformAction(
       id: true,
       role: true,
       status: true,
+      activationPending: true,
       chapterId: true,
       memberId: true,
       updatedAt: true,
@@ -157,6 +158,7 @@ export async function authorizePlatformAction(
   if (
     !user ||
     user.status !== "ACTIVE" ||
+    user.activationPending ||
     (!roleIsAllowed && !chapterAccessListIsAllowed)
   ) {
     return denied("Forbidden", 403);
@@ -199,13 +201,14 @@ export async function authorizeChapterAction(
       id: true,
       role: true,
       status: true,
+      activationPending: true,
       chapterId: true,
       memberId: true,
       allowedPages: true,
       updatedAt: true,
     },
   });
-  if (!user || user.status !== "ACTIVE") {
+  if (!user || user.status !== "ACTIVE" || user.activationPending) {
     return denied("Forbidden", 403);
   }
 

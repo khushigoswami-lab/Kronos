@@ -64,6 +64,21 @@ describe("authorizeChapterAction", () => {
     expect(mockPrisma.chapter.findUnique).not.toHaveBeenCalled();
   });
 
+  it("denies an activation-pending active actor before reading chapter data", async () => {
+    mockPrisma.user.findUnique.mockResolvedValue({ ...activeAdmin, activationPending: true });
+    const result = await authorizeChapterAction(session(), CHAPTER_A, "ppt.edit");
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.response.status).toBe(403);
+    expect(mockPrisma.chapter.findUnique).not.toHaveBeenCalled();
+  });
+
+  it("denies activation-pending platform authority despite an old super-admin session", async () => {
+    mockPrisma.user.findUnique.mockResolvedValue({ ...activeAdmin, role: "SUPER_ADMIN", activationPending: true });
+    const result = await authorizePlatformAction(session("SUPER_ADMIN"), "role-defaults.manage");
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.response.status).toBe(403);
+  });
+
   it("allows an active own-chapter admin to manage a chapter", async () => {
     const result = await authorizeChapterAction(session(), CHAPTER_A, "chapter.manage");
 
