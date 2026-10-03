@@ -4,20 +4,16 @@ import { prisma } from "@/lib/prisma";
 import { SLIDE_CATALOG } from "@/lib/ppt-slides";
 import { computeSlideStatus, type SlideHealthRow } from "@/lib/ppt/slide-health";
 import { loadRulesBasedCounts } from "@/lib/ppt/rules-based-counts";
+import { authorizePptChapterAction, pptAuthErrorResponse } from "@/lib/ppt/jobs/authorization";
 
 export async function GET(request: NextRequest) {
   try {
     const session = await auth();
-    if (!session?.user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-
     const { searchParams } = new URL(request.url);
     const requestedChapterId = searchParams.get("chapterId");
-    const chapterId =
-      session.user.role === "SUPER_ADMIN" && requestedChapterId
-        ? requestedChapterId
-        : (session.user.chapterId ?? (await prisma.chapter.findFirst({ where: { status: "ACTIVE" }, select: { id: true } }))?.id ?? null);
-
-    if (!chapterId) return NextResponse.json({ rows: [] });
+    const authorization = await authorizePptChapterAction(session, requestedChapterId, "ppt.read");
+    if (!authorization.ok) return pptAuthErrorResponse(authorization);
+    const chapterId = authorization.chapterId;
 
     const mappings = await prisma.roleSlideMapping.findMany({
       where: { chapterId },
@@ -56,6 +52,6 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ rows, rulesBasedCounts });
   } catch (e) {
     console.error("slide-health error:", e);
-    return NextResponse.json({ error: String(e) }, { status: 500 });
+    return NextResponse.json({ error: "Internal Server Error" }, { status: 500 });
   }
 }

@@ -1,19 +1,24 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { NextResponse } from "next/server";
 
 const mocks = vi.hoisted(() => ({
   auth: vi.fn(),
-  mayAccess: vi.fn(),
+  authorize: vi.fn(),
   findLayout: vi.fn(),
+  findAssets: vi.fn(),
   updateChapter: vi.fn(),
 }));
 
 vi.mock("@/lib/auth", () => ({ auth: mocks.auth }));
-vi.mock("@/lib/chapter-api-access", () => ({
-  userMayAccessChapterRoute: mocks.mayAccess,
+vi.mock("@/lib/ppt/jobs/authorization", () => ({
+  authorizePptChapterAction: mocks.authorize,
+  pptAuthErrorResponse: (authorization: { status: number; error: string }) =>
+    NextResponse.json({ error: authorization.error }, { status: authorization.status }),
 }));
 vi.mock("@/lib/prisma", () => ({
   prisma: {
-    masterLayout: { findUnique: mocks.findLayout },
+    masterLayout: { findFirst: mocks.findLayout },
+    layoutAsset: { findMany: mocks.findAssets },
     chapter: { update: mocks.updateChapter },
   },
 }));
@@ -31,17 +36,20 @@ const document = {
 const params = { params: Promise.resolve({ chapterId: "chapter-a" }) };
 
 function request(body: unknown) {
-  return new Request("http://x", { method: "PATCH", body: JSON.stringify(body) }) as any;
+  return new Request("http://x", { method: "PATCH", body: JSON.stringify(body) }) as unknown as import("next/server").NextRequest;
 }
 
 describe("PATCH /api/chapters/[chapterId]/active-layout", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mocks.auth.mockResolvedValue({
-      user: { role: "CHAPTER_ADMIN", chapterId: "chapter-a", planKeys: ["ppt"] },
+    mocks.auth.mockResolvedValue({ user: { id: "stale-admin", role: "SUPER_ADMIN" } });
+    mocks.authorize.mockResolvedValue({
+      ok: true,
+      chapterId: "chapter-a",
+      actor: { userId: "live-editor", chapterId: "chapter-a", capabilities: ["ppt.edit"] },
     });
-    mocks.mayAccess.mockResolvedValue(true);
     mocks.findLayout.mockResolvedValue({ id: "layout-b", chapterId: "chapter-a", document });
+    mocks.findAssets.mockResolvedValue([]);
     mocks.updateChapter.mockResolvedValue({
       id: "chapter-a",
       activeMasterLayoutId: "layout-b",
@@ -64,6 +72,11 @@ describe("PATCH /api/chapters/[chapterId]/active-layout", () => {
         pptLayoutOption: "CUSTOM",
       },
     });
+    expect(mocks.authorize).toHaveBeenCalledWith(
+      expect.anything(),
+      "chapter-a",
+      "ppt.edit",
+    );
   });
 
   it("does not make a follow-up state write when atomic CUSTOM activation fails", async () => {
@@ -75,12 +88,44 @@ describe("PATCH /api/chapters/[chapterId]/active-layout", () => {
     expect(mocks.updateChapter).toHaveBeenCalledTimes(1);
   });
 
-  it("rejects a layout from another chapter before it can update the chapter", async () => {
-    mocks.findLayout.mockResolvedValueOnce({ id: "layout-b", chapterId: "chapter-b", document });
+  it("denies a revoked super-admin session before parsing a layout or writing", async () => {
+    mocks.authorize.mockResolvedValueOnce({ ok: false, status: 403, error: "Forbidden" });
 
     const response = await PATCH(request({ masterLayoutId: "layout-b", activateCustom: true }), params);
 
     expect(response.status).toBe(403);
+    expect(mocks.findLayout).not.toHaveBeenCalled();
+    expect(mocks.updateChapter).not.toHaveBeenCalled();
+  });
+
+  it("does not let a super-admin activate a foreign chapter layout", async () => {
+    mocks.findLayout.mockResolvedValueOnce(null);
+
+    const response = await PATCH(request({ masterLayoutId: "layout-b", activateCustom: true }), params);
+
+    expect(response.status).toBe(404);
+    expect(mocks.updateChapter).not.toHaveBeenCalled();
+    expect(mocks.findLayout).toHaveBeenCalledWith({
+      where: { id: "layout-b", chapterId: "chapter-a", isArchived: false },
+      select: { id: true, document: true },
+    });
+  });
+
+  it("rejects a layout document that references an asset from another chapter", async () => {
+    const layoutWithAsset = {
+      ...document,
+      elements: [{ id: "image", type: "image", assetId: "foreign-asset" }],
+    };
+    mocks.findLayout.mockResolvedValueOnce({ id: "layout-b", document: layoutWithAsset });
+    mocks.findAssets.mockResolvedValueOnce([]);
+
+    const response = await PATCH(request({ masterLayoutId: "layout-b", activateCustom: true }), params);
+
+    expect(response.status).toBe(404);
+    expect(mocks.findAssets).toHaveBeenCalledWith({
+      where: { chapterId: "chapter-a", id: { in: ["foreign-asset"] } },
+      select: { id: true },
+    });
     expect(mocks.updateChapter).not.toHaveBeenCalled();
   });
 });

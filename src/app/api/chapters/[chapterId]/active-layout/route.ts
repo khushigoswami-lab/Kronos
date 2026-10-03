@@ -1,7 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
-import { userMayAccessChapterRoute } from "@/lib/chapter-api-access";
 import { prisma } from "@/lib/prisma";
+import { authorizePptChapterAction, pptAuthErrorResponse } from "@/lib/ppt/jobs/authorization";
+import { collectDocumentAssetIds } from "@/lib/ppt/collect-document-asset-ids";
+import type { MasterLayoutDocument } from "@/lib/ppt/master-layout";
 import { z } from "zod";
 
 const applyLayoutSchema = z.object({
@@ -22,17 +24,9 @@ type RouteParams = { params: Promise<{ chapterId: string }> };
 export async function PATCH(request: NextRequest, { params }: RouteParams) {
   try {
     const session = await auth();
-    if (!session?.user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-
     const { chapterId } = await params;
-    if (session.user.role !== "SUPER_ADMIN" && !(await userMayAccessChapterRoute(session.user, chapterId))) {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    }
-    if (session.user.role !== "SUPER_ADMIN" && !(session.user.planKeys ?? []).includes("ppt")) {
-      return NextResponse.json({ error: "This chapter does not have the ppt plan." }, { status: 403 });
-    }
+    const authorization = await authorizePptChapterAction(session, chapterId, "ppt.edit");
+    if (!authorization.ok) return pptAuthErrorResponse(authorization);
 
     const body = await request.json().catch(() => null);
     const parsed = applyLayoutSchema.safeParse(body);
@@ -40,12 +34,23 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
       return NextResponse.json({ error: "Validation failed", details: parsed.error.flatten() }, { status: 400 });
     }
 
-    const layout = await prisma.masterLayout.findUnique({ where: { id: parsed.data.masterLayoutId } });
+    const layout = await prisma.masterLayout.findFirst({
+      where: { id: parsed.data.masterLayoutId, chapterId, isArchived: false },
+      select: { id: true, document: true },
+    });
     if (!layout) {
       return NextResponse.json({ error: "Layout not found" }, { status: 404 });
     }
-    if (session.user.role !== "SUPER_ADMIN" && layout.chapterId && layout.chapterId !== chapterId) {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+
+    const assetIds = collectDocumentAssetIds(layout.document as MasterLayoutDocument);
+    if (assetIds.length > 0) {
+      const assets = await prisma.layoutAsset.findMany({
+        where: { chapterId, id: { in: assetIds } },
+        select: { id: true },
+      });
+      if (assets.length !== assetIds.length) {
+        return NextResponse.json({ error: "Layout not found" }, { status: 404 });
+      }
     }
 
     const chapter = await prisma.chapter.update({
