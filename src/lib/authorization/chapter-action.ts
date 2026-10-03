@@ -6,6 +6,7 @@ export const CHAPTER_ACTIONS = [
   "member.read",
   "attendance.read",
   "attendance.edit",
+  "meeting.registration.read",
   "ppt.read",
   "ppt.edit",
   "ppt.generate",
@@ -57,6 +58,7 @@ const SHOWRUNNER_CAPABILITIES: ChapterAction[] = [
 const LT_CHAPTER_READ_CAPABILITIES: ChapterAction[] = [
   "member.read",
   "attendance.read",
+  "meeting.registration.read",
 ];
 
 const ATTENDANCE_EDITOR_SLUGS = new Set([

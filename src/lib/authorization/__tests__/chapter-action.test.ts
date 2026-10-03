@@ -169,6 +169,33 @@ describe("authorizeChapterAction", () => {
     expect(mockPrisma.member.findFirst).not.toHaveBeenCalled();
   });
 
+  it("allows an active unlinked LT account to read meeting registrations through a live supporting grant", async () => {
+    mockPrisma.user.findUnique.mockResolvedValue({
+      ...activeAdmin,
+      role: "LT_MEMBER",
+      memberId: null,
+    });
+    mockPrisma.chapter.findUnique.mockResolvedValue({
+      id: CHAPTER_B,
+      status: "ACTIVE",
+    });
+    mockPrisma.userChapterAccess.findUnique.mockResolvedValue({
+      updatedAt: new Date("2026-10-03T00:02:00.000Z"),
+    });
+
+    const result = await authorizeChapterAction(
+      session("LT_MEMBER"),
+      CHAPTER_B,
+      "meeting.registration.read",
+    );
+
+    expect(result).toMatchObject({
+      ok: true,
+      actor: { capabilities: expect.arrayContaining(["meeting.registration.read"]) },
+    });
+    expect(mockPrisma.member.findFirst).not.toHaveBeenCalled();
+  });
+
   it("allows an active current VP to edit attendance in the owning chapter", async () => {
     mockPrisma.user.findUnique.mockResolvedValue({
       ...activeAdmin,

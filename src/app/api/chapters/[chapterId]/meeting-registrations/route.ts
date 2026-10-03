@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
-import { userMayAccessChapterRoute } from "@/lib/chapter-api-access";
+import { authorizeChapterAction } from "@/lib/authorization/chapter-action";
 import { prisma } from "@/lib/prisma";
 import { aggregateMeetingRegistrations } from "@/lib/meeting-registration/aggregation";
 import { parseMeetingDate } from "@/lib/meeting-registration/next-meeting-date";
@@ -13,14 +13,12 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
     const session = await auth();
     const { chapterId } = await params;
 
-    if (!session?.user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-    if (
-      session.user.role !== "SUPER_ADMIN" && !(await userMayAccessChapterRoute(session.user, chapterId))
-    ) {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    }
+    const authorization = await authorizeChapterAction(
+      session,
+      chapterId,
+      "meeting.registration.read",
+    );
+    if (!authorization.ok) return authorization.response;
 
     const meetingDateParam = new URL(request.url).searchParams.get("meetingDate");
     if (!meetingDateParam || !/^\d{4}-\d{2}-\d{2}$/.test(meetingDateParam)) {
