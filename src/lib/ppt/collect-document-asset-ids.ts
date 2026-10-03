@@ -18,16 +18,16 @@ export function collectDocumentAssetIds(
     ids.add(background.assetId);
   }
   for (const el of doc.elements) {
-    if (el.type === "image") ids.add(el.assetId);
+    if (el.type === "image" && !el.assetId.startsWith("_seed/")) ids.add(el.assetId);
     if (el.type === "media") {
-      if (el.assetId) ids.add(el.assetId);
-      if (el.posterAssetId) ids.add(el.posterAssetId);
+      if (el.assetId && !el.assetId.startsWith("_seed/")) ids.add(el.assetId);
+      if (el.posterAssetId && !el.posterAssetId.startsWith("_seed/")) ids.add(el.posterAssetId);
     }
   }
   for (const slot of doc.slots) {
     if (slot.kind === "photo_grid" && Array.isArray(slot.overrideImages)) {
       for (const imgId of slot.overrideImages) {
-        if (imgId && typeof imgId === "string") ids.add(imgId);
+        if (imgId && typeof imgId === "string" && !imgId.startsWith("_seed/")) ids.add(imgId);
       }
     }
   }

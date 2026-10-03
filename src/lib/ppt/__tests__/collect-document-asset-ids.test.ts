@@ -54,6 +54,16 @@ describe("collectDocumentAssetIds", () => {
     ).toEqual(["chapter-bg"]);
   });
 
+  test("does not treat renderer-owned seed elements as chapter layout assets", () => {
+    const doc: MasterLayoutDocument = {
+      ...defaultLayoutDocument(),
+      elements: [
+        { id: "seed-logo", type: "image", bbox: { x: 0, y: 0, w: 1, h: 1 }, assetId: "_seed/bni-logo" },
+        { id: "chapter-logo", type: "image", bbox: { x: 1, y: 1, w: 1, h: 1 }, assetId: "chapter-logo" },
+      ],
+    };
+    expect(collectDocumentAssetIds(doc)).toEqual(["chapter-logo"]);
+  });
   test("collects assetIds from every image element, ignoring non-image elements", () => {
     const doc: MasterLayoutDocument = {
       ...defaultLayoutDocument(),

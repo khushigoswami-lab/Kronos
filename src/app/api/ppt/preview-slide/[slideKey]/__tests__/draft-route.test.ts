@@ -9,9 +9,15 @@ const mocks = vi.hoisted(() => ({
   findAssets: vi.fn(),
   findMasterLayout: vi.fn(),
   findNamedLayout: vi.fn(),
+  buildChapterGeneratedSlides: vi.fn(),
+  applyGeneratedSlideDefinitionConfig: vi.fn(),
 }));
 
 vi.mock("@/lib/auth", () => ({ auth: mocks.auth }));
+vi.mock("@/lib/ppt/build-chapter-generated-slides", () => ({
+  buildChapterGeneratedSlides: mocks.buildChapterGeneratedSlides,
+  applyGeneratedSlideDefinitionConfig: mocks.applyGeneratedSlideDefinitionConfig,
+}));
 vi.mock("@/lib/prisma", () => ({
   prisma: {
     slideDefinition: { findFirst: mocks.findSlide },
@@ -63,6 +69,10 @@ describe("POST /api/ppt/preview-slide/[slideKey]", () => {
     mocks.findAssets.mockResolvedValue([]);
     mocks.findMasterLayout.mockResolvedValue(null);
     mocks.findNamedLayout.mockResolvedValue(null);
+    mocks.buildChapterGeneratedSlides.mockResolvedValue({
+      slides: { welcome: { chapter_name: "Chapter A generated", marker: "chapter-a" } },
+      warnings: [],
+    });
   });
 
   it("renders a validated draft in memory and makes no persistence request", async () => {
@@ -86,6 +96,24 @@ describe("POST /api/ppt/preview-slide/[slideKey]", () => {
     });
   });
 
+  it("uses the same chapter-scoped generated facts for a draft preview", async () => {
+    let payload: Record<string, unknown> | null = null;
+    global.fetch = vi.fn(async (_url: string, init?: RequestInit) => {
+      payload = JSON.parse(String(init?.body));
+      return new Response(new ArrayBuffer(3), { status: 200 });
+    }) as typeof fetch;
+
+    const response = await POST(
+      request({ chapterId: "chapter-a", slideId: "slide-a", document, previewMode: "draft" }),
+      { params: Promise.resolve({ slideKey: "welcome" }) },
+    );
+
+    expect(response.status).toBe(200);
+    expect(mocks.buildChapterGeneratedSlides).toHaveBeenCalledWith("chapter-a", {});
+    expect(payload).toMatchObject({
+      data: expect.objectContaining({ marker: "chapter-a", chapter_name: "Chapter A" }),
+    });
+  });
   it("uses the concrete chapter preset for normal preview instead of a stale custom snapshot", async () => {
     mocks.findChapter.mockResolvedValueOnce({
       isReferenceChapter: false,
@@ -96,8 +124,7 @@ describe("POST /api/ppt/preview-slide/[slideKey]", () => {
       activeLayoutSnapshot: { ...document, background: { type: "color", value: "#FF0000" } },
     });
     let payload: Record<string, any> | null = null;
-    global.fetch = vi.fn(async (url: string, init?: RequestInit) => {
-      if (url.endsWith("/meeting-data")) return new Response(JSON.stringify({ slides: {} }), { status: 200 });
+    global.fetch = vi.fn(async (_url: string, init?: RequestInit) => {
       payload = JSON.parse(String(init?.body));
       return new Response(new ArrayBuffer(3), { status: 200 });
     }) as typeof fetch;
@@ -114,6 +141,45 @@ describe("POST /api/ppt/preview-slide/[slideKey]", () => {
       ...getPptLayoutPresetDocument("EXECUTIVE_VIEW"),
       templateKey: "welcome",
     });
+    expect(mocks.buildChapterGeneratedSlides).toHaveBeenCalledWith("chapter-a", {});
+    expect(vi.mocked(global.fetch).mock.calls.map(([url]) => String(url))).not.toEqual(
+      expect.arrayContaining([expect.stringContaining("/meeting-data")]),
+    );
+  });
+
+  it("uses the selected generated overflow page for normal preview without reading shared service state", async () => {
+    mocks.findSlide.mockResolvedValueOnce({
+      slideKey: "slide_37_champions",
+      slideType: "RULES_BASED",
+      isCustom: false,
+      templateKey: "champions_auto",
+      label: "Champions",
+      config: {},
+    });
+    mocks.buildChapterGeneratedSlides.mockResolvedValueOnce({
+      slides: {
+        slide_37_champions: { marker: "base-page" },
+        slide_37_champions__2: { marker: "overflow-page" },
+      },
+      warnings: [],
+    });
+    let payload: Record<string, unknown> | null = null;
+    global.fetch = vi.fn(async (_url: string, init?: RequestInit) => {
+      payload = JSON.parse(String(init?.body));
+      return new Response(new ArrayBuffer(3), { status: 200 });
+    }) as typeof fetch;
+
+    const response = await GET(
+      new NextRequest("http://x/api/ppt/preview-slide/slide_37_champions?chapterId=chapter-a&page=2"),
+      { params: Promise.resolve({ slideKey: "slide_37_champions" }) },
+    );
+
+    expect(response.status).toBe(200);
+    expect(mocks.buildChapterGeneratedSlides).toHaveBeenCalledWith("chapter-a", {});
+    expect(payload).toMatchObject({ data: { marker: "overflow-page" } });
+    expect(vi.mocked(global.fetch).mock.calls.map(([url]) => String(url))).not.toEqual(
+      expect.arrayContaining([expect.stringContaining("/meeting-data")]),
+    );
   });
 
   it("rejects an invalid draft before reading slide data or calling the renderer", async () => {

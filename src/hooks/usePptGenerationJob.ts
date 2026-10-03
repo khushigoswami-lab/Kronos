@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   parsePptJobAdmission,
   parsePptJobStatus,
+  type PptJobWarning,
   type PptJobStatus,
   type PptJobSubmission,
 } from "@/lib/ppt/jobs/types";
@@ -24,6 +25,7 @@ export interface GenerateProgress {
   downloadUrl: string | null;
   filename: string | null;
   slidesCount: number;
+  warnings: PptJobWarning[];
   error: string | null;
 }
 
@@ -70,6 +72,7 @@ const INITIAL_PROGRESS: GenerateProgress = {
   downloadUrl: null,
   filename: null,
   slidesCount: 0,
+  warnings: [],
   error: null,
 };
 
@@ -228,6 +231,7 @@ function progressFromJob(job: PublicPptJob): GenerateProgress {
     downloadUrl: job.status === "READY" ? job.downloadUrl : null,
     filename: job.filename,
     slidesCount: job.slidesCount ?? 0,
+    warnings: job.warnings ?? [],
     error: null,
   };
 }

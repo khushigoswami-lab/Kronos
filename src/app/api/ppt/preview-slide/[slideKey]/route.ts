@@ -23,6 +23,10 @@ import { stampDocumentTemplateKey } from "@/lib/ppt/chapter-layout-injection";
 import { SLIDE_TEMPLATE_MAP } from "@/lib/ppt-slides";
 import { getNextMeetingDate } from "@/lib/meeting-registration/next-meeting-date";
 import { formatWelcomeSlideDate } from "@/lib/ppt/welcome-date";
+import {
+  applyGeneratedSlideDefinitionConfig,
+  buildChapterGeneratedSlides,
+} from "@/lib/ppt/build-chapter-generated-slides";
 
 const PPT_SERVICE_URL =
   process.env.PPT_SERVICE_URL ||
@@ -229,21 +233,18 @@ export async function GET(
     };
     data = (slide.config ?? {}) as Record<string, unknown>;
   } else {
-    // System / designation / data-driven / rules-based slides.
+    // System / designation / data-driven / rules-based slides use the same
+    // chapter-scoped builder as export. Never read the singleton ppt-service
+    // meeting-data cache here: it can belong to another chapter or period.
     try {
-      const mdRes = await fetch(`${PPT_SERVICE_URL}/meeting-data`, {
-        signal: AbortSignal.timeout(10_000),
-      });
-      if (mdRes.ok) {
-        const meetingData = (await mdRes.json()) as { slides?: Record<string, unknown> };
-        const meetingDataKey = page > 1 ? `${slideKey}__${page}` : slideKey;
-        const slideEntry = meetingData?.slides?.[meetingDataKey];
-        if (slideEntry && typeof slideEntry === "object") {
-          data = slideEntry as Record<string, unknown>;
-        }
-      }
+      const generated = await buildChapterGeneratedSlides(chapterId, {});
+      applyGeneratedSlideDefinitionConfig(generated.slides, [slide]);
+      const meetingDataKey = page > 1 ? `${slideKey}__${page}` : slideKey;
+      const slideEntry = generated.slides[meetingDataKey];
+      if (slideEntry && typeof slideEntry === "object") data = slideEntry;
     } catch {
-      // Non-fatal: render template with empty data
+      // A data-source failure keeps the existing factual config fallback;
+      // no singleton or synthetic member data is introduced.
     }
     if (
       Object.keys(data).length === 0 &&
@@ -427,11 +428,33 @@ export async function POST(
     );
   }
 
-  let data: Record<string, unknown> = (slide.config ?? {}) as Record<string, unknown>;
+  let data: Record<string, unknown> = {};
   let customSlideDef: { template: string; label: string; fields: unknown[] } | null = null;
   if (slide.isCustom && slide.templateKey) {
     customSlideDef = { template: slide.templateKey, label: slide.label, fields: [] };
-  } else if (slideTemplateKey === "welcome") {
+    data = (slide.config ?? {}) as Record<string, unknown>;
+  } else {
+    // A draft changes layout only. Its content must be the same factual,
+    // chapter-scoped data path as a normal preview and a generated export.
+    try {
+      const generated = await buildChapterGeneratedSlides(chapterId, {});
+      applyGeneratedSlideDefinitionConfig(generated.slides, [slide]);
+      const generatedData = generated.slides[slideKey];
+      if (generatedData && typeof generatedData === "object") data = generatedData;
+    } catch {
+      // Keep the saved factual config fallback below. This path never reads
+      // process-global ppt-service meeting data or fabricates members.
+    }
+    if (
+      Object.keys(data).length === 0 &&
+      slide.config &&
+      typeof slide.config === "object" &&
+      !Array.isArray(slide.config)
+    ) {
+      data = slide.config as Record<string, unknown>;
+    }
+  }
+  if (!customSlideDef && slideTemplateKey === "welcome") {
     const nextMeetingIso = chapter.meetingDay ? getNextMeetingDate(chapter.meetingDay) : null;
     data = {
       ...data,
@@ -440,10 +463,9 @@ export async function POST(
       tagline: typeof chapter.tagline === "string" ? chapter.tagline : (data.tagline as string) || "",
       date: formatWelcomeSlideDate(nextMeetingIso ?? ""),
     };
-  } else if (!data.title) {
+  } else if (!customSlideDef && !data.title) {
     data = { ...data, title: slide.label };
   }
-
   let previewRes: Response;
   try {
     previewRes = await fetch(`${PPT_SERVICE_URL}/preview-slide`, {

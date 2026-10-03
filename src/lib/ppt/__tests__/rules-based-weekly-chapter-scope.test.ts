@@ -101,4 +101,39 @@ describe("weekly Referrals & Testimonials month selection", () => {
     expect(card.productServiceVideo).toBe("");
     expect(card.productPhotos).toEqual([]);
   });
+
+  it("keeps designation fallback pages and records their advisory page-cap overflow", async () => {
+    vi.mocked(prisma.roleSlideMapping.findFirst).mockResolvedValue({
+      roleDefinition: { maxPerSlide: 6, maxSlidePages: 1 },
+    } as never);
+    const slides: Record<string, SlideData> = {
+      slide_37_champions: {
+        _template_key: "champions_auto",
+        members: [{ name: "Designation A" }],
+      },
+      slide_37_champions__2: {
+        _template_key: "champions_auto",
+        members: [{ name: "Designation B" }],
+      },
+    };
+
+    const warnings = await buildRulesBasedSlides(
+      slides,
+      CHAPTER_A,
+      [],
+      { meetingDate: "2026-10-03" },
+      [],
+    );
+
+    expect(warnings).toEqual([{
+      code: "CHAMPION_PAGE_CAP_EXCEEDED",
+      slideKey: "slide_37_champions",
+      configuredCap: 1,
+      requiredPages: 2,
+    }]);
+    expect(Object.keys(slides)).toEqual(expect.arrayContaining([
+      "slide_37_champions",
+      "slide_37_champions__2",
+    ]));
+  });
 });

@@ -480,6 +480,32 @@ export async function buildRulesBasedSlides(
       };
     }
     generationWarnings.push(...championPlan.warnings);
+  } else {
+    // The existing designation generator has already made every fallback page
+    // before this PALMS pass. Its page cap is advisory too: retain those
+    // winners and persist the same warning shape when the fallback spans more
+    // physical pages than configured.
+    const designationPageCount = Object.keys(slides).filter(
+      (key) => key === "slide_37_champions" || /^slide_37_champions__\d+$/.test(key),
+    ).length;
+    const configuredCapCandidate = championMapping?.roleDefinition.maxSlidePages;
+    const configuredCap =
+      typeof configuredCapCandidate === "number" &&
+      Number.isSafeInteger(configuredCapCandidate) &&
+      configuredCapCandidate > 0
+        ? configuredCapCandidate
+        : undefined;
+    if (
+      configuredCap !== undefined &&
+      designationPageCount > configuredCap
+    ) {
+      generationWarnings.push({
+        code: "CHAMPION_PAGE_CAP_EXCEEDED",
+        slideKey: "slide_37_champions",
+        configuredCap,
+        requiredPages: designationPageCount,
+      });
+    }
   }
 
   // ── C20: Birthday Announcement — upcoming birthdays in meeting window ──

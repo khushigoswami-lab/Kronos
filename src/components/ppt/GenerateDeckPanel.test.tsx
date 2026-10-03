@@ -89,4 +89,27 @@ describe("GenerateDeckPanel", () => {
       expect(screen.getByRole("button", { name: /auto generate ppt/i })).not.toBeDisabled(),
     );
   });
+
+  it("keeps a durable champion page-cap advisory visible with the ready download", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify({
+      ...readyAdmission(),
+      warnings: [{
+        code: "CHAMPION_PAGE_CAP_EXCEEDED",
+        slideKey: "slide_37_champions",
+        configuredCap: 1,
+        requiredPages: 3,
+      }],
+    }), {
+      status: 202,
+      headers: { "Content-Type": "application/json" },
+    }));
+
+    render(<GenerateDeckPanel />);
+    fireEvent.click(screen.getByRole("button", { name: /auto generate ppt/i }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Champion recognition will include all 3 required pages; the chapter advisory limit is 1.",
+    );
+    expect(screen.getByRole("link", { name: /download zip/i })).toBeInTheDocument();
+  });
 });
