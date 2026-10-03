@@ -192,8 +192,8 @@ describe("PPT job runtime parsers", () => {
   it("adds only job-derived public status and download URLs", () => {
     expect(addPublicPptJobUrls(queuedStatus())).toEqual({
       ...queuedStatus(),
-      statusUrl: `/api/ppt/jobs/${JOB_ID}`,
-      downloadUrl: `/api/ppt/jobs/${JOB_ID}/download`,
+      statusUrl: `/api/ppt/jobs/${JOB_ID}?chapterId=chapter-1`,
+      downloadUrl: `/api/ppt/jobs/${JOB_ID}/download?chapterId=chapter-1`,
     });
   });
 });
