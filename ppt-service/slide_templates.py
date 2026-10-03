@@ -77,7 +77,7 @@ TEMPLATE_MAP = {
 
 def build_full_presentation(slides_config, output_path=None, chapter_id=None,
                              kronos_chapter_id=None, resolved_layouts=None,
-                             asset_lookup=None):
+                             asset_lookup=None, linked_layout_keys=None):
     """Build a complete BNI Kronos presentation from a list of slide configs.
 
     Each entry in `slides_config` may carry an `_origin_id` (the SlideDefinition
@@ -109,6 +109,7 @@ def build_full_presentation(slides_config, output_path=None, chapter_id=None,
 
     resolved_layouts = resolved_layouts or {}
     asset_lookup = asset_lookup or {}
+    linked_layout_keys = set(linked_layout_keys or [])
 
     # Same identity check as resolve_theme_path(): whether this deck is being
     # built for Kronos's own chapter. A few templates (welcome, weekly
@@ -165,6 +166,8 @@ def build_full_presentation(slides_config, output_path=None, chapter_id=None,
                             card[key] = title_case(val)
 
         resolved_doc = resolved_layouts.get(origin_id) if resolved_layouts else None
+        if origin_id in linked_layout_keys and resolved_doc is None:
+            raise ValueError("selected linked layout document is missing")
         if resolved_doc:
             for slot in resolved_doc.get("slots", []):
                 if slot.get("kind") == "photo_grid" and isinstance(slot.get("overrideImages"), list):
@@ -182,6 +185,13 @@ def build_full_presentation(slides_config, output_path=None, chapter_id=None,
         builder_fn = TEMPLATE_MAP.get(template_name)
         if builder_fn:
             before = len(prs.slides)
+            linked_rendered = False
+            if origin_id in linked_layout_keys and resolved_doc is not None:
+                from linked_layout import render_linked_template
+                linked_rendered = render_linked_template(
+                    prs, template_name, data, resolved_layout=resolved_doc,
+                    asset_lookup=asset_lookup,
+                )
             # Weekly member media must paint after its resolved layout chrome
             # so the saved product-media slot stays visible. Reference-chapter
             # and interleaved Power Slot cards retain their existing builders.
@@ -191,7 +201,9 @@ def build_full_presentation(slides_config, output_path=None, chapter_id=None,
                 and not is_kronos_chapter
                 and data.get("__unit") != "power_slot"
             )
-            if linked_weekly:
+            if linked_rendered:
+                pass
+            elif linked_weekly:
                 builder_fn(prs, data, resolved_layout=resolved_doc, asset_lookup=asset_lookup)
             else:
                 builder_fn(prs, data)
@@ -203,7 +215,7 @@ def build_full_presentation(slides_config, output_path=None, chapter_id=None,
             # slide the builder just added shares this entry's origin_id, so
             # the resolved chrome (if any) applies to all of them uniformly.
             resolved_doc = resolved_layouts.get(origin_id) if resolved_layouts else None
-            if resolved_doc is not None and not linked_weekly:
+            if resolved_doc is not None and not linked_weekly and not linked_rendered:
                 for slide_index in range(before, after):
                     render_chrome(prs.slides[slide_index], resolved_doc, asset_lookup=asset_lookup)
 
