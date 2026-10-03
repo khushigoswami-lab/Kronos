@@ -2,8 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { parseCalendarDate } from "@/lib/dates/calendar-date";
-import { resolvePresidentAccess } from "@/lib/president/authorization";
-import { hasDesignation, ROLE_SLUGS } from "@/lib/authorization";
+import { authorizeChapterAction } from "@/lib/authorization/chapter-action";
 import { completeMeetingSchema } from "@/lib/validations/post-meeting";
 import { distributePostMeetingReport } from "@/lib/reports/distribute-post-meeting";
 
@@ -15,17 +14,8 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     const session = await auth();
     const { chapterId } = await params;
 
-    if (!session?.user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-
-    const canComplete = await hasDesignation(session.user, chapterId, ROLE_SLUGS.PRESIDENT);
-    if (!canComplete) {
-      return NextResponse.json(
-        { error: "Forbidden: President or Chapter Admin access required" },
-        { status: 403 },
-      );
-    }
+    const access = await authorizeChapterAction(session, chapterId, "meeting.complete");
+    if (!access.ok) return access.response;
 
     const body = await request.json().catch(() => null);
     const parsed = completeMeetingSchema.safeParse(body);
@@ -49,12 +39,12 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       create: {
         chapterId,
         meetingDate,
-        completedBy: session.user.id,
+        completedBy: access.actor.userId,
         completedAt: now,
         reportGeneratedAt: null,
       },
       update: {
-        completedBy: session.user.id,
+        completedBy: access.actor.userId,
         completedAt: now,
       },
       select: {

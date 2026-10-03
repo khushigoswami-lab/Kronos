@@ -1,4 +1,17 @@
-﻿// @vitest-environment node
+// Domain fixtures stub the policy boundary; live policy is exercised by the owned PG suite.
+vi.mock("@/lib/authorization/chapter-action", () => ({
+  authorizeChapterAction: vi.fn(async (session: { user?: { id: string; role: string; memberId?: string | null } } | null, chapterId: string, action: string) => {
+    if (!session?.user) return { ok: false, response: Response.json({ error: "Unauthorized" }, { status: 401 }) };
+    const { userMayAccessChapterRoute } = await import("@/lib/chapter-api-access");
+    const { userMayEditSeating } = await import("@/lib/seating/seating-access");
+    const allowed = action === "seating.edit"
+      ? await userMayEditSeating(session.user, chapterId)
+      : await userMayAccessChapterRoute(session.user, chapterId);
+    if (!allowed) return { ok: false, response: Response.json({ error: "Forbidden" }, { status: 403 }) };
+    return { ok: true, actor: { userId: session.user.id, chapterId } };
+  }),
+}));
+// @vitest-environment node
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { NextRequest } from "next/server";
 import * as XLSX from "xlsx";

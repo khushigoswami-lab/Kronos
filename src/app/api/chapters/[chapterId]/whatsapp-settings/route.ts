@@ -1,18 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
+import { authorizeChapterAction } from "@/lib/authorization/chapter-action";
 import { prisma } from "@/lib/prisma";
 import { z } from "zod";
 import { isWhatsAppCloudEnabled } from "@/lib/whatsapp/cloud-api";
 import { encryptWhatsAppToken } from "@/lib/whatsapp/credentials";
 
 type RouteParams = { params: Promise<{ chapterId: string }> };
-
-function canAccessChapter(
-  user: { role: string; chapterId?: string | null },
-  chapterId: string,
-): boolean {
-  return user.role === "SUPER_ADMIN" || user.chapterId === chapterId;
-}
 
 const patchSchema = z.object({
   phoneNumberId: z.string().min(1).optional(),
@@ -24,12 +18,8 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
   try {
     const session = await auth();
     const { chapterId } = await params;
-    if (!session?.user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-    if (!canAccessChapter(session.user, chapterId)) {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    }
+    const access = await authorizeChapterAction(session, chapterId, "credentials.read");
+    if (!access.ok) return access.response;
 
     const chapter = await prisma.chapter.findUnique({
       where: { id: chapterId },
@@ -61,12 +51,8 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
   try {
     const session = await auth();
     const { chapterId } = await params;
-    if (!session?.user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-    if (!canAccessChapter(session.user, chapterId)) {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    }
+    const access = await authorizeChapterAction(session, chapterId, "settings.manage");
+    if (!access.ok) return access.response;
 
     const parsed = patchSchema.safeParse(await request.json().catch(() => null));
     if (!parsed.success) {

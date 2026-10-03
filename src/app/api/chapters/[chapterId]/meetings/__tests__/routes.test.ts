@@ -76,6 +76,7 @@ function makeRequest(url: string, method = "GET", body?: unknown): NextRequest {
 }
 
 function mockManagerSession() {
+  mockReportAuthorization();
   mockAuth.mockResolvedValue({
     user: { id: "u1", role: "CHAPTER_ADMIN", chapterId: CHAPTER_ID },
   });
@@ -83,6 +84,7 @@ function mockManagerSession() {
 }
 
 function mockPlainMemberSession() {
+  mockReportAuthorization({ userId: 'u2', memberId: 'm1', reportCanManage: false, reportCanViewRoleHolders: false });
   mockAuth.mockResolvedValue({
     user: { id: "u2", role: "CHAPTER_ADMIN", chapterId: CHAPTER_ID },
   });
@@ -140,6 +142,7 @@ describe("meetings/complete route", () => {
 
   it("POST rejects plain members", async () => {
     mockPlainMemberSession();
+    mockAuthorizeChapterAction.mockResolvedValue({ ok: false, response: NextResponse.json({ error: 'Forbidden' }, { status: 403 }) });
     const res = await POST(
       makeRequest(`http://x/api/chapters/${CHAPTER_ID}/meetings/complete`, "POST", {
         meetingDate: MEETING_DATE,
@@ -471,6 +474,7 @@ describe("meetings/reports/distribute route", () => {
 
   it("POST rejects unauthenticated users", async () => {
     mockAuth.mockResolvedValue(null);
+    mockAuthorizeChapterAction.mockResolvedValue({ ok: false, response: NextResponse.json({ error: 'Unauthorized' }, { status: 401 }) });
 
     const res = await DISTRIBUTE_POST(
       makeRequest(`http://x/api/chapters/${CHAPTER_ID}/meetings/reports/distribute`, "POST", {

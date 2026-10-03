@@ -1,3 +1,10 @@
+// Policy results are explicit fixtures; live President ownership is covered by the PG suite.
+vi.mock("@/lib/authorization/chapter-action", () => ({
+  authorizeChapterAction: vi.fn(async (session: { user: { id: string } }, chapterId: string) => {
+    if (session.user.id === "u-vp") return { ok: false, response: Response.json({ error: "Forbidden" }, { status: 403 }) };
+    return { ok: true, actor: { userId: session.user.id, chapterId } };
+  }),
+}));
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { NextRequest } from "next/server";
 
@@ -56,7 +63,7 @@ describe("POST /api/chapters/[chapterId]/meetings/complete - President Authoriza
     const res = await completeMeeting(req, makeParams());
     expect(res.status).toBe(403);
     const body = await res.json();
-    expect(body.error).toContain("President or Chapter Admin access required");
+    expect(body.error).toBe("Forbidden");
   });
 
   it("allows President to mark meeting complete", async () => {

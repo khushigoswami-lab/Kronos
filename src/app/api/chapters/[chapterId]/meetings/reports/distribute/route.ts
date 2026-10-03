@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
-import { resolvePresidentAccess } from "@/lib/president/authorization";
+import { authorizeChapterAction } from "@/lib/authorization/chapter-action";
 import { completeMeetingSchema } from "@/lib/validations/post-meeting";
 import {
   DistributeError,
@@ -15,12 +15,9 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     const session = await auth();
     const { chapterId } = await params;
 
-    if (!session?.user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-
-    const access = await resolvePresidentAccess(chapterId, session.user);
-    if (!access.canManage) {
+    const access = await authorizeChapterAction(session, chapterId, "meeting.report.read");
+    if (!access.ok) return access.response;
+    if (access.actor.reportCanManage !== true) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
 
