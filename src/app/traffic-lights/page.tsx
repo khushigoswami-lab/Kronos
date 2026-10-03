@@ -2,8 +2,13 @@ import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { redirect } from "next/navigation";
 
-export default async function TrafficLightsRedirectPage() {
+export default async function TrafficLightsRedirectPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ period?: string }>;
+}) {
   const session = await auth();
+  const { period } = await searchParams;
 
   if (!session?.user) {
     redirect("/login");
@@ -47,5 +52,6 @@ export default async function TrafficLightsRedirectPage() {
     redirect("/onboarding/purchase");
   }
 
-  redirect(`/${slug}/traffic-lights`);
+  const query = period ? `?period=${encodeURIComponent(period)}` : "";
+  redirect(`/${slug}/traffic-lights${query}`);
 }

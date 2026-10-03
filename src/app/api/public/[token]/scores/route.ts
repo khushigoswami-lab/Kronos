@@ -6,14 +6,21 @@ import { z } from "zod";
 import { getScoringRules } from "@/lib/scoring/calculator";
 import { findMatchingThreshold } from "@/lib/scoring/thresholds";
 import { TRAFFIC_LIGHT_COLORS } from "@/lib/constants/colors";
+import { getCurrentPeriodMonth } from "@/lib/utils/current-period";
+import { ensureProjectedScores } from "@/lib/scoring/projected-calculator";
+import {
+  buildRollingTrafficPeriodEntries,
+  resolveRollingTrafficPeriod,
+} from "@/lib/utils/period-utils";
 
 interface RouteParams {
   params: Promise<{ token: string }>;
 }
 
 const querySchema = z.object({
-  startMonth: z.string().regex(/^\d{4}-\d{2}$/, "Invalid month format (YYYY-MM)").optional(),
-  endMonth: z.string().regex(/^\d{4}-\d{2}$/, "Invalid month format (YYYY-MM)").optional(),
+  startMonth: z.string().optional(),
+  endMonth: z.string().optional(),
+  period: z.string().optional(),
   sortBy: z.enum([
     "rank",
     "memberName",
@@ -73,6 +80,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
     const rawQuery = {
       startMonth: searchParams.get("startMonth") || undefined,
       endMonth: searchParams.get("endMonth") || undefined,
+      period: searchParams.get("period") ?? undefined,
       sortBy: searchParams.get("sortBy") || "totalScore",
       sortOrder: searchParams.get("sortOrder") || "desc",
       page: searchParams.get("page") || 1,
@@ -81,39 +89,34 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
 
     const query = querySchema.parse(rawQuery);
 
-    // If no startMonth/endMonth provided, find the latest month with data and go back 6 months
-    let startMonth: string;
-    let endMonth: string;
+    const currentEndMonth = getCurrentPeriodMonth(
+      new Date(),
+      chapter.meetingDay,
+      chapter.timezone,
+      chapter.slipCutoffTimeOfDay,
+    );
+    const hasRange = searchParams.has("startMonth") || searchParams.has("endMonth");
+    const entries = buildRollingTrafficPeriodEntries(currentEndMonth);
+    const requestedRange = hasRange && query.startMonth && query.endMonth
+      ? entries.find(
+          (entry) =>
+            entry.startMonth === query.startMonth && entry.endMonth === query.endMonth,
+        )
+      : undefined;
+    const resolvedPeriod = requestedRange
+      ? {
+          startMonth: requestedRange.startMonth,
+          endMonth: requestedRange.endMonth,
+          kind: requestedRange.kind,
+          wasReset: false,
+        }
+      : hasRange
+        ? resolveRollingTrafficPeriod("invalid-range", currentEndMonth)
+        : resolveRollingTrafficPeriod(query.period, currentEndMonth);
+    const { startMonth, endMonth } = resolvedPeriod;
 
-    if (query.startMonth && query.endMonth) {
-      startMonth = query.startMonth;
-      endMonth = query.endMonth;
-    } else {
-      const latestScore = await prisma.monthlyScore.findFirst({
-        where: { chapterId, member: { status: "ACTIVE" } },
-        orderBy: { month: "desc" },
-        select: { month: true },
-      });
-
-      if (!latestScore) {
-        const headers = new Headers();
-        headers.set("X-Robots-Tag", "noindex, nofollow");
-        headers.set("Cache-Control", "private, no-store");
-        return NextResponse.json({
-          data: {
-            reportPeriod: { startMonth: null, endMonth: null, monthsCount: 0 },
-            members: [],
-            summary: { totalMembers: 0, greenCount: 0, amberCount: 0, redCount: 0, greyCount: 0, averageScore: 0 },
-            pagination: { page: 1, limit: query.limit, total: 0, totalPages: 0 },
-          },
-        }, { headers });
-      }
-
-      endMonth = latestScore.month;
-      // Go back 6 months
-      const [y, m] = endMonth.split("-").map(Number);
-      const startDate = new Date(y, m - 1 - 5, 1); // 5 months back = 6 months total
-      startMonth = `${startDate.getFullYear()}-${String(startDate.getMonth() + 1).padStart(2, "0")}`;
+    if (endMonth > currentEndMonth) {
+      await ensureProjectedScores(chapterId, currentEndMonth);
     }
 
     // Get scoring rules for color lookups
@@ -193,6 +196,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
     const memberIds = scores.map(s => s.memberId);
     const rawActivityData = await prisma.rawActivityData.findMany({
       where: {
+        chapterId,
         memberId: { in: memberIds },
         reportMonth: latestMonthInRange,
         reportType: "MONTHLY",
@@ -341,6 +345,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
           startMonth,
           endMonth,
           monthsCount,
+          periodReset: resolvedPeriod.wasReset,
         },
         members,
         summary: summaryData,

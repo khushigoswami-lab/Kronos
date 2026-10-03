@@ -13,6 +13,7 @@ import {
 } from "../rules/club-tiers";
 import { computeInterleavedPositions } from "../interleave-positions.mjs";
 import { generateBirthdaySlides } from "./birthdays.mjs";
+import { getCurrentPeriodMonth } from "@/lib/utils/current-period";
 
 // Line-2 label for rules-based slides: returns the company name. Falls back
 // to the resolved category when company is blank so cards still have a
@@ -158,7 +159,7 @@ export async function buildRulesBasedSlides(
 
     // ── Referrals & Testimonials (15s timer + slips data) ──
     const latestRaw = await prisma.rawActivityData.findFirst({
-      where: { reportType: "MONTHLY", ...importedAtFilter },
+      where: { chapterId, reportType: "MONTHLY", ...importedAtFilter },
       orderBy: { reportMonth: "desc" },
       select: { reportMonth: true },
     });
@@ -166,7 +167,7 @@ export async function buildRulesBasedSlides(
     const slipsMap = new Map<string, { referralsGiven: number; oneToOnes: number; ceus: number }>();
     if (latestRaw) {
       const rows = await prisma.rawActivityData.findMany({
-        where: { reportType: "MONTHLY", reportMonth: latestRaw.reportMonth, ...importedAtFilter },
+        where: { chapterId, reportType: "MONTHLY", reportMonth: latestRaw.reportMonth, ...importedAtFilter },
         select: { memberId: true, rawRowData: true },
       });
       for (const row of rows) {
@@ -361,10 +362,24 @@ export async function buildRulesBasedSlides(
     };
   }
 
-  const latestMonth = await prisma.monthlyScore.findFirst({
-    orderBy: { month: "desc" },
-    select: { month: true },
+  const trafficChapter = await prisma.chapter.findUnique({
+    where: { id: chapterId },
+    select: {
+      meetingDay: true,
+      timezone: true,
+      slipCutoffTimeOfDay: true,
+    },
   });
+  const latestMonth = trafficChapter
+    ? {
+        month: getCurrentPeriodMonth(
+          new Date(),
+          trafficChapter.meetingDay,
+          trafficChapter.timezone,
+          trafficChapter.slipCutoffTimeOfDay,
+        ),
+      }
+    : null;
 
   if (!latestMonth) return;
 

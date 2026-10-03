@@ -3,7 +3,11 @@ import { notFound, redirect } from "next/navigation";
 import { resolveChapterByToken } from "@/lib/public-token";
 import { prisma } from "@/lib/prisma";
 import { getCurrentPeriodMonth } from "@/lib/utils/current-period";
-import { addMonths, buildTenurePeriodEntries, formatPeriodRange } from "@/lib/utils/period-utils";
+import {
+  buildRollingTrafficPeriodEntries,
+  formatPeriodRange,
+  resolveRollingTrafficPeriod,
+} from "@/lib/utils/period-utils";
 import { PublicScoreBoard } from "./PublicScoreBoard";
 import { PublicScoreboardControls } from "@/components/scorecard/PublicScoreboardControls";
 import { ensureProjectedScores } from "@/lib/scoring/projected-calculator";
@@ -50,16 +54,16 @@ export default async function PublicScoreBoardPage({
   const cleanChapterName = chapter.name.replace(/^BNI\s+/i, "").trim();
 
   // Meeting-day-aware current period (same as member scorecard).
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const currentPeriod = getCurrentPeriodMonth(
     new Date(),
     chapter.meetingDay,
     chapter.timezone,
-    (chapter as any).slipCutoffTimeOfDay,
+    chapter.slipCutoffTimeOfDay,
   );
 
-  const selectedPeriod = requestedPeriod ?? currentPeriod;
-  const isProjected = selectedPeriod > currentPeriod;
+  const resolvedPeriod = resolveRollingTrafficPeriod(requestedPeriod, currentPeriod);
+  const selectedPeriod = resolvedPeriod.endMonth;
+  const isProjected = resolvedPeriod.kind === "future";
 
   const anyScore = await prisma.monthlyScore.findFirst({
     where: { chapterId: chapter.id },
@@ -98,15 +102,15 @@ export default async function PublicScoreBoardPage({
     await ensureProjectedScores(chapter.id, currentPeriod);
   }
 
-  // Past tenure disabled in the dropdown if no scores exist for it (newer chapters).
-  const initialTenureEntries = buildTenurePeriodEntries(currentPeriod);
+  // Past traffic window is disabled in the dropdown if no scores exist for it.
+  const initialTenureEntries = buildRollingTrafficPeriodEntries(currentPeriod);
   const pastEntry = initialTenureEntries.find((e) => e.kind === "past");
-  const pastEnd = pastEntry ? pastEntry.endMonth : addMonths(currentPeriod, -1);
+  const pastEnd = pastEntry ? pastEntry.endMonth : currentPeriod;
   const pastScoreExists = await prisma.monthlyScore.findFirst({
     where: { chapterId: chapter.id, month: pastEnd },
     select: { id: true },
   });
-  const periodEntries = buildTenurePeriodEntries(currentPeriod, {
+  const periodEntries = buildRollingTrafficPeriodEntries(currentPeriod, {
     pastDisabled: !pastScoreExists,
   });
 
@@ -166,13 +170,20 @@ export default async function PublicScoreBoardPage({
       selectedPeriod={selectedPeriod}
       periodControls={
         <Suspense fallback={null}>
-          <PublicScoreboardControls
-            selectedPeriod={selectedPeriod}
-            currentPeriod={currentPeriod}
-            entries={periodEntries}
-            hideBadges={true}
-            className="space-y-1.5"
-          />
+          <div className="space-y-1.5">
+            {resolvedPeriod.wasReset && (
+              <p role="status" className="text-xs text-status-info-text">
+                The requested period is no longer available. Showing the current In progress period.
+              </p>
+            )}
+            <PublicScoreboardControls
+              selectedPeriod={selectedPeriod}
+              currentPeriod={currentPeriod}
+              entries={periodEntries}
+              hideBadges={true}
+              className="space-y-1.5"
+            />
+          </div>
         </Suspense>
       }
     />

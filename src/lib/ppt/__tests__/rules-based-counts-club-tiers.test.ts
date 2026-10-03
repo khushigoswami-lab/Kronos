@@ -1,9 +1,10 @@
 // @vitest-environment node
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/prisma", () => ({
   prisma: {
     rawActivityData: { findMany: vi.fn() },
+    chapter: { findUnique: vi.fn() },
     member: { findMany: vi.fn() },
     monthlyScore: { findFirst: vi.fn(), findMany: vi.fn() },
     memberProfile: { count: vi.fn() },
@@ -27,8 +28,12 @@ const CHAPTER_ID = "chapter-1";
 
 beforeEach(() => {
   vi.clearAllMocks();
-  vi.mocked(prisma.monthlyScore.findFirst).mockResolvedValue({
-    month: "2026-08",
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date("2026-10-01T12:00:00Z"));
+  vi.mocked(prisma.chapter.findUnique).mockResolvedValue({
+    meetingDay: "TUESDAY",
+    timezone: "UTC",
+    slipCutoffTimeOfDay: "09:00",
   } as never);
   vi.mocked(prisma.monthlyScore.findMany).mockResolvedValue([] as never);
   vi.mocked(prisma.rawActivityData.findMany).mockResolvedValue([] as never);
@@ -36,7 +41,19 @@ beforeEach(() => {
   vi.mocked(prisma.memberProfile.count).mockResolvedValue(0);
 });
 
+afterEach(() => vi.useRealTimers());
+
 describe("loadRulesBasedCounts club tiers", () => {
+  it("uses the chapter current traffic month rather than a global latest score", async () => {
+    const result = await loadRulesBasedCounts(CHAPTER_ID);
+
+    expect(result.latestMonth).toBe("2026-10");
+    expect(prisma.monthlyScore.findFirst).not.toHaveBeenCalled();
+    expect(prisma.rawActivityData.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ chapterId: CHAPTER_ID, reportMonth: "2026-10" }),
+    }));
+  });
+
   it("partitions 4-5, 6-7, 8-11, 12-17, 18-23, and 24+ exclusively", async () => {
     vi.mocked(prisma.rawActivityData.findMany)
       .mockResolvedValueOnce(

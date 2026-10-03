@@ -5,7 +5,10 @@ import { resolveChapterByToken } from "@/lib/public-token";
 import { prisma } from "@/lib/prisma";
 import { LiveImprovementDashboard } from "@/components/members/LiveImprovementDashboard";
 import { ScorecardPeriodControls } from "@/components/scorecard/ScorecardPeriodControls";
-import { buildTenurePeriodEntries } from "@/lib/utils/period-utils";
+import {
+  buildRollingTrafficPeriodEntries,
+  resolveRollingTrafficPeriod,
+} from "@/lib/utils/period-utils";
 import { getCurrentPeriodMonth } from "@/lib/utils/current-period";
 import { ArrowLeft } from "lucide-react";
 import { ensureProjectedScores } from "@/lib/scoring/projected-calculator";
@@ -68,10 +71,8 @@ export default async function PublicMemberScorePage({
   });
   if (!member) notFound();
 
-  // R15 MR-D — compute the chapter's "current period" (meeting-day-aware), then
-  // resolve the period to display: explicit ?period query wins; otherwise
-  // default to the in-progress current period; otherwise fall back to the
-  // latest existing MonthlyScore for the member.
+  // Resolve against the chapter meeting clock; imported score recency never
+  // changes the selected traffic window.
   const currentPeriod = getCurrentPeriodMonth(
     new Date(),
     chapter.meetingDay,
@@ -79,45 +80,33 @@ export default async function PublicMemberScorePage({
     chapter.slipCutoffTimeOfDay,
   );
 
-  const selectedPeriod = requestedPeriod ?? currentPeriod;
-  const isProjected = selectedPeriod > currentPeriod;
+  const resolvedPeriod = resolveRollingTrafficPeriod(requestedPeriod, currentPeriod);
+  const selectedPeriod = resolvedPeriod.endMonth;
+  const isProjected = resolvedPeriod.kind === "future";
 
   if (isProjected) {
     await ensureProjectedScores(chapter.id, currentPeriod);
   }
 
   const monthlyScore = await prisma.monthlyScore.findFirst({
-    where: { memberId: member.id, month: selectedPeriod },
+    where: { chapterId: chapter.id, memberId: member.id, month: selectedPeriod },
   });
-
-  // Fallback: if explicit period requested but no score for it, OR no current
-  // period score exists yet, fall back to the latest available.
-  const fallbackScore = monthlyScore
-    ? null
-    : await prisma.monthlyScore.findFirst({
-        where: { memberId: member.id },
-        orderBy: { month: "desc" },
-      });
-
-  const displayedScore = monthlyScore ?? fallbackScore;
+  const displayedScore = monthlyScore;
   const memberName = `${member.firstName} ${member.lastName}`.trim();
 
-  // Build the 3-entry period dropdown anchored at the in-progress period.
-  // Past is greyed out if no MonthlyScore exists for it (newer chapters).
-  const initialTenureEntries = buildTenurePeriodEntries(currentPeriod);
+  // Build the 3-entry rolling traffic dropdown anchored at the In progress period.
+  const initialTenureEntries = buildRollingTrafficPeriodEntries(currentPeriod);
   const pastEntry = initialTenureEntries.find((e) => e.kind === "past");
   const pastEnd = pastEntry ? pastEntry.endMonth : currentPeriod;
   const pastScoreExists = await prisma.monthlyScore.findFirst({
     where: { memberId: member.id, month: pastEnd },
     select: { id: true },
   });
-  const periodEntries = buildTenurePeriodEntries(currentPeriod, {
+  const periodEntries = buildRollingTrafficPeriodEntries(currentPeriod, {
     pastDisabled: !pastScoreExists,
   });
 
-  // Selected period might be the fallback if requested doesn't exist —
-  // align the selector to the actually-displayed value.
-  const effectiveSelected = displayedScore?.month ?? selectedPeriod;
+  const effectiveSelected = selectedPeriod;
 
   if (!displayedScore) {
     return (
@@ -130,7 +119,14 @@ export default async function PublicMemberScorePage({
           Back
         </Link>
         <h1 className="text-2xl font-bold text-foreground">{memberName}</h1>
-        <p className="text-muted-foreground mt-2">No scores available yet.</p>
+        {resolvedPeriod.wasReset && (
+          <p role="status" className="text-xs text-status-info-text mt-2">
+            The requested period is no longer available. Showing the current In progress period.
+          </p>
+        )}
+        <p className="text-muted-foreground mt-2">
+          No score is available for this selected traffic period.
+        </p>
       </div>
     );
   }
@@ -196,11 +192,18 @@ export default async function PublicMemberScorePage({
       {/* Suspense required: ScorecardPeriodControls uses useSearchParams() */}
       <div className="mb-4">
         <Suspense fallback={null}>
-          <ScorecardPeriodControls
-            selectedPeriod={effectiveSelected}
-            currentPeriod={currentPeriod}
-            entries={periodEntries}
-          />
+          <div className="space-y-2">
+            {resolvedPeriod.wasReset && (
+              <p role="status" className="text-xs text-status-info-text">
+                The requested period is no longer available. Showing the current In progress period.
+              </p>
+            )}
+            <ScorecardPeriodControls
+              selectedPeriod={effectiveSelected}
+              currentPeriod={currentPeriod}
+              entries={periodEntries}
+            />
+          </div>
         </Suspense>
       </div>
 
