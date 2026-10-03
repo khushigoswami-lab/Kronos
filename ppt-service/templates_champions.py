@@ -36,7 +36,7 @@ from theme import (
     _add_rounded_photo, _add_title,
     fit_font_size,
 )
-from linked_bindings import register_shape
+from linked_bindings import register_shape, register_shapes
 
 
 # ── Layout constants ─────────────────────────────────────────────────
@@ -146,13 +146,13 @@ def _build_single_member(slide, member):
     # Subtitle (role/company) BLACK 24pt at (5.0, 2.5)
     subtitle = _compose_subtitle(member)
     if subtitle:
-        register_shape(slide, "subtitles", _add_text(
+        subtitle_shape = _add_text(
             slide, subtitle,
             left=_SINGLE_RIGHT_LEFT, top=_SINGLE_SUBTITLE_TOP,
             width=right_w / 914400.0, height=1.2,
             size=24, color=BLACK, bold=False, align=PP_ALIGN.LEFT,
             floor_thresholds=[(28, 24), (40, 20), (60, 18), (90, 16)],
-        ))
+        )
 
         # RED dash 1.5"x0.08 at (5.0, 4.0)
         accent = slide.shapes.add_shape(
@@ -165,6 +165,7 @@ def _build_single_member(slide, member):
         accent.fill.solid()
         accent.fill.fore_color.rgb = RED
         accent.line.fill.background()
+        register_shapes(slide, "subtitles", (subtitle_shape, accent))
 
     # Name RED 36pt at (5.0, 5.0). Fit ladder 36 → 30 → 26.
     name = (member.get('name') or '').strip()
