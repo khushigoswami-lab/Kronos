@@ -1,0 +1,13 @@
+import { describe, expect, it } from "vitest";
+import { assignmentSaveRows, accountAssignmentSaveRows } from "../assignment-retention";
+describe("inactive and historical assignment retention", () => {
+  const rows = [{ id: "first", memberId: "member", roleDefinitionId: "inactive", title: " First ", isPrimary: true, order: 8 }, { id: "second", memberId: "member", roleDefinitionId: "inactive", title: "Second", isPrimary: false, order: 9 }, { id: "active", memberId: "other", roleDefinitionId: "active-role", title: " Unchanged ", isPrimary: true, order: 19 }];
+  it("retains distinct same member-role subroles and exact IDs, titles, primary flags and order", () => { expect(assignmentSaveRows(rows, rows, new Set(["inactive"]))).toEqual(rows); });
+  it("cannot implicitly rewrite or omit inactive rows during an ordinary active-role save", () => { const draft = [{ ...rows[0], title: "Wrong", isPrimary: false, order: 0 }, { ...rows[2], title: "Edited" }]; expect(assignmentSaveRows(draft, rows, new Set(["inactive"]))).toEqual([rows[0], { ...rows[2], title: "Edited" }, rows[1]]); });
+  it("new inactive assignments are rejected and explicit active creates omit persisted identity", () => { expect(() => assignmentSaveRows<{ id?: string; memberId: string; roleDefinitionId: string; title: string; isPrimary: boolean; order: number }>([{ ...rows[0], id: undefined }], rows, new Set(["inactive"]))).toThrow(/read-only/); const added = { roleDefinitionId: "active-role", memberId: "new", title: " Draft ", isPrimary: false, order: 20 }; expect(assignmentSaveRows([added], rows, new Set())).toEqual([{ ...added, title: "Draft" }]); });
+});
+describe("LT exact assignment selection", () => {
+  const existing = [{ id: "first", roleDefinitionId: "inactive", title: " First ", isPrimary: true, order: 8 }, { id: "second", roleDefinitionId: "inactive", title: "Second", isPrimary: false, order: 9 }, { id: "active-id", roleDefinitionId: "active", title: "Lead", isPrimary: false, order: 19 }];
+  it("retains title-distinct exact IDs and omitted inactive beforeimages while adding each new selection once", () => { expect(accountAssignmentSaveRows(existing, ["active", "new", "new"], new Set(["inactive"]))).toEqual([...existing, { roleDefinitionId: "new", title: null, isPrimary: false, order: 20 }]); });
+  it("removes only explicitly unchecked active role assignments and rejects adding an inactive holder", () => { expect(accountAssignmentSaveRows(existing, [], new Set(["inactive"]))).toEqual(existing.slice(0, 2)); expect(() => accountAssignmentSaveRows([], ["inactive"], new Set(["inactive"]))).toThrow(/read-only/); });
+});

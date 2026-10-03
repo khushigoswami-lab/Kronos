@@ -35,6 +35,8 @@ export interface NavItem {
   requiredDesignations?: string[];
   requiredPlan?: PlanKey;
   rootLevel?: boolean;
+  /** Operator recovery path independent of module expiry or page-plan mappings. */
+  billingRecovery?: boolean;
 }
 
 export const DASHBOARD_NAV: NavItem[] = [
@@ -120,6 +122,14 @@ export const DASHBOARD_NAV: NavItem[] = [
     rootLevel: true,
   },
   {
+    title: "Slide Rules",
+    href: "/slide-rules",
+    icon: BookOpen,
+    description: "Meeting presentation deck and recognition rules",
+    requiredPlan: "ppt",
+    requiredDesignations: ["showrunner"],
+  },
+  {
     title: "President",
     href: "/president-dashboard",
     icon: Award,
@@ -155,6 +165,7 @@ export const DASHBOARD_NAV: NavItem[] = [
     icon: CreditCard,
     description: "Buy Presentation Suite and other add-on modules",
     operatorOnly: true,
+    billingRecovery: true,
   },
 ];
 
@@ -200,14 +211,6 @@ export const ADMIN_NAV: NavItem[] = [
     icon: Ticket,
     description: "Manage discount and promo voucher codes",
     superAdminOnly: true,
-  },
-  {
-    title: "Slide Rules",
-    href: "/slide-rules",
-    icon: BookOpen,
-    description: "Meeting presentation deck and recognition rules",
-    operatorOnly: true,
-    requiredPlan: "ppt",
   },
 ];
 

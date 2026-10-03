@@ -3,7 +3,6 @@ import path from "path";
 import mime from "mime-types";
 
 const UPLOAD_DIR = process.env.UPLOAD_DIR || "./uploads";
-const MAX_VERSIONS = 3;
 
 export type FileCategory = "photo" | "logo" | "video" | "product";
 
@@ -80,84 +79,36 @@ export async function saveFile(
   // Determine filename prefix
   const prefix = category === "product" && index !== undefined ? `${index}` : category;
 
-  // Find next version number by scanning existing files
-  let existingFiles: string[] = [];
-  try {
-    const dirEntries = await fs.promises.readdir(baseDir);
-    const regex = new RegExp(`^${prefix}-v(\\d+)\\.`);
-    existingFiles = dirEntries.filter((f) => regex.test(f));
-  } catch {
-    existingFiles = [];
-  }
-
-  // Extract version numbers
-  const versions = existingFiles
-    .map((f) => {
-      const match = f.match(new RegExp(`^${prefix}-v(\\d+)\\.`));
-      return match ? parseInt(match[1], 10) : 0;
-    })
-    .sort((a, b) => a - b);
-
-  const nextVersion = versions.length > 0 ? versions[versions.length - 1] + 1 : 1;
-
-  // Build filename
-  const filename = `${prefix}-v${nextVersion}.${ext}`;
-  const filePath = path.join(baseDir, filename);
-
-  // Write file to disk
+  // A directory scan alone races: concurrent uploads can all choose v1 and
+  // overwrite one another. Reserve candidates with O_EXCL ("wx") and retry
+  // from fresh directory state. Historical files are never pruned because an
+  // accepted or snapshotted profile can still refer to any version.
   const buffer = Buffer.from(await file.arrayBuffer());
-  await fs.promises.writeFile(filePath, buffer);
+  const versionPattern = new RegExp(`^${prefix}-v(\\d+)\\.`);
 
-  // Clean up old versions beyond MAX_VERSIONS
-  const allVersionFiles = [...existingFiles, filename]
-    .map((f) => {
-      const match = f.match(new RegExp(`^${prefix}-v(\\d+)\\.`));
-      return match ? { file: f, version: parseInt(match[1], 10) } : null;
-    })
-    .filter(Boolean) as { file: string; version: number }[];
+  for (let attempt = 0; attempt < 64; attempt += 1) {
+    const entries = await fs.promises.readdir(baseDir);
+    const highestVersion = entries.reduce((highest, entry) => {
+      const match = entry.match(versionPattern);
+      return match ? Math.max(highest, Number.parseInt(match[1], 10)) : highest;
+    }, 0);
+    const filename = `${prefix}-v${highestVersion + 1}.${ext}`;
+    const filePath = path.join(baseDir, filename);
 
-  allVersionFiles.sort((a, b) => a.version - b.version);
-
-  if (allVersionFiles.length > MAX_VERSIONS) {
-    const toDelete = allVersionFiles.slice(0, allVersionFiles.length - MAX_VERSIONS);
-    for (const item of toDelete) {
-      const deletePath = path.join(baseDir, item.file);
+    try {
+      const handle = await fs.promises.open(filePath, "wx");
       try {
-        await fs.promises.unlink(deletePath);
-      } catch {
-        // file may already be removed or inaccessible
+        await handle.writeFile(buffer);
+      } finally {
+        await handle.close();
       }
+      return category === "product"
+        ? `/uploads/${chapterId}/${memberId}/products/${filename}`
+        : `/uploads/${chapterId}/${memberId}/${filename}`;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
     }
   }
 
-  // Build URL path
-  const relativePath =
-    category === "product"
-      ? `/uploads/${chapterId}/${memberId}/products/${filename}`
-      : `/uploads/${chapterId}/${memberId}/${filename}`;
-
-  return relativePath;
-}
-
-/**
- * Deletes a file by its URL path (e.g. /uploads/chapterId/memberId/photo-v1.jpg).
- */
-export function deleteFile(urlPath: string): boolean {
-  // Strip leading /uploads/ to get relative path
-  const relative = urlPath.replace(/^\/uploads\//, "");
-  const filePath = path.join(UPLOAD_DIR, relative);
-
-  // Prevent path traversal
-  const resolved = path.resolve(filePath);
-  const uploadRoot = path.resolve(UPLOAD_DIR);
-  if (!resolved.startsWith(uploadRoot)) {
-    return false;
-  }
-
-  if (fs.existsSync(resolved)) {
-    fs.unlinkSync(resolved);
-    return true;
-  }
-
-  return false;
+  throw new Error("Unable to reserve a unique upload path after 64 attempts");
 }

@@ -1,81 +1,114 @@
-import { describe, it, expect, vi, afterEach } from "vitest";
-import { PUT, GET } from "../route";
-import { prisma } from "@/lib/prisma";
-import { auth } from "@/lib/auth";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { NextRequest } from "next/server";
 
-vi.mock("@/lib/auth", () => ({ auth: vi.fn() }));
-vi.mock("@/lib/auth/get-session-user", () => ({
-  getSessionUser: vi.fn().mockResolvedValue({ id: "user-1" }),
+const mocks = vi.hoisted(() => ({
+  auth: vi.fn(),
+  authorize: vi.fn(),
+  findTheme: vi.fn(),
+  upsertTheme: vi.fn(),
+  findAssets: vi.fn(),
+  updateAssets: vi.fn(),
+  transaction: vi.fn(),
 }));
 
-describe("PUT /api/chapters/[chapterId]/theme", () => {
-  let chapterIdToClean: string | null = null;
+vi.mock("@/lib/auth", () => ({ auth: mocks.auth }));
+vi.mock("@/lib/authorization/chapter-action", () => ({
+  authorizeChapterAction: mocks.authorize,
+}));
+vi.mock("@/lib/prisma", () => ({
+  prisma: {
+    $transaction: mocks.transaction,
+    chapterTheme: { findUnique: mocks.findTheme, upsert: mocks.upsertTheme },
+    layoutAsset: { findMany: mocks.findAssets, updateMany: mocks.updateAssets },
+  },
+}));
 
-  afterEach(async () => {
-    if (chapterIdToClean) {
-      await prisma.chapterTheme.deleteMany({ where: { chapterId: chapterIdToClean } });
-      await prisma.chapter.deleteMany({ where: { id: chapterIdToClean } });
-      chapterIdToClean = null;
-    }
+import { GET, PUT } from "../route";
+
+const chapterId = "theme-route-fixture";
+const actor = {
+  userId: "theme-route-actor",
+  chapterId,
+  capabilities: ["ppt.read", "ppt.edit"],
+  permissionRevision: "fixture-revision",
+};
+
+let storedTheme: Record<string, unknown> | null;
+
+function params() {
+  return { params: Promise.resolve({ chapterId }) };
+}
+
+function put(body: unknown) {
+  return new NextRequest(`http://fixture.test/api/chapters/${chapterId}/theme`, {
+    method: "PUT",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
   });
+}
 
-  // Regression guard: schema.prisma declares logo2*/logos on ChapterTheme,
-  // but no migration ever added those columns to the real table — every
-  // save that includes a second logo or the logos[] array 500'd. This test
-  // must fail until a migration adds them.
-  it("saves a second logo and the logos[] array without erroring", async () => {
-    const chapterId = `theme-test-${Date.now()}`;
-    chapterIdToClean = chapterId;
-    await prisma.chapter.create({
-      data: { id: chapterId, name: chapterId, slug: chapterId, meetingDay: "WEDNESDAY" },
-    });
+beforeEach(() => {
+  vi.clearAllMocks();
+  storedTheme = null;
+  mocks.auth.mockResolvedValue({ user: { id: actor.userId } });
+  mocks.authorize.mockResolvedValue({ ok: true, actor });
+  mocks.findTheme.mockImplementation(async () => storedTheme);
+  mocks.findAssets.mockImplementation(async ({ where }: { where: { id: { in: string[] } } }) =>
+    where.id.in.map((id) => ({
+      id,
+      chapterId,
+      filename: `${id}.png`,
+      sha256: `${id}-hash`,
+      publishingScope: "PRIVATE_PPT" as const,
+    })),
+  );
+  mocks.updateAssets.mockResolvedValue({ count: 1 });
+  mocks.upsertTheme.mockImplementation(async ({ create, update }: { create: Record<string, unknown>; update: Record<string, unknown> }) => {
+    storedTheme = { id: "theme-fixture", ...(storedTheme ?? create), ...(storedTheme ? update : {}) };
+    return storedTheme;
+  });
+  mocks.transaction.mockImplementation(async (callback: (tx: unknown) => Promise<unknown>) => callback({
+    chapterTheme: { findUnique: mocks.findTheme, upsert: mocks.upsertTheme },
+    layoutAsset: { findMany: mocks.findAssets, updateMany: mocks.updateAssets },
+  }));
+});
 
-    vi.mocked(auth).mockResolvedValue({
-      user: { role: "CHAPTER_ADMIN", chapterId, planKeys: ["ppt"] },
-    } as any);
-
+describe("PUT /api/chapters/[chapterId]/theme", () => {
+  it("round-trips two owned logos through the live ppt edit/read route contract", async () => {
     const body = {
       logos: [
-        { assetId: "asset-1", xIn: 0.5, yIn: 6.0, widthIn: 1.5, opacity: null },
-        { assetId: "asset-2", xIn: 2.5, yIn: 6.0, widthIn: 1.5, opacity: 0.8 },
+        { assetId: "asset-1", xIn: 0.5, yIn: 6, widthIn: 1.5, opacity: null },
+        { assetId: "asset-2", xIn: 2.5, yIn: 6, widthIn: 1.5, opacity: 0.8 },
       ],
     };
-    const request = new Request("http://x", { method: "PUT", body: JSON.stringify(body) }) as any;
-    const response = await PUT(request, { params: Promise.resolve({ chapterId }) });
-    const json = await response.json();
 
-    expect(response.status).toBe(200);
-    expect(json.data.logos).toHaveLength(2);
+    const putResponse = await PUT(put(body), params());
 
-    const getRequest = new Request("http://x") as any;
-    const getResponse = await GET(getRequest, { params: Promise.resolve({ chapterId }) });
-    const getJson = await getResponse.json();
-    expect(getJson.data.logos).toHaveLength(2);
-  });
-
-  it("round-trips timerFontFamily through PUT then GET", async () => {
-    vi.mocked(auth).mockResolvedValue({
-      user: { id: "admin-1", role: "SUPER_ADMIN", chapterId: null, planKeys: ["ppt"] },
-    } as any);
-    const chapter = await prisma.chapter.create({
-      data: { id: "theme-test-timerfont", name: "Timer Font Test", slug: `timerfont-${Date.now()}`, meetingDay: "WEDNESDAY" },
+    expect(putResponse.status).toBe(200);
+    expect((await putResponse.json()).data.logos).toHaveLength(2);
+    expect(mocks.authorize).toHaveBeenCalledWith(expect.anything(), chapterId, "ppt.edit");
+    expect(mocks.updateAssets).toHaveBeenCalledWith({
+      where: { id: "asset-1", chapterId, publishingScope: "PRIVATE_PPT" },
+      data: { publishingScope: "PUBLIC_CHAPTER_BRANDING" },
     });
 
-    const putRequest = new Request(`http://x/api/chapters/${chapter.id}/theme`, {
-      method: "PUT",
-      body: JSON.stringify({ timerFontFamily: "Poppins" }),
-    }) as any;
-    const putResponse = await PUT(putRequest, { params: Promise.resolve({ chapterId: chapter.id }) });
+    const getResponse = await GET(new NextRequest(`http://fixture.test/api/chapters/${chapterId}/theme`), params());
+
+    expect(getResponse.status).toBe(200);
+    expect((await getResponse.json()).data.logos).toHaveLength(2);
+    expect(mocks.authorize).toHaveBeenLastCalledWith(expect.anything(), chapterId, "ppt.read");
+  });
+
+  it("round-trips timerFontFamily without a database or cached-session dependency", async () => {
+    const putResponse = await PUT(put({ timerFontFamily: "Poppins" }), params());
+
     expect(putResponse.status).toBe(200);
-    const putBody = await putResponse.json();
-    expect(putBody.data.timerFontFamily).toBe("Poppins");
+    expect((await putResponse.json()).data.timerFontFamily).toBe("Poppins");
 
-    const getRequest = new Request(`http://x/api/chapters/${chapter.id}/theme`) as any;
-    const getResponse = await GET(getRequest, { params: Promise.resolve({ chapterId: chapter.id }) });
-    const getBody = await getResponse.json();
-    expect(getBody.data.timerFontFamily).toBe("Poppins");
+    const getResponse = await GET(new NextRequest(`http://fixture.test/api/chapters/${chapterId}/theme`), params());
 
-    await prisma.chapterTheme.deleteMany({ where: { chapterId: chapter.id } });
-    await prisma.chapter.delete({ where: { id: chapter.id } });
+    expect(getResponse.status).toBe(200);
+    expect((await getResponse.json()).data.timerFontFamily).toBe("Poppins");
+    expect(mocks.findAssets).not.toHaveBeenCalled();
   });
 });

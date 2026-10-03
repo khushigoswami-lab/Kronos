@@ -1,246 +1,98 @@
-// Unit tests for the ProfileDraft autosave endpoint.
-//
-// These cover GET (read latest draft) and PUT (upsert with non-consuming OTP).
-// Important: PUT must NOT consume the OTP (`verifyOtp` would mark it used) —
-// drafts are saved many times per session, so we use `checkOtp` instead.
-
-import { describe, it, expect, vi, beforeEach } from "vitest";
-import { NextRequest } from "next/server";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { NextRequest, NextResponse } from "next/server";
 
 vi.mock("@/lib/prisma", () => ({
-  prisma: {
-    member: { findFirst: vi.fn() },
-    profileDraft: {
-      findUnique: vi.fn(),
-      upsert: vi.fn(),
-    },
-  },
+  prisma: { member: { findFirst: vi.fn() }, profileDraft: { findUnique: vi.fn() }, $transaction: vi.fn() },
 }));
-
-vi.mock("@/lib/public-token", () => ({
-  resolveChapterByToken: vi.fn(),
-}));
-
-vi.mock("@/lib/otp", () => ({
-  checkOtp: vi.fn(),
-  verifyOtp: vi.fn(),
+vi.mock("@/lib/public-token", () => ({ resolveChapterByToken: vi.fn() }));
+vi.mock("@/lib/profile-access", () => ({ requireProfileAccess: vi.fn() }));
+vi.mock("@/lib/profile-preservation", () => ({
+  canonicalJsonSha256: vi.fn(() => "legacy-hash"), saveProfileDraftRevision: vi.fn(),
 }));
 
 import { prisma } from "@/lib/prisma";
 import { resolveChapterByToken } from "@/lib/public-token";
-import { checkOtp, verifyOtp } from "@/lib/otp";
+import { requireProfileAccess } from "@/lib/profile-access";
+import { saveProfileDraftRevision } from "@/lib/profile-preservation";
 import { GET, PUT } from "./route";
 
-const TOKEN = "valid-token-1234567890";
-const CHAPTER_ID = "chapter-aaaaa";
-const MEMBER_ID = "member-bbbbb";
-const OTP = "123456";
-
-function makeRequest(method: string, body?: unknown): NextRequest {
-  return new NextRequest(
-    `http://localhost/api/public/${TOKEN}/members/${MEMBER_ID}/profile/draft`,
-    {
-      method,
-      headers: { "content-type": "application/json" },
-      body: body !== undefined ? JSON.stringify(body) : undefined,
-    }
-  );
-}
-
-const params = { params: Promise.resolve({ token: TOKEN, memberId: MEMBER_ID }) };
-
-const mockChapter = { id: CHAPTER_ID, name: "Kronos" } as never;
-const mockMember = { id: MEMBER_ID, chapterId: CHAPTER_ID, status: "ACTIVE" } as never;
+const params = { params: Promise.resolve({ token: "token", memberId: "member-1" }) };
+const request = (body?: unknown) => new NextRequest("http://localhost/draft", {
+  method: body === undefined ? "GET" : "PUT",
+  headers: { "content-type": "application/json" },
+  body: body === undefined ? undefined : JSON.stringify(body),
+});
+const saved = { ok: true as const, entityId: "draft-1", revision: 1, replayed: false };
 
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.mocked(resolveChapterByToken).mockResolvedValue({ id: "chapter-1", settings: {} } as never);
+  vi.mocked(prisma.member.findFirst).mockResolvedValue({ id: "member-1", email: "sasha@example.com" } as never);
+  vi.mocked(requireProfileAccess).mockResolvedValue({ ok: true, required: false } as never);
+  vi.mocked(saveProfileDraftRevision).mockResolvedValue(saved);
+  vi.mocked(prisma.$transaction).mockImplementation(async (callback: any) => callback({}));
 });
 
-describe("GET /api/public/:token/members/:memberId/profile/draft", () => {
-  it("returns 404 when token does not resolve to a chapter", async () => {
-    vi.mocked(resolveChapterByToken).mockResolvedValue(null);
-
-    const res = await GET(makeRequest("GET"), params);
-    expect(res.status).toBe(404);
+describe("profile draft preservation adapter", () => {
+  it("exposes only an EDITING draft and reports a sealed head separately", async () => {
+    vi.mocked(prisma.profileDraft.findUnique).mockResolvedValue({ id: "sealed", revision: 5, state: "SUBMITTED" } as never);
+    const response = await GET(request(), params);
+    expect(await response.json()).toEqual({
+      data: null, updatedAt: null, draftId: null, revision: null,
+      closedDraft: { id: "sealed", revision: 5, state: "SUBMITTED" },
+    });
   });
 
-  it("returns 404 when member is not active in chapter", async () => {
-    vi.mocked(resolveChapterByToken).mockResolvedValue(mockChapter);
-    vi.mocked(prisma.member.findFirst).mockResolvedValue(null);
-
-    const res = await GET(makeRequest("GET"), params);
-    expect(res.status).toBe(404);
-  });
-
-  it("returns null draft when nothing has been saved", async () => {
-    vi.mocked(resolveChapterByToken).mockResolvedValue(mockChapter);
-    vi.mocked(prisma.member.findFirst).mockResolvedValue(mockMember);
-    vi.mocked(prisma.profileDraft.findUnique).mockResolvedValue(null);
-
-    const res = await GET(makeRequest("GET"), params);
-    const json = await res.json();
-
-    expect(res.status).toBe(200);
-    expect(json).toEqual({ data: null, updatedAt: null });
-  });
-
-  it("returns saved draft data plus updatedAt", async () => {
-    const updatedAt = new Date("2026-04-27T10:00:00Z");
-    vi.mocked(resolveChapterByToken).mockResolvedValue(mockChapter);
-    vi.mocked(prisma.member.findFirst).mockResolvedValue(mockMember);
+  it("returns an editable legacy-compatible unique head", async () => {
+    const updatedAt = new Date("2026-10-03T10:00:00Z");
     vi.mocked(prisma.profileDraft.findUnique).mockResolvedValue({
-      id: "draft-1",
-      memberId: MEMBER_ID,
-      draftData: { displayFirstName: "Sasha" },
-      updatedAt,
-      createdAt: new Date("2026-04-27T09:00:00Z"),
+      id: "draft-1", revision: 3, state: "EDITING", draftData: { field: "value" }, updatedAt,
     } as never);
-
-    const res = await GET(makeRequest("GET"), params);
-    const json = await res.json();
-
-    expect(res.status).toBe(200);
-    expect(json.data).toEqual({ displayFirstName: "Sasha" });
-    expect(json.updatedAt).toBe(updatedAt.toISOString());
+    const response = await GET(request(), params);
+    expect(await response.json()).toEqual({
+      data: { field: "value" }, updatedAt: updatedAt.toISOString(), draftId: "draft-1", revision: 3, closedDraft: null,
+    });
   });
 
-  it("does NOT require OTP for GET", async () => {
-    vi.mocked(resolveChapterByToken).mockResolvedValue(mockChapter);
-    vi.mocked(prisma.member.findFirst).mockResolvedValue(mockMember);
-    vi.mocked(prisma.profileDraft.findUnique).mockResolvedValue(null);
-
-    const res = await GET(makeRequest("GET"), params);
-    expect(res.status).toBe(200);
-    expect(checkOtp).not.toHaveBeenCalled();
-    expect(verifyOtp).not.toHaveBeenCalled();
-  });
-});
-
-describe("PUT /api/public/:token/members/:memberId/profile/draft", () => {
-  beforeEach(() => {
-    vi.mocked(resolveChapterByToken).mockResolvedValue(mockChapter);
-    vi.mocked(prisma.member.findFirst).mockResolvedValue(mockMember);
+  it("rejects malformed draft data before a preservation write", async () => {
+    const response = await PUT(request({ draftData: "wrong" }), params);
+    expect(response.status).toBe(400);
+    expect(saveProfileDraftRevision).not.toHaveBeenCalled();
   });
 
-  it("returns 404 when token does not resolve", async () => {
+  it("returns an access denial before saving a draft", async () => {
+    vi.mocked(requireProfileAccess).mockResolvedValue({
+      ok: false, response: NextResponse.json({ error: "Profile verification is required" }, { status: 401 }),
+    } as never);
+    const response = await PUT(request({ draftData: {} }), params);
+    expect(response.status).toBe(401);
+    expect(saveProfileDraftRevision).not.toHaveBeenCalled();
+  });
+
+  it("retains a validated legacy body through the first-server adapter", async () => {
+    const response = await PUT(request({ otpCode: "legacy-value", draftData: { legacy: true } }), params);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ data: { id: "draft-1", memberId: "member-1", revision: 1, replayed: false } });
+    expect(saveProfileDraftRevision).toHaveBeenCalledWith({}, expect.objectContaining({
+      requestId: "legacy:draft:legacy-hash", legacy: true,
+    }));
+  });
+
+  it("rejects foreign tokens and missing active members before access", async () => {
     vi.mocked(resolveChapterByToken).mockResolvedValue(null);
-
-    const res = await PUT(makeRequest("PUT", { otpCode: OTP, draftData: {} }), params);
-    expect(res.status).toBe(404);
-  });
-
-  it("returns 404 when member is missing or inactive", async () => {
+    expect((await PUT(request({ draftData: {} }), params)).status).toBe(404);
+    vi.mocked(resolveChapterByToken).mockResolvedValue({ id: "chapter-1", settings: {} } as never);
     vi.mocked(prisma.member.findFirst).mockResolvedValue(null);
-
-    const res = await PUT(makeRequest("PUT", { otpCode: OTP, draftData: {} }), params);
-    expect(res.status).toBe(404);
+    expect((await PUT(request({ draftData: {} }), params)).status).toBe(404);
+    expect(requireProfileAccess).not.toHaveBeenCalled();
   });
 
-  it("returns 400 when otpCode is missing from body", async () => {
-    const res = await PUT(makeRequest("PUT", { draftData: {} }), params);
-    expect(res.status).toBe(400);
-  });
-
-  it("returns 400 when draftData is not an object", async () => {
-    const res = await PUT(
-      makeRequest("PUT", { otpCode: OTP, draftData: "oops" }),
-      params
-    );
-    expect(res.status).toBe(400);
-  });
-
-  it("returns 400 when draftData is missing entirely", async () => {
-    const res = await PUT(makeRequest("PUT", { otpCode: OTP }), params);
-    expect(res.status).toBe(400);
-  });
-
-  it("returns 401 when OTP is invalid", async () => {
-    vi.mocked(checkOtp).mockResolvedValue(false);
-
-    const res = await PUT(
-      makeRequest("PUT", { otpCode: OTP, draftData: { foo: "bar" } }),
-      params
-    );
-    expect(res.status).toBe(401);
-    expect(prisma.profileDraft.upsert).not.toHaveBeenCalled();
-  });
-
-  it("upserts draft on valid OTP and returns metadata only", async () => {
-    const updatedAt = new Date("2026-04-27T10:00:00Z");
-    vi.mocked(checkOtp).mockResolvedValue(true);
-    vi.mocked(prisma.profileDraft.upsert).mockResolvedValue({
-      id: "draft-1",
-      memberId: MEMBER_ID,
-      draftData: { foo: "bar" },
-      updatedAt,
-      createdAt: new Date("2026-04-27T09:00:00Z"),
-    } as never);
-
-    const res = await PUT(
-      makeRequest("PUT", { otpCode: OTP, draftData: { foo: "bar" } }),
-      params
-    );
-    const json = await res.json();
-
-    expect(res.status).toBe(200);
-    expect(json.data).toEqual({
-      id: "draft-1",
-      memberId: MEMBER_ID,
-      updatedAt: updatedAt.toISOString(),
-    });
-    // Don't echo draftData
-    expect(json.data.draftData).toBeUndefined();
-
-    expect(prisma.profileDraft.upsert).toHaveBeenCalledWith({
-      where: { memberId: MEMBER_ID },
-      create: { memberId: MEMBER_ID, draftData: { foo: "bar" } },
-      update: { draftData: { foo: "bar" } },
-    });
-  });
-
-  it("must NOT consume the OTP — uses checkOtp not verifyOtp", async () => {
-    vi.mocked(checkOtp).mockResolvedValue(true);
-    vi.mocked(prisma.profileDraft.upsert).mockResolvedValue({
-      id: "draft-1",
-      memberId: MEMBER_ID,
-      draftData: {},
-      updatedAt: new Date(),
-      createdAt: new Date(),
-    } as never);
-
-    await PUT(
-      makeRequest("PUT", { otpCode: OTP, draftData: {} }),
-      params
-    );
-
-    expect(checkOtp).toHaveBeenCalledWith(MEMBER_ID, OTP);
-    expect(verifyOtp).not.toHaveBeenCalled();
-  });
-
-  it("is idempotent — calling twice upserts twice on the same row", async () => {
-    vi.mocked(checkOtp).mockResolvedValue(true);
-    vi.mocked(prisma.profileDraft.upsert).mockResolvedValue({
-      id: "draft-1",
-      memberId: MEMBER_ID,
-      draftData: {},
-      updatedAt: new Date(),
-      createdAt: new Date(),
-    } as never);
-
-    await PUT(makeRequest("PUT", { otpCode: OTP, draftData: { v: 1 } }), params);
-    await PUT(makeRequest("PUT", { otpCode: OTP, draftData: { v: 2 } }), params);
-
-    expect(prisma.profileDraft.upsert).toHaveBeenCalledTimes(2);
-    // Both calls hit the same memberId — Prisma's @unique guarantees one row.
-    expect(prisma.profileDraft.upsert).toHaveBeenNthCalledWith(1, {
-      where: { memberId: MEMBER_ID },
-      create: { memberId: MEMBER_ID, draftData: { v: 1 } },
-      update: { draftData: { v: 1 } },
-    });
-    expect(prisma.profileDraft.upsert).toHaveBeenNthCalledWith(2, {
-      where: { memberId: MEMBER_ID },
-      create: { memberId: MEMBER_ID, draftData: { v: 2 } },
-      update: { draftData: { v: 2 } },
-    });
+  it("returns recoverable 409 for a delayed sealed-draft autosave", async () => {
+    vi.mocked(saveProfileDraftRevision).mockResolvedValue({ ok: false, status: 409, currentRevision: 5, recoverable: true });
+    const response = await PUT(request({ draftData: { late: true }, draftId: "sealed", expectedRevision: 5, requestId: "late-1" }), params);
+    expect(response.status).toBe(409);
+    expect(saveProfileDraftRevision).toHaveBeenCalledWith({}, expect.objectContaining({
+      chapterId: "chapter-1", memberId: "member-1", draftId: "sealed", requestId: "late-1",
+    }));
   });
 });

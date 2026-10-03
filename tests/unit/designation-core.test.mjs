@@ -275,13 +275,14 @@ test("multi_person with members within maxPerSlide → single slide, all members
   assert.equal(slides["slide_lt"].memberCount, 6);
 });
 
-test("champions_auto with 20 members maxPerSlide=6 → exactly 2 slides (hard cap)", () => {
+test("champions_auto renders every winner beyond an advisory two-page cap", () => {
   const slides = {};
   const members = Array.from({ length: 20 }, (_, i) => mkMember(`C${i}`, "x"));
   const groups = [
     mkGroup({
       name: "Champion of the Month",
       maxPerSlide: 6,
+      maxSlidePages: 2,
       slideMappings: [{ slideId: "slide_37_champions", templateKey: "champions_auto" }],
       members,
     }),
@@ -295,14 +296,13 @@ test("champions_auto with 20 members maxPerSlide=6 → exactly 2 slides (hard ca
 
   assert.deepEqual(
     Object.keys(slides).sort(),
-    ["slide_37_champions", "slide_37_champions__2"].sort()
+    ["slide_37_champions", "slide_37_champions__2", "slide_37_champions__3", "slide_37_champions__4"].sort()
   );
-  assert.equal(slides["slide_37_champions"].memberCount, 10);
-  assert.equal(slides["slide_37_champions__2"].memberCount, 10);
-  assert.ok(!("slide_37_champions__3" in slides));
+  assert.deepEqual(Object.values(slides).map(slide => slide.memberCount), [6, 6, 6, 2]);
+  assert.deepEqual(Object.values(slides).flatMap(slide => slide.memberNames), members.map(member => `${member.firstName} ${member.lastName}`));
 });
 
-test("champions_auto respects role.maxSlidePages=3", () => {
+test("champions_auto needs three complete pages for eighteen winners", () => {
   const slides = {};
   const members = Array.from({ length: 18 }, (_, i) => mkMember(`C${i}`, "x"));
   const groups = [

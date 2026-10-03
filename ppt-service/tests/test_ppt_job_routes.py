@@ -16,7 +16,7 @@ if PPT_SERVICE_DIR not in sys.path:
     sys.path.insert(0, PPT_SERVICE_DIR)
 
 from ppt_jobs.manager import QueueFull, StoragePressure, Submission  # noqa: E402
-from ppt_jobs.models import JobRecord, JobStatus  # noqa: E402
+from ppt_jobs.models import JobRecord, JobStatus, JobWarning  # noqa: E402
 from ppt_jobs.routes import create_jobs_blueprint  # noqa: E402
 
 
@@ -189,6 +189,7 @@ def test_status_returns_public_fields_without_private_job_evidence(client, app_a
         "startedAt": None,
         "completedAt": "2026-08-26T08:30:02+00:00",
         "expiresAt": None,
+        "warnings": [],
         "error": {
             "code": "RENDER_FAILED",
             "message": "Presentation generation failed.",
@@ -200,6 +201,31 @@ def test_status_returns_public_fields_without_private_job_evidence(client, app_a
     assert "artifact_path" not in serialized
     assert "traceback" not in serialized
     assert "a" * 64 not in serialized
+
+
+def test_status_exposes_durable_typed_warnings(client, app_and_manager):
+    manager = app_and_manager[1]
+    manager.record = replace(
+        manager.record,
+        warnings=[
+            JobWarning(
+                code="CHAMPION_PAGE_CAP_EXCEEDED",
+                slide_key="slide_37_champions",
+                configured_cap=1,
+                required_pages=2,
+            )
+        ],
+    )
+
+    response = client.get(f"/jobs/{JOB_ID}")
+
+    assert response.status_code == 200
+    assert response.json["warnings"] == [{
+        "code": "CHAMPION_PAGE_CAP_EXCEEDED",
+        "slideKey": "slide_37_champions",
+        "configuredCap": 1,
+        "requiredPages": 2,
+    }]
 
 
 def test_unknown_and_expired_statuses_map_to_404_and_410(client, app_and_manager):

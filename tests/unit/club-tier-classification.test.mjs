@@ -14,7 +14,7 @@ test("17, 18, 23, and 24 select exactly Double, Triple, Triple, and Four", () =>
   assert.equal(classifyClubTier(24)?.key, "fourDiamonds");
 });
 
-test("all club boundaries are exclusive and Gold 6-7 remains unsupported", () => {
+test("all club boundaries are exclusive, including supported Gold 6-7", () => {
   assert.equal(classifyClubTier(3), null);
   assert.equal(classifyClubTier(4)?.key, "silver");
   assert.equal(classifyClubTier(5)?.key, "silver");
@@ -48,6 +48,7 @@ test("render-count helper uses the same exclusive partitions", () => {
     countClubTierValues([4, 5, 6, 7, 8, 11, 12, 17, 18, 23, 24]),
     {
       silverClubMembers: 2,
+      goldClubMembers: 2,
       vilfredoClubMembers: 2,
       doubleDiamondClubMembers: 2,
       tripleDiamondClub: 2,
@@ -62,4 +63,17 @@ test("new tiers carry exact keys and rendered titles", () => {
   assert.equal(byKey.get("tripleDiamond")?.renderTitle, "Triple Diamond Club");
   assert.equal(byKey.get("fourDiamonds")?.slideKey, "slide_20b_four_diamonds_club");
   assert.equal(byKey.get("fourDiamonds")?.renderTitle, "Four Diamonds Club");
+});
+
+
+test("each qualifying member contributes once, including Gold, with no cumulative higher-tier counts", () => {
+  const values = [null, "", "bad", 3, 4, 5, 6, 7, 8, 11, 12, 17, 18, 23, 24, 100];
+  const counts = countClubTierValues(values);
+  assert.equal(Object.values(counts).reduce((sum, count) => sum + count, 0), 12);
+  for (const tier of CLUB_TIERS) {
+    assert.equal(counts[tier.countKey], 2);
+    assert.equal(countClubTierValues([tier.min])[tier.countKey], 1);
+    assert.equal(Object.values(countClubTierValues([tier.min])).reduce((a, b) => a + b, 0), 1);
+  }
+  assert.equal(CLUB_TIERS.find(tier => tier.key === "gold").slideKey, "slide_18b_gold_club");
 });

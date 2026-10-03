@@ -12,7 +12,7 @@ vi.mock("nodemailer", () => ({
   },
 }));
 
-import { formatSubmittedFields, sendPostMeetingReportEmail, isDummyEmail } from "../email";
+import { formatSubmittedFields, sendChapterProvisionedSetupEmail, sendPostMeetingReportEmail, isDummyEmail } from "../email";
 
 describe("isDummyEmail", () => {
   it("identifies standard RFC 2606 example and test domains as dummy", () => {
@@ -140,5 +140,28 @@ describe("sendPostMeetingReportEmail", () => {
     expect(html).toContain("3");
     expect(html).toContain("Rs. 1,25,000");
     expect(html).toContain("Jane Doe led referrals given with 8");
+  });
+});
+
+describe("sendChapterProvisionedSetupEmail", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("sends setup instructions without a password or any capability material", async () => {
+    await sendChapterProvisionedSetupEmail({
+      to: "admin@chapter.example.test",
+      recipientName: "Asha Admin",
+      chapterName: "New Chapter",
+    });
+
+    expect(mockSendMail).toHaveBeenCalledWith(expect.objectContaining({
+      to: "admin@chapter.example.test",
+      subject: "New Chapter is ready for setup",
+    }));
+    const html = mockSendMail.mock.calls[0][0].html as string;
+    expect(html).toContain("Asha Admin");
+    expect(html).toContain("New Chapter");
+    expect(html).not.toMatch(/password|capability|token/i);
   });
 });

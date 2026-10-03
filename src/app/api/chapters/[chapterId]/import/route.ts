@@ -10,7 +10,7 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
-import { userMayAccessChapterRoute } from "@/lib/chapter-api-access";
+import { authorizeChapterAction } from "@/lib/authorization/chapter-action";
 import { prisma } from "@/lib/prisma";
 import { z } from "zod";
 import { processImport, processPdfImport } from "@/lib/import/processor";
@@ -65,19 +65,12 @@ function parseDateStringToMonth(dateStr: string): string | null {
 export async function POST(request: NextRequest, { params }: RouteParams) {
   try {
     const { chapterId } = await params;
-    const session = await auth();
-
-    if (!session?.user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-
-    // Chapter admins can only import to their own chapter
-    if (
-      session.user.role === "CHAPTER_ADMIN" &&
-      !(await userMayAccessChapterRoute(session.user, chapterId))
-    ) {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    }
+    const authorization = await authorizeChapterAction(
+      await auth(),
+      chapterId,
+      "chapter.manage",
+    );
+    if (!authorization.ok) return authorization.response;
 
     // Verify chapter exists
     const chapter = await prisma.chapter.findUnique({
@@ -137,7 +130,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
             chapterId,
             reportMonth: derivedMonth,
             weeksInPeriod: 4,
-            userId: session.user.id,
+            userId: authorization.actor.userId,
             pdfBuffer: fileBuffer,
           });
 
@@ -291,7 +284,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       chapterId,
       reportMonth,
       weeksInPeriod,
-      userId: session.user.id,
+      userId: authorization.actor.userId,
       palmsBuffer,
       slipsBuffer,
       sponsorBuffer,

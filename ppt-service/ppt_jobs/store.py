@@ -9,7 +9,7 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-from .models import JobRecord, JobRequest, JobStatus, utc_now
+from .models import JobRecord, JobRequest, JobStatus, JobWarning, utc_now
 
 
 def _atomic_json_write(path: Path, value: dict[str, Any]) -> None:
@@ -30,6 +30,13 @@ def _atomic_json_write(path: Path, value: dict[str, Any]) -> None:
     finally:
         if temp.exists():
             temp.unlink()
+
+
+def _warnings_from_payload(payload: dict[str, Any]) -> list[JobWarning]:
+    raw_warnings = payload.get("warnings", [])
+    if not isinstance(raw_warnings, list):
+        raise ValueError("payload warnings must be a list")
+    return [JobWarning.from_public_dict(warning) for warning in raw_warnings]
 
 
 class JobStore:
@@ -63,6 +70,7 @@ class JobStore:
                 status=JobStatus.QUEUED,
                 phase="queued",
                 created_at=self._clock(),
+                warnings=_warnings_from_payload(request.payload),
             )
             _atomic_json_write(job_dir / "request.json", request.to_dict())
             _atomic_json_write(job_dir / "job.json", record.to_dict())

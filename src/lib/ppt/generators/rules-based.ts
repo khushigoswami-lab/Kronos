@@ -14,6 +14,8 @@ import {
 import { computeInterleavedPositions } from "../interleave-positions.mjs";
 import { generateBirthdaySlides } from "./birthdays.mjs";
 import { getCurrentPeriodMonth } from "@/lib/utils/current-period";
+import { normalizeApprovedWeeklyMedia } from "../approved-weekly-media";
+import { buildChampionPagePlan } from "../champion-pages.mjs";
 
 // Line-2 label for rules-based slides: returns the company name. Falls back
 // to the resolved category when company is blank so cards still have a
@@ -40,7 +42,13 @@ export async function buildRulesBasedSlides(
   body: { meetingDate?: string; weeklyMembers?: string[] },
   seatingMembers?: MemberForSlide[] | null,
   cutoff?: Date,
-): Promise<void> {
+): Promise<Array<{ code: string; slideKey: string; configuredCap: number; requiredPages: number }>> {
+  const generationWarnings: Array<{
+    code: string;
+    slideKey: string;
+    configuredCap: number;
+    requiredPages: number;
+  }> = [];
   // R14 (MR-C): when `cutoff` is provided, every RawActivityData read excludes
   // rows imported at or after the cutoff timestamp. When undefined, the filter
   // is an empty object so the original query semantics are preserved.
@@ -82,6 +90,9 @@ export async function buildRulesBasedSlides(
     for (let i = 0; i < weeklyMembers.length; i++) {
       const member = weeklyMembers[i];
       const profile = member?.profile;
+      const approvedMedia = normalizeApprovedWeeklyMedia(profile ?? {});
+      const approvedVideo = approvedMedia.video ? resolveUploadPath(approvedMedia.video) : "";
+      const approvedPhotos = approvedMedia.photos.map(resolveUploadPath).filter(Boolean);
       // C8 (2026-05-03): no wrap-around — last slide gets no next_presenter.
       // Python's `if next_pres:` check then skips rendering the line entirely.
       const nextMember = weeklyMembers[i + 1] ?? null;
@@ -104,11 +115,9 @@ export async function buildRulesBasedSlides(
         photo_crop_y: profile?.photoCropY ?? null,
         photo_crop_zoom: profile?.photoCropZoom ?? null,
         company_logo: resolvePhotoPath(profile?.companyLogoUrl),
-        video_path: resolveUploadPath(profile?.productServiceVideo),
-        productServiceVideo: resolveUploadPath(profile?.productServiceVideo),
-        productPhotos: Array.isArray(profile?.productPhotos)
-          ? (profile!.productPhotos as string[]).map(resolveUploadPath).filter(Boolean)
-          : [],
+        video_path: approvedVideo,
+        productServiceVideo: approvedVideo,
+        productPhotos: approvedPhotos,
         timer: "30",
         next_presenter: nextMemberName,
         photo_ring_color: ringColor,
@@ -187,6 +196,9 @@ export async function buildRulesBasedSlides(
     for (let i = 0; i < weeklyMembers.length; i++) {
       const member = weeklyMembers[i];
       const profile = member?.profile;
+      const approvedMedia = normalizeApprovedWeeklyMedia(profile ?? {});
+      const approvedVideo = approvedMedia.video ? resolveUploadPath(approvedMedia.video) : "";
+      const approvedPhotos = approvedMedia.photos.map(resolveUploadPath).filter(Boolean);
       const slips = member.id ? slipsMap.get(member.id) : undefined;
       // C8 (2026-05-03): no wrap-around — last slide gets no next_presenter.
       // Python's `if next_pres:` check then skips rendering the line entirely.
@@ -208,11 +220,9 @@ export async function buildRulesBasedSlides(
         photo_crop_y: profile?.photoCropY ?? null,
         photo_crop_zoom: profile?.photoCropZoom ?? null,
         company_logo: resolvePhotoPath(profile?.companyLogoUrl),
-        video_path: resolveUploadPath(profile?.productServiceVideo),
-        productServiceVideo: resolveUploadPath(profile?.productServiceVideo),
-        productPhotos: Array.isArray(profile?.productPhotos)
-          ? (profile!.productPhotos as string[]).map(resolveUploadPath).filter(Boolean)
-          : [],
+        video_path: approvedVideo,
+        productServiceVideo: approvedVideo,
+        productPhotos: approvedPhotos,
         timer: "15",
         next_presenter: nextMemberName,
         referrals: slips ? String(slips.referralsGiven) : "\u2014",
@@ -381,7 +391,7 @@ export async function buildRulesBasedSlides(
       }
     : null;
 
-  if (!latestMonth) return;
+  if (!latestMonth) return generationWarnings;
 
   // TODO: When we extract card-building logic, reuse loadRulesBasedCounts from
   // ../rules-based-counts to guarantee health diagnostic matches generator output.
@@ -422,34 +432,80 @@ export async function buildRulesBasedSlides(
   const categories: Array<{
     label: string;
     value: (r: (typeof champRows)[number]) => number;
-    format: (n: number) => string;
   }> = [
-    { label: "Most Referrals", value: (r) => r.referralsGiven, format: (n) => String(n) },
-    { label: "Most 1-2-1s", value: (r) => r.oneToOnes, format: (n) => String(n) },
-    { label: "Most Visitors", value: (r) => r.visitorsInvited, format: (n) => String(n) },
-    { label: "Most TYFCB", value: (r) => Number(r.tyfcbValue), format: inr },
+    { label: "Most Referrals", value: (r) => r.referralsGiven },
+    { label: "Most 1-2-1s", value: (r) => r.oneToOnes },
+    { label: "Most Visitors", value: (r) => r.visitorsInvited },
+    { label: "Most TYFCB", value: (r) => Number(r.tyfcbValue) },
   ];
 
-  const championCards: Record<string, unknown>[] = [];
-  for (const cat of categories) {
-    const top = topByMetric(
-      champRows.map((r) => ({ memberId: r.memberId, value: cat.value(r), member: r.member }))
-    );
-    if (top.length === 0) continue; // skip empty (all zero or no rows)
+  const championMapping = await prisma.roleSlideMapping.findFirst({
+    where: { chapterId, slideId: "slide_37_champions" },
+    select: { roleDefinition: { select: { maxPerSlide: true, maxSlidePages: true } } },
+  });
+  const championPlan = buildChampionPagePlan({
+    palmsGroups: categories.map((category) => ({
+      category: category.label,
+      members: topByMetric(
+        champRows.map((row) => ({
+          memberId: row.memberId,
+          value: category.value(row),
+          member: row.member,
+        })),
+      ).map((winner) => ({
+        id: winner.memberId,
+        name: `${winner.member.firstName} ${winner.member.lastName}`.trim(),
+        photo: resolvePhotoPath(winner.member.profile?.memberPhotoUrl),
+        company: companyLine(winner.member),
+        category: winner.member.category,
+        value: winner.value,
+      })),
+    })),
+    maxPerSlide: championMapping?.roleDefinition.maxPerSlide,
+    advisoryPageCap: championMapping?.roleDefinition.maxSlidePages,
+    month: prevMonth,
+  });
 
-    const names = top.map((t) => `${t.member.firstName} ${t.member.lastName}`).join(" & ");
-    const firstWinner = top[0];
-    championCards.push({
-      name: names,
-      achievement: cat.label,
-      value: cat.format(top[0].value),
-      photo: resolvePhotoPath(firstWinner.member.profile?.memberPhotoUrl),
-      company: companyLine(firstWinner.member),
-    });
-  }
-
-  if (championCards.length > 0) {
-    slides["slide_37_champions"] = { _cards: championCards };
+  if (championPlan.source === "PALMS") {
+    for (const key of Object.keys(slides)) {
+      if (key === "slide_37_champions" || /^slide_37_champions__\d+$/.test(key)) {
+        delete slides[key];
+      }
+    }
+    for (const page of championPlan.pages) {
+      slides[page.key] = {
+        _template_key: "champions_auto",
+        title: `${page.category}${page.month ? ` - ${page.month}` : ""} (Page ${page.categoryPageIndex}/${page.categoryPageCount})`,
+        members: page.members,
+      };
+    }
+    generationWarnings.push(...championPlan.warnings);
+  } else {
+    // The existing designation generator has already made every fallback page
+    // before this PALMS pass. Its page cap is advisory too: retain those
+    // winners and persist the same warning shape when the fallback spans more
+    // physical pages than configured.
+    const designationPageCount = Object.keys(slides).filter(
+      (key) => key === "slide_37_champions" || /^slide_37_champions__\d+$/.test(key),
+    ).length;
+    const configuredCapCandidate = championMapping?.roleDefinition.maxSlidePages;
+    const configuredCap =
+      typeof configuredCapCandidate === "number" &&
+      Number.isSafeInteger(configuredCapCandidate) &&
+      configuredCapCandidate > 0
+        ? configuredCapCandidate
+        : undefined;
+    if (
+      configuredCap !== undefined &&
+      designationPageCount > configuredCap
+    ) {
+      generationWarnings.push({
+        code: "CHAMPION_PAGE_CAP_EXCEEDED",
+        slideKey: "slide_37_champions",
+        configuredCap,
+        requiredPages: designationPageCount,
+      });
+    }
   }
 
   // ── C20: Birthday Announcement — upcoming birthdays in meeting window ──
@@ -544,6 +600,8 @@ export async function buildRulesBasedSlides(
         })),
     };
   }
+
+  return generationWarnings;
 }
 
 async function buildConsecutiveGreenSlide(

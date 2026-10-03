@@ -2,6 +2,7 @@ import { notFound, redirect } from "next/navigation";
 import { resolveChapterByToken } from "@/lib/public-token";
 import { resolveChapterProfileLogoUrl } from "@/lib/chapter-public-logo";
 import { prisma } from "@/lib/prisma";
+import { getProfileOtpPolicy } from "@/lib/profile-otp-policy";
 import { ProfileForm } from "./ProfileForm";
 import { GooglePlacesScript } from "./GooglePlacesScript";
 
@@ -38,10 +39,6 @@ export default async function ProfileFormPage({
     ? "Kronos"
     : chapter.name.replace(/^Test_/i, "");
 
-  const bypassOtp =
-    process.env.REQUIRE_PROFILE_OTP !== "true" &&
-    process.env.BYPASS_PROFILE_OTP !== "false";
-
   return (
     <>
       <GooglePlacesScript />
@@ -50,7 +47,7 @@ export default async function ProfileFormPage({
         chapterName={displayChapterName}
         preSelectedMemberId={memberId}
         chapterLogoUrl={chapterLogoUrl}
-        bypassOtpProp={bypassOtp}
+        requireProfileOtp={getProfileOtpPolicy(chapter.settings).required}
       />
     </>
   );

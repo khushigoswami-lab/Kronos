@@ -23,7 +23,9 @@ Run:
     cd ppt-service && python -m pytest tests/test_champions_auto.py -v
 """
 import os
+import subprocess
 import sys
+import zipfile
 
 # Make ppt-service importable when pytest is invoked from worktree root.
 THIS_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -34,6 +36,7 @@ if PPT_SERVICE_DIR not in sys.path:
 import pytest
 from pptx import Presentation
 from pptx.enum.shapes import MSO_SHAPE_TYPE
+from PIL import Image
 
 from theme import THEME_PATH
 
@@ -321,3 +324,139 @@ def test_champions_auto_six_members_3x2_grid_no_overlap():
             assert area == 0, (
                 f"photos {i} and {j} overlap by {area} EMU"
             )
+
+
+def test_champions_auto_rejects_more_than_six_members_instead_of_silently_dropping_them():
+    """Pagination must happen before the renderer so no winner disappears."""
+    from templates_champions import build_champions_auto_slide
+
+    prs = _new_prs()
+    members = [{"name": f"Member {i}", "photo": ""} for i in range(1, 8)]
+
+    with pytest.raises(ValueError, match="at most 6 members"):
+        build_champions_auto_slide(prs, {"members": members})
+
+
+@pytest.mark.skipif(
+    not os.path.exists("/usr/bin/ffmpeg"),
+    reason="the production PPT image provides the required ffmpeg binary",
+)
+def test_full_generation_keeps_all_champion_cards_and_weekly_audio_video(tmp_path, monkeypatch):
+    """A full PPTX keeps every planned card and the unrelated weekly media.
+
+    This runs in the production PPT image because the timer's audio mix uses
+    its system ffmpeg. It is deliberately a full_generation test, rather than
+    a template-only check, so overflow ordering and media packaging are both
+    exercised on actual PPTX bytes.
+    """
+    import full_generation
+    import templates_weekly
+    import theme
+
+    photo = tmp_path / "champion-photo.png"
+    Image.new("RGB", (80, 100), "#2E7D32").save(photo)
+    video = tmp_path / "weekly-product.mp4"
+    audio = tmp_path / "chapter-track.mp3"
+    subprocess.run(
+        [theme.FFMPEG, "-y", "-f", "lavfi", "-i", "color=c=red:s=160x90:d=1:r=10", "-pix_fmt", "yuv420p", str(video)],
+        check=True,
+        capture_output=True,
+    )
+    subprocess.run(
+        [theme.FFMPEG, "-y", "-f", "lavfi", "-i", "sine=frequency=440:duration=2:sample_rate=44100", "-c:a", "mp3", str(audio)],
+        check=True,
+        capture_output=True,
+    )
+    monkeypatch.setattr(templates_weekly, "_INTRO_CACHE_DIR", str(tmp_path / "intro-cache"))
+    (tmp_path / "countdown-cache").mkdir()
+    monkeypatch.setattr(theme, "ASSETS_DIR", str(tmp_path / "countdown-cache"))
+    theme.COUNTDOWN_CACHE.clear()
+    monkeypatch.setattr(
+        full_generation,
+        "MEETING_SLIDES",
+        [
+            {"id": "slide_37_champions", "template": "champion", "fields": [], "order": 1},
+            {"id": "slide_46_weekly_presentation", "template": "weekly_presentation", "fields": [], "order": 2},
+        ],
+    )
+
+    winners = [
+        {"name": f"Champion {index:02d}", "company": f"Company {index:02d}", "photo": str(photo)}
+        for index in range(1, 14)
+    ]
+    deck_path = tmp_path / "champion-media-full-deck.pptx"
+    result = full_generation.generate_full_deck(
+        {
+            "slides": {
+                "slide_37_champions": {
+                    "_template_key": "champions_auto",
+                    "title": "Most Referrals - 2026-09 (Page 1/3)",
+                    "members": winners[:6],
+                },
+                "slide_37_champions__2": {
+                    "_template_key": "champions_auto",
+                    "title": "Most Referrals - 2026-09 (Page 2/3)",
+                    "members": winners[6:12],
+                },
+                "slide_37_champions__3": {
+                    "_template_key": "champions_auto",
+                    "title": "Most Referrals - 2026-09 (Page 3/3)",
+                    "members": winners[12:],
+                },
+                "slide_46_weekly_presentation": {
+                    "name": "Weekly Media Member",
+                    "company": "Media Company",
+                    "business_type": "Software",
+                    "photo": str(photo),
+                    "video_path": str(video),
+                    "audio_file": str(audio),
+                    "show_timer": True,
+                    "timer": 1,
+                },
+            },
+            "enabled": {
+                "slide_37_champions": True,
+                "slide_46_weekly_presentation": True,
+            },
+            "slide_order": ["slide_37_champions", "slide_46_weekly_presentation"],
+            "custom_slide_defs": [],
+        },
+        str(deck_path),
+    )
+
+    assert result.slides_count == 4
+    assert result.slide_keys == [
+        "slide_37_champions",
+        "slide_37_champions",
+        "slide_37_champions",
+        "slide_46_weekly_presentation",
+    ]
+    deck = Presentation(deck_path)
+    assert len(deck.slides) == 4
+    for expected, slide in zip((winners[:6], winners[6:12], winners[12:]), list(deck.slides)[:3]):
+        text = "\n".join(shape.text for shape in slide.shapes if shape.has_text_frame)
+        assert all(winner["name"] in text for winner in expected)
+        assert len([shape for shape in slide.shapes if shape.shape_type == MSO_SHAPE_TYPE.PICTURE]) >= len(expected)
+
+    weekly_movies = [
+        shape for shape in deck.slides[3].shapes if shape.shape_type == MSO_SHAPE_TYPE.MEDIA
+    ]
+    assert len(weekly_movies) == 2
+    autoplay_targets = {
+        target.get("spid")
+        for target in deck.slides[3]._element.xpath(".//p:cmd[@cmd='playFrom(0)']//p:spTgt")
+    }
+    assert autoplay_targets == {str(movie.shape_id) for movie in weekly_movies}
+    with zipfile.ZipFile(deck_path) as archive:
+        media_names = [name for name in archive.namelist() if name.startswith("ppt/media/") and name.endswith(".mp4")]
+        assert len(media_names) >= 2
+        extracted = []
+        for media_name in media_names:
+            media_path = tmp_path / os.path.basename(media_name)
+            media_path.write_bytes(archive.read(media_name))
+            extracted.append(media_path)
+    media_probe_output = []
+    for media in extracted:
+        probe = subprocess.run([theme.FFMPEG, "-i", str(media)], capture_output=True, text=True)
+        media_probe_output.append(probe.stdout + probe.stderr)
+    assert any("Audio:" in output for output in media_probe_output)

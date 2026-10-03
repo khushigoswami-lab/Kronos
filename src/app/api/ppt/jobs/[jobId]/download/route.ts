@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 
 import { auth } from "@/lib/auth";
 import {
-  authorizePptJob,
+  authorizePptChapterAction,
   isValidPptJobId,
 } from "@/lib/ppt/jobs/authorization";
 import { fetchPptJobDownload, getPptJob } from "@/lib/ppt/jobs/client";
@@ -98,6 +98,16 @@ export async function GET(
   const { jobId } = await context.params;
   if (!isValidPptJobId(jobId)) return jsonError("Invalid job ID", 400);
 
+  const chapterId = new URL(request.url).searchParams.get("chapterId")?.trim() || null;
+  const authorization = await authorizePptChapterAction(
+    session,
+    chapterId,
+    "ppt.read",
+  );
+  if (!authorization.ok) {
+    return jsonError(authorization.error, authorization.status);
+  }
+
   let job;
   try {
     job = await getPptJob(jobId);
@@ -115,9 +125,8 @@ export async function GET(
     );
   }
 
-  const authorization = authorizePptJob(session, job.chapterId);
-  if (!authorization.ok) {
-    return jsonError(authorization.error, authorization.status);
+  if (job.chapterId !== authorization.chapterId) {
+    return jsonError("PPT job not found", 404);
   }
 
   const requestHeaders: Record<string, string> = {};

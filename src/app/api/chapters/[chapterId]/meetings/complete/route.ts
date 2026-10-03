@@ -1,18 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { resolvePresidentAccess } from "@/lib/president/authorization";
-import { hasDesignation, ROLE_SLUGS } from "@/lib/authorization";
+import { parseCalendarDate } from "@/lib/dates/calendar-date";
+import { authorizeChapterAction } from "@/lib/authorization/chapter-action";
 import { completeMeetingSchema } from "@/lib/validations/post-meeting";
 import { distributePostMeetingReport } from "@/lib/reports/distribute-post-meeting";
 
 type RouteParams = { params: Promise<{ chapterId: string }> };
-
-function parseMeetingDate(value: string): Date {
-  const d = new Date(`${value}T00:00:00.000Z`);
-  if (Number.isNaN(d.getTime())) throw new Error("Invalid date");
-  return d;
-}
 
 // POST /api/chapters/[chapterId]/meetings/complete — President marks meeting complete
 export async function POST(request: NextRequest, { params }: RouteParams) {
@@ -20,17 +14,8 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     const session = await auth();
     const { chapterId } = await params;
 
-    if (!session?.user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-
-    const canComplete = await hasDesignation(session.user, chapterId, ROLE_SLUGS.PRESIDENT);
-    if (!canComplete) {
-      return NextResponse.json(
-        { error: "Forbidden: President or Chapter Admin access required" },
-        { status: 403 },
-      );
-    }
+    const access = await authorizeChapterAction(session, chapterId, "meeting.complete");
+    if (!access.ok) return access.response;
 
     const body = await request.json().catch(() => null);
     const parsed = completeMeetingSchema.safeParse(body);
@@ -41,7 +26,10 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       );
     }
 
-    const meetingDate = parseMeetingDate(parsed.data.meetingDate);
+    const meetingDate = parseCalendarDate(parsed.data.meetingDate);
+    if (!meetingDate) {
+      return NextResponse.json({ error: "Invalid meetingDate (YYYY-MM-DD)" }, { status: 400 });
+    }
     const now = new Date();
 
     const completion = await prisma.meetingCompletion.upsert({
@@ -51,12 +39,12 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       create: {
         chapterId,
         meetingDate,
-        completedBy: session.user.id,
+        completedBy: access.actor.userId,
         completedAt: now,
         reportGeneratedAt: null,
       },
       update: {
-        completedBy: session.user.id,
+        completedBy: access.actor.userId,
         completedAt: now,
       },
       select: {

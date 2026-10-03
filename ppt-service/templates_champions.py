@@ -259,16 +259,14 @@ def build_champions_auto_slide(prs, data=None):
 
     data: {
         'title': str,                    # optional override
-        'members': list[dict],           # 0..N members; >6 truncated by caller
-                                         # (or rendered as 6-grid for safety)
+        'members': list[dict],           # one planned page: 0..6 members
     }
     """
     data = data or {}
     members = data.get('members') or []
-    # Defensive: cap at 6 to keep the grid sane. Caller (designation
-    # generator) is expected to honor maxPerSlide; this is a belt-and-braces
-    # guard that simply ignores extras instead of truncating data.
-    members = list(members)[:6]
+    members = list(members)
+    if len(members) > 6:
+        raise ValueError("champions_auto accepts at most 6 members per page")
     count = len(members)
 
     slide = prs.slides.add_slide(prs.slide_layouts[11])

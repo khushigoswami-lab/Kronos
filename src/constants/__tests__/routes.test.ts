@@ -107,14 +107,16 @@ describe("DASHBOARD_NAV Phase 1 meeting modules", () => {
     expect(DASHBOARD_NAV.map((item) => item.title)).not.toContain("Performance reports");
   });
 
-  it("does not surface /slide-rules in dashboard nav", () => {
-    expect(DASHBOARD_NAV.find((item) => item.href === "/slide-rules")).toBeUndefined();
+  it("retains the integrated Showrunner slide-rules dashboard entry", () => {
+    expect(DASHBOARD_NAV.find((item) => item.href === "/slide-rules")).toMatchObject({ title: "Slide Rules", requiredPlan: "ppt", requiredDesignations: ["showrunner"] });
   });
 
-  it("surfaces /slide-rules in admin nav", () => {
-    const entry = ADMIN_NAV.find((item) => item.href === "/slide-rules");
-    expect(entry).toBeDefined();
-    expect(entry?.title).toBe("Slide Rules");
-    expect(entry?.operatorOnly).toBe(true);
+  it("does not duplicate the integrated slide-rules entry in admin nav", () => {
+    expect(ADMIN_NAV.find((item) => item.href === "/slide-rules")).toBeUndefined();
+  });
+  it("keeps Billing an operator recovery entry independent of purchasable keys", () => {
+    const billing = DASHBOARD_NAV.find(item => item.href === "/billing");
+    expect(billing).toMatchObject({ operatorOnly: true, billingRecovery: true });
+    expect(billing?.requiredPlan).toBeUndefined();
   });
 });

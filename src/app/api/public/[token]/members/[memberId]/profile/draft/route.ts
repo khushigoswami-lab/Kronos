@@ -1,17 +1,17 @@
 import { NextRequest, NextResponse } from "next/server";
-import { Prisma } from "@prisma/client";
 import { resolveChapterByToken } from "@/lib/public-token";
 import { prisma } from "@/lib/prisma";
-import { checkOtp } from "@/lib/otp";
+import { canonicalJsonSha256, saveProfileDraftRevision } from "@/lib/profile-preservation";
+import { requireProfileAccess } from "@/lib/profile-access";
+import { resolveTrustedProfileOtpRecipient } from "@/lib/profile-otp-policy";
 
 type RouteParams = { params: Promise<{ token: string; memberId: string }> };
 
-/**
+/*
  * GET — return the latest in-progress draft for the member, or `null` if none.
- *
- * Not OTP-gated: drafts contain partial form data the member already typed
- * locally; the URL is already token-protected and the data is not sensitive
- * enough to warrant a second factor on a read.
+ * ON-policy chapters require the bound access grant before exposing a draft.
+ * Existing chapters without the setting remain OFF until an administrator
+ * explicitly enables profile verification.
  */
 export async function GET(_request: NextRequest, { params }: RouteParams) {
   const { token, memberId } = await params;
@@ -23,26 +23,37 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
 
   const member = await prisma.member.findFirst({
     where: { id: memberId, chapterId: chapter.id, status: "ACTIVE" },
-    select: { id: true },
+    select: { id: true, email: true },
   });
   if (!member) {
     return NextResponse.json({ error: "Member not found" }, { status: 404 });
   }
+  const access = await requireProfileAccess(_request, {
+    chapterSettings: chapter.settings,
+    chapterId: chapter.id,
+    memberId,
+    recipient: resolveTrustedProfileOtpRecipient(member.email),
+  });
+  if (!access.ok) return access.response;
 
-  const draft = await prisma.profileDraft.findUnique({ where: { memberId } });
+  const head = await prisma.profileDraft.findUnique({ where: { memberId } });
+  const draft = head?.state === "EDITING" ? head : null;
+  const sealedDraft = !draft && head
+    ? { id: head.id, revision: head.revision, state: head.state }
+    : null;
 
   return NextResponse.json({
     data: draft?.draftData ?? null,
     updatedAt: draft?.updatedAt?.toISOString() ?? null,
+    draftId: draft?.id ?? null,
+    revision: draft?.revision ?? null,
+    closedDraft: sealedDraft,
   });
 }
 
-/**
- * PUT — upsert the draft for this member. Body: `{ otpCode, draftData }`.
- *
- * Uses `checkOtp` (NON-consuming) so members can autosave many times within
- * a single OTP-verified session without burning their one-shot OTP. Final
- * submission still goes through `verifyOtp` (consuming) on the POST route.
+/*
+ * PUT — upsert the draft for this member. The HttpOnly grant is validated
+ * server-side and drafts stay non-consuming; only final submit consumes it.
  */
 export async function PUT(request: NextRequest, { params }: RouteParams) {
   const { token, memberId } = await params;
@@ -54,19 +65,22 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
 
   const member = await prisma.member.findFirst({
     where: { id: memberId, chapterId: chapter.id, status: "ACTIVE" },
-    select: { id: true },
+    select: { id: true, email: true },
   });
   if (!member) {
     return NextResponse.json({ error: "Member not found" }, { status: 404 });
   }
 
-  const body = await request.json().catch(() => null);
-  const otpCode: unknown = body?.otpCode;
-  const draftData: unknown = body?.draftData;
+  const access = await requireProfileAccess(request, {
+    chapterSettings: chapter.settings,
+    chapterId: chapter.id,
+    memberId,
+    recipient: resolveTrustedProfileOtpRecipient(member.email),
+  });
+  if (!access.ok) return access.response;
 
-  if (typeof otpCode !== "string" || otpCode.length === 0) {
-    return NextResponse.json({ error: "OTP code is required" }, { status: 400 });
-  }
+  const body = await request.json().catch(() => null);
+  const draftData: unknown = body?.draftData;
 
   if (
     draftData === null ||
@@ -80,26 +94,37 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
     );
   }
 
-  const ok = await checkOtp(memberId, otpCode);
-  if (!ok) {
-    return NextResponse.json({ error: "Invalid or expired OTP" }, { status: 401 });
-  }
-
-  // Cast: zod validation is intentionally skipped — drafts are partial and
+  // Cast: zod validation is intentionally skipped Ã¢â‚¬â€ drafts are partial and
   // messy by design. Prisma will accept any JSON-serializable value.
-  const draftJson = draftData as Prisma.InputJsonValue;
-
-  const draft = await prisma.profileDraft.upsert({
-    where: { memberId },
-    create: { memberId, draftData: draftJson },
-    update: { draftData: draftJson },
-  });
+  const clientRequestId = typeof body?.requestId === "string" && body.requestId.length > 0
+    ? body.requestId
+    : null;
+  const requestId = clientRequestId
+    ? clientRequestId
+    : `legacy:draft:${canonicalJsonSha256(draftData)}`;
+  const result = await prisma.$transaction((tx) => saveProfileDraftRevision(tx, {
+    chapterId: chapter.id,
+    memberId,
+    draftData,
+    requestId,
+    draftId: typeof body?.draftId === "string" ? body.draftId : undefined,
+    expectedRevision: typeof body?.expectedRevision === "number" ? body.expectedRevision : undefined,
+    startNewDraft: body?.startNewDraft === true,
+    legacy: !clientRequestId,
+  }));
+  if (!result.ok) {
+    return NextResponse.json({
+      error: "This draft was already submitted or changed in another session",
+      ...result,
+    }, { status: result.status });
+  }
 
   return NextResponse.json({
     data: {
-      id: draft.id,
-      memberId: draft.memberId,
-      updatedAt: draft.updatedAt.toISOString(),
+      id: result.entityId,
+      memberId,
+      revision: result.revision,
+      replayed: result.replayed,
     },
   });
 }

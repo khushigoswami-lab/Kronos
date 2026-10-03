@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { NextRequest } from "next/server";
 
-const { mockPrisma, mockAuth, mockSend, mockResolve, mockCreateNotification } = vi.hoisted(() => ({
+const { mockPrisma, mockAuth, mockSend, mockResolve, mockCreateNotification, mockMayAccess } = vi.hoisted(() => ({
   mockAuth: vi.fn(),
   mockPrisma: {
     chapter: { findUnique: vi.fn() },
@@ -11,10 +11,12 @@ const { mockPrisma, mockAuth, mockSend, mockResolve, mockCreateNotification } = 
   mockSend: vi.fn(),
   mockResolve: vi.fn(),
   mockCreateNotification: vi.fn(),
+  mockMayAccess: vi.fn(),
 }));
 
 vi.mock("@/lib/auth", () => ({ auth: mockAuth }));
 vi.mock("@/lib/prisma", () => ({ prisma: mockPrisma }));
+vi.mock("@/lib/chapter-api-access", () => ({ userMayAccessChapterRoute: mockMayAccess }));
 vi.mock("@/lib/whatsapp/cloud-api", () => ({
   sendWhatsAppTemplate: mockSend,
   WHATSAPP_TEMPLATE_RSVP: "bni_rsvp_invite",
@@ -31,6 +33,7 @@ import { POST } from "../route";
 describe("POST rsvp-invite", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockMayAccess.mockResolvedValue(true);
     mockAuth.mockResolvedValue({
       user: { id: "u1", role: "CHAPTER_ADMIN", chapterId: "ch-1" },
     });

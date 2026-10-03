@@ -1,18 +1,18 @@
-// R10 / M30 — clone title fallback regression test.
+// R10 / M30 â€” clone title fallback regression test.
 //
 // Belt-and-suspenders: when the source slide has no `config.title`, the
 // clone's config.title must be filled in from the source's label, with the
 // trailing " (Copy)" suffix stripped. The PPT auto-generate route already
-// derives a title via deriveCloneTitle(slide.label) elsewhere — we mirror
+// derives a title via deriveCloneTitle(slide.label) elsewhere â€” we mirror
 // that contract here at clone time so the persisted config is enough on
 // its own (no dependency on the auto-generate path doing the right thing).
 //
 // Also pins:
-//   • Source's existing config.title is preserved as-is (no rewriting).
-//   • The clone's label still has " (Copy)" appended (UI distinguishes it
+//   â€¢ Source's existing config.title is preserved as-is (no rewriting).
+//   â€¢ The clone's label still has " (Copy)" appended (UI distinguishes it
 //     from the source).
-//   • Source's masterLayoutId is copied to the clone.
-//   • clone.slideKey embeds "__clone_<ts>" suffix (uniqueness).
+//   â€¢ Source's masterLayoutId is copied to the clone.
+//   â€¢ clone.slideKey embeds "__clone_<ts>" suffix (uniqueness).
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { NextRequest } from "next/server";
 import type { Session } from "next-auth";
@@ -20,7 +20,7 @@ import type { Session } from "next-auth";
 vi.mock("@/lib/prisma", () => ({
   prisma: {
     slideDefinition: {
-      findUnique: vi.fn(),
+      findFirst: vi.fn(),
       updateMany: vi.fn(),
       create: vi.fn(),
       update: vi.fn(),
@@ -29,11 +29,19 @@ vi.mock("@/lib/prisma", () => ({
       findMany: vi.fn().mockResolvedValue([]),
       createMany: vi.fn(),
     },
+    masterLayout: { findFirst: vi.fn().mockResolvedValue({ id: "layout-1" }) },
   },
 }));
 
 vi.mock("@/lib/auth", () => ({
   auth: vi.fn(),
+}));
+
+vi.mock("@/lib/authorization/chapter-action", () => ({
+  authorizeChapterAction: vi.fn(async (session, chapterId, capability) => ({
+    ok: true,
+    actor: { userId: session.user.id, chapterId, capabilities: [capability] },
+  })),
 }));
 
 const fsMocks = vi.hoisted(() => ({
@@ -107,9 +115,9 @@ beforeEach(() => {
   vi.mocked(prisma.roleSlideMapping.findMany).mockResolvedValue([] as never);
 });
 
-describe("R10 M30 — clone route title + masterLayoutId fallback", () => {
+describe("R10 M30 â€” clone route title + masterLayoutId fallback", () => {
   it("preserves source config.title when set", async () => {
-    vi.mocked(prisma.slideDefinition.findUnique).mockResolvedValue(
+    vi.mocked(prisma.slideDefinition.findFirst).mockResolvedValue(
       srcSlide({ config: { title: "Test Title" } }) as never,
     );
 
@@ -131,7 +139,7 @@ describe("R10 M30 — clone route title + masterLayoutId fallback", () => {
   });
 
   it("derives title from label when source has no config.title", async () => {
-    vi.mocked(prisma.slideDefinition.findUnique).mockResolvedValue(
+    vi.mocked(prisma.slideDefinition.findFirst).mockResolvedValue(
       srcSlide({ label: "President Announcement #5", config: {} }) as never,
     );
 
@@ -147,7 +155,7 @@ describe("R10 M30 — clone route title + masterLayoutId fallback", () => {
   });
 
   it("strips a single trailing ' (Copy)' from the source label when deriving title (cloning a clone)", async () => {
-    vi.mocked(prisma.slideDefinition.findUnique).mockResolvedValue(
+    vi.mocked(prisma.slideDefinition.findFirst).mockResolvedValue(
       srcSlide({
         label: "President Announcement #5 (Copy)",
         config: {},
@@ -170,7 +178,7 @@ describe("R10 M30 — clone route title + masterLayoutId fallback", () => {
   });
 
   it("copies masterLayoutId from source to clone", async () => {
-    vi.mocked(prisma.slideDefinition.findUnique).mockResolvedValue(
+    vi.mocked(prisma.slideDefinition.findFirst).mockResolvedValue(
       srcSlide({
         config: { title: "X" },
         masterLayoutId: MASTER_LAYOUT_ID,
@@ -189,7 +197,7 @@ describe("R10 M30 — clone route title + masterLayoutId fallback", () => {
   });
 
   it("copies masterLayoutId = null when source has none", async () => {
-    vi.mocked(prisma.slideDefinition.findUnique).mockResolvedValue(
+    vi.mocked(prisma.slideDefinition.findFirst).mockResolvedValue(
       srcSlide({ masterLayoutId: null, config: { title: "X" } }) as never,
     );
 
@@ -205,10 +213,10 @@ describe("R10 M30 — clone route title + masterLayoutId fallback", () => {
   });
 
   it("does NOT overwrite an empty-string config.title (only fills when missing)", async () => {
-    // Subtle — an empty string title is a non-default explicit choice. The
+    // Subtle â€” an empty string title is a non-default explicit choice. The
     // helper should only fall back when the title is actually missing /
     // null / undefined, not when the user typed "".
-    vi.mocked(prisma.slideDefinition.findUnique).mockResolvedValue(
+    vi.mocked(prisma.slideDefinition.findFirst).mockResolvedValue(
       srcSlide({ label: "Should Not Appear", config: { title: "" } }) as never,
     );
 

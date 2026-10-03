@@ -1,10 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
 import { auth } from "@/lib/auth";
+import { authorizeChapterAction } from "@/lib/authorization/chapter-action";
 import { prisma } from "@/lib/prisma";
 import { TEMPLATE_KEYS } from "@/lib/ppt/template-slots";
 import { defaultLayoutDocument, defaultLayoutName } from "@/lib/ppt/layout-defaults";
-import { resolveChapterContext } from "../_chapter";
 
 // POST /api/master-layout/bootstrap — idempotently seed the chapter with
 // the 26 factory-default MasterLayouts (one per templateKey). Skips any
@@ -15,34 +15,13 @@ import { resolveChapterContext } from "../_chapter";
 // rather than an in-memory playground that vanishes on Save.
 export async function POST(request: NextRequest) {
   try {
-    const session = await auth();
-    if (!session?.user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-
-    if (
-      session.user.role !== "SUPER_ADMIN" &&
-      session.user.role !== "CHAPTER_ADMIN"
-    ) {
-      return NextResponse.json(
-        { error: "Forbidden — admin role required to bootstrap layouts" },
-        { status: 403 },
-      );
-    }
-
     const { searchParams } = new URL(request.url);
     const requestedChapterId = searchParams.get("chapterId");
-    const ctx = await resolveChapterContext(session, requestedChapterId);
-    if (!ctx.ok) {
-      return NextResponse.json({ error: ctx.error }, { status: ctx.status });
-    }
-    const chapterId = ctx.chapterId;
-
-    if (session.user.role !== "SUPER_ADMIN" && !(session.user.planKeys ?? []).includes("ppt")) {
-      return NextResponse.json(
-        { error: "This chapter does not have the ppt plan." },
-        { status: 403 }
-      );
+    const authorization = await authorizeChapterAction(await auth(), requestedChapterId, "ppt.edit");
+    if (!authorization.ok) return authorization.response;
+    const chapterId = authorization.actor.chapterId;
+    if (!chapterId) {
+      return NextResponse.json({ error: "An explicit chapter context is required" }, { status: 400 });
     }
 
     // Read existing names so we know what to skip — keeps the fast path
@@ -70,8 +49,8 @@ export async function POST(request: NextRequest) {
             name,
             description: `Factory default for ${templateKey} — edit, duplicate, or archive as needed.`,
             document: defaultLayoutDocument(templateKey),
-            createdBy: session.user.id,
-            updatedBy: session.user.id,
+            createdBy: authorization.actor.userId,
+            updatedBy: authorization.actor.userId,
           },
         });
         createdCount += 1;

@@ -7,6 +7,7 @@ vi.mock("@/lib/prisma", () => ({
     slideDefinition: { findUnique: vi.fn() },
     chapterAudioTrack: { findUnique: vi.fn() },
     chapterDesignation: { findMany: vi.fn() },
+    roleSlideMapping: { findFirst: vi.fn() },
     member: { findMany: vi.fn() },
     chapter: { findUnique: vi.fn() },
   },
@@ -42,23 +43,30 @@ describe("weekly Referrals & Testimonials month selection", () => {
     vi.mocked(prisma.slideDefinition.findUnique).mockResolvedValue(null as never);
     vi.mocked(prisma.chapterAudioTrack.findUnique).mockResolvedValue(null as never);
     vi.mocked(prisma.chapterDesignation.findMany).mockResolvedValue([] as never);
+    vi.mocked(prisma.roleSlideMapping.findFirst).mockResolvedValue(null as never);
     vi.mocked(prisma.member.findMany).mockResolvedValue([] as never);
     vi.mocked(prisma.chapter.findUnique).mockResolvedValue({
       meetingDay: "WEDNESDAY", timezone: "Asia/Kolkata", slipCutoffTimeOfDay: "08:00",
     } as never);
-    vi.mocked(prisma.rawActivityData.findFirst).mockImplementation((async ({ where }: any) => {
+    const findFirst = prisma.rawActivityData.findFirst as unknown as {
+      mockImplementation: (fn: (args: any) => Promise<any>) => void;
+    };
+    findFirst.mockImplementation(async ({ where }: any) => {
       // This mirrors the recorded incident: B has a newer import, but the
       // requested A deck must select A's own current business-period row.
       return where.chapterId === CHAPTER_A
         ? ({ reportMonth: "2026-09" } as never)
         : ({ reportMonth: "2026-10" } as never);
-    }) as unknown as typeof prisma.rawActivityData.findFirst);
-    vi.mocked(prisma.rawActivityData.findMany).mockImplementation((async ({ where }: any) => {
+    });
+    const findMany = prisma.rawActivityData.findMany as unknown as {
+      mockImplementation: (fn: (args: any) => Promise<any>) => void;
+    };
+    findMany.mockImplementation(async ({ where }: any) => {
       if (where.chapterId === CHAPTER_A && where.reportType === "MONTHLY" && where.reportMonth === "2026-09" && !where.member) {
         return [{ memberId: "member-a", rawRowData: { slipsDraft: { referralsGiven: 7, oneToOnes: 3, ceus: 2 } } }] as never;
       }
       return [] as never;
-    }) as typeof prisma.rawActivityData.findMany);
+    });
   });
 
   it("uses the requested chapter's selected period for both the month and the rows", async () => {
@@ -76,4 +84,56 @@ describe("weekly Referrals & Testimonials month selection", () => {
     }));
   });
 
+  it("does not pass a malformed mixed approved-media record to the renderer", async () => {
+    const slides: Record<string, SlideData> = {};
+    const mixedMember = {
+      ...MEMBER_A,
+      profile: {
+        productServiceVideo: "/uploads/members/approved-video.mp4",
+        productPhotos: ["/uploads/members/approved-photo.jpg"],
+      },
+    } as unknown as MemberForSlide;
+
+    await buildRulesBasedSlides(slides, CHAPTER_A, [mixedMember], { meetingDate: "2026-10-03" }, [mixedMember]);
+
+    const card = (slides.slide_46_weekly_presentation as { _cards: Array<Record<string, unknown>> })._cards[0];
+    expect(card.video_path).toBe("");
+    expect(card.productServiceVideo).toBe("");
+    expect(card.productPhotos).toEqual([]);
+  });
+
+  it("keeps designation fallback pages and records their advisory page-cap overflow", async () => {
+    vi.mocked(prisma.roleSlideMapping.findFirst).mockResolvedValue({
+      roleDefinition: { maxPerSlide: 6, maxSlidePages: 1 },
+    } as never);
+    const slides: Record<string, SlideData> = {
+      slide_37_champions: {
+        _template_key: "champions_auto",
+        members: [{ name: "Designation A" }],
+      },
+      slide_37_champions__2: {
+        _template_key: "champions_auto",
+        members: [{ name: "Designation B" }],
+      },
+    };
+
+    const warnings = await buildRulesBasedSlides(
+      slides,
+      CHAPTER_A,
+      [],
+      { meetingDate: "2026-10-03" },
+      [],
+    );
+
+    expect(warnings).toEqual([{
+      code: "CHAMPION_PAGE_CAP_EXCEEDED",
+      slideKey: "slide_37_champions",
+      configuredCap: 1,
+      requiredPages: 2,
+    }]);
+    expect(Object.keys(slides)).toEqual(expect.arrayContaining([
+      "slide_37_champions",
+      "slide_37_champions__2",
+    ]));
+  });
 });

@@ -1,9 +1,8 @@
 /**
  * R11 / M34 — every mutation handler that writes to one of the four
  * affected models (SlideDefinition, RoleDefinition, RoleSlideMapping,
- * ChapterDesignation) MUST stamp `updatedBy` from the current session
- * user — and gracefully fall back to `null` when no session is present
- * (cron / scheduled / unauthenticated paths).
+ * ChapterDesignation) MUST stamp `updatedBy` from an authenticated actor.
+ * Unauthenticated requests are denied before a mutation is attempted.
  *
  * This pins three representative routes:
  *   1. SlideDefinition PUT — direct content edit on a slide row.
@@ -13,13 +12,13 @@
  * Tests mock prisma + the auth helper. We don't exercise the real DB.
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { NextRequest } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import type { Session } from "next-auth";
 
 vi.mock("@/lib/prisma", () => ({
   prisma: {
     slideDefinition: {
-      findUnique: vi.fn(),
+      findFirst: vi.fn(),
       update: vi.fn(),
       findMany: vi.fn(),
     },
@@ -34,15 +33,32 @@ vi.mock("@/lib/prisma", () => ({
     },
     chapterDesignation: {
       findFirst: vi.fn(),
+      findMany: vi.fn(),
+      findUniqueOrThrow: vi.fn(),
       create: vi.fn(),
       update: vi.fn(),
     },
+    roleAssignmentEvent: { createMany: vi.fn() },
+    $queryRaw: vi.fn(),
     $transaction: vi.fn(),
   },
 }));
 
 vi.mock("@/lib/auth", () => ({
   auth: vi.fn(),
+}));
+
+vi.mock("@/lib/authorization/chapter-action", () => ({
+  authorizeChapterAction: vi.fn(),
+}));
+
+vi.mock("@/lib/roles/role-definition-mutations", () => ({
+  replaceRoleMappingsSchema: { safeParse: vi.fn((input) => ({ success: true, data: input })) },
+  replaceRoleSlideMappings: vi.fn(),
+}));
+
+vi.mock("@/lib/authorization", () => ({
+  isChapterOperator: vi.fn(),
 }));
 
 vi.mock("@/lib/auth/get-session-user", () => ({
@@ -59,6 +75,9 @@ vi.mock("@/lib/slide-content-assets", () => ({
 import { prisma } from "@/lib/prisma";
 import { auth } from "@/lib/auth";
 import { getSessionUser } from "@/lib/auth/get-session-user";
+import { authorizeChapterAction } from "@/lib/authorization/chapter-action";
+import { replaceRoleSlideMappings } from "@/lib/roles/role-definition-mutations";
+import { isChapterOperator } from "@/lib/authorization";
 
 const CHAPTER_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const SLIDE_ID = "11111111-1111-4111-8111-111111111111";
@@ -80,14 +99,31 @@ function adminSession(): Session {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  vi.mocked(auth as any).mockResolvedValue(adminSession());
+  vi.mocked(auth).mockResolvedValue(adminSession() as never);
+  vi.mocked(authorizeChapterAction).mockImplementation(async (session) => {
+    if (!session?.user) {
+      return { ok: false, response: NextResponse.json({ error: "Unauthorized" }, { status: 401 }) } as never;
+    }
+    return {
+      ok: true,
+      actor: {
+        userId: ACTOR_ID,
+        chapterId: CHAPTER_ID,
+        memberId: null,
+        role: "CHAPTER_ADMIN",
+        capabilities: ["ppt.edit", "roles.manage"],
+        permissionRevision: "fixture-revision",
+      },
+    } as never;
+  });
+  vi.mocked(replaceRoleSlideMappings).mockResolvedValue([] as never);
+  vi.mocked(isChapterOperator).mockResolvedValue(true);
 });
 
 describe("R11 M34 — slide-definition PUT writes updatedBy", () => {
   it("stamps the session user id on the prisma payload", async () => {
     vi.mocked(getSessionUser).mockResolvedValue({ id: ACTOR_ID, name: "Sasha" });
-    vi.mocked(prisma.slideDefinition.findUnique).mockResolvedValue({
+    vi.mocked(prisma.slideDefinition.findFirst).mockResolvedValue({
       id: SLIDE_ID,
       chapterId: CHAPTER_ID,
       config: {},
@@ -117,14 +153,8 @@ describe("R11 M34 — slide-definition PUT writes updatedBy", () => {
     });
   });
 
-  it("falls back to null updatedBy when there is no session", async () => {
-    vi.mocked(getSessionUser).mockResolvedValue(null);
-    vi.mocked(prisma.slideDefinition.findUnique).mockResolvedValue({
-      id: SLIDE_ID,
-      chapterId: CHAPTER_ID,
-      config: {},
-    } as never);
-    vi.mocked(prisma.slideDefinition.update).mockResolvedValue({} as never);
+  it("denies an unauthenticated edit before slide lookup or mutation", async () => {
+    vi.mocked(auth).mockResolvedValue(null as never);
 
     const { PUT } = await import("../route");
     const req = new NextRequest(
@@ -135,49 +165,18 @@ describe("R11 M34 — slide-definition PUT writes updatedBy", () => {
         body: JSON.stringify({ label: "Renamed" }),
       },
     );
-    await PUT(req, {
+    const response = await PUT(req, {
       params: Promise.resolve({ chapterId: CHAPTER_ID, slideId: SLIDE_ID }),
     });
 
-    const updateCall = vi.mocked(prisma.slideDefinition.update).mock.calls[0][0] as {
-      data: Record<string, unknown>;
-    };
-    expect(updateCall.data).toMatchObject({ updatedBy: null });
+    expect(response.status).toBe(401);
+    expect(prisma.slideDefinition.findFirst).not.toHaveBeenCalled();
+    expect(prisma.slideDefinition.update).not.toHaveBeenCalled();
   });
 });
 
 describe("R11 M34 — role-slide-mapping PUT writes updatedBy", () => {
   it("stamps updatedBy on every replicated mapping row", async () => {
-    vi.mocked(getSessionUser).mockResolvedValue({ id: ACTOR_ID, name: "Sasha" });
-    vi.mocked(prisma.roleDefinition.findFirst).mockResolvedValue({
-      id: ROLE_ID,
-      chapterId: CHAPTER_ID,
-    } as never);
-    // R12-followup: route now pre-fetches chapter SlideDefinitions so it
-    // can validate custom DESIGNATION slides (those not in SLIDE_CATALOG).
-    // Empty result here means the validator falls back to SLIDE_SPEC_MAP
-    // for the catalog-known slide_04_president_announcement_1 fixture.
-    vi.mocked(prisma.slideDefinition.findMany).mockResolvedValue([] as never);
-
-    // Capture the createMany call from inside the $transaction callback.
-    const txCreateMany = vi.fn().mockResolvedValue({ count: 0 });
-    const txDeleteMany = vi.fn().mockResolvedValue({ count: 0 });
-    const txFindFirst = vi.fn().mockResolvedValue(null);
-    const txRoleFindUnique = vi.fn().mockResolvedValue(null);
-
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    vi.mocked(prisma.$transaction as any).mockImplementation(
-      async (cb: (tx: unknown) => Promise<unknown>) =>
-        cb({
-          roleSlideMapping: {
-            findFirst: txFindFirst,
-            deleteMany: txDeleteMany,
-            createMany: txCreateMany,
-          },
-          roleDefinition: { findUnique: txRoleFindUnique },
-        }),
-    );
-
     const { PUT } = await import(
       "../../../role-definitions/[roleId]/slide-mappings/route"
     );
@@ -204,12 +203,12 @@ describe("R11 M34 — role-slide-mapping PUT writes updatedBy", () => {
       params: Promise.resolve({ chapterId: CHAPTER_ID, roleId: ROLE_ID }),
     });
     expect(res.status).toBe(200);
-
-    expect(txCreateMany).toHaveBeenCalledTimes(1);
-    const callArg = txCreateMany.mock.calls[0][0] as {
-      data: Array<Record<string, unknown>>;
-    };
-    expect(callArg.data[0]).toMatchObject({ updatedBy: ACTOR_ID });
+    expect(replaceRoleSlideMappings).toHaveBeenCalledWith(
+      CHAPTER_ID,
+      ROLE_ID,
+      expect.objectContaining({ userId: ACTOR_ID, capabilities: expect.arrayContaining(["roles.manage", "ppt.edit"]) }),
+      expect.objectContaining({ mappings: [expect.objectContaining({ slideId: "slide_04_president_announcement_1" })] }),
+    );
   });
 });
 
@@ -217,10 +216,26 @@ describe("R11 M34 — designation single POST writes updatedBy", () => {
   it("stamps updatedBy on a fresh chapterDesignation create", async () => {
     vi.mocked(getSessionUser).mockResolvedValue({ id: ACTOR_ID, name: "Sasha" });
     vi.mocked(prisma.chapterDesignation.findFirst).mockResolvedValue(null);
-    vi.mocked(prisma.chapterDesignation.create).mockResolvedValue({} as never);
+    const memberId = "ddddd111-1111-4111-8111-dddddddddddd";
+    const designationId = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
+    // Exercise the canonical writer with an active actor and exact owned rows.
+    vi.mocked(prisma.$transaction).mockImplementation(async (callback) =>
+      (callback as (tx: typeof prisma) => Promise<unknown>)(prisma) as never);
+    vi.mocked(prisma.$queryRaw).mockImplementation((query) => {
+      const sql = Array.isArray(query) ? query.join("") : (query as { strings: string[] }).strings.join("");
+      if (sql.includes('FROM "ChapterDesignation"')) return Promise.resolve([]) as never;
+      if (sql.includes('FROM "Chapter"')) return Promise.resolve([{ id: CHAPTER_ID }]) as never;
+      if (sql.includes('FROM "User"')) return Promise.resolve([{ id: ACTOR_ID }]) as never;
+      if (sql.includes('FROM "Member"')) return Promise.resolve([{ id: memberId }]) as never;
+      if (sql.includes('FROM "RoleDefinition"')) return Promise.resolve([{ id: ROLE_ID, chapterId: CHAPTER_ID, name: "President", slug: "president", isActive: true }]) as never;
+      throw new Error("Unexpected reconciliation fixture query");
+    });
+    vi.mocked(prisma.chapterDesignation.create).mockResolvedValue({ id: designationId } as never);
+    vi.mocked(prisma.chapterDesignation.findMany).mockResolvedValue([{ id: designationId }] as never);
+    vi.mocked(prisma.chapterDesignation.findUniqueOrThrow).mockResolvedValue({ id: designationId } as never);
+    vi.mocked(prisma.roleAssignmentEvent.createMany).mockResolvedValue({ count: 1 });
 
     const { POST } = await import("../../../designations/route");
-    const memberId = "ddddd111-1111-4111-8111-dddddddddddd";
     const req = new NextRequest(
       `http://localhost/api/chapters/${CHAPTER_ID}/designations`,
       {
@@ -246,12 +261,14 @@ describe("R11 M34 — designation single POST writes updatedBy", () => {
       roleDefinitionId: ROLE_ID,
       updatedBy: ACTOR_ID,
     });
+    expect(prisma.roleAssignmentEvent.createMany).toHaveBeenCalledWith({
+      data: [expect.objectContaining({ actorUserId: ACTOR_ID, designationId, eventType: "ADD" })],
+    });
   });
 
-  it("uses null updatedBy when session helper returns null", async () => {
+  it("denies an unauthenticated designation write before persistence", async () => {
+    vi.mocked(auth).mockResolvedValue(null as never);
     vi.mocked(getSessionUser).mockResolvedValue(null);
-    vi.mocked(prisma.chapterDesignation.findFirst).mockResolvedValue(null);
-    vi.mocked(prisma.chapterDesignation.create).mockResolvedValue({} as never);
 
     const { POST } = await import("../../../designations/route");
     const req = new NextRequest(
@@ -266,11 +283,10 @@ describe("R11 M34 — designation single POST writes updatedBy", () => {
         }),
       },
     );
-    await POST(req, { params: Promise.resolve({ chapterId: CHAPTER_ID }) });
+    const response = await POST(req, { params: Promise.resolve({ chapterId: CHAPTER_ID }) });
 
-    const createCall = vi.mocked(prisma.chapterDesignation.create).mock.calls[0][0] as {
-      data: Record<string, unknown>;
-    };
-    expect(createCall.data).toMatchObject({ updatedBy: null });
+    expect(response.status).toBe(401);
+    expect(prisma.chapterDesignation.findFirst).not.toHaveBeenCalled();
+    expect(prisma.chapterDesignation.create).not.toHaveBeenCalled();
   });
 });

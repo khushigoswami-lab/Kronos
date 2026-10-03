@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { authorizeChapterAction } from "@/lib/authorization/chapter-action";
 import { prisma } from "@/lib/prisma";
+import { parseCalendarDate } from "@/lib/dates/calendar-date";
 import {
   createMeetingBuildSchema,
   type CreateMeetingBuildInput,
@@ -91,7 +92,10 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     }
     const input: CreateMeetingBuildInput = parsed.data;
 
-    const meetingDate = new Date(`${input.meetingDate}T00:00:00.000Z`);
+    const meetingDate = parseCalendarDate(input.meetingDate);
+    if (!meetingDate) {
+      return NextResponse.json({ error: "Invalid meetingDate (YYYY-MM-DD)" }, { status: 400 });
+    }
 
     // Start = create the build if it doesn't exist yet (PLANNED → BUILDING),
     // or advance an existing PLANNED build. Already-started builds are idempotent.

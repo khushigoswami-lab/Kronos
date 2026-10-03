@@ -68,10 +68,31 @@ type SessionStatus =
 
 type AutosaveStatus = "idle" | "saving" | "saved" | "error";
 
+function retryAfterDeadline(header: string | null, now: number = Date.now()): number {
+  if (!header) return now;
+  const seconds = Number(header);
+  if (Number.isFinite(seconds) && seconds >= 0) return now + Math.min(seconds, 60) * 1000;
+  const date = Date.parse(header);
+  return Number.isFinite(date) ? Math.min(Math.max(date, now), now + 60_000) : now;
+}
+
 interface PendingSubmissionInfo {
   id: string;
   submittedAt: string;
   fieldCount: number;
+}
+
+interface PendingSubmissionAttempt {
+  memberId: string;
+  /** Payload identity intentionally excludes OTP: a refreshed grant replays it. */
+  fingerprint: string;
+  requestId: string;
+}
+
+interface PendingDraftAttempt {
+  memberId: string;
+  fingerprint: string;
+  requestId: string;
 }
 
 interface ProfileFormProps {
@@ -79,30 +100,17 @@ interface ProfileFormProps {
   chapterName: string;
   preSelectedMemberId?: string;
   chapterLogoUrl?: string | null;
-  bypassOtpProp?: boolean;
+  requireProfileOtp?: boolean;
 }
 
-// Testing escape hatch — when NEXT_PUBLIC_BYPASS_PROFILE_OTP=true is set at
-// build time, we skip the whole OTP gate. Server-side BYPASS_PROFILE_OTP
-// must ALSO be set for the autosave / submit endpoints to accept the
-// placeholder OTP. This is for prod smoke tests only — see .env.example.
-//
-// Read inside the function so that vitest's vi.stubEnv() can flip the value
-// per-test (the module-load-time read happens before stubs are applied).
-// Next.js inlines `process.env.NEXT_PUBLIC_*` at build time so the prod
-// behaviour is unchanged: it becomes a literal "true"/"false" string.
-const BYPASS_OTP_PLACEHOLDER = "BYPASSED";
 
 export function ProfileForm({
   token,
   preSelectedMemberId,
   chapterName,
   chapterLogoUrl,
-  bypassOtpProp,
+  requireProfileOtp = true,
 }: ProfileFormProps) {
-  const BYPASS_OTP =
-    bypassOtpProp ??
-    (process.env.NEXT_PUBLIC_BYPASS_PROFILE_OTP === "true");
   const router = useRouter();
   const [members, setMembers] = useState<MemberOption[]>([]);
   const [, setMembersLoading] = useState(true);
@@ -125,26 +133,18 @@ export function ProfileForm({
     cropZoom: number | null;
   } | null>(null);
 
-  // OTP-first state machine. `verifiedOtp` is the bearer token that authorises
-  // both draft autosaves (non-consuming, via `checkOtp`) and the final submit
-  // (consuming, via `verifyOtp`). It lives in component state for the lifetime
-  // of the session — unless the server tells us it expired (HTTP 401 on
-  // submit), in which case we re-prompt and overwrite it.
-  //
-  // Bypass mode: jump straight to formReady with a placeholder OTP. The
-  // server-side BYPASS_PROFILE_OTP guard makes any OTP value (including
-  // "BYPASSED") accepted for autosave + submit, so we never need to render
-  // or interact with the OtpModal.
+  // OTP state tracks the short-lived server-issued access grant. The grant
+  // authorises draft autosaves and one final submission; a 401 reopens the
+  // modal without changing the in-memory form or logical request ID.
   const [sessionStatus, setSessionStatus] = useState<SessionStatus>(
-    BYPASS_OTP && preSelectedMemberId
-      ? "formReady"
-      : preSelectedMemberId
+    preSelectedMemberId
+      ? requireProfileOtp
         ? "otpSending"
-        : "idle",
+        : "formReady"
+      : "idle",
   );
-  const [verifiedOtp, setVerifiedOtp] = useState(
-    BYPASS_OTP ? BYPASS_OTP_PLACEHOLDER : "",
-  );
+  const [verifiedOtp, setVerifiedOtp] = useState(!requireProfileOtp);
+  const [otpRequiredNow, setOtpRequiredNow] = useState(requireProfileOtp);
   const [otpModalOpen, setOtpModalOpen] = useState(false);
   // Bumped each time we reopen the modal so React remounts <OtpModal/> with
   // fresh internal state (step, code input, error). Without this, a re-open
@@ -154,6 +154,13 @@ export function ProfileForm({
   // Track whether the modal is in "OTP expired mid-session" mode so the
   // re-verification kicks off a retry of the pending submission.
   const otpReverifyForSubmitRef = useRef(false);
+  const otpReverifyForAutosaveRef = useRef(false);
+  // A server can accept a submission while its 200 is lost, then consume the
+  // OTP before the browser retries. Keep this key until an acknowledged
+  // terminal result (or an intentionally different logical submission).
+  const pendingSubmissionAttemptRef = useRef<PendingSubmissionAttempt | null>(null);
+  const pendingDraftAttemptRef = useRef<PendingDraftAttempt | null>(null);
+  const [autosaveRetryNonce, setAutosaveRetryNonce] = useState(0);
   // Holds the AbortController for the most recently issued draft autosave
   // PUT. submitProfile aborts it before issuing the submission POST so an
   // in-flight autosave doesn't race the server-side draft cleanup and
@@ -164,10 +171,16 @@ export function ProfileForm({
 
   // Autosave + restore-prompt + pending-banner state.
   const [autosaveStatus, setAutosaveStatus] = useState<AutosaveStatus>("idle");
+  const [autosaveRetryAt, setAutosaveRetryAt] = useState<number | null>(null);
   const [draftRestorable, setDraftRestorable] = useState<{
     payload: ReturnType<typeof parseDraftDataToFormData>;
     updatedAt: string;
   } | null>(null);
+  const [draftVersion, setDraftVersion] = useState<{
+    id: string | null;
+    revision: number | null;
+    startNewDraft: boolean;
+  }>({ id: null, revision: null, startNewDraft: false });
   const [pendingSubmission, setPendingSubmission] =
     useState<PendingSubmissionInfo | null>(null);
   const [lastApprovedAt, setLastApprovedAt] = useState<string | null>(null);
@@ -232,16 +245,16 @@ export function ProfileForm({
   // needs to click "Send Verification Code" once. This avoids the previous
   // UX where the member typed the entire form before being asked to verify.
   useEffect(() => {
-    if (BYPASS_OTP) return; // Bypass mode: no modal, no gate.
+    if (!otpRequiredNow) return;
     if (preSelectedMemberId && sessionStatus === "otpSending") {
       setOtpModalOpen(true);
     }
-  }, [BYPASS_OTP, preSelectedMemberId, sessionStatus]);
+  }, [otpRequiredNow, preSelectedMemberId, sessionStatus]);
 
   // ── Bypass mode: load profile bundle on mount without OTP verification ─
   // We can't put this fetch alongside fetchProfileBundle's declaration
   // (chicken-and-egg with useCallback); the effect just below references
-  // fetchProfileBundle and only runs when BYPASS_OTP is true.
+  // fetchProfileBundle and runs when the chapter policy is OFF.
 
   // ── Profile + draft + status fetches (run in parallel after OTP verify) ─
   const fetchProfileBundle = useCallback(
@@ -255,6 +268,13 @@ export function ProfileForm({
           fetch(`/api/public/${token}/members/${memberId}/profile/status`),
         ]);
 
+        if ([profileRes, draftRes, statusRes].some((response) => response.status === 401)) {
+          setVerifiedOtp(false);
+          setOtpRequiredNow(true);
+          setOtpModalKey((key) => key + 1);
+          setOtpModalOpen(true);
+          throw new Error("Profile verification is required");
+        }
         if (!profileRes.ok) throw new Error("Failed to load profile");
         const { data } = await profileRes.json();
 
@@ -291,6 +311,13 @@ export function ProfileForm({
         // every page load.
         if (draftRes.ok) {
           const draftJson = await draftRes.json();
+          setDraftVersion({
+            id: typeof draftJson.draftId === "string" ? draftJson.draftId : null,
+            revision: typeof draftJson.revision === "number" ? draftJson.revision : null,
+            // A user who opens the form after a sealed head begins an explicit
+            // next draft on their first edit; an old open form retains its ID.
+            startNewDraft: !draftJson.draftId && !!draftJson.closedDraft,
+          });
           if (draftJson.data && draftJson.updatedAt) {
             const parsed = parseDraftDataToFormData(draftJson.data);
             if (parsed) {
@@ -310,31 +337,36 @@ export function ProfileForm({
     [token],
   );
 
-  // Bypass mode: when there's a member id, load the profile bundle directly
-  // (no OTP gate). Re-runs if the member is swapped via handleSelectMember.
+  // OFF chapters load directly. An ON transition makes the next protected
+  // request re-open verification while preserving in-memory form state.
   useEffect(() => {
-    if (!BYPASS_OTP) return;
+    if (otpRequiredNow) return;
     if (!selectedMemberId) return;
     fetchProfileBundle(selectedMemberId);
-  }, [BYPASS_OTP, selectedMemberId, fetchProfileBundle]);
+  }, [otpRequiredNow, selectedMemberId, fetchProfileBundle]);
 
   function handleSelectMember(member: MemberOption) {
+    pendingSubmissionAttemptRef.current = null;
+    pendingDraftAttemptRef.current = null;
+    otpReverifyForSubmitRef.current = false;
+    otpReverifyForAutosaveRef.current = false;
     setSelectedMemberId(member.id);
     setSelectedMemberName(member.name);
     setDropdownOpen(false);
     setMemberSearch("");
-    if (BYPASS_OTP) {
-      // No OTP gate; the effect above will reload the profile bundle.
-      setVerifiedOtp(BYPASS_OTP_PLACEHOLDER);
+    if (!otpRequiredNow) {
+      // The OFF-policy effect reloads the profile bundle directly.
+      setVerifiedOtp(true);
       setSessionStatus("formReady");
     } else {
       // Switching members mid-session: reset OTP state and re-gate.
-      setVerifiedOtp("");
+      setVerifiedOtp(false);
       setSessionStatus("otpSending");
       setOtpModalOpen(true);
     }
     setForm(EMPTY_FORM);
     setDraftRestorable(null);
+    setDraftVersion({ id: null, revision: null, startNewDraft: false });
     setPendingSubmission(null);
     setLastApprovedAt(null);
     setReviewDecision(null);
@@ -352,8 +384,9 @@ export function ProfileForm({
   }
 
   // ── OTP-first: verify success → close modal + load profile bundle ───────
-  async function handleOtpVerified(otpCode: string) {
-    setVerifiedOtp(otpCode);
+  async function handleOtpVerified() {
+    setVerifiedOtp(true);
+    setOtpRequiredNow(true);
     setOtpModalOpen(false);
 
     // Two flows:
@@ -361,8 +394,16 @@ export function ProfileForm({
     //   2. Re-verification triggered by 401 mid-submit → retry the submit.
     if (otpReverifyForSubmitRef.current) {
       otpReverifyForSubmitRef.current = false;
-      // Use the freshly verified OTP — state hasn't propagated yet.
-      await submitProfile(otpCode);
+      await submitProfile();
+      return;
+    }
+
+    if (otpReverifyForAutosaveRef.current) {
+      otpReverifyForAutosaveRef.current = false;
+      setSessionStatus("formReady");
+      // Preserve the member's edited fields and draft revision. Changing this
+      // nonce schedules the same logical draft request after the fresh grant.
+      setAutosaveRetryNonce((nonce) => nonce + 1);
       return;
     }
 
@@ -394,7 +435,7 @@ export function ProfileForm({
   // not on object-identity churn from React's state updates.
   const draftSnapshot =
     sessionStatus === "formReady"
-      ? JSON.stringify({ form, hasChildren })
+      ? JSON.stringify({ form, hasChildren, autosaveRetryNonce })
       : null;
 
   useDebouncedEffect(draftSnapshot, 500, (snapshot) => {
@@ -405,20 +446,72 @@ export function ProfileForm({
     autosaveAbortRef.current = controller;
     const draftData = serializeFormToDraftData(form, hasChildren);
 
+    const draftFingerprint = JSON.stringify({
+      memberId: selectedMemberId,
+      draftData,
+      draftId: draftVersion.id ?? null,
+      expectedRevision: draftVersion.revision ?? null,
+      startNewDraft: draftVersion.startNewDraft,
+    });
+    let attempt = pendingDraftAttemptRef.current;
+    if (
+      !attempt ||
+      attempt.memberId !== selectedMemberId ||
+      attempt.fingerprint !== draftFingerprint
+    ) {
+      attempt = {
+        memberId: selectedMemberId,
+        fingerprint: draftFingerprint,
+        requestId: crypto.randomUUID(),
+      };
+      pendingDraftAttemptRef.current = attempt;
+    }
+
     setAutosaveStatus("saving");
     fetch(
       `/api/public/${token}/members/${selectedMemberId}/profile/draft`,
       {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ otpCode: verifiedOtp, draftData }),
+        body: JSON.stringify({
+          draftData,
+          draftId: draftVersion.id ?? undefined,
+          expectedRevision: draftVersion.revision ?? undefined,
+          startNewDraft: draftVersion.startNewDraft,
+          requestId: attempt.requestId,
+        }),
         signal: controller.signal,
       },
     )
-      .then((res) => {
+      .then(async (res) => {
         if (res.ok) {
+          const saved = await res.json();
+          setDraftVersion({
+            id: typeof saved.data?.id === "string" ? saved.data.id : draftVersion.id,
+            revision: typeof saved.data?.revision === "number" ? saved.data.revision : draftVersion.revision,
+            startNewDraft: false,
+          });
+          pendingDraftAttemptRef.current = null;
+          setAutosaveRetryAt(null);
           setAutosaveStatus("saved");
+        } else if (res.status === 409) {
+          pendingDraftAttemptRef.current = null;
+          setAutosaveStatus("error");
+          setError("This draft was submitted in another session. Reload to start a new draft.");
+        } else if (res.status === 401) {
+          // The chapter can be switched from OFF to ON while the form is
+          // dirty. Keep the exact in-memory draft/version and obtain a cookie
+          // grant before the next autosave or submit.
+          setAutosaveStatus("error");
+          setVerifiedOtp(false);
+          setOtpRequiredNow(true);
+          otpReverifyForAutosaveRef.current = true;
+          setOtpModalKey((key) => key + 1);
+          setOtpModalOpen(true);
         } else {
+          if (res.status === 503) {
+            setAutosaveRetryAt(retryAfterDeadline(res.headers.get("Retry-After")));
+          }
           setAutosaveStatus("error");
         }
       })
@@ -434,8 +527,19 @@ export function ProfileForm({
     return () => controller.abort();
   });
 
+  function retryAutosave() {
+    if (autosaveRetryAt && Date.now() < autosaveRetryAt) {
+      const remaining = Math.ceil((autosaveRetryAt - Date.now()) / 1000);
+      setError(`Please retry saving in ${remaining} seconds.`);
+      return;
+    }
+    setError("");
+    setAutosaveRetryAt(null);
+    setAutosaveRetryNonce((nonce) => nonce + 1);
+  }
+
   // ── Submission ──────────────────────────────────────────────────────────
-  async function submitProfile(otpCode: string) {
+  async function submitProfile() {
     // Abort any in-flight autosave before issuing the submission. Without this,
     // an autosave PUT initiated just before the user clicked Submit could land
     // AFTER the submission's draft cleanup runs, recreating a stale draft and
@@ -447,9 +551,31 @@ export function ProfileForm({
     setSessionStatus("submitting");
     setError("");
     try {
+      const profileData = buildProfileSubmissionPayload(form, hasChildren);
+      const fingerprint = JSON.stringify({
+        memberId: selectedMemberId,
+        profileData,
+        draftId: draftVersion.id ?? null,
+        expectedDraftRevision: draftVersion.revision ?? null,
+      });
+      let attempt = pendingSubmissionAttemptRef.current;
+      if (
+        !attempt ||
+        attempt.memberId !== selectedMemberId ||
+        attempt.fingerprint !== fingerprint
+      ) {
+        attempt = {
+          memberId: selectedMemberId,
+          fingerprint,
+          requestId: crypto.randomUUID(),
+        };
+        pendingSubmissionAttemptRef.current = attempt;
+      }
       const payload = {
-        ...buildProfileSubmissionPayload(form, hasChildren),
-        otpCode,
+        ...profileData,
+        draftId: draftVersion.id ?? undefined,
+        expectedDraftRevision: draftVersion.revision ?? undefined,
+        requestId: attempt.requestId,
       };
 
       const res = await fetch(
@@ -466,7 +592,8 @@ export function ProfileForm({
         // and retry transparently via the OtpModal flow. Bump the modal key
         // so the modal remounts cleanly (otherwise it'd be stuck on the
         // verify step from the previous successful verification).
-        setVerifiedOtp("");
+        setVerifiedOtp(false);
+        setOtpRequiredNow(true);
         otpReverifyForSubmitRef.current = true;
         setSessionStatus("formReady");
         setOtpModalKey((k) => k + 1);
@@ -476,9 +603,16 @@ export function ProfileForm({
 
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
+        // These are explicit terminal rejections. Keep the key for network,
+        // 5xx, and 401 uncertainty, where replay is the only safe choice.
+        if ([400, 403, 409, 422].includes(res.status)) {
+          pendingSubmissionAttemptRef.current = null;
+        }
         throw new Error(data.error || "Submission failed");
       }
 
+      pendingSubmissionAttemptRef.current = null;
+      pendingDraftAttemptRef.current = null;
       setSessionStatus("submitted");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Submission failed");
@@ -519,7 +653,7 @@ export function ProfileForm({
       return;
     }
 
-    submitProfile(verifiedOtp);
+    submitProfile();
   }
 
   async function handleAcknowledgeReviewDecision() {
@@ -1154,7 +1288,7 @@ export function ProfileForm({
                   value={form.companyLogoUrl}
                   onChange={(url) => update("companyLogoUrl", url)}
                   label="Company Logo"
-                  hint="JPEG, PNG, WebP, SVG · Max 5 MB"
+                  hint="JPEG, PNG, WebP, SVG Â· Max 5 MB"
                 />
 
                 {/* Products / Services Showcase — either-or picker:
@@ -1543,6 +1677,7 @@ export function ProfileForm({
                     <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-status-warning text-status-warning-text">
                       <AlertCircle className="w-3 h-3" />
                       Couldn&apos;t save draft
+                      <button type="button" onClick={retryAutosave} className="underline font-medium">Retry saving draft</button>
                     </span>
                   )}
                 </div>
@@ -1599,7 +1734,7 @@ export function ProfileForm({
           member can't accidentally bypass verification. The modal still owns
           its own send + verify flow; we only consume the verified code.
           Skipped entirely in bypass mode. */}
-      {!BYPASS_OTP && (
+      {otpRequiredNow && (
         <OtpModal
           key={otpModalKey}
           open={otpModalOpen}

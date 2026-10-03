@@ -7,6 +7,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import { computeDesignationSlideCount } from "../../src/lib/ppt/designation-slide-count.mjs";
+import { buildDesignationSlidesCore } from "../../src/lib/ppt/generators/designation-core.mjs";
 
 // ── multi_person (existing split by maxPerSlide) ────────────────────────────
 
@@ -54,14 +55,14 @@ test("champions_auto: 8 members max 4 → 2 slides", () => {
   );
 });
 
-test("champions_auto: 20 members max 6 → still only 2 slides (hard cap)", () => {
+test("champions_auto: 20 members max 6 → 4 slides with no silent page cap", () => {
   assert.equal(
     computeDesignationSlideCount({ templateKey: "champions_auto", memberCount: 20, maxPerSlide: 6 }),
-    2
+    4
   );
 });
 
-test("champions_auto: maxSlidePages=3 overrides default cap of 2", () => {
+test("champions_auto: maxSlidePages is advisory and does not remove the fourth page", () => {
   assert.equal(
     computeDesignationSlideCount({
       templateKey: "champions_auto",
@@ -69,8 +70,50 @@ test("champions_auto: maxSlidePages=3 overrides default cap of 2", () => {
       maxPerSlide: 6,
       maxSlidePages: 3,
     }),
-    3
+    4
   );
+});
+
+test("champions_auto: capacity clamps below one and above six", () => {
+  assert.equal(
+    computeDesignationSlideCount({ templateKey: "champions_auto", memberCount: 7, maxPerSlide: 0 }),
+    7,
+  );
+  assert.equal(
+    computeDesignationSlideCount({ templateKey: "champions_auto", memberCount: 7, maxPerSlide: 99 }),
+    2,
+  );
+});
+
+test("champions_auto designation fallback emits every member despite an advisory page cap", () => {
+  const slides = {};
+  const members = Array.from({ length: 7 }, (_, index) => ({
+    id: `member-${index + 1}`,
+    firstName: "Champion",
+    lastName: String(index + 1),
+  }));
+
+  buildDesignationSlidesCore(
+    slides,
+    [{
+      role: {
+        name: "Champions",
+        maxPerSlide: 6,
+        maxSlidePages: 1,
+        slideMappings: [{ slideId: "slide_37_champions", templateKey: "champions_auto" }],
+      },
+      members,
+    }],
+    {
+      buildSlideData: (_templateKey, pageMembers) => ({ members: pageMembers }),
+      resolveUploadPath: (value) => value,
+      lookupCatalogTemplateKey: () => undefined,
+    },
+  );
+
+  assert.deepEqual(Object.keys(slides), ["slide_37_champions", "slide_37_champions__2"]);
+  assert.deepEqual(slides.slide_37_champions.members.map((member) => member.id), members.slice(0, 6).map((member) => member.id));
+  assert.deepEqual(slides.slide_37_champions__2.members.map((member) => member.id), members.slice(6).map((member) => member.id));
 });
 
 test("multi_person: maxSlidePages=2 caps 15/5 from 3 → 2", () => {

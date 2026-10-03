@@ -1,6 +1,16 @@
 import { UserRole } from "@prisma/client";
 import { DefaultSession, DefaultUser } from "next-auth";
 import { DefaultJWT } from "next-auth/jwt";
+import type { EntitlementProvenance, ModuleEntitlementState } from "@/lib/billing/module-entitlements";
+
+export type SessionModuleEntitlement = {
+  key: string;
+  state: ModuleEntitlementState;
+  provenance: EntitlementProvenance;
+  currentPeriodStart: string;
+  currentPeriodEnd: string;
+};
+export type SessionServiceEntitlement = { id: string; key: string; fulfillmentStatus: string };
 
 declare module "next-auth" {
   interface Session {
@@ -12,6 +22,11 @@ declare module "next-auth" {
       firstName: string;
       lastName: string;
       planKeys: string[];
+      moduleEntitlements?: SessionModuleEntitlement[];
+      serviceKeys?: string[];
+      services?: SessionServiceEntitlement[];
+      renewalDate?: string | null;
+      referenceChapterSlugs?: string[];
       /** href → plan key | null | "off"; from PlatformSettings when present. */
       pagePlanMap?: Record<string, string | null>;
       renewalLockoutAt: string | null;
@@ -39,6 +54,11 @@ declare module "next-auth" {
     // Optional here: authorize() doesn't compute it — the jwt callback
     // derives it fresh from ChapterModuleSubscription on every sign-in.
     planKeys?: string[];
+    moduleEntitlements?: SessionModuleEntitlement[];
+    serviceKeys?: string[];
+    services?: SessionServiceEntitlement[];
+    renewalDate?: string | null;
+    referenceChapterSlugs?: string[];
     renewalLockoutAt?: string | null;
     pptSetupCompleted?: boolean;
     memberId?: string | null;
@@ -63,6 +83,11 @@ declare module "next-auth/jwt" {
     firstName: string;
     lastName: string;
     planKeys: string[];
+    moduleEntitlements?: SessionModuleEntitlement[];
+    serviceKeys?: string[];
+    services?: SessionServiceEntitlement[];
+    renewalDate?: string | null;
+    referenceChapterSlugs?: string[];
     pagePlanMap?: Record<string, string | null>;
     renewalLockoutAt: string | null;
     pptSetupCompleted?: boolean;

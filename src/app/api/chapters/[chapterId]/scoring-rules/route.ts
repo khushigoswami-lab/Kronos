@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
-import { userMayAccessChapterRoute } from "@/lib/chapter-api-access";
+import { authorizeChapterAction } from "@/lib/authorization/chapter-action";
 import { prisma } from "@/lib/prisma";
 import {
   updateScoringRulesSchema,
@@ -20,17 +20,8 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
     const { chapterId } = await params;
     const session = await auth();
 
-    if (!session?.user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-
-    // Chapter admins can only access their own chapter
-    if (
-      session.user.role === "CHAPTER_ADMIN" &&
-      !(await userMayAccessChapterRoute(session.user, chapterId))
-    ) {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    }
+    const authorization = await authorizeChapterAction(session, chapterId, "member.read");
+    if (!authorization.ok) return authorization.response;
 
     // Verify chapter exists
     const chapter = await prisma.chapter.findUnique({
@@ -121,17 +112,8 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
     const { chapterId } = await params;
     const session = await auth();
 
-    if (!session?.user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-
-    // Super admin can set rules for any chapter, chapter admin for their own
-    if (
-      session.user.role !== "SUPER_ADMIN" &&
-      !((session.user.role === "CHAPTER_ADMIN" && (await userMayAccessChapterRoute(session.user, chapterId))))
-    ) {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    }
+    const authorization = await authorizeChapterAction(session, chapterId, "settings.manage");
+    if (!authorization.ok) return authorization.response;
 
     // Verify chapter exists
     const chapter = await prisma.chapter.findUnique({

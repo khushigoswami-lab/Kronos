@@ -362,8 +362,9 @@ export async function processJob(
       } else {
         logger.info("Profile data submitted successfully", {
           jobId: job.id,
-          updated: profileSubmitResult.updated,
-          notFound: profileSubmitResult.notFound,
+          refreshed: profileSubmitResult.refreshed,
+          skippedUnknown: profileSubmitResult.skippedUnknown,
+          skippedAmbiguous: profileSubmitResult.skippedAmbiguous,
         });
       }
     }
@@ -391,6 +392,26 @@ export async function processJob(
   }
 }
 
+function mergeWorkerResultData(
+  existing: unknown,
+  outcomes: Record<string, { success: boolean; fileSize: number | null; error: string | null }>,
+): Prisma.InputJsonValue {
+  if (existing === null || existing === undefined) return outcomes as Prisma.InputJsonValue;
+  if (typeof existing === "object" && !Array.isArray(existing)) {
+    return { ...(existing as Record<string, unknown>), ...outcomes } as Prisma.InputJsonValue;
+  }
+  // Preserve anomalous legacy scalar resultData as data instead of silently
+  // discarding it while adding the structured worker outcome.
+  return { bniWorkerLegacyResultData: existing, ...outcomes } as Prisma.InputJsonValue;
+}
+
+function preserveWorkerResultData(existing: unknown): Prisma.InputJsonValue | undefined {
+  if (existing === null || existing === undefined) return undefined;
+  if (typeof existing === "object" && !Array.isArray(existing)) {
+    return existing as Prisma.InputJsonValue;
+  }
+  return { bniWorkerLegacyResultData: existing } as Prisma.InputJsonValue;
+}
 export async function handleJobResult(
   job: ClaimedJob,
   result: ProcessResult
@@ -405,7 +426,15 @@ export async function handleJobResult(
       };
     });
 
-    await completeJob(job.id, true, resultData as Prisma.InputJsonValue);
+    // Routes persist replay receipts while this job is still claimed. Read the
+    // final row before completion so this worker adds report outcomes without
+    // overwriting receipt or command namespaces.
+    const persisted = await prisma.bniFetchJob.findUnique({
+      where: { id: job.id },
+      select: { resultData: true },
+    });
+    const finalResultData = mergeWorkerResultData(persisted?.resultData ?? job.resultData, resultData);
+    await completeJob(job.id, true, finalResultData);
 
     // A successful validation records the connection result. Schedule activation
     // and initial synchronization are explicit operator commands.
@@ -498,7 +527,16 @@ export async function handleJobResult(
         }
       }
 
-      await completeJob(job.id, false, undefined, result.error);
+      const persisted = await prisma.bniFetchJob.findUnique({
+        where: { id: job.id },
+        select: { resultData: true },
+      });
+      await completeJob(
+        job.id,
+        false,
+        preserveWorkerResultData(persisted?.resultData ?? job.resultData),
+        result.error,
+      );
     }
   }
 }
@@ -584,8 +622,9 @@ async function submitToMainApp(
 
 interface ProfileSubmitResult {
   success: boolean;
-  updated?: number;
-  notFound?: number;
+  refreshed?: number;
+  skippedUnknown?: number;
+  skippedAmbiguous?: number;
   error?: string;
 }
 
@@ -629,15 +668,16 @@ async function submitProfileData(
 
     const result = await response.json() as {
       success: boolean;
-      updated?: number;
-      notFound?: number;
-      notFoundNames?: string[];
+      refreshed?: number;
+      skippedUnknown?: number;
+      skippedAmbiguous?: number;
     };
 
     return {
       success: result.success,
-      updated: result.updated,
-      notFound: result.notFound,
+      refreshed: result.refreshed,
+      skippedUnknown: result.skippedUnknown,
+      skippedAmbiguous: result.skippedAmbiguous,
     };
   } catch (error) {
     const errorMessage = error instanceof Error ? error.message : String(error);

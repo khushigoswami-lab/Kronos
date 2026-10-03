@@ -3,7 +3,7 @@ import { auth } from "@/lib/auth";
 import { authorizeChapterAction } from "@/lib/authorization/chapter-action";
 import { prisma } from "@/lib/prisma";
 import { aggregateMeetingRegistrations } from "@/lib/meeting-registration/aggregation";
-import { parseMeetingDate } from "@/lib/meeting-registration/next-meeting-date";
+import { parseCalendarDate } from "@/lib/dates/calendar-date";
 
 type RouteParams = { params: Promise<{ chapterId: string }> };
 
@@ -21,14 +21,13 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
     if (!authorization.ok) return authorization.response;
 
     const meetingDateParam = new URL(request.url).searchParams.get("meetingDate");
-    if (!meetingDateParam || !/^\d{4}-\d{2}-\d{2}$/.test(meetingDateParam)) {
+    const meetingDate = meetingDateParam ? parseCalendarDate(meetingDateParam) : null;
+    if (!meetingDate) {
       return NextResponse.json(
         { error: "meetingDate is required (YYYY-MM-DD)" },
         { status: 400 },
       );
     }
-
-    const meetingDate = parseMeetingDate(meetingDateParam);
 
     const [chapter, members, registrations] = await Promise.all([
       prisma.chapter.findUnique({

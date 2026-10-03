@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { PptLayoutOption } from "@prisma/client";
 import { auth } from "@/lib/auth";
-import { userMayAccessChapterRoute } from "@/lib/chapter-api-access";
+import { authorizeChapterAction } from "@/lib/authorization/chapter-action";
 import { prisma } from "@/lib/prisma";
 import { pptLayoutOptionSchema } from "@/lib/ppt/layout-options";
 
@@ -14,30 +14,16 @@ type RouteParams = { params: Promise<{ chapterId: string }> };
 // deck layout preset selection ("PPT Layout Options"). The value is consumed
 // at deck generation time (generate-bundle, auto-generate, preview-slide)
 // via resolveChapterLayoutSource. Auth mirrors the active-layout route:
-// session → SUPER_ADMIN or same-chapter → ppt plan gate.
-async function guard(chapterId: string): Promise<{ error?: NextResponse }> {
+// live explicit chapter authority and current paid PPT action gate.
+async function guard(chapterId: string, capability: "ppt.read" | "ppt.edit"): Promise<{ error?: NextResponse }> {
   const session = await auth();
-  if (!session?.user) {
-    return { error: NextResponse.json({ error: "Unauthorized" }, { status: 401 }) };
-  }
-  if (session.user.role !== "SUPER_ADMIN" && !(await userMayAccessChapterRoute(session.user, chapterId))) {
-    return { error: NextResponse.json({ error: "Forbidden" }, { status: 403 }) };
-  }
-  if (session.user.role !== "SUPER_ADMIN" && !(session.user.planKeys ?? []).includes("ppt")) {
-    return {
-      error: NextResponse.json(
-        { error: "This chapter does not have the ppt plan." },
-        { status: 403 },
-      ),
-    };
-  }
-  return {};
+  const access = await authorizeChapterAction(session, chapterId, capability);
+  return access.ok ? {} : { error: access.response };
 }
-
 export async function GET(_request: NextRequest, { params }: RouteParams) {
   try {
     const { chapterId } = await params;
-    const blocked = await guard(chapterId);
+    const blocked = await guard(chapterId, "ppt.read");
     if (blocked.error) return blocked.error;
 
     const chapter = await prisma.chapter.findUnique({
@@ -61,7 +47,7 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
 export async function PATCH(request: NextRequest, { params }: RouteParams) {
   try {
     const { chapterId } = await params;
-    const blocked = await guard(chapterId);
+    const blocked = await guard(chapterId, "ppt.edit");
     if (blocked.error) return blocked.error;
 
     const body = await request.json().catch(() => null);

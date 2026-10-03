@@ -1,24 +1,9 @@
-// Unit tests for the OTP send endpoint, focused on the BYPASS_PROFILE_OTP
-// escape hatch. We don't re-test the happy path here (that's covered by
-// integration); we only test that bypass mode short-circuits the email send
-// while keeping the response shape stable.
-
-import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
-vi.mock("@/lib/prisma", () => ({
-  prisma: {
-    member: { findFirst: vi.fn() },
-  },
-}));
-
-vi.mock("@/lib/public-token", () => ({
-  resolveChapterByToken: vi.fn(),
-}));
-
-vi.mock("@/lib/otp", () => ({
-  sendOtp: vi.fn(),
-}));
+vi.mock("@/lib/prisma", () => ({ prisma: { member: { findFirst: vi.fn() } } }));
+vi.mock("@/lib/public-token", () => ({ resolveChapterByToken: vi.fn() }));
+vi.mock("@/lib/otp", () => ({ sendOtp: vi.fn() }));
 
 import { prisma } from "@/lib/prisma";
 import { resolveChapterByToken } from "@/lib/public-token";
@@ -28,79 +13,66 @@ import { POST } from "./route";
 const TOKEN = "valid-token-1234567890";
 const CHAPTER_ID = "chapter-aaaaa";
 const MEMBER_ID = "member-bbbbb";
-
-function makeRequest(body: unknown): NextRequest {
-  return new NextRequest(
-    `http://localhost/api/public/${TOKEN}/otp/send`,
-    {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify(body),
-    },
-  );
-}
-
 const params = { params: Promise.resolve({ token: TOKEN }) };
 
-const mockChapter = { id: CHAPTER_ID, name: "Kronos" } as never;
-const mockMember = {
-  id: MEMBER_ID,
-  chapterId: CHAPTER_ID,
-  status: "ACTIVE",
-  email: "real@example.com",
-  firstName: "Sasha",
-  lastName: "Goyal",
-} as never;
+function makeRequest(body: unknown): NextRequest {
+  return new NextRequest(`http://localhost/api/public/${TOKEN}/otp/send`, {
+    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
+  });
+}
+
+const member = {
+  id: MEMBER_ID, chapterId: CHAPTER_ID, status: "ACTIVE", email: "Real@Example.com",
+  firstName: "Sasha", lastName: "Goyal",
+};
 
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.mocked(resolveChapterByToken).mockResolvedValue({ id: CHAPTER_ID, name: "Kronos", settings: { requireProfileOtp: true } } as never);
+  vi.mocked(prisma.member.findFirst).mockResolvedValue(member as never);
 });
+afterEach(() => vi.unstubAllEnvs());
 
-afterEach(() => {
-  vi.unstubAllEnvs();
-});
-
-describe("POST /api/public/:token/otp/send — bypass mode", () => {
-  beforeEach(() => {
-    vi.mocked(resolveChapterByToken).mockResolvedValue(mockChapter);
-    vi.mocked(prisma.member.findFirst).mockResolvedValue(mockMember);
-  });
-
-  it("returns 200 with a maskedEmail and does NOT send email when BYPASS_PROFILE_OTP=true", async () => {
-    vi.stubEnv("BYPASS_PROFILE_OTP", "true");
-    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
-
-    const res = await POST(makeRequest({ memberId: MEMBER_ID }), params);
-    const json = await res.json();
-
-    expect(res.status).toBe(200);
-    expect(typeof json.maskedEmail).toBe("string");
-    expect(json.maskedEmail.length).toBeGreaterThan(0);
-    expect(sendOtp).not.toHaveBeenCalled();
-    expect(warnSpy).toHaveBeenCalledWith(
-      expect.stringContaining("[otp.bypass]"),
-      expect.objectContaining({ memberId: MEMBER_ID }),
-    );
-  });
-
-  it("calls sendOtp normally when env var is unset", async () => {
-    vi.unstubAllEnvs();
-    vi.mocked(sendOtp).mockResolvedValue(undefined);
-
+describe("POST /api/public/:token/otp/send", () => {
+  it("uses only the active member's trusted persisted email", async () => {
     const res = await POST(makeRequest({ memberId: MEMBER_ID }), params);
 
     expect(res.status).toBe(200);
-    expect(sendOtp).toHaveBeenCalledTimes(1);
+    expect(sendOtp).toHaveBeenCalledWith(MEMBER_ID, "real@example.com", "Sasha Goyal");
+    expect(await res.json()).toMatchObject({ otpRequired: true, maskedEmail: expect.any(String) });
   });
 
-  it("still validates token and member existence when bypass is active", async () => {
+  it("rejects an attacker supplied recipient without sending email", async () => {
+    const res = await POST(makeRequest({ memberId: MEMBER_ID, email: "attacker@example.test" }), params);
+
+    expect(res.status).toBe(400);
+    expect(sendOtp).not.toHaveBeenCalled();
+  });
+
+  it("fails closed when an ON-policy member has no trusted recipient", async () => {
+    vi.mocked(prisma.member.findFirst).mockResolvedValue({ ...member, email: "pending-member@example.test" } as never);
+    const res = await POST(makeRequest({ memberId: MEMBER_ID }), params);
+
+    expect(res.status).toBe(400);
+    expect(sendOtp).not.toHaveBeenCalled();
+  });
+
+  it("keeps missing or explicit OFF chapters compatible and ignores global bypass", async () => {
     vi.stubEnv("BYPASS_PROFILE_OTP", "true");
-    vi.spyOn(console, "warn").mockImplementation(() => {});
-    vi.mocked(resolveChapterByToken).mockResolvedValue(null);
+    vi.mocked(resolveChapterByToken).mockResolvedValue({ id: CHAPTER_ID, settings: {} } as never);
 
     const res = await POST(makeRequest({ memberId: MEMBER_ID }), params);
 
-    expect(res.status).toBe(404);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ otpRequired: false });
     expect(sendOtp).not.toHaveBeenCalled();
+  });
+
+  it("preserves rate-limit errors", async () => {
+    vi.mocked(sendOtp).mockRejectedValue(new Error("Too many verification codes requested. Please try again later."));
+    const res = await POST(makeRequest({ memberId: MEMBER_ID }), params);
+
+    expect(res.status).toBe(429);
+    expect(sendOtp).toHaveBeenCalledOnce();
   });
 });

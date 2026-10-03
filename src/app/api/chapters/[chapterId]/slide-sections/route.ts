@@ -1,23 +1,30 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
-import { userMayAccessChapterRoute } from "@/lib/chapter-api-access";
 import { prisma } from "@/lib/prisma";
 import { SLIDE_SECTIONS } from "@/lib/ppt-slides";
+import { authorizePptChapterAction, pptAuthErrorResponse } from "@/lib/ppt/jobs/authorization";
 import { z } from "zod";
 
 interface RouteParams {
   params: Promise<{ chapterId: string }>;
 }
 
-async function getChapterAndCheckAccess(chapterId: string) {
-  const session = await auth();
-  if (!session?.user) {
-    return { error: "Unauthorized", status: 401 };
-  }
+type AuthorizedSectionsChapter = {
+  id: string;
+  settings: unknown;
+};
 
-  if (session.user.role === "CHAPTER_ADMIN" && !(await userMayAccessChapterRoute(session.user, chapterId))) {
-    return { error: "Forbidden", status: 403 };
-  }
+type SectionsAccess =
+  | { chapter: AuthorizedSectionsChapter }
+  | { response: NextResponse };
+
+async function getChapterAndCheckAccess(
+  chapterId: string,
+  capability: "ppt.read" | "ppt.edit",
+): Promise<SectionsAccess> {
+  const session = await auth();
+  const authorization = await authorizePptChapterAction(session, chapterId, capability);
+  if (!authorization.ok) return { response: pptAuthErrorResponse(authorization) };
 
   const chapter = await prisma.chapter.findUnique({
     where: { id: chapterId },
@@ -25,26 +32,27 @@ async function getChapterAndCheckAccess(chapterId: string) {
   });
 
   if (!chapter) {
-    return { error: "Chapter not found", status: 404 };
+    return { response: NextResponse.json({ error: "Chapter not found" }, { status: 404 }) };
   }
 
-  return { chapter, session };
+  return { chapter };
 }
 
-function resolveConfiguredSections(settings: any): string[] {
-  if (Array.isArray(settings?.slideSections) && settings.slideSections.length > 0) {
-    return settings.slideSections;
+function resolveConfiguredSections(settings: unknown): string[] {
+  const configured = settings && typeof settings === "object" && !Array.isArray(settings)
+    ? (settings as Record<string, unknown>).slideSections
+    : null;
+  if (Array.isArray(configured) && configured.length > 0 && configured.every((section) => typeof section === "string")) {
+    return configured;
   }
   return [...SLIDE_SECTIONS];
 }
 
 // GET /api/chapters/[chapterId]/slide-sections
-export async function GET(req: NextRequest, { params }: RouteParams) {
+export async function GET(req: NextRequest, { params }: RouteParams): Promise<NextResponse> {
   const { chapterId } = await params;
-  const authRes = await getChapterAndCheckAccess(chapterId);
-  if ("error" in authRes) {
-    return NextResponse.json({ error: authRes.error }, { status: authRes.status });
-  }
+  const authRes = await getChapterAndCheckAccess(chapterId, "ppt.read");
+  if (!("chapter" in authRes)) return authRes.response;
 
   const sections = resolveConfiguredSections(authRes.chapter.settings);
   return NextResponse.json({ sections });
@@ -57,12 +65,10 @@ const addSectionSchema = z.object({
 });
 
 // POST /api/chapters/[chapterId]/slide-sections (Add Section)
-export async function POST(req: NextRequest, { params }: RouteParams) {
+export async function POST(req: NextRequest, { params }: RouteParams): Promise<NextResponse> {
   const { chapterId } = await params;
-  const authRes = await getChapterAndCheckAccess(chapterId);
-  if ("error" in authRes) {
-    return NextResponse.json({ error: authRes.error }, { status: authRes.status });
-  }
+  const authRes = await getChapterAndCheckAccess(chapterId, "ppt.edit");
+  if (!("chapter" in authRes)) return authRes.response;
 
   const body = await req.json().catch(() => null);
   const parsed = addSectionSchema.safeParse(body);
@@ -118,12 +124,10 @@ const patchSectionSchema = z.discriminatedUnion("action", [
 ]);
 
 // PATCH /api/chapters/[chapterId]/slide-sections (Rename or Reorder Sections)
-export async function PATCH(req: NextRequest, { params }: RouteParams) {
+export async function PATCH(req: NextRequest, { params }: RouteParams): Promise<NextResponse> {
   const { chapterId } = await params;
-  const authRes = await getChapterAndCheckAccess(chapterId);
-  if ("error" in authRes) {
-    return NextResponse.json({ error: authRes.error }, { status: authRes.status });
-  }
+  const authRes = await getChapterAndCheckAccess(chapterId, "ppt.edit");
+  if (!("chapter" in authRes)) return authRes.response;
 
   const body = await req.json().catch(() => null);
   const parsed = patchSectionSchema.safeParse(body);
@@ -196,12 +200,10 @@ const deleteSectionSchema = z.object({
 });
 
 // DELETE /api/chapters/[chapterId]/slide-sections (Delete Section - only if 0 slides)
-export async function DELETE(req: NextRequest, { params }: RouteParams) {
+export async function DELETE(req: NextRequest, { params }: RouteParams): Promise<NextResponse> {
   const { chapterId } = await params;
-  const authRes = await getChapterAndCheckAccess(chapterId);
-  if ("error" in authRes) {
-    return NextResponse.json({ error: authRes.error }, { status: authRes.status });
-  }
+  const authRes = await getChapterAndCheckAccess(chapterId, "ppt.edit");
+  if (!("chapter" in authRes)) return authRes.response;
 
   const body = await req.json().catch(() => null);
   const parsed = deleteSectionSchema.safeParse(body);

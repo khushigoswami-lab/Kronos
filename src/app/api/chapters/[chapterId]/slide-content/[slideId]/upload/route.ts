@@ -11,11 +11,12 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { writeFile, mkdir, stat } from "fs/promises";
+import { writeFile, mkdir, realpath, stat } from "node:fs/promises";
 import path from "path";
-import { randomUUID } from "crypto";
+import { createHash, randomUUID } from "crypto";
 import { auth } from "@/lib/auth";
-import { userMayAccessChapterRoute } from "@/lib/chapter-api-access";
+import { authorizeChapterAction } from "@/lib/authorization/chapter-action";
+import { prisma } from "@/lib/prisma";
 import {
   validateUpload,
   validateUploadBytes,
@@ -24,6 +25,7 @@ import {
   shouldTranscodeUpload,
   shouldCompressUpload,
 } from "@/lib/uploads/slide-content-upload";
+import { fetchVideoTranscode } from "@/lib/uploads/video-transcode";
 
 const PPT_SERVICE_URL =
   process.env.PPT_SERVICE_URL ||
@@ -36,6 +38,47 @@ export const maxDuration = 300;
 
 interface RouteParams {
   params: Promise<{ chapterId: string; slideId: string }>;
+}
+
+type TranscodeReceipt = {
+  jobId: string;
+  status: "QUEUED" | "RETRYABLE" | "READY" | "SKIPPED" | "FAILED" | "STALE";
+  source_path: string;
+  source_size: number;
+  source_sha256: string;
+  derived_path: string;
+  derived_size: number | null;
+  derived_sha256: string | null;
+};
+
+function sha256(bytes: Uint8Array): string {
+  return createHash("sha256").update(bytes).digest("hex");
+}
+
+async function startSourceBoundTranscode(input: {
+  sourcePath: string;
+  sourceBytes: Uint8Array;
+}): Promise<
+  | { status: TranscodeReceipt["status"]; receipt: TranscodeReceipt }
+  | { status: "UNAVAILABLE_SOURCE_FALLBACK" | "FAILED_SOURCE_FALLBACK"; receipt?: undefined }
+> {
+  const expectedSourceSha = sha256(input.sourceBytes);
+  try {
+    const started = await fetchVideoTranscode(`${PPT_SERVICE_URL}/transcode-video`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ path: input.sourcePath }),
+    });
+    if (started.status !== 202) return { status: "UNAVAILABLE_SOURCE_FALLBACK" };
+    const queued = await started.json() as TranscodeReceipt;
+    if (!queued.jobId || queued.source_path !== input.sourcePath || queued.source_size !== input.sourceBytes.byteLength || queued.source_sha256 !== expectedSourceSha) {
+      return { status: "FAILED_SOURCE_FALLBACK" };
+    }
+    return { status: queued.status, receipt: queued };
+  } catch (error) {
+    console.warn(`[slide-content/upload] verified transcode failed for ${input.sourcePath}:`, error);
+    return { status: "UNAVAILABLE_SOURCE_FALLBACK" };
+  }
 }
 
 export async function POST(request: NextRequest, { params }: RouteParams) {
@@ -54,16 +97,17 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       );
     }
 
-    if (
-      session.user.role === "CHAPTER_ADMIN" &&
-      !(await userMayAccessChapterRoute(session.user, chapterId))
-    ) {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    }
-
     if (!isSafePathSegment(chapterId) || !isSafePathSegment(slideId)) {
       return NextResponse.json({ error: "Invalid path segment" }, { status: 400 });
     }
+
+    const chapterAction = await authorizeChapterAction(session, chapterId, "ppt.edit");
+    if (!chapterAction.ok) return chapterAction.response;
+    const slide = await prisma.slideDefinition.findFirst({
+      where: { id: slideId, chapterId },
+      select: { id: true },
+    });
+    if (!slide) return NextResponse.json({ error: "Slide not found" }, { status: 404 });
 
     const formData = await request.formData();
     const file = formData.get("file");
@@ -113,31 +157,29 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
 
     const fileUrl = `/${path.posix.join(relDir, filename)}`;
 
-    // Post-upload server-side optimization. Both endpoints below mutate
-    // the file in place ONLY when the result is smaller than the original
-    // (atomic replace), so a failure or no-shrink outcome leaves the
-    // original file intact and serviceable.
+    // Video work stores a separately-addressable immutable derivative under
+    // ppt_data. The original upload URL remains valid while work is queued,
+    // fails, or becomes stale after a newer selection.
     //   - video → /transcode-video (ffmpeg H.264 CRF 23 + AAC 128k, 5 Mbps cap)
     //   - pptx  → /compress-pptx   (Pillow downsample images > 1920px, JPEG q85)
     let postProcessedSize: number | null = null;
     let didTranscode = false;
     let didCompress = false;
+    let finalFileUrl = fileUrl;
+    let transcodeStatus = "NOT_REQUESTED";
+    let transcodeReceipt: TranscodeReceipt | undefined;
 
     if (shouldTranscodeUpload(validation.category)) {
-      // C2 (2026-05-03): fire-and-forget. Sync transcode of large videos
-      // (now up to 1 GB after the C21/N4 cap bump) blew past the 300s
-      // route maxDuration and left files in a partial-replaced state,
-      // breaking the slide-manager preview player. The Python
-      // /transcode-video endpoint now returns 202 immediately and runs
-      // ffmpeg in a daemon thread; the atomic os.replace() at the end
-      // keeps the file URL valid throughout. didTranscode stays false in
-      // the response — we don't know the outcome yet. Slide-manager UI
-      // no longer relies on this flag.
-      fetch(`${PPT_SERVICE_URL}/transcode-video`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ path: filePath }),
-      }).catch((err) => console.warn(`Transcode call failed for ${filePath}:`, err));
+      // Encoding runs asynchronously. This response carries an immutable
+      // source plus a source-bound receipt; the authenticated caller may use
+      // the later derivative for preview without storing an API URL in slide
+      // configuration that must remain filesystem-resolvable by PPT jobs.
+      const transcode = await startSourceBoundTranscode({
+        sourcePath: await realpath(filePath),
+        sourceBytes: bytes,
+      });
+      transcodeStatus = transcode.status;
+      transcodeReceipt = transcode.receipt;
     } else if (shouldCompressUpload(validation.category)) {
       try {
         const res = await fetch(`${PPT_SERVICE_URL}/compress-pptx`, {
@@ -165,11 +207,14 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       postProcessedSize ?? (await stat(filePath).then((s) => s.size).catch(() => file.size));
 
     return NextResponse.json({
-      fileUrl,
+      fileUrl: finalFileUrl,
+      sourceFileUrl: fileUrl,
       filename,
       size: finalSize,
       originalSize: file.size,
       transcoded: didTranscode,
+      transcodeStatus,
+      transcodeReceipt,
       compressed: didCompress,
     });
   } catch (error) {

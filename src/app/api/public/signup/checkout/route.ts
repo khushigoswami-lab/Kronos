@@ -1,116 +1,67 @@
+import { createHash, randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { signupSchema, memberBandUpperBound } from "@/lib/validations/signup";
-import { reserveChapterSlugForCreate } from "@/lib/chapter-access";
-import { hashPassword, generateRandomPassword } from "@/lib/auth-utils";
-import { seedDefaultRoles, seedDefaultSlides, type DefaultRoleSeed } from "@/lib/seedRoleDefaults";
-import { selectDefaultRolesForSignup } from "@/lib/role-defaults.mjs";
-import { sendAdminWelcomeEmail } from "@/lib/email";
+import { hashPassword } from "@/lib/auth-utils";
+import { signupSchema } from "@/lib/validations/signup";
+import { parseChapterProvisioningCommand } from "@/lib/roles/chapter-provisioning-contract";
+import { ChapterProvisioningError, provisionChapterOnce } from "@/lib/roles/chapter-provisioning";
+import { derivePendingOnboardingSecret } from "@/lib/billing/onboarding-attempt";
+import { readOnboardingAttemptAuthority, OnboardingAttemptSessionError } from "@/lib/billing/onboarding-attempt-session";
+import { setOnboardingCookie } from "@/lib/billing/onboarding-session";
 
-// POST /api/public/signup/checkout — provisions a new self-serve chapter
-// + CHAPTER_ADMIN account. Named "checkout" for continuity with the
-// locked design, but no payment happens here: the created user is
-// INACTIVE until the (separate, not-yet-built) first-purchase flow
-// activates it.
+function errorResponse(error: unknown) {
+  if (error instanceof OnboardingAttemptSessionError) return NextResponse.json({ error: error.message, code: error.code }, { status: error.status, headers: { "cache-control": "no-store" } });
+  if (error instanceof ChapterProvisioningError) return NextResponse.json({ error: error.message }, { status: error.status, headers: { "cache-control": "no-store" } });
+  return NextResponse.json({ error: "Signup checkout could not be created. Retry the same request." }, { status: 500, headers: { "cache-control": "no-store" } });
+}
+
+/** Creates or replays exactly one attempt-bound chapter/admin/pending-purchase handoff. */
 export async function POST(request: NextRequest) {
   try {
-    let body: unknown;
-    try {
-      body = await request.json();
-    } catch {
-      return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
-    }
-
+    const body = await request.json().catch(() => null);
     const parsed = signupSchema.safeParse(body);
-    if (!parsed.success) {
-      return NextResponse.json(
-        { error: "Validation error", details: parsed.error.flatten() },
-        { status: 400 }
-      );
+    if (!parsed.success || !body || typeof body !== "object" || typeof (body as { creationRequestId?: unknown }).creationRequestId !== "string") {
+      return NextResponse.json({ error: "Validation error", details: parsed.success ? undefined : parsed.error.flatten() }, { status: 400, headers: { "cache-control": "no-store" } });
     }
-
-    const data = parsed.data;
-    const adminEmail = data.adminEmail.toLowerCase();
-
-    const existingUser = await prisma.user.findUnique({
-      where: { email: adminEmail },
+    const signup = parsed.data;
+    const authority = await readOnboardingAttemptAuthority(request);
+    const command = parseChapterProvisioningCommand({
+      creationRequestId: (body as { creationRequestId: string }).creationRequestId,
+      input: { name: signup.chapterName, memberBandId: signup.memberBandId, meetingDay: signup.meetingDay, settings: { requireProfileOtp: true } },
+      signup: { memberBandId: signup.memberBandId, chapterName: signup.chapterName, adminEmail: signup.adminEmail.toLowerCase(), meetingDay: signup.meetingDay, skipLtSetup: signup.skipLtSetup, ...(signup.skipLtSetup ? {} : { ltRoleCount: signup.ltRoleCount }), adminFirstName: signup.adminFirstName, adminLastName: signup.adminLastName },
     });
-    if (existingUser) {
-      return NextResponse.json(
-        { error: "An account with this email already exists" },
-        { status: 400 }
-      );
-    }
-
-    const generatedPassword = generateRandomPassword(16);
-    const passwordHash = await hashPassword(generatedPassword);
-    const seatCeiling = memberBandUpperBound(data.memberBandId);
-    const ltRoleCount = data.skipLtSetup ? 0 : (data.ltRoleCount ?? 0);
-    const rolesToSeed = selectDefaultRolesForSignup({
-      skipLtSetup: data.skipLtSetup,
-      ltRoleCount,
+    const outcome = await provisionChapterOnce({
+      prisma,
+      command,
+      authority,
+      initializer: async ({ tx, chapterId, command: accepted, authority: acceptedAuthority, onboardingAttemptExpiresAt }) => {
+        if (!signup.password) throw new ChapterProvisioningError("Choose a password for the initial administrator.", 400);
+        const existing = await tx.user.findUnique({ where: { email: signup.adminEmail.toLowerCase() }, select: { id: true } });
+        if (existing) throw new ChapterProvisioningError("An account with this email already exists.", 409);
+        const admin = await tx.user.create({ data: {
+          email: signup.adminEmail.toLowerCase(), passwordHash: await hashPassword(signup.password), role: "CHAPTER_ADMIN", chapterId,
+          firstName: signup.adminFirstName, lastName: signup.adminLastName, status: "INACTIVE", activationPending: true,
+          chapterAccesses: { create: { chapterId, kind: "PRIMARY" } },
+        } });
+        const pendingId = randomUUID();
+        const secret = derivePendingOnboardingSecret(acceptedAuthority, pendingId);
+        await tx.pendingOnboarding.create({ data: {
+          id: pendingId, chapterId, adminUserId: admin.id, customerEmail: admin.email, purpose: "INITIAL_PURCHASE",
+          acceptedPlanHash: accepted.requestHash, capabilityHash: createHash("sha256").update(secret).digest("hex"), expiresAt: onboardingAttemptExpiresAt,
+        } });
+        return { kind: "ONBOARDING_ADMIN", recipientUserId: admin.id };
+      },
     });
-    const chapter = await prisma.$transaction(async (tx) => {
-      const slug = await reserveChapterSlugForCreate(tx, data.chapterName);
-
-      const created = await tx.chapter.create({
-        data: {
-          name: data.chapterName,
-          slug,
-          meetingDay: data.meetingDay,
-          seatCeiling,
-          ltRoleCount,
-          ltSetupSkippedAt: data.skipLtSetup ? new Date() : null,
-        },
-      });
-
-      if (rolesToSeed.length > 0) {
-        await seedDefaultRoles(tx, created.id, {
-          roles: rolesToSeed as DefaultRoleSeed[],
-        });
-      }
-      await seedDefaultSlides(tx, created.id);
-
-      await tx.user.create({
-        data: {
-          email: adminEmail,
-          passwordHash,
-          role: "CHAPTER_ADMIN",
-          chapterId: created.id,
-          firstName: data.adminFirstName,
-          lastName: data.adminLastName,
-          status: "INACTIVE",
-          chapterAccesses: {
-            create: { chapterId: created.id, kind: "PRIMARY" },
-          },
-        },
-      });
-
-      return created;
-    });
-
-    try {
-      await sendAdminWelcomeEmail(
-        adminEmail,
-        data.adminFirstName,
-        data.adminLastName,
-        data.chapterName,
-        generatedPassword
-      );
-    } catch (err) {
-      console.error("Failed to send welcome email", err);
-      // For local development without SMTP configured, print the password so the developer can log in!
-      console.log(`\n\n[LOCAL DEV] Admin Account Created!`);
-      console.log(`Email: ${adminEmail}`);
-      console.log(`Password: ${generatedPassword}\n\n`);
-    }
-
-    return NextResponse.json({ data: { chapterId: chapter.id } }, { status: 201 });
-  } catch (error: any) {
-    console.error("Checkout error:", error);
-    return NextResponse.json(
-      { error: error.message || "Internal Server Error" },
-      { status: 500 }
-    );
-  }
+    const pendingId = outcome.result.pendingOnboardingId;
+    if (!pendingId) throw new ChapterProvisioningError("Onboarding receipt is incomplete.", 409);
+    const pending = await prisma.pendingOnboarding.findUnique({ where: { id: pendingId }, include: { adminUser: true } });
+    const secret = derivePendingOnboardingSecret(authority, pendingId);
+    const expectedHash = createHash("sha256").update(secret).digest("hex");
+    if (!pending || pending.chapterId !== outcome.result.chapterId || pending.acceptedPlanHash !== command.requestHash || pending.capabilityHash !== expectedHash || pending.expiresAt <= new Date() || pending.adminUserId !== pending.adminUser.id) throw new ChapterProvisioningError("Onboarding handoff is unavailable.", 409);
+    if (pending.status === "COMPLETED") return NextResponse.json({ data: { chapterId: pending.chapterId, completed: true } }, { headers: { "cache-control": "no-store" } });
+    if (pending.status !== "PENDING" || pending.adminUser.status !== "INACTIVE" || !pending.adminUser.activationPending) throw new ChapterProvisioningError("Onboarding handoff is unavailable.", 409);
+    const response = NextResponse.json({ data: { chapterId: pending.chapterId, completed: false } }, { status: outcome.state === "CREATED" ? 201 : 200, headers: { "cache-control": "no-store" } });
+    setOnboardingCookie(response, pending.id, secret, pending.expiresAt);
+    return response;
+  } catch (error) { return errorResponse(error); }
 }

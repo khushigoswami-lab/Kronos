@@ -1,12 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
-import { userMayAccessChapterRoute } from "@/lib/chapter-api-access";
+import { authorizeChapterAction } from "@/lib/authorization/chapter-action";
 import { prisma } from "@/lib/prisma";
 import { seatingOrderUpdateSchema } from "@/lib/validations/seating";
 import { ZodError } from "zod";
 import { mapSeatingOrder } from "@/lib/seating/api-contract";
 import { replaceDraftAssignments, SeatingError } from "@/lib/seating/draft-store";
-import { userMayEditSeating } from "@/lib/seating/seating-access";
 import { z } from "zod";
 
 type RouteParams = { params: Promise<{ chapterId: string; orderId: string }> };
@@ -18,22 +17,8 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
     const session = await auth();
     const { chapterId, orderId } = await params;
 
-    if (!session?.user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-
-    if (session.user.role !== "SUPER_ADMIN" && !(session.user.planKeys ?? []).includes("ppt")) {
-      return NextResponse.json(
-        { error: "This chapter does not have the ppt plan." },
-        { status: 403 }
-      );
-    }
-
-    if (
-      session.user.role !== "SUPER_ADMIN" && !(await userMayAccessChapterRoute(session.user, chapterId))
-    ) {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    }
+    const access = await authorizeChapterAction(session, chapterId, "ppt.read");
+    if (!access.ok) return access.response;
 
     const chapter = await prisma.chapter.findUnique({
       where: { id: chapterId },
@@ -81,22 +66,8 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
     const session = await auth();
     const { chapterId, orderId } = await params;
 
-    if (!session?.user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-
-    if (session.user.role !== "SUPER_ADMIN" && !(session.user.planKeys ?? []).includes("ppt")) {
-      return NextResponse.json(
-        { error: "This chapter does not have the ppt plan." },
-        { status: 403 }
-      );
-    }
-
-    if (
-      !(await userMayEditSeating(session.user, chapterId))
-    ) {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    }
+    const access = await authorizeChapterAction(session, chapterId, "seating.edit");
+    if (!access.ok) return access.response;
 
     const chapter = await prisma.chapter.findUnique({
       where: { id: chapterId },
@@ -155,22 +126,8 @@ export async function DELETE(request: NextRequest, { params }: RouteParams) {
     const session = await auth();
     const { chapterId, orderId } = await params;
 
-    if (!session?.user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-
-    if (session.user.role !== "SUPER_ADMIN" && !(session.user.planKeys ?? []).includes("ppt")) {
-      return NextResponse.json(
-        { error: "This chapter does not have the ppt plan." },
-        { status: 403 }
-      );
-    }
-
-    if (
-      !(await userMayEditSeating(session.user, chapterId))
-    ) {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    }
+    const access = await authorizeChapterAction(session, chapterId, "seating.edit");
+    if (!access.ok) return access.response;
 
     const chapter = await prisma.chapter.findUnique({
       where: { id: chapterId },

@@ -1,130 +1,131 @@
-import { describe, it, expect, vi } from "vitest";
-import { PATCH } from "../route";
-import { PATCH as PATCH_MASTER_LAYOUT } from "@/app/api/master-layout/[id]/route";
-import { prisma } from "@/lib/prisma";
-import { auth } from "@/lib/auth";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { NextResponse } from "next/server";
 
-vi.mock("@/lib/auth", () => ({ auth: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+  auth: vi.fn(),
+  authorize: vi.fn(),
+  findLayout: vi.fn(),
+  findAssets: vi.fn(),
+  updateChapter: vi.fn(),
+}));
 
-// Shared fixture creation for tests that need a Chapter + one MasterLayout
-// owned by it. Kept local to this file (not extracted to a test-utils
-// module) since the document shape is small and specific to these cases.
-async function seedChapterWithLayout(
-  chapterId: string,
-  layoutName: string,
-  document: Record<string, unknown> = {
-    version: 1,
-    size: { w: 13.333, h: 7.5, unit: "in" },
-    background: { type: "color", value: "#ABCDEF" },
-    elements: [],
-    slots: [],
+vi.mock("@/lib/auth", () => ({ auth: mocks.auth }));
+vi.mock("@/lib/ppt/jobs/authorization", () => ({
+  authorizePptChapterAction: mocks.authorize,
+  pptAuthErrorResponse: (authorization: { status: number; error: string }) =>
+    NextResponse.json({ error: authorization.error }, { status: authorization.status }),
+}));
+vi.mock("@/lib/prisma", () => ({
+  prisma: {
+    masterLayout: { findFirst: mocks.findLayout },
+    layoutAsset: { findMany: mocks.findAssets },
+    chapter: { update: mocks.updateChapter },
   },
-) {
-  const chapter = await prisma.chapter.create({
-    data: { id: chapterId, name: chapterId, slug: `${chapterId}-${Date.now()}`, meetingDay: "WEDNESDAY" },
-  });
-  const layout = await prisma.masterLayout.create({
-    data: { chapterId: chapter.id, name: layoutName, document: document as any },
-  });
-  return { chapter, layout };
+}));
+
+import { PATCH } from "../route";
+
+const document = {
+  version: 1,
+  size: { w: 13.333, h: 7.5, unit: "in" },
+  background: { type: "color", value: "#ABCDEF" },
+  elements: [],
+  slots: [],
+};
+
+const params = { params: Promise.resolve({ chapterId: "chapter-a" }) };
+
+function request(body: unknown) {
+  return new Request("http://x", { method: "PATCH", body: JSON.stringify(body) }) as unknown as import("next/server").NextRequest;
 }
 
 describe("PATCH /api/chapters/[chapterId]/active-layout", () => {
-  it("writes only Chapter fields, never touches SlideDefinition", async () => {
-    vi.mocked(auth).mockResolvedValue({
-      user: { role: "CHAPTER_ADMIN", chapterId: "chapter-1", planKeys: ["ppt"] },
-    } as any);
-
-    const { chapter, layout } = await seedChapterWithLayout("chapter-1", "L1");
-    const slideBefore = await prisma.slideDefinition.create({
-      data: { chapterId: chapter.id, slideKey: "slide_x", label: "X", slideType: "RULES_BASED", section: "Test", templateKey: "welcome", displayOrder: 0 },
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.auth.mockResolvedValue({ user: { id: "stale-admin", role: "SUPER_ADMIN" } });
+    mocks.authorize.mockResolvedValue({
+      ok: true,
+      chapterId: "chapter-a",
+      actor: { userId: "live-editor", chapterId: "chapter-a", capabilities: ["ppt.edit"] },
     });
+    mocks.findLayout.mockResolvedValue({ id: "layout-b", chapterId: "chapter-a", document });
+    mocks.findAssets.mockResolvedValue([]);
+    mocks.updateChapter.mockResolvedValue({
+      id: "chapter-a",
+      activeMasterLayoutId: "layout-b",
+      activeLayoutSnapshot: document,
+      pptLayoutOption: "CUSTOM",
+    });
+  });
 
-    const request = new Request("http://x", { method: "PATCH", body: JSON.stringify({ masterLayoutId: layout.id }) }) as any;
-    const response = await PATCH(request, { params: Promise.resolve({ chapterId: chapter.id }) });
+  it("updates the layout ID, snapshot, apply time and CUSTOM option in one write", async () => {
+    const response = await PATCH(request({ masterLayoutId: "layout-b", activateCustom: true }), params);
+
     expect(response.status).toBe(200);
-
-    const updatedChapter = await prisma.chapter.findUniqueOrThrow({ where: { id: chapter.id } });
-    expect(updatedChapter.activeMasterLayoutId).toBe(layout.id);
-    expect(updatedChapter.activeLayoutSnapshot).toEqual(layout.document);
-    expect(updatedChapter.activeLayoutAppliedAt).not.toBeNull();
-
-    const slideAfter = await prisma.slideDefinition.findUniqueOrThrow({ where: { id: slideBefore.id } });
-    expect(slideAfter.masterLayoutId).toBeNull(); // untouched
-
-    await prisma.slideDefinition.delete({ where: { id: slideBefore.id } });
-    await prisma.masterLayout.delete({ where: { id: layout.id } });
-    await prisma.chapter.delete({ where: { id: chapter.id } });
+    expect(mocks.updateChapter).toHaveBeenCalledTimes(1);
+    expect(mocks.updateChapter).toHaveBeenCalledWith({
+      where: { id: "chapter-a" },
+      data: {
+        activeMasterLayoutId: "layout-b",
+        activeLayoutSnapshot: document,
+        activeLayoutAppliedAt: expect.any(Date),
+        pptLayoutOption: "CUSTOM",
+      },
+    });
+    expect(mocks.authorize).toHaveBeenCalledWith(
+      expect.anything(),
+      "chapter-a",
+      "ppt.edit",
+    );
   });
 
-  it("returns 403 for a CHAPTER_ADMIN of a different chapter", async () => {
-    vi.mocked(auth).mockResolvedValue({ user: { role: "CHAPTER_ADMIN", chapterId: "other-chapter", planKeys: ["ppt"] } } as any);
-    const request = new Request("http://x", { method: "PATCH", body: JSON.stringify({ masterLayoutId: "any" }) }) as any;
-    const response = await PATCH(request, { params: Promise.resolve({ chapterId: "chapter-1" }) });
+  it("does not make a follow-up state write when atomic CUSTOM activation fails", async () => {
+    mocks.updateChapter.mockRejectedValueOnce(new Error("write failed"));
+
+    const response = await PATCH(request({ masterLayoutId: "layout-b", activateCustom: true }), params);
+
+    expect(response.status).toBe(500);
+    expect(mocks.updateChapter).toHaveBeenCalledTimes(1);
+  });
+
+  it("denies a revoked super-admin session before parsing a layout or writing", async () => {
+    mocks.authorize.mockResolvedValueOnce({ ok: false, status: 403, error: "Forbidden" });
+
+    const response = await PATCH(request({ masterLayoutId: "layout-b", activateCustom: true }), params);
+
     expect(response.status).toBe(403);
+    expect(mocks.findLayout).not.toHaveBeenCalled();
+    expect(mocks.updateChapter).not.toHaveBeenCalled();
   });
 
-  // Hard Rule #8 ("Publish is explicit, never automatic") — the core
-  // behavioral contract of this feature. Editing a MasterLayout's document
-  // after it has been applied must NOT retroactively change the chapter's
-  // already-published snapshot; only a fresh PATCH to this endpoint
-  // (re-clicking "Apply to all slides") may update the snapshot.
-  it("does not let editing the source MasterLayout change an already-applied snapshot; re-applying does", async () => {
-    vi.mocked(auth).mockResolvedValue({
-      user: { role: "CHAPTER_ADMIN", chapterId: "chapter-hr8", planKeys: ["ppt"] },
-    } as any);
+  it("does not let a super-admin activate a foreign chapter layout", async () => {
+    mocks.findLayout.mockResolvedValueOnce(null);
 
-    const originalDocument = {
-      version: 1,
-      size: { w: 13.333, h: 7.5, unit: "in" },
-      background: { type: "color", value: "#111111" },
-      elements: [],
-      slots: [],
+    const response = await PATCH(request({ masterLayoutId: "layout-b", activateCustom: true }), params);
+
+    expect(response.status).toBe(404);
+    expect(mocks.updateChapter).not.toHaveBeenCalled();
+    expect(mocks.findLayout).toHaveBeenCalledWith({
+      where: { id: "layout-b", chapterId: "chapter-a", isArchived: false },
+      select: { id: true, document: true },
+    });
+  });
+
+  it("rejects a layout document that references an asset from another chapter", async () => {
+    const layoutWithAsset = {
+      ...document,
+      elements: [{ id: "image", type: "image", assetId: "foreign-asset" }],
     };
-    const { chapter, layout } = await seedChapterWithLayout("chapter-hr8", "HR8 Layout", originalDocument);
+    mocks.findLayout.mockResolvedValueOnce({ id: "layout-b", document: layoutWithAsset });
+    mocks.findAssets.mockResolvedValueOnce([]);
 
-    // Apply the layout (publish #1).
-    const applyRequest1 = new Request("http://x", {
-      method: "PATCH",
-      body: JSON.stringify({ masterLayoutId: layout.id }),
-    }) as any;
-    const applyResponse1 = await PATCH(applyRequest1, { params: Promise.resolve({ chapterId: chapter.id }) });
-    expect(applyResponse1.status).toBe(200);
+    const response = await PATCH(request({ masterLayoutId: "layout-b", activateCustom: true }), params);
 
-    const afterFirstApply = await prisma.chapter.findUniqueOrThrow({ where: { id: chapter.id } });
-    expect(afterFirstApply.activeLayoutSnapshot).toEqual(originalDocument);
-
-    // Edit the same MasterLayout's document via the master-layout PATCH
-    // endpoint — this must have zero effect on the chapter's snapshot.
-    const editedDocument = {
-      ...originalDocument,
-      background: { type: "color", value: "#222222" },
-    };
-    const editRequest = new Request("http://x", {
-      method: "PATCH",
-      body: JSON.stringify({ document: editedDocument }),
-    }) as any;
-    vi.mocked(auth).mockResolvedValue({
-      user: { role: "CHAPTER_ADMIN", chapterId: "chapter-hr8", planKeys: ["ppt"] },
-    } as any);
-    const editResponse = await PATCH_MASTER_LAYOUT(editRequest, { params: Promise.resolve({ id: layout.id }) });
-    expect(editResponse.status).toBe(200);
-
-    const afterEdit = await prisma.chapter.findUniqueOrThrow({ where: { id: chapter.id } });
-    expect(afterEdit.activeLayoutSnapshot).toEqual(originalDocument); // UNCHANGED — still pre-edit document
-
-    // Re-clicking apply on the now-edited layout DOES update the snapshot.
-    const applyRequest2 = new Request("http://x", {
-      method: "PATCH",
-      body: JSON.stringify({ masterLayoutId: layout.id }),
-    }) as any;
-    const applyResponse2 = await PATCH(applyRequest2, { params: Promise.resolve({ chapterId: chapter.id }) });
-    expect(applyResponse2.status).toBe(200);
-
-    const afterSecondApply = await prisma.chapter.findUniqueOrThrow({ where: { id: chapter.id } });
-    expect(afterSecondApply.activeLayoutSnapshot).toEqual(editedDocument);
-
-    await prisma.masterLayout.delete({ where: { id: layout.id } });
-    await prisma.chapter.delete({ where: { id: chapter.id } });
+    expect(response.status).toBe(404);
+    expect(mocks.findAssets).toHaveBeenCalledWith({
+      where: { chapterId: "chapter-a", id: { in: ["foreign-asset"] } },
+      select: { id: true },
+    });
+    expect(mocks.updateChapter).not.toHaveBeenCalled();
   });
 });

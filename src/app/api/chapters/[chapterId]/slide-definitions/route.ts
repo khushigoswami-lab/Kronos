@@ -1,8 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
 import { auth } from "@/lib/auth";
-import { userMayAccessChapterRoute } from "@/lib/chapter-api-access";
-import { getSessionUser } from "@/lib/auth/get-session-user";
+import { authorizeChapterAction } from "@/lib/authorization/chapter-action";
 import { prisma } from "@/lib/prisma";
 import { seedDefaultSlides } from "@/lib/seedRoleDefaults";
 import {
@@ -82,26 +81,9 @@ const createSlideSchema = z.object({
 // GET /api/chapters/:chapterId/slide-definitions
 export async function GET(request: NextRequest, { params }: RouteParams) {
   try {
-    const session = await auth();
     const { chapterId } = await params;
-
-    if (!session?.user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-
-    if (session.user.role !== "SUPER_ADMIN" && !(session.user.planKeys ?? []).includes("ppt")) {
-      return NextResponse.json(
-        { error: "This chapter does not have the ppt plan." },
-        { status: 403 }
-      );
-    }
-
-    if (
-      session.user.role === "CHAPTER_ADMIN" &&
-      !(await userMayAccessChapterRoute(session.user, chapterId))
-    ) {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    }
+    const authorization = await authorizeChapterAction(await auth(), chapterId, "ppt.read");
+    if (!authorization.ok) return authorization.response;
 
     const { searchParams } = new URL(request.url);
     const slideType = searchParams.get("slideType");
@@ -272,34 +254,15 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
 // POST /api/chapters/:chapterId/slide-definitions — add a custom slide
 export async function POST(request: NextRequest, { params }: RouteParams) {
   try {
-    const session = await auth();
     const { chapterId } = await params;
-
-    if (!session?.user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-
-    if (session.user.role !== "SUPER_ADMIN" && !(session.user.planKeys ?? []).includes("ppt")) {
-      return NextResponse.json(
-        { error: "This chapter does not have the ppt plan." },
-        { status: 403 }
-      );
-    }
-
-    if (
-      session.user.role === "CHAPTER_ADMIN" &&
-      !(await userMayAccessChapterRoute(session.user, chapterId))
-    ) {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    }
+    const authorization = await authorizeChapterAction(await auth(), chapterId, "ppt.edit");
+    if (!authorization.ok) return authorization.response;
 
     const body = await request.json();
     const validated = createSlideSchema.parse(body);
 
     // R11 / M34 — capture the mutating admin so /slide-manager can show
     // "Updated <time> by <name>" on this row going forward.
-    const actor = await getSessionUser();
-
     // Auto-generate slideKey if not provided
     const slideKey = validated.slideKey || `slide_custom_${Date.now()}`;
 
@@ -360,7 +323,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
           isEnabled: validated.isEnabled ?? true,
           isCustom: true,
           config: validated.config ?? ({} as Record<string, unknown>),
-          updatedBy: actor?.id ?? null,
+          updatedBy: authorization.actor.userId,
         },
       });
     });

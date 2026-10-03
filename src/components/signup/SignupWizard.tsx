@@ -54,6 +54,10 @@ const MEETING_DAY_LABELS: Record<string, string> = {
 };
 
 type EmailStatus = "idle" | "checking" | "available" | "taken";
+const ACTIVE_ATTEMPT_KEY = "bni.signup.activeAttempt";
+const requestStorageKey = (id: string) => `bni.signup.creationRequest.${id}`;
+const UUID = /^[a-f\d]{8}-[a-f\d]{4}-[1-8][a-f\d]{3}-[89ab][a-f\d]{3}-[a-f\d]{12}$/i;
+const unavailableAttemptCodes = new Set(["ATTEMPT_INVALID", "ATTEMPT_EXPIRED", "ATTEMPT_REVOKED"]);
 
 export function SignupWizard() {
   const router = useRouter();
@@ -61,6 +65,7 @@ export function SignupWizard() {
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [emailStatus, setEmailStatus] = useState<EmailStatus>("idle");
+  const [attemptUnavailable, setAttemptUnavailable] = useState(false);
 
   const form = useForm<SignupInput>({
     resolver: zodResolver(signupSchema),
@@ -88,6 +93,9 @@ export function SignupWizard() {
   } = form;
 
   async function checkEmail() {
+    // A lost create response may already have created this email. Its receipt
+    // must decide a remembered attempt's replay before duplicate-email checks.
+    try { if (sessionStorage.getItem(ACTIVE_ATTEMPT_KEY)) { setEmailStatus("idle"); return; } } catch { /* Final submit fails closed if storage is unavailable. */ }
     const email = form.getValues("adminEmail");
     const parsed = signupFieldsSchema.shape.adminEmail.safeParse(email);
     if (!parsed.success) return;
@@ -123,26 +131,68 @@ export function SignupWizard() {
   }
 
   async function onSubmit(data: SignupInput) {
+    // A fresh persisted-attempt checkout needs a user-chosen credential. A
+    // response-loss replay already has a stable attempt/request receipt, so it
+    // must not require the browser to retain or re-enter that secret.
+    const rememberedAttemptId = sessionStorage.getItem(ACTIVE_ATTEMPT_KEY);
+    if (!rememberedAttemptId && (!data.password || !data.confirmPassword)) {
+      setError("password", { message: "Choose a password for your administrator account." });
+      setError("confirmPassword", { message: "Confirm your password." });
+      return;
+    }
     setIsSubmitting(true);
     setSubmitError(null);
     try {
+      const bootstrap = await fetch("/api/public/signup/attempt", {
+        method: "POST",
+        headers: rememberedAttemptId ? { "x-onboarding-attempt-id": rememberedAttemptId } : {},
+      });
+      const session = await bootstrap.json().catch(() => ({}));
+      if (!bootstrap.ok) {
+        setAttemptUnavailable(unavailableAttemptCodes.has(session.code));
+        setSubmitError(session.error || "Signup session could not be prepared. Please retry.");
+        return;
+      }
+      const attemptId = session.data?.attemptId;
+      if (typeof attemptId !== "string" || !UUID.test(attemptId) || (rememberedAttemptId !== null && rememberedAttemptId !== attemptId)) throw new Error("Invalid signup continuity");
+      sessionStorage.setItem(ACTIVE_ATTEMPT_KEY, attemptId);
+      const key = requestStorageKey(attemptId);
+      const creationRequestId = sessionStorage.getItem(key) ?? crypto.randomUUID();
+      if (!UUID.test(creationRequestId)) throw new Error("Saved signup request is invalid");
+      sessionStorage.setItem(key, creationRequestId);
       const response = await fetch("/api/public/signup/checkout", {
         method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(data),
+        headers: { "content-type": "application/json", "x-onboarding-attempt-id": attemptId },
+        body: JSON.stringify({ ...data, creationRequestId }),
       });
       if (!response.ok) {
         const body = await response.json().catch(() => ({}));
+        setAttemptUnavailable(unavailableAttemptCodes.has(body.code));
         setSubmitError(body.error || "Something went wrong. Please try again.");
         return;
       }
       const body = await response.json();
-      router.push(`/onboarding/purchase?chapterId=${body.data.chapterId}`);
+      router.push(body.data.completed === true ? "/login" : `/onboarding/purchase?chapterId=${body.data.chapterId}`);
     } catch {
       setSubmitError("Something went wrong. Please try again.");
     } finally {
       setIsSubmitting(false);
     }
+  }
+
+  async function restartSignupSession() {
+    setIsSubmitting(true);
+    try {
+      const remembered = sessionStorage.getItem(ACTIVE_ATTEMPT_KEY);
+      const response = await fetch("/api/public/signup/attempt", { method: "DELETE" });
+      if (!response.ok) throw new Error("Restart failed");
+      if (remembered) sessionStorage.removeItem(requestStorageKey(remembered));
+      sessionStorage.removeItem(ACTIVE_ATTEMPT_KEY);
+      setAttemptUnavailable(false);
+      setSubmitError(null);
+    } catch {
+      setSubmitError("Signup could not be restarted. Your saved request is retained; please retry.");
+    } finally { setIsSubmitting(false); }
   }
 
   const selectedBandId = watch("memberBandId");
@@ -287,6 +337,32 @@ export function SignupWizard() {
                   )}
                 </div>
               </div>
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div className="space-y-2">
+                  <Label htmlFor="password">Password</Label>
+                  <Input
+                    id="password"
+                    type="password"
+                    autoComplete="new-password"
+                    {...register("password", { setValueAs: (value) => value === "" ? undefined : value })}
+                  />
+                  {errors.password && (
+                    <p className="text-sm text-destructive">{errors.password.message}</p>
+                  )}
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="confirmPassword">Confirm password</Label>
+                  <Input
+                    id="confirmPassword"
+                    type="password"
+                    autoComplete="new-password"
+                    {...register("confirmPassword", { setValueAs: (value) => value === "" ? undefined : value })}
+                  />
+                  {errors.confirmPassword && (
+                    <p className="text-sm text-destructive">{errors.confirmPassword.message}</p>
+                  )}
+                </div>
+              </div>
             </>
           )}
 
@@ -294,6 +370,12 @@ export function SignupWizard() {
             <p role="alert" className="text-sm text-destructive">
               {submitError}
             </p>
+          )}
+          {attemptUnavailable && (
+            <div className="space-y-2">
+              <p className="text-sm text-muted-foreground">Restart clears this browser&apos;s signup session. Any account already created remains available through sign in.</p>
+              <Button type="button" variant="outline" disabled={isSubmitting} onClick={restartSignupSession}>Restart signup session</Button>
+            </div>
           )}
         </CardContent>
 

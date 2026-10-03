@@ -48,8 +48,10 @@ export const profileSubmissionSchema = z.object({
   // Media URLs (set by upload handlers)
   memberPhotoUrl: z.string().optional(),
   companyLogoUrl: z.string().optional(),
-  productServiceVideo: z.string().optional(),
-  productPhotos: z.array(z.string()).optional(),
+  // New full-form clients use null/[] to explicitly clear approved media.
+  // Omitted fields remain valid for legacy clients and mean "preserve".
+  productServiceVideo: z.string().nullable().optional(),
+  productPhotos: z.array(z.string()).nullable().optional(),
 
   // Photo crop positioning (PhotoPositioner). All NULL = render exactly like
   // before (centered, fit-cover, no zoom). X/Y are 0..1 source-image fractions

@@ -1,19 +1,22 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { NextRequest } from "next/server";
 
-const { mockPrisma, mockAuth } = vi.hoisted(() => {
+const { mockPrisma, mockAuth, mockMayAccess, mockAuthorize } = vi.hoisted(() => {
   const mockAuth = vi.fn();
+  const mockMayAccess = vi.fn();
+  const mockAuthorize = vi.fn();
   const mockPrisma = {
     chapter: {
       findUnique: vi.fn(),
       update: vi.fn(),
     },
   };
-  return { mockPrisma, mockAuth };
+  return { mockPrisma, mockAuth, mockMayAccess, mockAuthorize };
 });
 
 vi.mock("@/lib/prisma", () => ({ prisma: mockPrisma }));
 vi.mock("@/lib/auth", () => ({ auth: mockAuth }));
+vi.mock("@/lib/authorization/chapter-action", () => ({ authorizeChapterAction: mockAuthorize }));
 
 import { GET, PATCH } from "../route";
 
@@ -45,6 +48,13 @@ function mockSession(chapterId: string = CHAPTER_ID, role = "CHAPTER_ADMIN", pla
 describe("GET /api/chapters/[chapterId]/ppt-setup", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockMayAccess.mockResolvedValue(true);
+    // Domain fixture; current actor/module authority is proved separately on real PG.
+    mockAuthorize.mockImplementation(async (session, chapterId) => {
+      if (!session?.user) return { ok: false, response: Response.json({ error: "Unauthorized" }, { status: 401 }) };
+      if (session.user.role !== "SUPER_ADMIN" && !(await mockMayAccess(session.user, chapterId))) return { ok: false, response: Response.json({ error: "Forbidden" }, { status: 403 }) };
+      return { ok: true };
+    });
     mockPrisma.chapter.findUnique.mockResolvedValue({
       preferredDeckType: "WELCOME",
       pptLayoutOption: "EXECUTIVE_VIEW",
@@ -52,10 +62,11 @@ describe("GET /api/chapters/[chapterId]/ppt-setup", () => {
     });
   });
 
-  it("returns type, layout, and completion without requiring the ppt plan", async () => {
+  it("returns type, layout, and completion after live paid authorization", async () => {
     mockSession(CHAPTER_ID, "CHAPTER_ADMIN", []);
     const response = await GET(makeGetRequest(CHAPTER_ID), makeParams(CHAPTER_ID));
     expect(response.status).toBe(200);
+    expect(mockAuthorize).toHaveBeenCalledWith(expect.anything(), CHAPTER_ID, "ppt.read");
     const json = await response.json();
     expect(json).toEqual({
       chapterId: CHAPTER_ID,
@@ -73,6 +84,7 @@ describe("GET /api/chapters/[chapterId]/ppt-setup", () => {
 
   it("returns 403 for a CHAPTER_ADMIN of a different chapter", async () => {
     mockSession(OTHER_CHAPTER_ID);
+    mockMayAccess.mockResolvedValue(false);
     const response = await GET(makeGetRequest(CHAPTER_ID), makeParams(CHAPTER_ID));
     expect(response.status).toBe(403);
   });
@@ -81,6 +93,13 @@ describe("GET /api/chapters/[chapterId]/ppt-setup", () => {
 describe("PATCH /api/chapters/[chapterId]/ppt-setup", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockMayAccess.mockResolvedValue(true);
+    // Domain fixture; current actor/module authority is proved separately on real PG.
+    mockAuthorize.mockImplementation(async (session, chapterId) => {
+      if (!session?.user) return { ok: false, response: Response.json({ error: "Unauthorized" }, { status: 401 }) };
+      if (session.user.role !== "SUPER_ADMIN" && !(await mockMayAccess(session.user, chapterId))) return { ok: false, response: Response.json({ error: "Forbidden" }, { status: 403 }) };
+      return { ok: true };
+    });
     mockPrisma.chapter.findUnique.mockResolvedValue({ pptSetupCompletedAt: null });
     mockPrisma.chapter.update.mockResolvedValue({
       id: CHAPTER_ID,
@@ -90,7 +109,7 @@ describe("PATCH /api/chapters/[chapterId]/ppt-setup", () => {
     });
   });
 
-  it("persists type, layout, and complete without the ppt plan", async () => {
+  it("persists type, layout, and complete after live paid authorization", async () => {
     mockSession(CHAPTER_ID, "CHAPTER_ADMIN", []);
     const response = await PATCH(
       makePatchRequest(CHAPTER_ID, {
@@ -101,6 +120,7 @@ describe("PATCH /api/chapters/[chapterId]/ppt-setup", () => {
       makeParams(CHAPTER_ID),
     );
     expect(response.status).toBe(200);
+    expect(mockAuthorize).toHaveBeenCalledWith(expect.anything(), CHAPTER_ID, "ppt.edit");
     expect(mockPrisma.chapter.update).toHaveBeenCalled();
     const data = mockPrisma.chapter.update.mock.calls[0][0].data;
     expect(data.preferredDeckType).toBe("INTRO");

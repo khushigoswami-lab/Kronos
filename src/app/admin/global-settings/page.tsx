@@ -13,8 +13,13 @@ import { ArrowLeft, Settings, Save, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { METRIC_INFO } from "@/lib/validations/scoring-rules";
 import type { ScoringRuleData } from "@/hooks/useScoringRules";
+import { RoleDefaultsPanel } from "@/components/admin/RoleDefaultsPanel";
 
 export default function AdminSettingsPage() {
+  return <div className="space-y-6"><ScoringSettings /><RoleDefaultsPanel /></div>;
+}
+
+function ScoringSettings() {
   const { data, isLoading, error } = useGlobalScoringRules();
   const updateRules = useUpdateGlobalScoringRules();
   const [isEditing, setIsEditing] = useState(false);

@@ -38,6 +38,12 @@ export async function GET(
   { params }: { params: Promise<{ path: string[] }> }
 ) {
   const { path: segments } = await params;
+  // LayoutAsset bytes are private PPT media. Their legacy public URL is
+  // handled separately by the publishing-scope route during the migration;
+  // this generic upload fallback must never become a bypass.
+  if (segments[0] === "layouts") {
+    return new NextResponse("Not found", { status: 404 });
+  }
   const relativePath = segments.join("/");
 
   let resolvedFile: string | null = null;

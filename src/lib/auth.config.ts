@@ -40,7 +40,12 @@ export const authConfig: NextAuthConfig = {
         token.firstName = user.firstName;
         token.lastName = user.lastName;
         token.planKeys = user.planKeys ?? [];
-        token.renewalLockoutAt = user.renewalLockoutAt ?? null;
+        token.moduleEntitlements = user.moduleEntitlements ?? [];
+        token.serviceKeys = user.serviceKeys ?? [];
+        token.services = user.services ?? [];
+        token.renewalDate = user.renewalDate ?? null;
+        token.referenceChapterSlugs = user.referenceChapterSlugs ?? [];
+        token.renewalLockoutAt = null;
         token.memberId = user.memberId ?? null;
         token.designations = user.designations ?? [];
         token.allowedPages = (user as any).allowedPages ?? [];
@@ -85,9 +90,14 @@ export const authConfig: NextAuthConfig = {
         session.user.firstName = token.firstName as string;
         session.user.lastName = token.lastName as string;
         session.user.planKeys = (token.planKeys as string[]) ?? [];
+        session.user.moduleEntitlements = token.moduleEntitlements ?? [];
+        session.user.serviceKeys = token.serviceKeys ?? [];
+        session.user.services = token.services ?? [];
+        session.user.renewalDate = token.renewalDate ?? null;
+        session.user.referenceChapterSlugs = token.referenceChapterSlugs ?? [];
         session.user.pagePlanMap =
           (token.pagePlanMap as Record<string, string | null> | undefined) ?? undefined;
-        session.user.renewalLockoutAt = (token.renewalLockoutAt as string | null) ?? null;
+        session.user.renewalLockoutAt = null;
         session.user.pptSetupCompleted = token.pptSetupCompleted;
         session.user.memberId = (token.memberId as string | null) ?? null;
         session.user.designations = (token.designations as string[]) ?? [];
@@ -135,8 +145,19 @@ export const authConfig: NextAuthConfig = {
         "/onboarding/payment/return",
         "/demo",
       ];
+      // These four legacy global PPT endpoints are permanently bodyless 410
+      // handlers. Let only their exact paths reach the route so every method
+      // returns Gone consistently; every functional PPT endpoint remains
+      // behind middleware and its live route-level authorization.
+      const retiredPptRoutes = new Set([
+        "/api/ppt",
+        "/api/ppt/members",
+        "/api/ppt/stats",
+        "/api/ppt/seating-arrangement",
+      ]);
       if (
         publicRoutes.includes(pathname) ||
+        retiredPptRoutes.has(pathname) ||
         pathname.startsWith("/onboarding/payment/") ||
         pathname.startsWith("/meeting") ||
         pathname === "/profile" ||
@@ -187,6 +208,7 @@ export const authConfig: NextAuthConfig = {
         "showrunner",
         "ppt-builder",
         "settings",
+        "billing",
         "upload",
         "summary",
       ];
@@ -228,22 +250,12 @@ export const authConfig: NextAuthConfig = {
         }
       }
 
-      // Renewal lockout: overrides even core/plan-gated access, but never
-      // for SUPER_ADMIN, never for the renew page itself (avoid a redirect
-      // loop), and never for the renew API route it submits to — otherwise
-      // a locked-out chapter's "Renew now" action would itself get
-      // redirected instead of processed, and the chapter could never renew.
-      const renewalLockoutAt = auth?.user?.renewalLockoutAt;
-      const isRenewApiRoute = /^\/api\/chapters\/[^/]+\/renew$/.test(pathname);
-      if (
-        renewalLockoutAt &&
-        auth?.user?.role !== "SUPER_ADMIN" &&
-        pathname !== "/account/renew" &&
-        !isRenewApiRoute &&
-        Date.now() > new Date(renewalLockoutAt).getTime()
-      ) {
-        return Response.redirect(new URL("/account/renew", request.nextUrl), 307);
-      }
+      // Billing is an operator recovery path, independent of purchased modules,
+      // setup fulfillment, seat overflow and configurable page-plan mappings.
+      // Its server page/API still enforces the current chapter permission.
+      const isBillingPath = pathname === "/account/renew" || /^\/[^/]+\/billing(?:\/|$)/.test(pathname);
+      if (isBillingPath) return auth?.user?.role === "SUPER_ADMIN" || auth?.user?.role === "CHAPTER_ADMIN";
+      const pagePlanMap = auth?.user?.pagePlanMap as Record<string, import("@/lib/plans").PagePlanValue> | undefined;
 
       // Seat limit lockout: if active members exceed chapter seatCeiling + 3 grace,
       // redirect users to /account/seat-limit (or allow payment/order APIs).
@@ -269,32 +281,38 @@ export const authConfig: NextAuthConfig = {
         /^\/api\/chapters\/[^/]+\/ppt-layout-option$/.test(pathname);
       if (
         pptSetupCompleted === false &&
+        auth?.user?.planKeys?.includes("ppt") &&
+        planForPath(pathname, pagePlanMap) === "ppt" &&
         auth?.user?.role !== "SUPER_ADMIN" &&
         !isPptSetupPath
       ) {
         return Response.redirect(new URL("/onboarding/ppt-setup", request.nextUrl), 307);
       }
 
-      const isTestChapterPath =
-        pathname.startsWith("/test-kronos") ||
-        pathname.startsWith("/kronos") ||
-        auth?.user?.chapterSlug === "test-kronos" ||
-        auth?.user?.chapterSlug === "kronos";
+      const isReferenceChapter = (auth?.user?.moduleEntitlements?.some(module => module.provenance === "REFERENCE" && module.state === "ACTIVE") ?? false)
+        || (auth?.user?.role === "SUPER_ADMIN" && (auth.user.referenceChapterSlugs?.includes(parts[1]) ?? false));
 
       // Super Admin can kill a page for every chapter view (except test/demo chapter).
-      const pagePlanMap = (auth?.user as { pagePlanMap?: Record<string, string | null> } | undefined)
-        ?.pagePlanMap as Record<string, import("@/lib/plans").PagePlanValue> | undefined;
-      if (!isTestChapterPath && isPathOff(pathname, pagePlanMap)) {
-        const slug = auth?.user?.chapterSlug;
-        const target = slug ? `/${slug}/members` : "/members";
-        // Don't bounce if members itself is off — fall back to chapter root / admin.
-        if (!isPathOff(target, pagePlanMap) && pathname !== target) {
-          return Response.redirect(new URL(target, request.nextUrl));
+      const modulePagePlanMap = isReferenceChapter && pagePlanMap
+        ? Object.fromEntries(Object.entries(pagePlanMap).filter(([, value]) => value !== "off"))
+        : pagePlanMap;
+      const allowedPages = auth?.user?.allowedPages;
+      function availablePageResponse() {
+        const role = auth?.user?.role;
+        const operator = role === "SUPER_ADMIN" || role === "CHAPTER_ADMIN";
+        const candidates = role === "LT_MEMBER" && allowedPages?.length ? allowedPages : ["/members", ...(operator ? ["/billing"] : [])];
+        for (const page of candidates) {
+          const billing = operator && page === "/billing";
+          const plan = planForPath(page, modulePagePlanMap);
+          if (!billing && ((!isReferenceChapter && isPathOff(page, pagePlanMap)) || (plan && role !== "SUPER_ADMIN" && !auth?.user?.planKeys?.includes(plan)))) continue;
+          const target = page === "/layouts" ? page : auth?.user?.chapterSlug ? `/${auth.user.chapterSlug}${page}` : page;
+          if (target !== pathname) return Response.redirect(new URL(target, request.nextUrl));
         }
-        if (auth?.user?.role === "SUPER_ADMIN") {
-          return Response.redirect(new URL("/admin/plan-management", request.nextUrl));
-        }
-        return Response.redirect(new URL("/", request.nextUrl));
+        if (role === "SUPER_ADMIN") return Response.redirect(new URL("/admin/plan-management", request.nextUrl));
+        return NextResponse.json({ error: "No permitted page is available for the current module entitlements" }, { status: 403 });
+      }
+      if (!isReferenceChapter && isPathOff(pathname, pagePlanMap)) {
+        return availablePageResponse();
       }
 
       // Plan-gated routes require an active subscription to the owning plan.
@@ -302,20 +320,16 @@ export const authConfig: NextAuthConfig = {
       // route serves marketing content; authenticated "/" redirects to
       // "/traffic-lights", which is itself plan-gated, so it's unsafe to use
       // as a fallback here).
-      const requiredPlan = planForPath(pathname, pagePlanMap);
+      const requiredPlan = planForPath(pathname, modulePagePlanMap);
       if (
         requiredPlan &&
         auth?.user?.role !== "SUPER_ADMIN" &&
-        !isTestChapterPath &&
         !auth?.user?.planKeys?.includes(requiredPlan)
       ) {
-        const slug = auth?.user?.chapterSlug;
-        const target = slug ? `/${slug}/members` : "/members";
-        return Response.redirect(new URL(target, request.nextUrl));
+        return availablePageResponse();
       }
 
       // LT_MEMBER granular page permission gating
-      const allowedPages = (auth?.user as any)?.allowedPages as string[] | undefined;
       if (
         auth?.user?.role === "LT_MEMBER" &&
         Array.isArray(allowedPages) &&
@@ -336,9 +350,7 @@ export const authConfig: NextAuthConfig = {
             (p) => pagePath === p || pagePath.startsWith(`${p}/`)
           );
           if (!hasAccess) {
-            const firstAllowed = allowedPages[0] || "/members";
-            const target = auth.user.chapterSlug ? `/${auth.user.chapterSlug}${firstAllowed}` : firstAllowed;
-            return Response.redirect(new URL(target, request.nextUrl));
+            return availablePageResponse();
           }
         }
       }

@@ -13,7 +13,7 @@ vi.mock("@/lib/prisma", () => ({
   prisma: {
     masterLayout: {
       findMany: vi.fn(),
-      findUnique: vi.fn(),
+      findFirst: vi.fn(),
       create: vi.fn(),
       update: vi.fn(),
     },
@@ -27,12 +27,30 @@ vi.mock("@/lib/auth", () => ({
   auth: vi.fn(),
 }));
 
+vi.mock("@/lib/authorization/chapter-action", () => ({
+  authorizeChapterAction: vi.fn(async (session, chapterId, capability) => {
+    if (!session?.user) {
+      return { ok: false, response: new Response(JSON.stringify({ error: "Unauthorized" }), { status: 401 }) };
+    }
+    if (!chapterId) {
+      return { ok: false, response: new Response(JSON.stringify({ error: "An explicit chapter context is required" }), { status: 400 }) };
+    }
+    if (session.user.role !== "SUPER_ADMIN" && session.user.role !== "CHAPTER_ADMIN") {
+      return { ok: false, response: new Response(JSON.stringify({ error: "Forbidden" }), { status: 403 }) };
+    }
+    if (session.user.role !== "SUPER_ADMIN" && session.user.chapterId !== chapterId) {
+      return { ok: false, response: new Response(JSON.stringify({ error: "Forbidden" }), { status: 403 }) };
+    }
+    return { ok: true, actor: { userId: session.user.id, chapterId, capabilities: [capability] } };
+  }),
+}));
+
 import { prisma } from "@/lib/prisma";
 import { auth } from "@/lib/auth";
 import { GET as listGET, POST as listPOST } from "../route";
 import { GET as singleGET, PATCH, DELETE } from "../[id]/route";
 import { POST as bootstrapPOST } from "../bootstrap/route";
-import { defaultLayoutDocument } from "@/lib/ppt/layout-defaults";
+import { defaultLayoutDocument, defaultLayoutName } from "@/lib/ppt/layout-defaults";
 import { TEMPLATE_KEYS } from "@/lib/ppt/template-slots";
 
 const CHAPTER_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
@@ -65,7 +83,11 @@ function memberSession(chapterId = CHAPTER_ID): Session {
 }
 
 function makeRequest(method: string, url: string, body?: unknown): NextRequest {
-  return new NextRequest(url, {
+  const requestUrl = new URL(url);
+  if (requestUrl.pathname.startsWith("/api/master-layout") && !requestUrl.searchParams.has("chapterId")) {
+    requestUrl.searchParams.set("chapterId", CHAPTER_ID);
+  }
+  return new NextRequest(requestUrl, {
     method,
     headers: { "content-type": "application/json" },
     body: body !== undefined ? JSON.stringify(body) : undefined,
@@ -75,7 +97,7 @@ function makeRequest(method: string, url: string, body?: unknown): NextRequest {
 const mockLayoutRow = {
   id: LAYOUT_ID,
   chapterId: CHAPTER_ID,
-  name: "Default — multi_person",
+  name: "Default Ã¢â‚¬â€ multi_person",
   description: null,
   document: defaultLayoutDocument("multi_person"),
   thumbnailUrl: null,
@@ -91,7 +113,7 @@ beforeEach(() => {
   vi.clearAllMocks();
 });
 
-// ── GET /api/master-layout ─────────────────────────────────────────────────
+// Ã¢â€â‚¬Ã¢â€â‚¬ GET /api/master-layout Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬
 
 describe("GET /api/master-layout", () => {
   it("returns 401 when unauthenticated", async () => {
@@ -148,7 +170,7 @@ describe("GET /api/master-layout", () => {
   });
 });
 
-// ── POST /api/master-layout ─────────────────────────────────────────────────
+// Ã¢â€â‚¬Ã¢â€â‚¬ POST /api/master-layout Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬
 
 describe("POST /api/master-layout", () => {
   it("rejects unauthenticated requests", async () => {
@@ -236,7 +258,7 @@ describe("POST /api/master-layout", () => {
   });
 });
 
-// ── PATCH /api/master-layout/[id] ──────────────────────────────────────────
+// Ã¢â€â‚¬Ã¢â€â‚¬ PATCH /api/master-layout/[id] Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬
 
 describe("PATCH /api/master-layout/[id]", () => {
   function patchParams() {
@@ -245,7 +267,7 @@ describe("PATCH /api/master-layout/[id]", () => {
 
   it("rejects non-admin write attempts with 403", async () => {
     vi.mocked(auth as any).mockResolvedValue(memberSession());
-    vi.mocked(prisma.masterLayout.findUnique).mockResolvedValue(mockLayoutRow);
+    vi.mocked(prisma.masterLayout.findFirst).mockResolvedValue(mockLayoutRow);
 
     const res = await PATCH(
       makeRequest("PATCH", `http://x/api/master-layout/${LAYOUT_ID}`, {
@@ -258,7 +280,7 @@ describe("PATCH /api/master-layout/[id]", () => {
 
   it("returns 404 when row does not exist", async () => {
     vi.mocked(auth as any).mockResolvedValue(adminSession());
-    vi.mocked(prisma.masterLayout.findUnique).mockResolvedValue(null);
+    vi.mocked(prisma.masterLayout.findFirst).mockResolvedValue(null);
 
     const res = await PATCH(
       makeRequest("PATCH", `http://x/api/master-layout/${LAYOUT_ID}`, {
@@ -271,7 +293,7 @@ describe("PATCH /api/master-layout/[id]", () => {
 
   it("returns 400 when no fields provided", async () => {
     vi.mocked(auth as any).mockResolvedValue(adminSession());
-    vi.mocked(prisma.masterLayout.findUnique).mockResolvedValue(mockLayoutRow);
+    vi.mocked(prisma.masterLayout.findFirst).mockResolvedValue(mockLayoutRow);
 
     const res = await PATCH(
       makeRequest("PATCH", `http://x/api/master-layout/${LAYOUT_ID}`, {}),
@@ -282,7 +304,7 @@ describe("PATCH /api/master-layout/[id]", () => {
 
   it("updates name and returns the new row", async () => {
     vi.mocked(auth as any).mockResolvedValue(adminSession());
-    vi.mocked(prisma.masterLayout.findUnique).mockResolvedValue(mockLayoutRow);
+    vi.mocked(prisma.masterLayout.findFirst).mockResolvedValue(mockLayoutRow);
     vi.mocked(prisma.masterLayout.update).mockResolvedValue({
       ...mockLayoutRow,
       name: "Renamed",
@@ -301,7 +323,7 @@ describe("PATCH /api/master-layout/[id]", () => {
 
   it("rejects stale optimistic lock with 409 + current snapshot", async () => {
     vi.mocked(auth as any).mockResolvedValue(adminSession());
-    vi.mocked(prisma.masterLayout.findUnique).mockResolvedValue(mockLayoutRow);
+    vi.mocked(prisma.masterLayout.findFirst).mockResolvedValue(mockLayoutRow);
 
     const res = await PATCH(
       makeRequest("PATCH", `http://x/api/master-layout/${LAYOUT_ID}`, {
@@ -317,7 +339,7 @@ describe("PATCH /api/master-layout/[id]", () => {
 
   it("validates document with Zod when supplied", async () => {
     vi.mocked(auth as any).mockResolvedValue(adminSession());
-    vi.mocked(prisma.masterLayout.findUnique).mockResolvedValue(mockLayoutRow);
+    vi.mocked(prisma.masterLayout.findFirst).mockResolvedValue(mockLayoutRow);
 
     const res = await PATCH(
       makeRequest("PATCH", `http://x/api/master-layout/${LAYOUT_ID}`, {
@@ -329,7 +351,7 @@ describe("PATCH /api/master-layout/[id]", () => {
   });
 });
 
-// ── DELETE /api/master-layout/[id] ─────────────────────────────────────────
+// Ã¢â€â‚¬Ã¢â€â‚¬ DELETE /api/master-layout/[id] Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬
 
 describe("DELETE /api/master-layout/[id]", () => {
   function delParams() {
@@ -338,7 +360,7 @@ describe("DELETE /api/master-layout/[id]", () => {
 
   it("soft-deletes by setting isArchived=true", async () => {
     vi.mocked(auth as any).mockResolvedValue(adminSession());
-    vi.mocked(prisma.masterLayout.findUnique).mockResolvedValue(mockLayoutRow);
+    vi.mocked(prisma.masterLayout.findFirst).mockResolvedValue(mockLayoutRow);
     vi.mocked(prisma.masterLayout.update).mockResolvedValue({
       ...mockLayoutRow,
       isArchived: true,
@@ -359,7 +381,7 @@ describe("DELETE /api/master-layout/[id]", () => {
 
   it("blocks members with 403", async () => {
     vi.mocked(auth as any).mockResolvedValue(memberSession());
-    vi.mocked(prisma.masterLayout.findUnique).mockResolvedValue(mockLayoutRow);
+    vi.mocked(prisma.masterLayout.findFirst).mockResolvedValue(mockLayoutRow);
 
     const res = await DELETE(
       makeRequest("DELETE", `http://x/api/master-layout/${LAYOUT_ID}`),
@@ -369,7 +391,7 @@ describe("DELETE /api/master-layout/[id]", () => {
   });
 });
 
-// ── GET /api/master-layout/[id] (single) ──────────────────────────────────
+// Ã¢â€â‚¬Ã¢â€â‚¬ GET /api/master-layout/[id] (single) Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬
 
 describe("GET /api/master-layout/[id]", () => {
   function getParams() {
@@ -378,7 +400,7 @@ describe("GET /api/master-layout/[id]", () => {
 
   it("returns the document for the owning chapter", async () => {
     vi.mocked(auth as any).mockResolvedValue(adminSession());
-    vi.mocked(prisma.masterLayout.findUnique).mockResolvedValue(mockLayoutRow);
+    vi.mocked(prisma.masterLayout.findFirst).mockResolvedValue(mockLayoutRow);
 
     const res = await singleGET(
       makeRequest("GET", `http://x/api/master-layout/${LAYOUT_ID}`),
@@ -391,7 +413,7 @@ describe("GET /api/master-layout/[id]", () => {
 
   it("blocks cross-chapter reads with 403", async () => {
     vi.mocked(auth as any).mockResolvedValue(adminSession(OTHER_CHAPTER_ID));
-    vi.mocked(prisma.masterLayout.findUnique).mockResolvedValue(mockLayoutRow);
+    vi.mocked(prisma.masterLayout.findFirst).mockResolvedValue(mockLayoutRow);
 
     const res = await singleGET(
       makeRequest("GET", `http://x/api/master-layout/${LAYOUT_ID}`),
@@ -401,7 +423,7 @@ describe("GET /api/master-layout/[id]", () => {
   });
 });
 
-// ── POST /api/master-layout/bootstrap ──────────────────────────────────────
+// Ã¢â€â‚¬Ã¢â€â‚¬ POST /api/master-layout/bootstrap Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬
 
 describe("POST /api/master-layout/bootstrap", () => {
   it("creates one layout per templateKey on a fresh chapter", async () => {
@@ -411,7 +433,7 @@ describe("POST /api/master-layout/bootstrap", () => {
     // Final findMany call (after create loop) returns the seeded set.
     vi.mocked(prisma.masterLayout.findMany).mockResolvedValueOnce([]);
     vi.mocked(prisma.masterLayout.findMany).mockResolvedValueOnce(
-      TEMPLATE_KEYS.map((k) => ({ ...mockLayoutRow, name: `Default — ${k}` })),
+      TEMPLATE_KEYS.map((k) => ({ ...mockLayoutRow, name: `Default Ã¢â‚¬â€ ${k}` })),
     );
 
     const res = await bootstrapPOST(
@@ -427,10 +449,10 @@ describe("POST /api/master-layout/bootstrap", () => {
     vi.mocked(auth as any).mockResolvedValue(adminSession());
     // Pretend every default name already exists.
     vi.mocked(prisma.masterLayout.findMany).mockResolvedValueOnce(
-      TEMPLATE_KEYS.map((k) => ({ ...mockLayoutRow, name: `Default — ${k}` })),
+      TEMPLATE_KEYS.map((k) => ({ ...mockLayoutRow, name: defaultLayoutName(k) })),
     );
     vi.mocked(prisma.masterLayout.findMany).mockResolvedValueOnce(
-      TEMPLATE_KEYS.map((k) => ({ ...mockLayoutRow, name: `Default — ${k}` })),
+      TEMPLATE_KEYS.map((k) => ({ ...mockLayoutRow, name: defaultLayoutName(k) })),
     );
 
     const res = await bootstrapPOST(
@@ -452,9 +474,9 @@ describe("POST /api/master-layout/bootstrap", () => {
   });
 });
 
-// ── SUPER_ADMIN chapter fallback ────────────────────────────────────────────
+// Ã¢â€â‚¬Ã¢â€â‚¬ SUPER_ADMIN explicit chapter context Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬
 
-describe("SUPER_ADMIN chapter fallback", () => {
+describe("SUPER_ADMIN explicit chapter context", () => {
   function superSession(): Session {
     return {
       user: {
@@ -467,28 +489,11 @@ describe("SUPER_ADMIN chapter fallback", () => {
     } as unknown as Session;
   }
 
-  it("falls back to the first chapter when SUPER_ADMIN has no chapterId and none was requested", async () => {
+  it("requires an explicit chapter rather than falling back to an arbitrary chapter", async () => {
     vi.mocked(auth as any).mockResolvedValue(superSession());
-    vi.mocked(prisma.chapter.findFirst).mockResolvedValue({
-      id: CHAPTER_ID,
-    } as any);
-    vi.mocked(prisma.masterLayout.findMany).mockResolvedValue([mockLayoutRow]);
-
-    const res = await listGET(makeRequest("GET", "http://x/api/master-layout"));
-    expect(res.status).toBe(200);
-    const body = await res.json();
-    expect(body.layouts).toHaveLength(1);
-    expect(prisma.chapter.findFirst).toHaveBeenCalled();
-  });
-
-  it("returns 400 only when no chapters exist on the install", async () => {
-    vi.mocked(auth as any).mockResolvedValue(superSession());
-    vi.mocked(prisma.chapter.findFirst).mockResolvedValue(null);
-
-    const res = await listGET(makeRequest("GET", "http://x/api/master-layout"));
+    const res = await listGET(new NextRequest("http://x/api/master-layout"));
     expect(res.status).toBe(400);
-    const body = await res.json();
-    expect(body.error).toMatch(/no chapters exist/i);
+    expect(prisma.masterLayout.findMany).not.toHaveBeenCalled();
   });
 
   it("honours explicit ?chapterId for SUPER_ADMIN without consulting the fallback", async () => {

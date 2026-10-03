@@ -1,9 +1,13 @@
 import path from "path";
-import { stat } from "fs/promises";
+import { createHash } from "crypto";
+import { readFile, realpath } from "node:fs/promises";
 import { NextRequest, NextResponse } from "next/server";
 import { resolveChapterByToken } from "@/lib/public-token";
 import { prisma } from "@/lib/prisma";
 import { saveFile, validateFile, FileCategory } from "@/lib/upload";
+import { fetchVideoTranscode, type VideoTranscodeReceipt } from "@/lib/uploads/video-transcode";
+import { requireProfileAccess } from "@/lib/profile-access";
+import { resolveTrustedProfileOtpRecipient } from "@/lib/profile-otp-policy";
 
 const UPLOAD_DIR = process.env.UPLOAD_DIR || "./uploads";
 const PPT_SERVICE_URL =
@@ -17,6 +21,36 @@ const PPT_SERVICE_URL =
 // slide-content-upload.mjs VIDEO_MAX_BYTES cap.)
 export const runtime = "nodejs";
 export const maxDuration = 300;
+
+function sha256(bytes: Uint8Array): string {
+  return createHash("sha256").update(bytes).digest("hex");
+}
+
+async function startSourceBoundTranscode(input: {
+  sourcePath: string;
+  sourceBytes: Uint8Array;
+}): Promise<
+  | { status: VideoTranscodeReceipt["status"]; receipt: VideoTranscodeReceipt }
+  | { status: "UNAVAILABLE_SOURCE_FALLBACK" | "FAILED_SOURCE_FALLBACK"; receipt?: undefined }
+> {
+  const expectedSourceSha = sha256(input.sourceBytes);
+  try {
+    const started = await fetchVideoTranscode(`${PPT_SERVICE_URL}/transcode-video`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ path: input.sourcePath }),
+    });
+    if (started.status !== 202) return { status: "UNAVAILABLE_SOURCE_FALLBACK" };
+    const queued = await started.json() as VideoTranscodeReceipt;
+    if (!queued.jobId || queued.source_path !== input.sourcePath || queued.source_size !== input.sourceBytes.byteLength || queued.source_sha256 !== expectedSourceSha) {
+      return { status: "FAILED_SOURCE_FALLBACK" };
+    }
+    return { status: queued.status, receipt: queued };
+  } catch (error) {
+    console.warn(`[public/upload] verified transcode failed for ${input.sourcePath}:`, error);
+    return { status: "UNAVAILABLE_SOURCE_FALLBACK" };
+  }
+}
 
 export async function POST(
   request: NextRequest,
@@ -49,6 +83,13 @@ export async function POST(
   if (!member) {
     return NextResponse.json({ error: "Member not found" }, { status: 404 });
   }
+  const access = await requireProfileAccess(request, {
+    chapterSettings: chapter.settings,
+    chapterId: chapter.id,
+    memberId,
+    recipient: resolveTrustedProfileOtpRecipient(member.email),
+  });
+  if (!access.ok) return access.response;
 
   // Validate file
   const validationError = validateFile(file, category);
@@ -68,7 +109,8 @@ export async function POST(
   // the python side. Failures don't block the upload — original is still
   // served; we just won't have transcoded.
   let transcoded = false;
-  let finalSize: number | null = null;
+  let transcodeStatus = "NOT_REQUESTED";
+  let transcodeReceipt: VideoTranscodeReceipt | undefined;
   if (category === "video") {
     const absPath = path.join(
       process.cwd(),
@@ -80,36 +122,26 @@ export async function POST(
     const finalAbs = path.isAbsolute(UPLOAD_DIR)
       ? path.join(UPLOAD_DIR, url.replace(/^\/uploads\//, ""))
       : absPath;
-    try {
-      const res = await fetch(`${PPT_SERVICE_URL}/transcode-video`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ path: finalAbs }),
-      });
-      if (res.ok) {
-        const body = (await res.json()) as { transcoded?: boolean; new_size?: number };
-        if (body.transcoded && typeof body.new_size === "number") {
-          transcoded = true;
-          finalSize = body.new_size;
-        }
-      } else {
-        console.warn(`[public/upload] transcode call returned ${res.status} for ${finalAbs}`);
-      }
-    } catch (err) {
-      console.warn(`[public/upload] transcode call failed for ${finalAbs}:`, err);
-    }
-
-    // Re-stat in case transcode happened so the response shows the
-    // post-shrink size.
-    if (finalSize === null) {
-      finalSize = await stat(finalAbs).then((s) => s.size).catch(() => file.size);
-    }
+    // ppt-service canonicalizes paths before recording a receipt. Canonicalize
+    // here too so Windows short-name aliases cannot make a valid receipt look
+    // like it belongs to a different source version.
+    const sourcePath = await realpath(finalAbs);
+    const sourceBytes = await readFile(sourcePath);
+    const result = await startSourceBoundTranscode({
+      sourcePath,
+      sourceBytes,
+    });
+    transcodeStatus = result.status;
+    transcodeReceipt = result.receipt;
   }
 
   return NextResponse.json({
     url,
-    size: finalSize ?? file.size,
+    sourceUrl: url,
+    size: file.size,
     originalSize: file.size,
     transcoded,
+    transcodeStatus,
+    transcodeReceipt,
   });
 }

@@ -3,6 +3,7 @@ import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { updateUserSchema } from "@/lib/validations/user";
 import { hashPassword, generateRandomPassword } from "@/lib/auth-utils";
+import { authorizePlatformAction } from "@/lib/authorization/chapter-action";
 
 type RouteParams = { params: Promise<{ id: string }> };
 
@@ -11,14 +12,8 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
   try {
     const session = await auth();
     const { id } = await params;
-
-    if (!session?.user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-
-    if (session.user.role !== "SUPER_ADMIN") {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    }
+    const authorization = await authorizePlatformAction(session, "users.read");
+    if (!authorization.ok) return authorization.response;
 
     const user = await prisma.user.findUnique({
       where: { id },
@@ -61,14 +56,8 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
   try {
     const session = await auth();
     const { id } = await params;
-
-    if (!session?.user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-
-    if (session.user.role !== "SUPER_ADMIN") {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    }
+    const authorization = await authorizePlatformAction(session, "users.manage");
+    if (!authorization.ok) return authorization.response;
 
     const existingUser = await prisma.user.findUnique({
       where: { id },
@@ -164,17 +153,11 @@ export async function DELETE(request: NextRequest, { params }: RouteParams) {
   try {
     const session = await auth();
     const { id } = await params;
-
-    if (!session?.user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-
-    if (session.user.role !== "SUPER_ADMIN") {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    }
+    const authorization = await authorizePlatformAction(session, "users.manage");
+    if (!authorization.ok) return authorization.response;
 
     // Prevent self-deactivation
-    if (session.user.id === id) {
+    if (authorization.actor.userId === id) {
       return NextResponse.json(
         { error: "Cannot deactivate your own account" },
         { status: 400 }

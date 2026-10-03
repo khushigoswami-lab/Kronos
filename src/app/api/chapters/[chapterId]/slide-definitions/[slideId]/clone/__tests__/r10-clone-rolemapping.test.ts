@@ -1,7 +1,7 @@
-// R10 / M30 — RoleSlideMapping replication regression test.
+// R10 / M30 â€” RoleSlideMapping replication regression test.
 //
 // The clone route MUST replicate every RoleSlideMapping row of the source
-// slide for the clone, with `slideId` set to the clone's slideKey (NOT id —
+// slide for the clone, with `slideId` set to the clone's slideKey (NOT id â€”
 // RoleSlideMapping.slideId stores slideKey strings; see schema.prisma and
 // generators/designation.ts). Without this, a cloned DESIGNATION slide
 // falls through to the generic single_person template ("Announcement" /
@@ -16,7 +16,7 @@ import type { Session } from "next-auth";
 vi.mock("@/lib/prisma", () => ({
   prisma: {
     slideDefinition: {
-      findUnique: vi.fn(),
+      findFirst: vi.fn(),
       updateMany: vi.fn(),
       create: vi.fn(),
       update: vi.fn(),
@@ -25,11 +25,19 @@ vi.mock("@/lib/prisma", () => ({
       findMany: vi.fn(),
       createMany: vi.fn(),
     },
+    masterLayout: { findFirst: vi.fn().mockResolvedValue({ id: "layout-1" }) },
   },
 }));
 
 vi.mock("@/lib/auth", () => ({
   auth: vi.fn(),
+}));
+
+vi.mock("@/lib/authorization/chapter-action", () => ({
+  authorizeChapterAction: vi.fn(async (session, chapterId, capability) => ({
+    ok: true,
+    actor: { userId: session.user.id, chapterId, capabilities: [capability] },
+  })),
 }));
 
 // Block the real fs from being touched even when assetPlan is empty (it
@@ -107,9 +115,9 @@ beforeEach(() => {
   vi.mocked(prisma.roleSlideMapping.createMany).mockResolvedValue({ count: 0 } as never);
 });
 
-describe("R10 M30 — clone route replicates RoleSlideMapping rows", () => {
+describe("R10 M30 â€” clone route replicates RoleSlideMapping rows", () => {
   it("creates one mapping per source mapping using the clone's slideKey", async () => {
-    vi.mocked(prisma.slideDefinition.findUnique).mockResolvedValue(srcSlide() as never);
+    vi.mocked(prisma.slideDefinition.findFirst).mockResolvedValue(srcSlide() as never);
     vi.mocked(prisma.roleSlideMapping.findMany).mockResolvedValue([
       {
         id: "m1",
@@ -146,7 +154,7 @@ describe("R10 M30 — clone route replicates RoleSlideMapping rows", () => {
     );
 
     // createMany must be called once with two rows, both pointing at the
-    // CLONE's slideKey (a fresh, time-suffixed key — not the source's key).
+    // CLONE's slideKey (a fresh, time-suffixed key â€” not the source's key).
     expect(prisma.roleSlideMapping.createMany).toHaveBeenCalledTimes(1);
     const callArg = vi.mocked(prisma.roleSlideMapping.createMany).mock.calls[0][0] as {
       data: Array<{
@@ -180,7 +188,7 @@ describe("R10 M30 — clone route replicates RoleSlideMapping rows", () => {
     );
 
     // Critical: the slideId on each new row points at the CLONE's slideKey
-    // (which embeds "__clone_" — see route's cloneSlideKey computation).
+    // (which embeds "__clone_" â€” see route's cloneSlideKey computation).
     for (const row of callArg.data) {
       expect(row.slideId).toMatch(
         /^slide_04_president_announcement_1__clone_\d+$/,
@@ -189,7 +197,7 @@ describe("R10 M30 — clone route replicates RoleSlideMapping rows", () => {
   });
 
   it("creates no mappings when source has no RoleSlideMappings", async () => {
-    vi.mocked(prisma.slideDefinition.findUnique).mockResolvedValue(srcSlide() as never);
+    vi.mocked(prisma.slideDefinition.findFirst).mockResolvedValue(srcSlide() as never);
     vi.mocked(prisma.roleSlideMapping.findMany).mockResolvedValue([] as never);
 
     const res = await POST(makePOST(), {

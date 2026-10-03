@@ -15,7 +15,6 @@ import {
   Play,
   Pause,
   RotateCcw,
-  Upload,
   CheckCircle2,
   Trash2,
   Video,
@@ -23,16 +22,18 @@ import {
 } from "lucide-react";
 
 interface WeeklyPresentationCardProps {
+  chapterId: string;
   index: number;
   card: Record<string, string>;
   allNames: string[];
   onUpdate: (index: number, key: string, value: string) => void;
   onRemove: (index: number) => void;
-  onFileUpload: (index: number, key: string, file: File) => void;
+  onFileUpload: (index: number, key: string, file: File) => Promise<string | null>;
   canRemove: boolean;
 }
 
 export function WeeklyPresentationCard({
+  chapterId,
   index,
   card,
   allNames,
@@ -119,7 +120,8 @@ export function WeeklyPresentationCard({
     }
   }, [timerDuration, hasStarted]);
 
-  // Process file (photo or video) with countdown overlay via ffmpeg
+  // First retain the source as a chapter-owned asset. The countdown endpoint
+  // receives only that managed identity and returns another private asset.
   const processWithCountdown = async (file: File, fieldKey: string) => {
     setIsProcessing(true);
     // Show local preview for videos
@@ -128,32 +130,35 @@ export function WeeklyPresentationCard({
       setVideoPreviewUrl(url);
     }
 
-    const fd = new FormData();
-    fd.append("file", file);
-    fd.append("duration", String(timerDuration));
-    fd.append("timer_style", "countdown");
-    fd.append("timer_position", timerPosition);
-    fd.append("timer_size", timerSize);
-    fd.append("timer_bar", timerBar ? "yes" : "no");
-    fd.append("timer_shape", timerShape);
-    fd.append("timer_boxsize", "big");
-
     try {
-      const res = await fetch(`/api/ppt?action=countdown-video`, { method: "POST", body: fd });
+      const sourceUrl = await onFileUpload(index, fieldKey, file);
+      const assetMatch = sourceUrl?.match(/^\/api\/chapters\/[^/]+\/ppt-assets\/([^/?#]+)$/);
+      if (!assetMatch) return;
+      const res = await fetch(`/api/chapters/${encodeURIComponent(chapterId)}/countdown-video`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          assetId: decodeURIComponent(assetMatch[1]),
+          duration: timerDuration,
+          timerStyle: "countdown",
+          timerPosition,
+          timerSize,
+          timerBar,
+          timerShape,
+        }),
+      });
       const data = await res.json();
-      if (data.path) {
+      if (res.ok && data.asset?.url) {
         // Always store as video_path since the output is a video (even from photo)
-        onUpdate(index, "video_path", data.path);
+        onUpdate(index, "video_path", data.asset.url);
         if (file.type.startsWith("image/")) {
           onUpdate(index, "photo", ""); // clear photo since it's now a video
         }
-      } else if (data.error) {
-        console.error("Processing failed:", data.error);
-        // Fallback to regular upload
-        onFileUpload(index, fieldKey, file);
+      } else {
+        console.error("Processing failed:", data.error ?? "unknown error");
       }
     } catch {
-      onFileUpload(index, fieldKey, file);
+      // The source upload is retained even if rendering is unavailable.
     } finally {
       setIsProcessing(false);
     }

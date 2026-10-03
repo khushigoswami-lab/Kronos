@@ -13,6 +13,7 @@ import {
   assertChapterRouteAccess,
   resolveChapterFromRouteParam,
 } from "@/lib/chapter-api-access";
+import { authorizeChapterAction } from "@/lib/authorization/chapter-action";
 
 type RouteParams = { params: Promise<{ chapterId: string }> };
 
@@ -39,6 +40,14 @@ function pinLabel(settings: unknown): string {
     return pin ? "•••• (set)" : "None";
   }
   return "None";
+}
+
+function isRetainedPermissionAuditConstraint(error: unknown): boolean {
+  if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== "P2003") {
+    return false;
+  }
+  const fieldName = error.meta?.field_name;
+  return typeof fieldName === "string" && fieldName.startsWith("ChapterPermissionAudit_");
 }
 
 // GET /api/chapters/:chapterId - Get chapter details
@@ -108,14 +117,10 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    const isSuperAdmin = session.user.role === "SUPER_ADMIN";
-    const isOwnChapterAdmin =
-      session.user.role === "CHAPTER_ADMIN" &&
-      session.user.chapterId === chapterId;
-
-    if (!isSuperAdmin && !isOwnChapterAdmin) {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    }
+    const authorization = await authorizeChapterAction(session, chapterId, "chapter.manage");
+    if (!authorization.ok) return authorization.response;
+    const isSuperAdmin = authorization.actor.role === "SUPER_ADMIN";
+    const isOwnChapterAdmin = authorization.actor.role === "CHAPTER_ADMIN";
 
     const body = await request.json();
     const bodyKeys =
@@ -271,8 +276,12 @@ export async function DELETE(request: NextRequest, { params }: RouteParams) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    // Only super admin can delete chapters
-    if (session.user.role !== "SUPER_ADMIN") {
+    const authorization = await authorizeChapterAction(session, chapterId, "chapter.manage");
+    if (!authorization.ok) return authorization.response;
+
+    // The live chapter-manager gate precedes this retained super-admin-only
+    // deletion rule; Chapter Admins may manage a chapter but cannot remove it.
+    if (authorization.actor.role !== "SUPER_ADMIN") {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
 
@@ -332,6 +341,12 @@ export async function DELETE(request: NextRequest, { params }: RouteParams) {
       data: { id: chapterId, slug: existingChapter.slug, hardDeleted: true },
     });
   } catch (error) {
+    if (isRetainedPermissionAuditConstraint(error)) {
+      return NextResponse.json(
+        { error: "Chapter cannot be permanently deleted while retained permission audit history exists" },
+        { status: 409 },
+      );
+    }
     console.error("Error deleting chapter:", error);
     return NextResponse.json(
       { error: "Internal server error" },

@@ -15,10 +15,9 @@ const { mockPrisma, mockAuth } = vi.hoisted(() => {
 
 vi.mock("@/lib/prisma", () => ({ prisma: mockPrisma }));
 vi.mock("@/lib/auth", () => ({ auth: mockAuth }));
-vi.mock("@/lib/chapter-api-access", () => ({
-  userMayAccessChapterRoute: vi.fn().mockResolvedValue(true),
-}));
+vi.mock("@/lib/authorization/chapter-action", () => ({ authorizeChapterAction: vi.fn() }));
 
+import { authorizeChapterAction } from "@/lib/authorization/chapter-action";
 import { PUT } from "../route";
 
 const CHAPTER_ID = "a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11";
@@ -46,6 +45,13 @@ describe("PUT /api/chapters/[chapterId]/members/[id] — drop-off fields", () =>
   beforeEach(() => {
     vi.clearAllMocks();
     mockSession();
+    vi.mocked(authorizeChapterAction).mockResolvedValue({
+      ok: true,
+      actor: {
+        userId: "u1", role: "CHAPTER_ADMIN", chapterId: CHAPTER_ID,
+        memberId: null, capabilities: ["chapter.manage"], permissionRevision: "test",
+      },
+    });
     mockPrisma.member.findFirst.mockResolvedValue({
       id: MEMBER_ID,
       chapterId: CHAPTER_ID,

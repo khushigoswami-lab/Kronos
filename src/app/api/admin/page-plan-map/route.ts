@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { auth } from "@/lib/auth";
+import { authorizePlatformAction } from "@/lib/authorization/chapter-action";
 import { PLAN_KEYS } from "@/lib/plans";
 import {
   getPagePlanMap,
@@ -19,12 +20,8 @@ const putSchema = z.object({
 // GET /api/admin/page-plan-map
 export async function GET() {
   const session = await auth();
-  if (!session?.user) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
-  if (session.user.role !== "SUPER_ADMIN") {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-  }
+  const authorization = await authorizePlatformAction(session, "page-plan-map.read");
+  if (!authorization.ok) return authorization.response;
 
   const pagePlanMap = await getPagePlanMap();
   return NextResponse.json({
@@ -39,12 +36,8 @@ export async function GET() {
 // PUT /api/admin/page-plan-map
 export async function PUT(request: NextRequest) {
   const session = await auth();
-  if (!session?.user) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
-  if (session.user.role !== "SUPER_ADMIN") {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-  }
+  const authorization = await authorizePlatformAction(session, "page-plan-map.manage");
+  if (!authorization.ok) return authorization.response;
 
   const body = await request.json();
   const parsed = putSchema.safeParse(body);
@@ -57,7 +50,7 @@ export async function PUT(request: NextRequest) {
 
   const saved = await savePagePlanMap(
     parsed.data.pagePlanMap as PagePlanMap,
-    session.user.id
+    authorization.actor.userId
   );
 
   return NextResponse.json({

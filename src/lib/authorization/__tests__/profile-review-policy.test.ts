@@ -17,4 +17,13 @@ describe("resolveProfileReviewApprovalRoles", () => {
       resolveProfileReviewApprovalRoles({ profileReviewApprovalRoles: ["vice-president", "showrunner"] }),
     ).toEqual(["vp", "showrunner"]);
   });
+
+  it("uses the canonical chapter policy when a legacy nested value is also present", () => {
+    expect(
+      resolveProfileReviewApprovalRoles({
+        profileReviewApprovalRoles: ["showrunner"],
+        permissions: { profileApprovalRoles: ["vp"] },
+      }),
+    ).toEqual(["showrunner"]);
+  });
 });

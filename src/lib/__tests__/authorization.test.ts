@@ -3,6 +3,8 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 const { mockPrisma } = vi.hoisted(() => ({
   mockPrisma: {
     chapterDesignation: { count: vi.fn() },
+    member: { findFirst: vi.fn() },
+    user: { findUnique: vi.fn() },
   },
 }));
 
@@ -22,6 +24,11 @@ import {
 
 const CHAPTER_ID = "chapter-1";
 const OTHER_CHAPTER_ID = "chapter-2";
+beforeEach(() => {
+  mockPrisma.member.findFirst.mockReset().mockResolvedValue({ id: "active-owned-member" });
+  mockPrisma.user.findUnique.mockReset().mockResolvedValue(null);
+  mockPrisma.chapterDesignation.count.mockReset().mockResolvedValue(0);
+});
 
 describe("isChapterOperator", () => {
   beforeEach(() => {
@@ -106,7 +113,8 @@ describe("hasDesignation", () => {
     expect(result).toBe(false);
   });
 
-  it("resolves true from session designations array without DB query", async () => {
+  it("requires live owned-member and role evidence even when session designations match", async () => {
+    mockPrisma.chapterDesignation.count.mockResolvedValue(1);
     const result = await hasDesignation(
       {
         id: "u-lt",
@@ -119,10 +127,12 @@ describe("hasDesignation", () => {
       ROLE_SLUGS.VP,
     );
     expect(result).toBe(true);
-    expect(mockPrisma.chapterDesignation.count).not.toHaveBeenCalled();
+    expect(mockPrisma.member.findFirst).toHaveBeenCalledWith({ where: { id: "m1", chapterId: CHAPTER_ID, status: "ACTIVE" }, select: { id: true } });
+    expect(mockPrisma.chapterDesignation.count).toHaveBeenCalledOnce();
   });
 
   it("resolves multi-designation support correctly", async () => {
+    mockPrisma.chapterDesignation.count.mockImplementation(async ({ where }) => where.roleDefinition.slug.in.some((slug: string) => ["vice-president", "showrunner"].includes(slug)) ? 1 : 0);
     const user = {
       id: "u-lt",
       role: "LT_MEMBER",
@@ -160,6 +170,7 @@ describe("hasDesignation", () => {
         chapterId: CHAPTER_ID,
         memberId: "m1",
         roleDefinition: {
+          chapterId: CHAPTER_ID,
           slug: { in: ["secretary-treasurer"] },
           isActive: true,
         },
@@ -184,6 +195,11 @@ describe("hasDesignation", () => {
 
     expect(result).toBe(false);
   });
+  it("denies cached designation claims when the member is no longer active in this chapter", async () => {
+    mockPrisma.member.findFirst.mockResolvedValue(null);
+    expect(await hasDesignation({ id: "u-lt", role: "LT_MEMBER", chapterId: CHAPTER_ID, memberId: "m1", designations: ["showrunner"] }, CHAPTER_ID, "showrunner")).toBe(false);
+    expect(mockPrisma.chapterDesignation.count).not.toHaveBeenCalled();
+  });
 });
 
 describe("resolveChapterUserPermissions", () => {
@@ -207,6 +223,7 @@ describe("resolveChapterUserPermissions", () => {
   });
 
   it("grants only VP permissions to a user with vice-president designation", async () => {
+    mockPrisma.chapterDesignation.count.mockImplementation(async ({ where }) => where.roleDefinition.slug.in.includes("vice-president") ? 1 : 0);
     const perms = await resolveChapterUserPermissions(
       {
         id: "u-vp",
@@ -227,6 +244,7 @@ describe("resolveChapterUserPermissions", () => {
   });
 
   it("grants only President permissions to a user with president designation", async () => {
+    mockPrisma.chapterDesignation.count.mockImplementation(async ({ where }) => where.roleDefinition.slug.in.includes("president") ? 1 : 0);
     const perms = await resolveChapterUserPermissions(
       {
         id: "u-pres",
@@ -243,5 +261,11 @@ describe("resolveChapterUserPermissions", () => {
     expect(perms.canReviewProfiles).toBe(false);
     expect(perms.canCompleteMeeting).toBe(true);
     expect(perms.canManagePresidentDashboard).toBe(true);
+  });
+  it("does not let allowedPages restore private grants for an inactive linked LT member", async () => {
+    mockPrisma.member.findFirst.mockResolvedValue(null);
+    const permissions = await resolveChapterUserPermissions({ id: "u-lt", role: "LT_MEMBER", chapterId: CHAPTER_ID, memberId: "m1", allowedPages: ["/showrunner", "/profile-reviews"] }, CHAPTER_ID);
+    expect(permissions.canManageShowrunner).toBe(false);
+    expect(permissions.canReviewProfiles).toBe(false);
   });
 });

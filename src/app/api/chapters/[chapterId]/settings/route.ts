@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
-import { userMayAccessChapterRoute } from "@/lib/chapter-api-access";
 import { prisma } from "@/lib/prisma";
-import { Prisma } from "@prisma/client";
+import { mergeChapterSettingsWithRetry } from "@/lib/chapter-settings-merge";
+import { authorizeChapterAction } from "@/lib/authorization/chapter-action";
+import { updateProfileReviewApprovalPolicy } from "@/lib/chapter-profile-review-policy";
 import { z } from "zod";
 
 type RouteParams = { params: Promise<{ chapterId: string }> };
@@ -10,6 +11,11 @@ type RouteParams = { params: Promise<{ chapterId: string }> };
 const patchSettingsSchema = z.object({
   maxPerSlide: z.number().int().min(1).max(50).optional(),
   championsMaxSlidePages: z.number().int().min(1).max(20).nullable().optional(),
+  requireProfileOtp: z.boolean().optional(),
+  profileReviewApprovalRoles: z
+    .array(z.enum(["vp", "vice-president", "showrunner"]))
+    .max(2)
+    .optional(),
   settingsTabVisibility: z
     .object({
       chapter: z.boolean().optional(),
@@ -31,11 +37,8 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    if (
-      session.user.role !== "SUPER_ADMIN" && !(await userMayAccessChapterRoute(session.user, chapterId))
-    ) {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    }
+    const authorization = await authorizeChapterAction(session, chapterId, "settings.manage");
+    if (!authorization.ok) return authorization.response;
 
     const chapter = await prisma.chapter.findUnique({
       where: { id: chapterId },
@@ -64,42 +67,48 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    if (
-      session.user.role !== "SUPER_ADMIN" && !(await userMayAccessChapterRoute(session.user, chapterId))
-    ) {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    }
+    const authorization = await authorizeChapterAction(session, chapterId, "settings.manage");
+    if (!authorization.ok) return authorization.response;
 
     const body = await request.json();
     const parsed = patchSettingsSchema.parse(body);
 
+    if (parsed.profileReviewApprovalRoles !== undefined) {
+      const policyOnly =
+        body !== null &&
+        typeof body === "object" &&
+        !Array.isArray(body) &&
+        Object.keys(body).every((key) => key === "profileReviewApprovalRoles");
+      if (!policyOnly) {
+        return NextResponse.json(
+          { error: "Profile-review approval roles must be updated in a dedicated request" },
+          { status: 400 },
+        );
+      }
+
+      const settings = await updateProfileReviewApprovalPolicy({
+        chapterId,
+        actorUserId: authorization.actor.userId,
+        profileReviewApprovalRoles: parsed.profileReviewApprovalRoles,
+      });
+      if (!settings) {
+        return NextResponse.json({ error: "Chapter not found" }, { status: 404 });
+      }
+      return NextResponse.json({ data: settings });
+    }
+
     // Only Super Admin may change which Settings tabs chapter users can see.
-    if (parsed.settingsTabVisibility !== undefined && session.user.role !== "SUPER_ADMIN") {
+    if (parsed.settingsTabVisibility !== undefined && authorization.actor.role !== "SUPER_ADMIN") {
       return NextResponse.json(
         { error: "Only Super Admin can update settings visibility" },
         { status: 403 }
       );
     }
 
-    const existing = await prisma.chapter.findUnique({
-      where: { id: chapterId },
-      select: { settings: true },
-    });
-
-    if (!existing) {
+    const settings = await mergeChapterSettingsWithRetry(chapterId, parsed);
+    if (!settings) {
       return NextResponse.json({ error: "Chapter not found" }, { status: 404 });
     }
-
-    const current = (existing.settings ?? {}) as Record<string, unknown>;
-    const merged: Record<string, unknown> = { ...current, ...parsed };
-
-    const updated = await prisma.chapter.update({
-      where: { id: chapterId },
-      data: { settings: merged as Prisma.InputJsonValue },
-      select: { settings: true },
-    });
-
-    const settings = (updated.settings ?? {}) as Record<string, unknown>;
     return NextResponse.json({ data: settings });
   } catch (error) {
     if (error instanceof z.ZodError) {

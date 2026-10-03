@@ -1,5 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
+import {
+  authorizePptChapterAction,
+  chapterIdFromLayoutsSrc,
+} from "@/lib/ppt/jobs/authorization";
 import fs from "fs";
 import path from "path";
 
@@ -24,6 +28,26 @@ export async function GET(request: NextRequest) {
     const cleanSrc = src.replace(/\\/g, "/");
     if (!cleanSrc.startsWith("/uploads/layouts/")) {
       return NextResponse.json({ error: "Invalid path" }, { status: 400 });
+    }
+
+    const chapterId = chapterIdFromLayoutsSrc(cleanSrc);
+    if (!chapterId) {
+      return NextResponse.json(
+        { error: "Explicit chapter context is required" },
+        { status: 400 },
+      );
+    }
+
+    const authorization = await authorizePptChapterAction(
+      session,
+      chapterId,
+      "ppt.read",
+    );
+    if (!authorization.ok) {
+      return NextResponse.json(
+        { error: authorization.error },
+        { status: authorization.status },
+      );
     }
 
     // Path-traversal safety: resolve relative to public directory
@@ -59,7 +83,8 @@ export async function GET(request: NextRequest) {
     return new NextResponse(imageBuffer, {
       headers: {
         "Content-Type": "image/png",
-        "Cache-Control": "public, max-age=31536000, immutable",
+        "Cache-Control": "private, no-store",
+        Vary: "Cookie",
       },
     });
   } catch (error) {

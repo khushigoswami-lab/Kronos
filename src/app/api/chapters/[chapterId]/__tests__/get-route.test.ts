@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+vi.mock("@/lib/authorization/chapter-action", () => ({ authorizeChapterAction: vi.fn() }));
 vi.mock("@/lib/auth", () => ({ auth: vi.fn() }));
 vi.mock("@/lib/prisma", () => ({
   prisma: {
@@ -13,6 +14,7 @@ vi.mock("@/lib/chapter-access", () => ({
 vi.mock("@/lib/scoring/calculator", () => ({ recalculateAllScores: vi.fn() }));
 vi.mock("@/lib/email", () => ({ sendChapterSettingsChangeEmail: vi.fn() }));
 
+import { authorizeChapterAction } from "@/lib/authorization/chapter-action";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { GET } from "../route";
@@ -51,7 +53,8 @@ function paramsFor(chapterId: string) {
 
 describe("GET /api/chapters/[chapterId]", () => {
   beforeEach(() => {
-    vi.clearAllMocks();
+    vi.resetAllMocks();
+    vi.mocked(authorizeChapterAction).mockResolvedValue({ ok: true, actor: { userId: "super-admin", chapterId: actualKronos.id } } as never);
     vi.mocked(auth).mockResolvedValue({
       user: { id: "super-admin", role: "SUPER_ADMIN" },
     } as never);
@@ -84,6 +87,7 @@ describe("GET /api/chapters/[chapterId]", () => {
     const response = await GET(requestFor("kronos"), paramsFor("kronos"));
 
     expect(response.status).toBe(200);
+    expect(authorizeChapterAction).toHaveBeenCalledWith({ user: { id: "super-admin" } }, actualKronos.id, "member.read");
     await expect(response.json()).resolves.toMatchObject({
       data: {
         id: "11111111-1111-4111-8111-111111111111",
@@ -91,6 +95,18 @@ describe("GET /api/chapters/[chapterId]", () => {
         name: "Kronos",
       },
     });
+  });
+
+  it("denies a cached super-admin label when the live chapter guard rejects the actor", async () => {
+    vi.mocked(prisma.chapter.findFirst).mockResolvedValue(actualKronos as never);
+    vi.mocked(prisma.chapter.findUnique).mockResolvedValue(actualKronos as never);
+    vi.mocked(authorizeChapterAction).mockResolvedValue({ ok: false, status: 403 } as never);
+
+    const response = await GET(requestFor("kronos"), paramsFor("kronos"));
+
+    expect(response.status).toBe(403);
+    await expect(response.json()).resolves.toEqual({ error: "Forbidden" });
+    expect(authorizeChapterAction).toHaveBeenCalledWith({ user: { id: "super-admin" } }, actualKronos.id, "member.read");
   });
 
   it("does not treat the reference chapter name as an alternate route slug", async () => {

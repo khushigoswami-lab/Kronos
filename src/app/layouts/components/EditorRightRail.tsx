@@ -735,9 +735,14 @@ function ElementInspector({
 
   const handleOpenPptx = async () => {
     if (element.type !== "text") return;
+    if (!chapterId) {
+      toast.error("Select a chapter before opening a PowerPoint presentation");
+      return;
+    }
     try {
-      const qs = chapterId ? `?chapterId=${encodeURIComponent(chapterId)}` : "";
-      const res = await fetch(`/api/uploads/layout-asset${qs}`);
+      const res = await fetch(
+        `/api/uploads/layout-asset?chapterId=${encodeURIComponent(chapterId)}`,
+      );
       if (res.ok) {
         const data = await res.json();
         const cleanName = element.text.replace(/^▶?\s*Click to open\s*/i, "").trim();
@@ -1435,6 +1440,25 @@ function SlotInspector({
               />
             </Row>
           </Section>
+          {slot.name === "product_media" ? (
+            <Section title="Product media">
+              <Row
+                label="Fit"
+                tooltip="Contain keeps the whole product image/video with padding; Cover fills the selected region and crops overflow."
+              >
+                <Select
+                  value={slot.mediaFit ?? "contain"}
+                  options={[
+                    { value: "contain", label: "Contain (show all)" },
+                    { value: "cover", label: "Cover (fill region)" },
+                  ]}
+                  onChange={(value) =>
+                    onUpdate({ mediaFit: value as "contain" | "cover" } as Partial<LayoutSlot>)
+                  }
+                />
+              </Row>
+            </Section>
+          ) : null}
           {(slot.photoSource === "manual") ? (
             <ManualGridPhotosControl
               slot={slot}

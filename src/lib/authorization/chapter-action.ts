@@ -1,14 +1,19 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { designationCanApproveProfile } from "./profile-review-policy";
+import { enforceChapterModulePolicy } from "./chapter-module-action";
 
 export const CHAPTER_ACTIONS = [
   "member.read",
+  "traffic-lights.read",
+  "traffic-lights.edit",
   "attendance.read",
   "attendance.edit",
   "meeting.registration.read",
   "meeting.build.read",
   "meeting.build.edit",
+  "meeting.complete",
+  "meeting.report.read",
   "meeting.script.manage",
   "president.todo.read",
   "president.todo.manage",
@@ -35,7 +40,12 @@ export type ChapterActionActor = {
   memberId: string | null;
   capabilities: ChapterAction[];
   permissionRevision: string;
+  /** Separate paid-module facts; capability proofs share permissionRevision. */
+  moduleEntitlementRevision?: string;
   isPresident?: boolean;
+  /** Explicit legacy-report audience flags for meeting.report.read only. */
+  reportCanManage?: boolean;
+  reportCanViewRoleHolders?: boolean;
 };
 
 export type AuthorizationResult =
@@ -50,7 +60,36 @@ export type PlatformAction =
   | "health.diagnostics"
   | "analytics.read"
   | "chapter-access.list"
-  | "chapter-access.manage";
+  | "chapter-access.manage"
+  | "role-defaults.manage"
+  | "chapters.read"
+  | "chapters.create"
+  | "users.read"
+  | "users.manage"
+  | "page-plan-map.read"
+  | "page-plan-map.manage"
+  | "scoring-rules.read"
+  | "scoring-rules.manage"
+  | "billing-settings.read"
+  | "billing-settings.manage"
+  | "modules.manage";
+
+const SUPER_ADMIN_PLATFORM_ACTIONS: readonly PlatformAction[] = [
+  "health.diagnostics",
+  "analytics.read",
+  "chapter-access.manage",
+  "chapters.read",
+  "chapters.create",
+  "users.read",
+  "users.manage",
+  "role-defaults.manage",
+  "page-plan-map.read",
+  "page-plan-map.manage",
+  "scoring-rules.manage",
+  "billing-settings.read",
+  "billing-settings.manage",
+  "modules.manage",
+];
 
 const SHOWRUNNER_CAPABILITIES: ChapterAction[] = [
   "ppt.read",
@@ -65,6 +104,7 @@ const SHOWRUNNER_CAPABILITIES: ChapterAction[] = [
 // designation capabilities still require the linked, active Member below.
 const LT_CHAPTER_READ_CAPABILITIES: ChapterAction[] = [
   "member.read",
+  "traffic-lights.read",
   "attendance.read",
   "meeting.registration.read",
 ];
@@ -80,6 +120,8 @@ const MEETING_BUILD_CAPABILITIES: ChapterAction[] = [
   "meeting.build.read",
   "meeting.build.edit",
 ];
+
+const MEETING_REPORT_CAPABILITIES: ChapterAction[] = ["meeting.report.read"];
 
 const MEETING_SCRIPT_CAPABILITIES: ChapterAction[] = ["meeting.script.manage"];
 
@@ -117,23 +159,28 @@ export async function authorizePlatformAction(
       id: true,
       role: true,
       status: true,
+      activationPending: true,
       chapterId: true,
       memberId: true,
       updatedAt: true,
     },
   });
   const roleIsAllowed =
-    (capability === "health.diagnostics" ||
-      capability === "analytics.read" ||
-      capability === "chapter-access.manage") &&
+    SUPER_ADMIN_PLATFORM_ACTIONS.includes(capability) &&
     user?.role === "SUPER_ADMIN";
   const chapterAccessListIsAllowed =
     capability === "chapter-access.list" &&
     (user?.role === "SUPER_ADMIN" || user?.role === "CHAPTER_ADMIN");
+  const scoringRulesReadIsAllowed =
+    capability === "scoring-rules.read" &&
+    (user?.role === "SUPER_ADMIN" ||
+      user?.role === "CHAPTER_ADMIN" ||
+      user?.role === "LT_MEMBER");
   if (
     !user ||
     user.status !== "ACTIVE" ||
-    (!roleIsAllowed && !chapterAccessListIsAllowed)
+    user.activationPending ||
+    (!roleIsAllowed && !chapterAccessListIsAllowed && !scoringRulesReadIsAllowed)
   ) {
     return denied("Forbidden", 403);
   }
@@ -156,7 +203,7 @@ export async function authorizePlatformAction(
  * chapter action. Session claims only identify the user; status, role,
  * chapter grants, designation grants and their revisions are read live.
  */
-export async function authorizeChapterAction(
+async function resolveChapterActionAuthority(
   session: SessionLike,
   chapterId: string | null,
   capability: ChapterAction,
@@ -175,13 +222,14 @@ export async function authorizeChapterAction(
       id: true,
       role: true,
       status: true,
+      activationPending: true,
       chapterId: true,
       memberId: true,
       allowedPages: true,
       updatedAt: true,
     },
   });
-  if (!user || user.status !== "ACTIVE") {
+  if (!user || user.status !== "ACTIVE" || user.activationPending) {
     return denied("Forbidden", 403);
   }
 
@@ -189,7 +237,8 @@ export async function authorizeChapterAction(
     where: { id: targetChapterId },
     select: { id: true, status: true, settings: true, updatedAt: true },
   });
-  if (!chapter || chapter.status !== "ACTIVE") {
+  const mayManageInactiveChapter = user.role === "SUPER_ADMIN" && capability === "chapter.manage";
+  if (!chapter || (chapter.status !== "ACTIVE" && !mayManageInactiveChapter)) {
     return denied("Chapter not found", 404);
   }
 
@@ -268,6 +317,110 @@ export async function authorizeChapterAction(
           designationRevision || "none",
         ].join(":"),
         isPresident,
+      },
+    };
+  }
+
+  // Completing a meeting retains the President or current Chapter Admin
+  // contract. A Showrunner designation alone does not confer this action.
+  if (capability === "meeting.complete") {
+    if (user.role !== "SUPER_ADMIN" && user.chapterId !== targetChapterId) {
+      return denied("Forbidden", 403);
+    }
+    let designationRevision = "none";
+    let isPresident = false;
+    if (user.role !== "SUPER_ADMIN" && user.role !== "CHAPTER_ADMIN") {
+      if (user.role !== "LT_MEMBER" || !memberId) return denied("Forbidden", 403);
+      const member = await prisma.member.findFirst({
+        where: { id: memberId, chapterId: targetChapterId, status: "ACTIVE" },
+        select: { id: true },
+      });
+      if (!member) return denied("Forbidden", 403);
+      const designations = await prisma.chapterDesignation.findMany({
+        where: { chapterId: targetChapterId, memberId, roleDefinition: { chapterId: targetChapterId, isActive: true } },
+        select: { updatedAt: true, roleDefinition: { select: { slug: true, isActive: true, updatedAt: true } } },
+      });
+      isPresident = designations.some((row) => row.roleDefinition.isActive && row.roleDefinition.slug === "president");
+      if (!isPresident) return denied("Forbidden", 403);
+      designationRevision = designations.map((row) => `${revisionPart(row.updatedAt)}:${revisionPart(row.roleDefinition.updatedAt)}`).sort().join(",");
+    }
+    return { ok: true, actor: {
+      userId: user.id, role: user.role, chapterId: targetChapterId, memberId,
+      capabilities: ["meeting.complete"], isPresident,
+      permissionRevision: [revisionPart(user.updatedAt), revisionPart(chapter.updatedAt), "none", designationRevision || "none"].join(":"),
+    } };
+  }
+
+  // Meeting reports retain their pre-existing primary-chapter audience
+  // contract. In particular, a linked plain Chapter Admin may read only the
+  // member-shaped report; it must not inherit the wider President-todo
+  // manager audience. Supporting grants never become report authority.
+  if (MEETING_REPORT_CAPABILITIES.includes(capability)) {
+    if (user.role !== "SUPER_ADMIN" && user.chapterId !== targetChapterId) {
+      return denied("Forbidden", 403);
+    }
+
+    let designationRevision = "none";
+    let reportCanManage: boolean;
+    let reportCanViewRoleHolders: boolean;
+
+    if (user.role === "SUPER_ADMIN") {
+      reportCanManage = true;
+      reportCanViewRoleHolders = true;
+    } else if (user.role !== "CHAPTER_ADMIN" && user.role !== "LT_MEMBER") {
+      return denied("Forbidden", 403);
+    } else if (!memberId) {
+      // A live, same-primary operator account retains the full report
+      // workflow because it has no linked member audience to constrain.
+      reportCanManage = true;
+      reportCanViewRoleHolders = true;
+    } else {
+      const member = await prisma.member.findFirst({
+        where: { id: memberId, chapterId: targetChapterId, status: "ACTIVE" },
+        select: { id: true, chapterId: true, status: true },
+      });
+      if (!member) return denied("Forbidden", 403);
+
+      const designations = await prisma.chapterDesignation.findMany({
+        where: {
+          chapterId: targetChapterId,
+          memberId,
+          roleDefinition: { chapterId: targetChapterId, isActive: true },
+        },
+        select: {
+          updatedAt: true,
+          roleDefinition: { select: { slug: true, isActive: true, updatedAt: true } },
+        },
+      });
+      designationRevision = designations
+        .map((designation) =>
+          `${revisionPart(designation.updatedAt)}:${revisionPart(designation.roleDefinition.updatedAt)}`,
+        )
+        .sort()
+        .join(",");
+      const isRoleHolder = designations.some(
+        (designation) => designation.roleDefinition.isActive,
+      );
+      reportCanManage = isRoleHolder;
+      reportCanViewRoleHolders = isRoleHolder;
+    }
+
+    return {
+      ok: true,
+      actor: {
+        userId: user.id,
+        role: user.role,
+        chapterId: targetChapterId,
+        memberId,
+        capabilities: [...MEETING_REPORT_CAPABILITIES],
+        permissionRevision: [
+          revisionPart(user.updatedAt),
+          revisionPart(chapter.updatedAt),
+          "none",
+          designationRevision || "none",
+        ].join(":"),
+        reportCanManage,
+        reportCanViewRoleHolders,
       },
     };
   }
@@ -534,4 +687,15 @@ export async function authorizeChapterAction(
       ].join(":"),
     },
   };
+}
+
+/** Live capabilities and module state must both authorize this explicit chapter. */
+export async function authorizeChapterAction(
+  session: SessionLike,
+  chapterId: string | null,
+  capability: ChapterAction,
+): Promise<AuthorizationResult> {
+  const result = await resolveChapterActionAuthority(session, chapterId, capability);
+  if (!result.ok) return result;
+  return enforceChapterModulePolicy(result.actor, capability);
 }

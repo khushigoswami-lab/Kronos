@@ -74,8 +74,8 @@ describe("buildProfileSubmissionPayload", () => {
     // Renames
     expect(out.phoneNumber).toBe("+91 98765 43210");
     expect(out.memberPhotoUrl).toBe("https://cdn.example.com/photo.jpg");
-    // FULL_FORM uses photos showcase, so video URL maps to undefined.
-    expect(out.productServiceVideo).toBeUndefined();
+    // FULL_FORM uses photos showcase, so the video is explicitly cleared.
+    expect(out.productServiceVideo).toBeNull();
 
     // Flatten office address (lat/lng dropped — schema doesn't take them)
     expect(out.officeAddressLine1).toBe("Flat 4B, Trinity Towers");
@@ -176,6 +176,17 @@ describe("buildProfileSubmissionPayload", () => {
     );
     expect(out.maritalStatus).toBe("Unmarried");
     expect(out.spouseDetails).toBeUndefined();
+  });
+
+  it("makes an intentional no-media form state explicit so approval can clear old media", () => {
+    const out = buildProfileSubmissionPayload(
+      { ...FULL_FORM, videoUrl: "", productPhotos: [] },
+      true,
+    );
+
+    expect(out.productServiceVideo).toBeNull();
+    expect(out.productPhotos).toEqual([]);
+    expect(profileSubmissionSchema.safeParse(out).success).toBe(true);
   });
 });
 

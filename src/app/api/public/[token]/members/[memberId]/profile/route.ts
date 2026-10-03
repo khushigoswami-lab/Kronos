@@ -1,10 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { resolveChapterByToken } from "@/lib/public-token";
 import { prisma } from "@/lib/prisma";
-import { Prisma } from "@prisma/client";
 import { profileSubmissionSchema } from "@/lib/validations/profile";
-import { verifyOtp } from "@/lib/otp";
 import { titleCaseName } from "@/lib/utils";
+import { canonicalJsonSha256, submitProfileRevision } from "@/lib/profile-preservation";
+import { requireProfileAccess } from "@/lib/profile-access";
+import { resolveTrustedProfileOtpRecipient } from "@/lib/profile-otp-policy";
+import { consumeProfileAccessGrantForSubmission } from "@/lib/profile-access-grant-service";
 import {
   sendProfileSubmissionConfirmationEmail,
   sendProfileSubmissionAdminNotificationEmail,
@@ -31,6 +33,13 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
   if (!member) {
     return NextResponse.json({ error: "Member not found" }, { status: 404 });
   }
+  const access = await requireProfileAccess(request, {
+    chapterSettings: chapter.settings,
+    chapterId: chapter.id,
+    memberId,
+    recipient: resolveTrustedProfileOtpRecipient(member.email),
+  });
+  if (!access.ok) return access.response;
 
   const [profile, pending] = await Promise.all([
     prisma.memberProfile.findUnique({ where: { memberId } }),
@@ -149,18 +158,20 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     return NextResponse.json({ error: "Member not found" }, { status: 404 });
   }
 
+  const recipient = resolveTrustedProfileOtpRecipient(member.email);
+  const access = await requireProfileAccess(request, {
+    chapterSettings: chapter.settings,
+    chapterId: chapter.id,
+    memberId,
+    recipient,
+    // An acknowledged final request can replay D's canonical receipt after a
+    // lost response, while a new payload still fails in the transaction.
+    allowConsumed: true,
+  });
+  if (!access.ok) return access.response;
+
   const body = await request.json();
-  const { otpCode, ...profileData } = body;
-
-  // Verify OTP
-  if (!otpCode) {
-    return NextResponse.json({ error: "OTP code is required" }, { status: 400 });
-  }
-
-  const otpValid = await verifyOtp(memberId, otpCode);
-  if (!otpValid) {
-    return NextResponse.json({ error: "Invalid or expired OTP" }, { status: 401 });
-  }
+  const { otpCode: _legacyOtpCode, requestId: bodyRequestId, draftId, expectedDraftRevision, ...profileData } = body;
 
   // Validate profile data
   const parsed = profileSubmissionSchema.safeParse(profileData);
@@ -180,41 +191,69 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
   // ProfileSubmission row stores the FULL validated payload as a self-contained
   // snapshot — combined with ProfileSnapshot rows captured at approval time,
   // this gives us the complete history every form fill produced.
-  const currentProfile =
-    (await prisma.memberProfile.findUnique({ where: { memberId } })) ??
-    (await prisma.memberProfile.create({ data: { memberId } }));
+  const clientRequestId = typeof bodyRequestId === "string" && bodyRequestId.length > 0
+    ? bodyRequestId
+    : null;
+  const requestId = clientRequestId
+    ? clientRequestId
+    : `legacy:submit:${canonicalJsonSha256(parsed.data)}`;
+  const submit = (tx: any) => submitProfileRevision(tx, {
+    chapterId: chapter.id,
+    memberId,
+    profileData: parsed.data,
+    requestId,
+    draftId: typeof draftId === "string" ? draftId : undefined,
+    expectedDraftRevision: typeof expectedDraftRevision === "number" ? expectedDraftRevision : undefined,
+    legacy: !clientRequestId,
+  });
+  const result = await prisma.$transaction(async (tx) => {
+    if (!access.required) return { kind: "write" as const, write: await submit(tx) };
+    if (!access.grant || !access.nonce || !recipient) return { kind: "denied" as const, reason: "EXPIRED" as const };
+    return {
+      kind: "grant" as const,
+      result: await consumeProfileAccessGrantForSubmission(tx, {
+        grantId: access.grant.id,
+        nonce: access.nonce,
+        chapterId: chapter.id,
+        memberId,
+        recipient,
+        requestId,
+        payloadHash: canonicalJsonSha256(parsed.data),
+        submit: () => submit(tx),
+      }),
+    };
+  });
+  if (result.kind === "denied") {
+    return NextResponse.json({ error: "Profile verification is required" }, { status: 401 });
+  }
+  let write;
+  if (result.kind === "write") {
+    write = result.write;
+  } else {
+    if (!result.result.ok) {
+      const reason = result.result.reason;
+      return NextResponse.json(
+        { error: reason === "CONFLICT" ? "This submission conflicts with an already-used verification" : "Profile verification is required" },
+        { status: reason === "CONFLICT" ? 409 : 401 },
+      );
+    }
+    write = result.result.write;
+  }
+  if (!write.ok) {
+    return NextResponse.json({ error: "This draft was already submitted or changed in another session", ...write }, { status: write.status });
+  }
+  const submission = write.submission;
+  const isCreated = write.created;
 
   // Pending-replaces-pending: at most one PENDING submission per member at
   // any time. If the member already has one, UPDATE it in place with the
   // latest payload — don't create a second row that would confuse the
   // admin reviewer. The DB partial unique index on (memberId) WHERE
   // status='PENDING' is the last line of defence.
-  const existingPending = await prisma.profileSubmission.findFirst({
-    where: { memberId, status: "PENDING" },
-    orderBy: { submittedAt: "desc" },
-  });
 
-  const isCreated = !existingPending;
 
-  const submission = existingPending
-    ? await prisma.profileSubmission.update({
-        where: { id: existingPending.id },
-        data: {
-          submittedData: parsed.data as unknown as Prisma.InputJsonValue,
-          submittedAt: new Date(),
           // Make sure memberProfileId is current — the row may pre-date a
           // MemberProfile create above on a fresh member.
-          memberProfileId: currentProfile.id,
-        },
-      })
-    : await prisma.profileSubmission.create({
-        data: {
-          memberProfileId: currentProfile.id,
-          memberId,
-          submittedData: parsed.data as unknown as Prisma.InputJsonValue,
-          status: "PENDING",
-        },
-      });
 
   // Only trigger emails when a submission is newly created (stop pushing emails on updates/resubmissions)
   if (isCreated) {
@@ -245,12 +284,6 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
   // is already committed at this point — a transient DB error here must NOT
   // surface as a 5xx and trick the member into resubmitting (creating a duplicate
   // ProfileSubmission). A stale draft is harmless; the next submit cleans it up.
-  try {
-    await prisma.profileDraft.deleteMany({ where: { memberId } });
-  } catch (err) {
-    console.error("[profile.submit] draft cleanup failed", { memberId, err });
-  }
-
   return NextResponse.json({
     data: submission,
     message: "Profile submitted for review",

@@ -1,22 +1,20 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+
 import {
-  buildDesignationSlides,
-  buildRulesBasedSlides,
-  buildDataDrivenSlides,
-} from "@/lib/ppt";
+  applyGeneratedSlideDefinitionConfig,
+  buildChapterGeneratedSlides,
+} from "@/lib/ppt/build-chapter-generated-slides";
 import { loadPublishedSeatingMembers } from "@/lib/ppt/seating-members";
-import type { SlideData, MemberForSlide } from "@/lib/ppt";
 import {
   collectExternalAttachments,
   prepareExternalPptxPayload,
   resolveAssetPathsDeep,
 } from "@/lib/ppt/bundle";
-import { resolveAuthorizedPptChapter } from "@/lib/ppt/jobs/authorization";
+import { authorizePptChapterAction } from "@/lib/ppt/jobs/authorization";
 import { PptJobHttpError, submitPptJob } from "@/lib/ppt/jobs/client";
 import { createPptJobFingerprint } from "@/lib/ppt/jobs/fingerprint";
 import { addPublicPptJobUrls } from "@/lib/ppt/jobs/types";
-import { SLIDE_SPEC_MAP } from "@/lib/ppt-slides";
 import { applySlideStyleOverrides } from "@/lib/ppt/slide-style-overrides";
 import { buildEnabledDict } from "@/lib/ppt/build-enabled-dict";
 import {
@@ -43,30 +41,6 @@ const autoGenerateRequestSchema = z.object({
   deckType: z.enum(PPT_DECK_TYPES).optional(),
   sequenceId: z.string().uuid().optional(),
 }).passthrough();
-
-// Fields that the designation generator owns — config must not override these
-// for DESIGNATION slides. Keeping them in config causes stale data after role
-// displayMode/member changes.
-const ROLE_MANAGED_KEYS = new Set([
-  "name",
-  "subtitle",
-  "photo",
-  "people",
-  "rows",
-  "company",
-  "category",
-]);
-
-// Fields the designation generator CONSUMES from SlideDefinition.config but
-// does NOT re-emit on the slide data. These get dropped from the
-// config-merge step for DESIGNATION slides so they don't leak into the
-// payload sent to ppt-service (which doesn't know what to do with them).
-const GENERATOR_CONSUMED_CONFIG_KEYS = new Set([
-  // Per-sponsor video map keyed by memberId. Read by emitSponsorSequence
-  // and inlined into __unit:"video" slide units; the raw map shouldn't
-  // travel further.
-  "sponsor_videos",
-]);
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
@@ -174,9 +148,10 @@ export async function GET(request: NextRequest) {
 
     const requestedChapterId =
       request.nextUrl.searchParams.get("chapterId")?.trim() || null;
-    const authorization = await resolveAuthorizedPptChapter(
+    const authorization = await authorizePptChapterAction(
       session,
       requestedChapterId,
+      "ppt.read",
     );
     if (!authorization.ok) {
       return errorResponse(authorization.error, authorization.status);
@@ -363,9 +338,10 @@ export async function POST(request: NextRequest) {
       typeof body.chapterId === "string" && body.chapterId.trim()
         ? body.chapterId.trim()
         : null;
-    const authorization = await resolveAuthorizedPptChapter(
+    const authorization = await authorizePptChapterAction(
       session,
       requestedChapterId,
+      "ppt.generate",
     );
     if (!authorization.ok) {
       return errorResponse(authorization.error, authorization.status);
@@ -396,45 +372,13 @@ export async function POST(request: NextRequest) {
       });
     }
 
-    // Fetch all active members with profile data
-    markAutoGenerateStep("members-start");
-    const members = await prisma.member.findMany({
-      where: { status: "ACTIVE", chapterId },
-      select: MEMBER_SELECT,
-    });
-    markAutoGenerateStep("members-done", { count: members.length });
-
-    // Build slides using generators
-    const slides: Record<string, SlideData> = {};
-
-    // 1. Designation-based slides (roles → people on slides)
-    markAutoGenerateStep("designation-start");
-    await buildDesignationSlides(slides, chapterId);
-    markAutoGenerateStep("designation-done", { slideKeys: Object.keys(slides).length });
-
-    const seatingMembers = await loadPublishedSeatingMembers(chapterId);
-    markAutoGenerateStep("seating-done", {
-      seated: seatingMembers?.length ?? null,
-    });
-
-    // 2. Rules-based slides (weekly presentation, champions, green smiley, clubs)
-    //    Pass the R14 cutoff so RawActivityData reads filter to rows imported
-    //    before the slip-cutoff anchor (or unfiltered when cutoff is undefined).
-    markAutoGenerateStep("rules-start");
-    await buildRulesBasedSlides(
-      slides,
+    markAutoGenerateStep("chapter-data-start");
+    const { slides, warnings: generationWarnings } = await buildChapterGeneratedSlides(
       chapterId,
-      members as MemberForSlide[],
       body,
-      seatingMembers as MemberForSlide[] | null,
       cutoff,
     );
-    markAutoGenerateStep("rules-done", { slideKeys: Object.keys(slides).length });
-
-    // 3. Data-driven slides (welcome, referrals, stats)
-    markAutoGenerateStep("dataDriven-start");
-    await buildDataDrivenSlides(slides, members as MemberForSlide[], body, chapterId);
-    markAutoGenerateStep("dataDriven-done", { slideKeys: Object.keys(slides).length });
+    markAutoGenerateStep("chapter-data-done", { slideKeys: Object.keys(slides).length });
 
     // 3.5. Per-slide content from SlideDefinition.config — set via the slide-manager
     //      "Edit Content" panel. Merges on top of generator output so user-saved
@@ -532,70 +476,7 @@ export async function POST(request: NextRequest) {
           ],
         };
       });
-    for (const def of slideDefsWithContent) {
-      const cfg = def.config;
-      if (!cfg || typeof cfg !== "object" || Array.isArray(cfg)) continue;
-      const cfgObj = cfg as Record<string, unknown>;
-      if (Object.keys(cfgObj).length === 0) continue;
-
-      // For DESIGNATION slides, drop role-managed keys from the config ONLY when the
-      // generator has already produced a value for that key (meaning a role is mapped
-      // and was the authoritative source). If no role is mapped to the slide, the
-      // saved config is the only source — keep it verbatim. This fixes:
-      //   - role displayMode change flows through on regeneration (role-owned wins)
-      //   - manually-populated DESIGNATION slides without a role link still render
-      const spec = SLIDE_SPEC_MAP.get(def.slideKey);
-      let effectiveCfg: Record<string, unknown> = cfgObj;
-      if (spec?.type === "DESIGNATION") {
-        const generatorOutput = slides[def.slideKey] || {};
-        effectiveCfg = {};
-        for (const [k, v] of Object.entries(cfgObj)) {
-          // Always strip generator-consumed keys (e.g. sponsor_videos) — the
-          // generator already inlined the resolved values; the raw map
-          // shouldn't leak into the python payload.
-          if (GENERATOR_CONSUMED_CONFIG_KEYS.has(k)) continue;
-          const isRoleManaged = ROLE_MANAGED_KEYS.has(k);
-          const generatorProvided = k in generatorOutput;
-          // Skip the key only if it's role-managed AND generator has a value for it.
-          if (isRoleManaged && generatorProvided) continue;
-          effectiveCfg[k] = v;
-        }
-      }
-
-      if (def.slideKey === "slide_58_referral_last_month") {
-        if (cfgObj.fetchMode === "manual") {
-          slides[def.slideKey] = {
-            ...(slides[def.slideKey] || { title: "Referral Passed Last Month" }),
-            ...(cfgObj.title ? { title: String(cfgObj.title) } : {}),
-            ...(cfgObj.value !== undefined && cfgObj.value !== "" ? { value: String(cfgObj.value) } : {}),
-            ...(cfgObj.showTimer !== undefined ? { showTimer: cfgObj.showTimer } : {}),
-          };
-        } else if (cfgObj.showTimer !== undefined && slides[def.slideKey]) {
-          slides[def.slideKey].showTimer = cfgObj.showTimer as any;
-        }
-        continue;
-      }
-
-      slides[def.slideKey] = {
-        ...(slides[def.slideKey] || {}),
-        ...effectiveCfg,
-      };
-
-      // Multi-page DESIGNATION/RULES expansions use `${slideKey}__2`, `__3`, …
-      // Merge the same SlideDefinition.config onto those overflow keys so
-      // overrides like an explicit `title` apply to every rendered page
-      // (e.g. Champion of the Month singular on both champions_auto pages).
-      const overflowPrefix = `${def.slideKey}__`;
-      for (const key of Object.keys(slides)) {
-        if (!key.startsWith(overflowPrefix)) continue;
-        const suffix = key.slice(overflowPrefix.length);
-        if (!/^\d+$/.test(suffix)) continue;
-        slides[key] = {
-          ...(slides[key] || {}),
-          ...effectiveCfg,
-        };
-      }
-    }
+    applyGeneratedSlideDefinitionConfig(slides, slideDefsWithContent);
 
     // 4a. Apply per-slide style overrides (data-driven font/layout knobs for
     //     specific slide_ids; future theme builder will replace this static map).
@@ -680,6 +561,7 @@ export async function POST(request: NextRequest) {
       enabled: enabledDict,
       slide_order: slideOrder,
       custom_slide_defs: customSlideDefs,
+      warnings: generationWarnings,
     };
     markAutoGenerateStep("meeting-data-built", {
       slideKeys: Object.keys(slides).length,

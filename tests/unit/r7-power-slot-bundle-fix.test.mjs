@@ -1,27 +1,9 @@
-/**
- * Round 7 M26 — C41 Power Slot bundle asset embed fix (load-bearing invariant).
- *
- * Round 6 M21 wired isInterleaveOnlySlide() into THREE deck-build routes'
- * skipFromDeck OR-expression. That skip flips isEnabled=false on
- * slide_46a_power_slots, which prevents the asset-resolution walker from
- * traversing config.power_slots[] — so the 5 media files never get embedded.
- *
- * M26 narrowed the scope by REMOVING isInterleaveOnlySlide from the
- * skipFromDeck expression in:
- *  - src/app/api/ppt/generate-bundle/route.ts
- *  - src/app/api/ppt/auto-generate/route.ts
- * (KEEP it intact in src/app/api/ppt/route.ts — standalone-render path.)
- *
- * Round 7 M27 then re-introduced the import + a POST-walk suppression step
- * (after `resolveAssetPathsDeep`) so blank Power Slot + FFF standalone slides
- * stop emitting in the deck. The M26 invariant tests below were updated to
- * focus ONLY on the skipFromDeck OR-expression; the import-shape tests were
- * relaxed because the helper is now legitimately used post-walk.
- *
- * Run with:  npm run test:unit  (vitest run)  or  node --test tests/unit/**\/*.test.mjs
- */
+/** Supported bundle/auto paths retain interleave asset traversal; B12 retired
+ * the old global route with bodyless 410 responses for every legacy verb. */
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import ts from "typescript";
+import { createRequire } from "node:module";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -70,26 +52,27 @@ test("auto-generate skipFromDeck does NOT OR with isInterleaveOnlySlide (M26 inv
   );
 });
 
-// ── Standalone-render path (M21 invariant — KEEP) ────────────────────────────
-test("standalone /api/ppt route STILL imports isInterleaveOnlySlide (M21 invariant)", () => {
-  const src = read(STANDALONE_ROUTE);
-  assert.ok(
-    /isInterleaveOnlySlide/.test(src),
-    "standalone /api/ppt/route.ts must still reference isInterleaveOnlySlide (M21 invariant — keeps suppressing blank standalone slides)"
-  );
+test("retired global PPT verbs return bodyless 410 without reading a request or importing mutable dependencies", async () => {
+  const nativeRequire = createRequire(import.meta.url);
+  const exports = {};
+  const imports = [];
+  const source = ts.transpileModule(read(STANDALONE_ROUTE), { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText;
+  new Function("require", "exports", source)((name) => {
+    imports.push(name);
+    assert.equal(name, "next/server", "retired route may not load database, renderer, filesystem or provider modules");
+    return nativeRequire(name);
+  }, exports);
+  const unreadableRequest = new Proxy({}, { get() { throw Error("retired route accessed request"); } });
+  for (const verb of ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]) {
+    const response = await exports[verb](unreadableRequest);
+    assert.equal(response.status, 410, verb);
+    assert.equal(await response.text(), "", verb);
+  }
+  assert.deepEqual(imports, ["next/server"]);
 });
 
-test("standalone /api/ppt route skipFromDeck still ORs with isInterleaveOnlySlide", () => {
-  const src = read(STANDALONE_ROUTE);
-  assert.ok(
-    /skipFromDeck[\s\S]*?\|\|\s*isInterleaveOnlySlide/.test(src),
-    "standalone route skipFromDeck must continue to OR with isInterleaveOnlySlide (M21)"
-  );
-});
-
-// ── Regression: slideHasMissingRequiredAsset still wired in all three ───────
-test("slideHasMissingRequiredAsset remains wired in all three routes", () => {
-  for (const rel of [BUNDLE_ROUTE, AUTO_GEN_ROUTE, STANDALONE_ROUTE]) {
+test("slideHasMissingRequiredAsset remains wired in both supported routes", () => {
+  for (const rel of [BUNDLE_ROUTE, AUTO_GEN_ROUTE]) {
     const src = read(rel);
     assert.ok(
       /slideHasMissingRequiredAsset\s*\(/.test(src),

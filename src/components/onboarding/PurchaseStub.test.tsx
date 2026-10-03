@@ -1,198 +1,52 @@
-import { describe, it, expect, vi, afterEach } from "vitest";
-import { render, screen, waitFor, fireEvent } from "@testing-library/react";
-
-vi.mock("next/navigation", () => ({
-  useRouter: () => ({ push: vi.fn() }),
-  useSearchParams: () => new URLSearchParams("chapterId=test-chapter-id"),
-}));
-
-vi.mock("next-auth/react", () => ({
-  signIn: vi.fn().mockResolvedValue({ ok: true }),
-}));
-
+﻿import { describe, it, expect, vi, beforeEach } from "vitest";
+import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+const update = vi.hoisted(() => vi.fn());
+vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams("chapterId=chapter-1") }));
+vi.mock("next-auth/react", () => ({ useSession: () => ({ update }) }));
 import { PurchaseStub } from "./PurchaseStub";
-import { formatCurrency } from "@/lib/utils";
-
-function mockModulesFetch(chapterSeatCeiling: number | null = 24) {
-  return vi.spyOn(globalThis, "fetch").mockImplementation((url) => {
-    const urlString = String(url);
-    if (urlString.includes("/api/public/modules")) {
-      return Promise.resolve(
-        new Response(
-          JSON.stringify({
-            data: [
-              {
-                key: "traffic-lights",
-                name: "Traffic Light",
-                description: "Weekly red/amber/green performance scoring for every member.",
-                pricePerMemberPerTenure: 20,
-                currency: "INR",
-                purchasableAtSignup: true,
-                subFeatures: ["Evolution", "Scoring System", "Members"],
-              },
-              {
-                key: "ppt",
-                name: "PPT Suite",
-                description: "Builds the weekly meeting slide deck — seating, profiles, and layouts included.",
-                pricePerMemberPerTenure: 30,
-                currency: "INR",
-                purchasableAtSignup: false,
-                subFeatures: ["Seating Arrangement", "Layouts"],
-              },
-            ],
-            chapterSeatCeiling,
-            activeModuleKeys: [],
-          }),
-          { status: 200, headers: { "Content-Type": "application/json" } }
-        )
-      );
-    }
-    if (urlString.includes("/api/public/signup/activate")) {
-      return Promise.resolve(
-        new Response(JSON.stringify({ data: { subscribedModules: [] } }), { status: 200 })
-      );
-    }
-    return Promise.resolve(new Response(JSON.stringify({ data: {} }), { status: 200 }));
-  });
-}
-
-describe("PurchaseStub", () => {
-  afterEach(() => vi.restoreAllMocks());
-
-  it("renders buyable Traffic Light and locked PPT with buy-after-login copy", async () => {
-    mockModulesFetch();
-    render(<PurchaseStub />);
-    await waitFor(() => expect(screen.getAllByText("Traffic Light")[0]).toBeInTheDocument());
-    expect(screen.getAllByText("PPT Suite")[0]).toBeInTheDocument();
-    expect(
-      screen.getByText("Weekly red/amber/green performance scoring for every member.")
-    ).toBeInTheDocument();
-    expect(screen.getByText("Evolution")).toBeInTheDocument();
-    expect(screen.getByText(/Available after login/i)).toBeInTheDocument();
-    expect(screen.queryByRole("checkbox", { name: /ppt suite/i })).not.toBeInTheDocument();
-  });
-
-  it("shows Skip & Continue button when nothing is selected", async () => {
-    mockModulesFetch();
-    render(<PurchaseStub />);
-    await waitFor(() => expect(screen.getAllByText("Traffic Light")[0]).toBeInTheDocument());
-
-    // Uncheck Traffic Light (PPT is locked, not selectable)
-    fireEvent.click(screen.getByRole("checkbox", { name: /traffic light/i }));
-    expect(screen.getByRole("button", { name: /Skip & Continue/i })).toBeInTheDocument();
-  });
-
-  it("shows Proceed to Zoho Payment when modules are selected", async () => {
-    mockModulesFetch();
-    render(<PurchaseStub />);
-    await waitFor(() => expect(screen.getAllByText("Traffic Light")[0]).toBeInTheDocument());
-
-    expect(screen.getByRole("button", { name: /Proceed to Zoho Payment/i })).toBeInTheDocument();
-  });
-
-  it("shows an explicit empty state when no modules are available", async () => {
-    vi.spyOn(globalThis, "fetch").mockImplementation((url) => {
-      const urlString = String(url);
-      if (urlString.includes("/api/public/modules")) {
-        return Promise.resolve(
-          new Response(
-            JSON.stringify({ data: [], chapterSeatCeiling: null }),
-            { status: 200, headers: { "Content-Type": "application/json" } }
-          )
-        );
-      }
-      return Promise.resolve(new Response(JSON.stringify({ data: {} }), { status: 200 }));
+const catalog = [
+  { key: "ppt", name: "Presentation", description: "Decks", pricePerMemberPerTenure: 15000, billingModel: "PER_MEMBER_PER_TENURE", purchasableAtSignup: true, purchaseState: "AVAILABLE" },
+  { key: "ppt-setup-service", name: "PPT Setup", description: "Support", pricePerMemberPerTenure: 0, oneTimePricePaise: 500000, billingModel: "ONE_TIME_PER_CHAPTER", purchasableAtSignup: true, purchaseState: "AVAILABLE" },
+];
+const response = (value: unknown) => new Response(JSON.stringify(value), { status: 200, headers: { "content-type": "application/json" } });
+describe("server-quoted purchase UI", () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
+      if (String(url).includes("public/modules")) return response({ data: catalog, chapterSeatCeiling: 60 });
+      if (String(url).endsWith("/quote")) return response({ data: { id: "quote-1", totalPaise: 123, expiresAt: new Date(Date.now() + 600000).toISOString(), lines: [{ key: "ppt", name: "Presentation", kind: "RECURRING", payablePaise: 123, remainingDays: 151, tenureDays: 182, endExclusiveDate: "2027-04-01" }] } });
+      if (String(url).endsWith("create-order")) return response({ success: true, data: { referenceId: "order-1", state: "pending" } });
+      if (String(url).endsWith("verify")) return response({ success: false, data: { state: "PENDING" } });
+      throw new Error(`Unexpected fetch ${url} ${init?.method}`);
     });
-
-    render(<PurchaseStub />);
-
-    await waitFor(() =>
-      expect(screen.getByText("No modules available to purchase.")).toBeInTheDocument()
-    );
   });
-
-  it("applies TEST1RS voucher and updates payment button to 1 INR", async () => {
-    mockModulesFetch();
-    render(<PurchaseStub />);
-    await waitFor(() => expect(screen.getAllByText("Traffic Light")[0]).toBeInTheDocument());
-
-    const voucherInput = await screen.findByPlaceholderText(/Enter voucher/i);
-    const applyButton = screen.getByRole("button", { name: /^Apply$/i });
-
-    fireEvent.change(voucherInput, { target: { value: "TEST1RS" } });
-    expect(voucherInput).toHaveValue("TEST1RS");
-    fireEvent.click(applyButton);
-
-    await waitFor(() => {
-      expect(screen.getByText(/Voucher Active/i)).toBeInTheDocument();
-    });
-    expect(screen.getByText(/1-month Traffic Lights trial for ₹1/i)).toBeInTheDocument();
-    expect(
-      screen.getByRole("button", { name: /Proceed to Zoho Payment/i })
-    ).toHaveTextContent(/1(\.00)?/);
+  it("keeps optional setup unchecked and displays the server total", async () => {
+    render(<QueryClientProvider client={new QueryClient()}><PurchaseStub /></QueryClientProvider>);
+    await waitFor(() => expect(screen.getByText("Total: ₹1.23")).toBeInTheDocument());
+    expect(screen.getByRole("checkbox", { name: /PPT Setup/ })).not.toBeChecked();
+    expect(screen.getByText(/151\/182 days/)).toBeInTheDocument();
   });
-
-  it("applies dynamic percentage voucher from API and updates payment calculation", async () => {
-    vi.spyOn(globalThis, "fetch").mockImplementation((url) => {
-      const urlString = String(url);
-      if (urlString.includes("/api/public/modules")) {
-        return Promise.resolve(
-          new Response(
-            JSON.stringify({
-              data: [
-                {
-                  key: "traffic-lights",
-                  name: "Traffic Light",
-                  description: "Weekly red/amber/green performance scoring.",
-                  pricePerMemberPerTenure: 10,
-                  currency: "INR",
-                  purchasableAtSignup: true,
-                  subFeatures: [],
-                },
-              ],
-              chapterSeatCeiling: 10, // 10 * 10 = ₹100 total
-              activeModuleKeys: [],
-            }),
-            { status: 200, headers: { "Content-Type": "application/json" } }
-          )
-        );
-      }
-      if (urlString.includes("/api/public/vouchers/validate")) {
-        return Promise.resolve(
-          new Response(
-            JSON.stringify({
-              success: true,
-              data: {
-                code: "PROMO50",
-                discountType: "PERCENTAGE",
-                discountValue: 50,
-                description: "Half Price Special Promotion",
-              },
-            }),
-            { status: 200, headers: { "Content-Type": "application/json" } }
-          )
-        );
-      }
-      return Promise.resolve(new Response(JSON.stringify({ data: {} }), { status: 200 }));
-    });
-
-    render(<PurchaseStub />);
-    await waitFor(() => expect(screen.getAllByText("Traffic Light")[0]).toBeInTheDocument());
-
-    const voucherInput = await screen.findByPlaceholderText(/Enter voucher/i);
-    const applyButton = screen.getByRole("button", { name: /^Apply$/i });
-
-    fireEvent.change(voucherInput, { target: { value: "PROMO50" } });
-    expect(voucherInput).toHaveValue("PROMO50");
-    fireEvent.click(applyButton);
-
-    await waitFor(() => {
-      expect(screen.getByText(/Voucher Active/i)).toBeInTheDocument();
-    });
-    expect(screen.getByText(/Half Price Special Promotion/i)).toBeInTheDocument();
-    expect(
-      screen.getByRole("button", { name: /Proceed to Zoho Payment/i })
-    ).toHaveTextContent(/50(\.00)?/);
+  it("sends only quote/idempotency to create-order and never claims pending activation", async () => {
+    render(<QueryClientProvider client={new QueryClient()}><PurchaseStub /></QueryClientProvider>);
+    const button = await screen.findByRole("button", { name: "Continue to payment" });
+    await waitFor(() => expect(button).not.toBeDisabled());
+    fireEvent.click(button);
+    await screen.findByRole("button", { name: "Check existing payment" });
+    const call = vi.mocked(fetch).mock.calls.find(([url]) => String(url).endsWith("create-order"));
+    expect(Object.keys(JSON.parse(call![1]!.body as string)).sort()).toEqual(["idempotencyKey", "quoteId"]);
+    expect(screen.queryByText("Purchase confirmed")).not.toBeInTheDocument();
+  });
+  it("shows actionable session review and checks the same order without creating another charge", async () => {
+    const ordinary = vi.mocked(fetch).getMockImplementation()!;
+    vi.mocked(fetch).mockImplementation(async (url, init) => String(url).endsWith("verify") ? response({ success: false, data: { state: "SESSION_REVIEW" } }) : ordinary(url, init));
+    render(<QueryClientProvider client={new QueryClient()}><PurchaseStub /></QueryClientProvider>);
+    const button = await screen.findByRole("button", { name: "Continue to payment" });
+    await waitFor(() => expect(button).not.toBeDisabled()); fireEvent.click(button);
+    await screen.findByText(/payment session needs operator reconciliation/);
+    fireEvent.click(screen.getByRole("button", { name: "Check existing payment" }));
+    await waitFor(() => expect(vi.mocked(fetch).mock.calls.filter(([url]) => String(url).endsWith("verify"))).toHaveLength(2));
+    expect(vi.mocked(fetch).mock.calls.filter(([url]) => String(url).endsWith("create-order"))).toHaveLength(1);
+    expect(screen.queryByText("Purchase confirmed")).not.toBeInTheDocument();
   });
 });
-

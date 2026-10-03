@@ -78,6 +78,15 @@ const nextConfig: NextConfig = {
   // post-startup hit the API route which reads from disk on-demand.
   async rewrites() {
     return {
+      // Legacy layout URLs can remain byte-compatible only for records the
+      // server has explicitly published. This runs before public-file lookup,
+      // so a retained historical file can never bypass the publishing scope.
+      beforeFiles: [
+        {
+          source: "/uploads/layouts/:chapterId/:filename",
+          destination: "/api/public/layout-assets/:chapterId/:filename",
+        },
+      ],
       afterFiles: [
         { source: "/uploads/:path*", destination: "/api/uploads/:path*" },
       ],

@@ -1,0 +1,473 @@
+{
+  "sourceChapterId": "289a3115-e6a5-4836-af88-f85cf1afc58e",
+  "mappings": [
+    {
+      "roleSlug": "feature-presentation-2",
+      "sourceSlideKey": "slide_62c_feature_presentor_2",
+      "sourceTemplateKey": "presenter_card",
+      "displayMode": "COMPANY_INFO",
+      "displayOrder": 1,
+      "ownedDefinitionPresent": true,
+      "ownedDefinitionTemplateKey": ""
+    },
+    {
+      "roleSlug": "silver-sponsor-2",
+      "sourceSlideKey": "slide_49_silver_sponsor_announce",
+      "sourceTemplateKey": "single_person",
+      "displayMode": "COMPANY_INFO",
+      "displayOrder": 1,
+      "ownedDefinitionPresent": true,
+      "ownedDefinitionTemplateKey": ""
+    },
+    {
+      "roleSlug": "champions-of-the-month",
+      "sourceSlideKey": "slide_37_champions",
+      "sourceTemplateKey": "champions_auto",
+      "displayMode": "COMPANY_INFO",
+      "displayOrder": 1,
+      "ownedDefinitionPresent": true,
+      "ownedDefinitionTemplateKey": ""
+    },
+    {
+      "roleSlug": "launch-pad",
+      "sourceSlideKey": "slide_63_launchpad",
+      "sourceTemplateKey": "presenter_card",
+      "displayMode": "COMPANY_INFO",
+      "displayOrder": 1,
+      "ownedDefinitionPresent": true,
+      "ownedDefinitionTemplateKey": ""
+    },
+    {
+      "roleSlug": "achievements",
+      "sourceSlideKey": "slide_17b_notable_networker",
+      "sourceTemplateKey": "single_person",
+      "displayMode": "COMPANY_INFO",
+      "displayOrder": 1,
+      "ownedDefinitionPresent": true,
+      "ownedDefinitionTemplateKey": ""
+    },
+    {
+      "roleSlug": "secratary-treasurer-report",
+      "sourceSlideKey": "slide_70_st_report_2",
+      "sourceTemplateKey": "title_only",
+      "displayMode": "COMPANY_INFO",
+      "displayOrder": 1,
+      "ownedDefinitionPresent": true,
+      "ownedDefinitionTemplateKey": ""
+    },
+    {
+      "roleSlug": "visitor-gifting-partners",
+      "sourceSlideKey": "slide_09_visitor_gifting_partners",
+      "sourceTemplateKey": "single_person",
+      "displayMode": "COMPANY_INFO",
+      "displayOrder": 1,
+      "ownedDefinitionPresent": true,
+      "ownedDefinitionTemplateKey": ""
+    },
+    {
+      "roleSlug": "networking-education",
+      "sourceSlideKey": "slide_35_networking_education",
+      "sourceTemplateKey": "multi_person",
+      "displayMode": "COMPANY_INFO",
+      "displayOrder": 1,
+      "ownedDefinitionPresent": true,
+      "ownedDefinitionTemplateKey": ""
+    },
+    {
+      "roleSlug": "powerteam-announcement",
+      "sourceSlideKey": "slide_80c_powerteam_announcement",
+      "sourceTemplateKey": "multi_person",
+      "displayMode": "COMPANY_INFO",
+      "displayOrder": 1,
+      "ownedDefinitionPresent": true,
+      "ownedDefinitionTemplateKey": ""
+    },
+    {
+      "roleSlug": "feature-presentation",
+      "sourceSlideKey": "slide_62_feature_presentor_1",
+      "sourceTemplateKey": "presenter_card",
+      "displayMode": "COMPANY_INFO",
+      "displayOrder": 1,
+      "ownedDefinitionPresent": true,
+      "ownedDefinitionTemplateKey": ""
+    },
+    {
+      "roleSlug": "symposium-announcement",
+      "sourceSlideKey": "slide_80_symposium_announcement",
+      "sourceTemplateKey": "single_person",
+      "displayMode": "COMPANY_INFO",
+      "displayOrder": 1,
+      "ownedDefinitionPresent": true,
+      "ownedDefinitionTemplateKey": ""
+    },
+    {
+      "roleSlug": "mentor-coordinator",
+      "sourceSlideKey": "slide_22_mentor_coordinator",
+      "sourceTemplateKey": "sponsor_card",
+      "displayMode": "COMPANY_INFO",
+      "displayOrder": 1,
+      "ownedDefinitionPresent": true,
+      "ownedDefinitionTemplateKey": ""
+    },
+    {
+      "roleSlug": "sucsess-story",
+      "sourceSlideKey": "slide_03_success_story",
+      "sourceTemplateKey": "single_person",
+      "displayMode": "COMPANY_INFO",
+      "displayOrder": 1,
+      "ownedDefinitionPresent": true,
+      "ownedDefinitionTemplateKey": ""
+    },
+    {
+      "roleSlug": "title-sponsor",
+      "sourceSlideKey": "slide_05_title_sponsor",
+      "sourceTemplateKey": "sponsor_card",
+      "displayMode": "COMPANY_INFO",
+      "displayOrder": 1,
+      "ownedDefinitionPresent": true,
+      "ownedDefinitionTemplateKey": ""
+    },
+    {
+      "roleSlug": "training-announcement",
+      "sourceSlideKey": "slide_76_training_announcement",
+      "sourceTemplateKey": "multi_person",
+      "displayMode": "COMPANY_INFO",
+      "displayOrder": 1,
+      "ownedDefinitionPresent": true,
+      "ownedDefinitionTemplateKey": ""
+    },
+    {
+      "roleSlug": "silver-sponsors",
+      "sourceSlideKey": "slide_07_silver_sponsors",
+      "sourceTemplateKey": "multi_person",
+      "displayMode": "COMPANY_INFO",
+      "displayOrder": 1,
+      "ownedDefinitionPresent": true,
+      "ownedDefinitionTemplateKey": ""
+    },
+    {
+      "roleSlug": "visitor-host-team-members",
+      "sourceSlideKey": "slide_15_visitor_host_members",
+      "sourceTemplateKey": "multi_person",
+      "displayMode": "COMPANY_INFO",
+      "displayOrder": 1,
+      "ownedDefinitionPresent": true,
+      "ownedDefinitionTemplateKey": ""
+    },
+    {
+      "roleSlug": "secretary-treasurer",
+      "sourceSlideKey": "slide_81_st_announcement",
+      "sourceTemplateKey": "single_person",
+      "displayMode": "COMPANY_INFO",
+      "displayOrder": 2,
+      "ownedDefinitionPresent": true,
+      "ownedDefinitionTemplateKey": ""
+    },
+    {
+      "roleSlug": "title-sponsor",
+      "sourceSlideKey": "slide_25_title_sponsor_2",
+      "sourceTemplateKey": "sponsor_card",
+      "displayMode": "COMPANY_INFO",
+      "displayOrder": 2,
+      "ownedDefinitionPresent": true,
+      "ownedDefinitionTemplateKey": ""
+    },
+    {
+      "roleSlug": "announcement",
+      "sourceSlideKey": "slide_63c_announcement",
+      "sourceTemplateKey": "multi_person",
+      "displayMode": "MEMBER_NAME",
+      "displayOrder": 1,
+      "ownedDefinitionPresent": true,
+      "ownedDefinitionTemplateKey": ""
+    },
+    {
+      "roleSlug": "go-green-announcement",
+      "sourceSlideKey": "slide_63d_go_green_announcement",
+      "sourceTemplateKey": "multi_person",
+      "displayMode": "MEMBER_NAME",
+      "displayOrder": 1,
+      "ownedDefinitionPresent": true,
+      "ownedDefinitionTemplateKey": ""
+    },
+    {
+      "roleSlug": "event-announcement",
+      "sourceSlideKey": "slide_78_event_announcement",
+      "sourceTemplateKey": "multi_person",
+      "displayMode": "MEMBER_NAME",
+      "displayOrder": 1,
+      "ownedDefinitionPresent": true,
+      "ownedDefinitionTemplateKey": ""
+    },
+    {
+      "roleSlug": "fastest-finger-first",
+      "sourceSlideKey": "slide_60a_fastest_finger_first",
+      "sourceTemplateKey": "single_person",
+      "displayMode": "MEMBER_NAME",
+      "displayOrder": 1,
+      "ownedDefinitionPresent": true,
+      "ownedDefinitionTemplateKey": ""
+    },
+    {
+      "roleSlug": "silver-sponsor-b",
+      "sourceSlideKey": "slide_07b_silver_sponsor_b",
+      "sourceTemplateKey": "presenter_card",
+      "displayMode": "ROLE_TITLE",
+      "displayOrder": 1,
+      "ownedDefinitionPresent": true,
+      "ownedDefinitionTemplateKey": ""
+    },
+    {
+      "roleSlug": "silver-sponsor-c",
+      "sourceSlideKey": "slide_07c_silver_sponsor_c",
+      "sourceTemplateKey": "presenter_card",
+      "displayMode": "ROLE_TITLE",
+      "displayOrder": 1,
+      "ownedDefinitionPresent": true,
+      "ownedDefinitionTemplateKey": ""
+    },
+    {
+      "roleSlug": "leadership-team-st",
+      "sourceSlideKey": "slide_13_leadership_team_2",
+      "sourceTemplateKey": "sponsor_card",
+      "displayMode": "ROLE_TITLE",
+      "displayOrder": 1,
+      "ownedDefinitionPresent": true,
+      "ownedDefinitionTemplateKey": ""
+    },
+    {
+      "roleSlug": "silver-sponsor-e",
+      "sourceSlideKey": "slide_07e_silver_sponsor_e",
+      "sourceTemplateKey": "presenter_card",
+      "displayMode": "ROLE_TITLE",
+      "displayOrder": 1,
+      "ownedDefinitionPresent": true,
+      "ownedDefinitionTemplateKey": ""
+    },
+    {
+      "roleSlug": "silver-sponsor-d",
+      "sourceSlideKey": "slide_07d_silver_sponsor_d",
+      "sourceTemplateKey": "presenter_card",
+      "displayMode": "ROLE_TITLE",
+      "displayOrder": 1,
+      "ownedDefinitionPresent": true,
+      "ownedDefinitionTemplateKey": ""
+    },
+    {
+      "roleSlug": "visitor-host-team",
+      "sourceSlideKey": "slide_14_visitor_host_lead",
+      "sourceTemplateKey": "sponsor_card",
+      "displayMode": "ROLE_TITLE",
+      "displayOrder": 1,
+      "ownedDefinitionPresent": true,
+      "ownedDefinitionTemplateKey": ""
+    },
+    {
+      "roleSlug": "leadership-team",
+      "sourceSlideKey": "slide_11_leadership_team",
+      "sourceTemplateKey": "sponsor_card",
+      "displayMode": "ROLE_TITLE",
+      "displayOrder": 1,
+      "ownedDefinitionPresent": true,
+      "ownedDefinitionTemplateKey": ""
+    },
+    {
+      "roleSlug": "membership-committee",
+      "sourceSlideKey": "slide_12_membership_committee",
+      "sourceTemplateKey": "multi_person",
+      "displayMode": "ROLE_TITLE",
+      "displayOrder": 1,
+      "ownedDefinitionPresent": true,
+      "ownedDefinitionTemplateKey": ""
+    },
+    {
+      "roleSlug": "chapter-partners",
+      "sourceSlideKey": "slide_08_chapter_partners",
+      "sourceTemplateKey": "multi_person",
+      "displayMode": "ROLE_TITLE",
+      "displayOrder": 1,
+      "ownedDefinitionPresent": true,
+      "ownedDefinitionTemplateKey": ""
+    },
+    {
+      "roleSlug": "silver-sponsor-f",
+      "sourceSlideKey": "slide_07f_silver_sponsor_f",
+      "sourceTemplateKey": "presenter_card",
+      "displayMode": "ROLE_TITLE",
+      "displayOrder": 1,
+      "ownedDefinitionPresent": true,
+      "ownedDefinitionTemplateKey": ""
+    },
+    {
+      "roleSlug": "silver-sponsor-3",
+      "sourceSlideKey": "slide_49b_silver_sponsor_video",
+      "sourceTemplateKey": "sponsor_video_sequence",
+      "displayMode": "ROLE_TITLE",
+      "displayOrder": 1,
+      "ownedDefinitionPresent": true,
+      "ownedDefinitionTemplateKey": ""
+    },
+    {
+      "roleSlug": "gold-sponsor",
+      "sourceSlideKey": "slide_06_gold_sponsor",
+      "sourceTemplateKey": "multi_person",
+      "displayMode": "ROLE_TITLE",
+      "displayOrder": 1,
+      "ownedDefinitionPresent": true,
+      "ownedDefinitionTemplateKey": ""
+    },
+    {
+      "roleSlug": "mentor",
+      "sourceSlideKey": "slide_23_mentors",
+      "sourceTemplateKey": "multi_person",
+      "displayMode": "ROLE_TITLE",
+      "displayOrder": 1,
+      "ownedDefinitionPresent": true,
+      "ownedDefinitionTemplateKey": ""
+    },
+    {
+      "roleSlug": "silver-sponsor-a",
+      "sourceSlideKey": "slide_07a_silver_sponsor_a",
+      "sourceTemplateKey": "presenter_card",
+      "displayMode": "ROLE_TITLE",
+      "displayOrder": 1,
+      "ownedDefinitionPresent": true,
+      "ownedDefinitionTemplateKey": ""
+    },
+    {
+      "roleSlug": "extended-lt",
+      "sourceSlideKey": "slide_17_extended_lt",
+      "sourceTemplateKey": "multi_person",
+      "displayMode": "ROLE_TITLE",
+      "displayOrder": 1,
+      "ownedDefinitionPresent": true,
+      "ownedDefinitionTemplateKey": ""
+    },
+    {
+      "roleSlug": "gold-sponsor",
+      "sourceSlideKey": "slide_39_gold_sponsor_2",
+      "sourceTemplateKey": "multi_person",
+      "displayMode": "ROLE_TITLE",
+      "displayOrder": 2,
+      "ownedDefinitionPresent": true,
+      "ownedDefinitionTemplateKey": ""
+    },
+    {
+      "roleSlug": "president",
+      "sourceSlideKey": "slide_04_president_announcement_1",
+      "sourceTemplateKey": "single_person",
+      "displayMode": "COMPANY_INFO",
+      "displayOrder": 1,
+      "ownedDefinitionPresent": true,
+      "ownedDefinitionTemplateKey": ""
+    },
+    {
+      "roleSlug": "president",
+      "sourceSlideKey": "slide_64_president_announcement_10",
+      "sourceTemplateKey": "single_person",
+      "displayMode": "COMPANY_INFO",
+      "displayOrder": 10,
+      "ownedDefinitionPresent": true,
+      "ownedDefinitionTemplateKey": ""
+    },
+    {
+      "roleSlug": "president",
+      "sourceSlideKey": "slide_68_president_announcement_11",
+      "sourceTemplateKey": "single_person",
+      "displayMode": "COMPANY_INFO",
+      "displayOrder": 11,
+      "ownedDefinitionPresent": true,
+      "ownedDefinitionTemplateKey": ""
+    },
+    {
+      "roleSlug": "president",
+      "sourceSlideKey": "slide_75_president_announcement_12",
+      "sourceTemplateKey": "single_person",
+      "displayMode": "COMPANY_INFO",
+      "displayOrder": 12,
+      "ownedDefinitionPresent": true,
+      "ownedDefinitionTemplateKey": ""
+    },
+    {
+      "roleSlug": "president",
+      "sourceSlideKey": "slide_91_president_announcement_13",
+      "sourceTemplateKey": "single_person",
+      "displayMode": "COMPANY_INFO",
+      "displayOrder": 13,
+      "ownedDefinitionPresent": true,
+      "ownedDefinitionTemplateKey": ""
+    },
+    {
+      "roleSlug": "president",
+      "sourceSlideKey": "slide_10_president_announcement_2",
+      "sourceTemplateKey": "single_person",
+      "displayMode": "COMPANY_INFO",
+      "displayOrder": 2,
+      "ownedDefinitionPresent": true,
+      "ownedDefinitionTemplateKey": ""
+    },
+    {
+      "roleSlug": "president",
+      "sourceSlideKey": "slide_16_president_announcement_3",
+      "sourceTemplateKey": "single_person",
+      "displayMode": "COMPANY_INFO",
+      "displayOrder": 3,
+      "ownedDefinitionPresent": true,
+      "ownedDefinitionTemplateKey": ""
+    },
+    {
+      "roleSlug": "president",
+      "sourceSlideKey": "slide_24_president_announcement_4",
+      "sourceTemplateKey": "single_person",
+      "displayMode": "COMPANY_INFO",
+      "displayOrder": 4,
+      "ownedDefinitionPresent": true,
+      "ownedDefinitionTemplateKey": ""
+    },
+    {
+      "roleSlug": "president",
+      "sourceSlideKey": "slide_27_president_announcement_5",
+      "sourceTemplateKey": "single_person",
+      "displayMode": "COMPANY_INFO",
+      "displayOrder": 5,
+      "ownedDefinitionPresent": true,
+      "ownedDefinitionTemplateKey": ""
+    },
+    {
+      "roleSlug": "president",
+      "sourceSlideKey": "slide_36_president_announcement_6",
+      "sourceTemplateKey": "single_person",
+      "displayMode": "COMPANY_INFO",
+      "displayOrder": 6,
+      "ownedDefinitionPresent": true,
+      "ownedDefinitionTemplateKey": ""
+    },
+    {
+      "roleSlug": "president",
+      "sourceSlideKey": "slide_38_president_announcement_7",
+      "sourceTemplateKey": "single_person",
+      "displayMode": "COMPANY_INFO",
+      "displayOrder": 7,
+      "ownedDefinitionPresent": true,
+      "ownedDefinitionTemplateKey": ""
+    },
+    {
+      "roleSlug": "president",
+      "sourceSlideKey": "slide_41_president_announcement_8",
+      "sourceTemplateKey": "single_person",
+      "displayMode": "COMPANY_INFO",
+      "displayOrder": 8,
+      "ownedDefinitionPresent": true,
+      "ownedDefinitionTemplateKey": ""
+    },
+    {
+      "roleSlug": "president",
+      "sourceSlideKey": "slide_48_president_announcement_9",
+      "sourceTemplateKey": "single_person",
+      "displayMode": "COMPANY_INFO",
+      "displayOrder": 9,
+      "ownedDefinitionPresent": true,
+      "ownedDefinitionTemplateKey": ""
+    }
+  ]
+}

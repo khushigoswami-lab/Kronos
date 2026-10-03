@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireAuth } from "@/lib/auth";
-import { userMayAccessChapterRoute } from "@/lib/chapter-api-access";
+import { auth } from "@/lib/auth";
+import { authorizeChapterAction } from "@/lib/authorization/chapter-action";
 import { prisma } from "@/lib/prisma";
 
 export async function GET(
@@ -8,16 +8,11 @@ export async function GET(
   { params }: { params: Promise<{ chapterId: string }> }
 ) {
   try {
-    const user = await requireAuth();
+    const session = await auth();
     const { chapterId } = await params;
 
-    // Verify access to chapter
-    if (
-      user.role !== "SUPER_ADMIN" &&
-      !(await userMayAccessChapterRoute(user, chapterId))
-    ) {
-      return NextResponse.json({ error: "Access denied" }, { status: 403 });
-    }
+    const authorization = await authorizeChapterAction(session, chapterId, "member.read");
+    if (!authorization.ok) return authorization.response;
 
     const now = new Date();
     const currentMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
@@ -138,7 +133,7 @@ export async function GET(
   } catch (error) {
     console.error("Report status error:", error);
     return NextResponse.json(
-      { error: error instanceof Error ? error.message : "Failed to get report status" },
+      { error: "Failed to get report status" },
       { status: 500 }
     );
   }

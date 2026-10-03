@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
-import { userMayAccessChapterRoute } from "@/lib/chapter-api-access";
+import { authorizeChapterAction } from "@/lib/authorization/chapter-action";
 import { prisma } from "@/lib/prisma";
 import { z } from "zod";
 
@@ -16,26 +16,9 @@ const targetLayoutSchema = z.object({
 
 export async function POST(request: NextRequest, { params }: RouteParams) {
   try {
-    const session = await auth();
     const { chapterId } = await params;
-
-    if (!session?.user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-
-    if (session.user.role !== "SUPER_ADMIN" && !(session.user.planKeys ?? []).includes("ppt")) {
-      return NextResponse.json(
-        { error: "This chapter does not have the ppt plan." },
-        { status: 403 }
-      );
-    }
-
-    if (
-      session.user.role === "CHAPTER_ADMIN" &&
-      !(await userMayAccessChapterRoute(session.user, chapterId))
-    ) {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    }
+    const authorization = await authorizeChapterAction(await auth(), chapterId, "ppt.edit");
+    if (!authorization.ok) return authorization.response;
 
     const body = await request.json();
     const validated = targetLayoutSchema.parse(body);
@@ -43,12 +26,21 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     const { masterLayoutId, scope, selectedSlideKeys = [] } = validated;
 
     // Verify layout exists and belongs to chapter
-    const layout = await prisma.masterLayout.findUnique({
-      where: { id: masterLayoutId },
+    const layout = await prisma.masterLayout.findFirst({
+      where: { id: masterLayoutId, chapterId, isArchived: false },
     });
 
-    if (!layout || layout.chapterId !== chapterId) {
+    if (!layout) {
       return NextResponse.json({ error: "Master layout not found" }, { status: 404 });
+    }
+
+    if (scope === "CUSTOM" && selectedSlideKeys.length > 0) {
+      const selectedCount = await prisma.slideDefinition.count({
+        where: { chapterId, slideKey: { in: selectedSlideKeys } },
+      });
+      if (selectedCount !== new Set(selectedSlideKeys).size) {
+        return NextResponse.json({ error: "Slide definition not found" }, { status: 404 });
+      }
     }
 
     await prisma.$transaction(async (tx) => {

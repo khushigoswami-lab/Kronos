@@ -28,7 +28,7 @@
     "db:studio": "prisma studio",
     "test:unit": "vitest run",
     "test:unit:watch": "vitest",
-    "test:node": "node --test tests/unit/**/*.test.mjs",
+    "test:node": "node scripts/tests/run-node-unit-tests.mjs",
     "test:settings": "playwright test tests/settings-all-tabs.spec.ts --project=chromium",
     "test:settings-old": "playwright test tests/settings-profile-tab.spec.ts tests/settings-bni-automation.spec.ts --project=chromium",
     "test:bni-fetch": "playwright test tests/bni-per-chapter-fetching.spec.ts --project=chromium",

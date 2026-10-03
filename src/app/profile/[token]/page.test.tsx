@@ -1,10 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import ProfileTokenPage from "./page";
+import ProfileRootPage from "../page";
 
 const mocks = vi.hoisted(() => ({
   resolveChapterByToken: vi.fn(),
   findMany: vi.fn(),
+  findCanonical: vi.fn(),
   findTheme: vi.fn(),
   findLayoutAsset: vi.fn(),
 }));
@@ -16,6 +18,7 @@ vi.mock("@/lib/public-token", () => ({
 vi.mock("@/lib/prisma", () => ({
   prisma: {
     member: { findMany: mocks.findMany },
+    chapter: { findFirst: mocks.findCanonical },
     chapterTheme: { findUnique: mocks.findTheme },
     layoutAsset: { findFirst: mocks.findLayoutAsset },
   },
@@ -93,5 +96,35 @@ describe("ProfileTokenPage", () => {
     });
 
     expect(mocks.findMany).not.toHaveBeenCalled();
+  });
+});
+
+describe("Kronos landing consolidation", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.findCanonical.mockResolvedValue({ id: "289a3115-e6a5-4836-af88-f85cf1afc58e" });
+    mocks.findMany.mockResolvedValue([]);
+  });
+  it("generic profile opens canonical Kronos", () => {
+    expect(() => ProfileRootPage()).toThrow(expect.objectContaining({ digest: "NEXT_REDIRECT;replace;/profile/kronos;307;" }));
+  });
+  it.each(["test-kronos", "kronos1", "opaque-duplicate-token"])("redirects resolved exact duplicate %s before loading members", async token => {
+    mocks.resolveChapterByToken.mockResolvedValue({ ...KRONOS, id: "199125fb-203f-43b3-bdd9-6dec7ff78a3e", slug: "test-kronos", matchedBy: token === "test-kronos" ? "slug" : "token" });
+    await expect(ProfileTokenPage({ params: Promise.resolve({ token }) })).rejects.toMatchObject({ digest: "NEXT_REDIRECT;replace;/profile/kronos;307;" });
+    expect(mocks.findMany).not.toHaveBeenCalled();
+    expect(mocks.findCanonical).toHaveBeenCalledWith({ where: { id: "289a3115-e6a5-4836-af88-f85cf1afc58e", slug: "kronos", status: "ACTIVE" }, select: { id: true } });
+  });
+  it("fails closed when canonical active identity is absent", async () => {
+    mocks.resolveChapterByToken.mockResolvedValue({ ...KRONOS, id: "199125fb-203f-43b3-bdd9-6dec7ff78a3e", slug: "test-kronos" });
+    mocks.findCanonical.mockResolvedValue(null);
+    await expect(ProfileTokenPage({ params: Promise.resolve({ token: "test-kronos" }) })).rejects.toMatchObject({ digest: "NEXT_HTTP_ERROR_FALLBACK;404" });
+    expect(mocks.findMany).not.toHaveBeenCalled();
+  });
+  it("does not redirect another real chapter with a similar slug", async () => {
+    mocks.resolveChapterByToken.mockResolvedValue({ ...KRONOS, id: "other-real-chapter", slug: "test-kronos", name: "Real Chapter" });
+    render(await ProfileTokenPage({ params: Promise.resolve({ token: "test-kronos" }) }));
+    expect(screen.getByRole("status")).toHaveAttribute("data-chapter-name", "Real Chapter");
+    expect(mocks.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { chapterId: "other-real-chapter", status: "ACTIVE" } }));
+    expect(mocks.findCanonical).not.toHaveBeenCalled();
   });
 });

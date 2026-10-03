@@ -195,6 +195,15 @@ export function GenerateDeckPanel({
                   {progress.error}
                 </p>
               )}
+              {progress.warnings.map((warning) => (
+                <p
+                  key={`${warning.code}:${warning.slideKey}`}
+                  className="text-xs text-amber-700"
+                  role="alert"
+                >
+                  Champion recognition will include all {warning.requiredPages} required pages; the chapter advisory limit is {warning.configuredCap}.
+                </p>
+              ))}
               {showDownload && (
                 <a
                   href={progress.downloadUrl!}

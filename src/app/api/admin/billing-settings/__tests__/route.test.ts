@@ -1,14 +1,20 @@
-import { describe, test, expect, vi, afterEach } from "vitest";
+import { describe, test, expect, vi, afterEach, beforeEach } from "vitest";
 import { NextRequest } from "next/server";
 import { GET, PATCH } from "../route";
 
 vi.mock("@/lib/auth", () => ({ auth: vi.fn() }));
 vi.mock("@/lib/prisma", () => ({
-  prisma: { platformSettings: { upsert: vi.fn() } },
+  prisma: { user: { findUnique: vi.fn() }, platformSettings: { upsert: vi.fn() } },
 }));
 
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+
+const CURRENT_ACTOR = { id: "u1", role: "SUPER_ADMIN", status: "ACTIVE", activationPending: false, chapterId: null, memberId: null, updatedAt: new Date("2026-10-03T00:00:00Z") };
+beforeEach(() => {
+  vi.resetAllMocks();
+  vi.mocked(prisma.user.findUnique).mockResolvedValue(CURRENT_ACTOR as never);
+});
 
 const FIXTURE = {
   id: "singleton",
@@ -33,16 +39,18 @@ describe("GET /api/admin/billing-settings", () => {
     vi.mocked(auth).mockResolvedValue(null as never);
     const response = await GET();
     expect(response.status).toBe(401);
+    expect(prisma.user.findUnique).not.toHaveBeenCalled();
   });
 
   test("returns 403 when not SUPER_ADMIN", async () => {
-    vi.mocked(auth).mockResolvedValue({ user: { role: "CHAPTER_ADMIN" } } as never);
+    vi.mocked(auth).mockResolvedValue({ user: { role: "CHAPTER_ADMIN", id: "ca1" } } as never);
+    vi.mocked(prisma.user.findUnique).mockResolvedValue({ ...CURRENT_ACTOR, id: "ca1", role: "CHAPTER_ADMIN" } as never);
     const response = await GET();
     expect(response.status).toBe(403);
   });
 
   test("returns the settings row for a SUPER_ADMIN", async () => {
-    vi.mocked(auth).mockResolvedValue({ user: { role: "SUPER_ADMIN" } } as never);
+    vi.mocked(auth).mockResolvedValue({ user: { role: "SUPER_ADMIN", id: "u1" } } as never);
     (prisma.platformSettings.upsert as ReturnType<typeof vi.fn>).mockResolvedValue(FIXTURE);
     const response = await GET();
     expect(response.status).toBe(200);
@@ -57,7 +65,8 @@ describe("PATCH /api/admin/billing-settings", () => {
   afterEach(() => vi.restoreAllMocks());
 
   test("returns 403 when not SUPER_ADMIN", async () => {
-    vi.mocked(auth).mockResolvedValue({ user: { role: "CHAPTER_ADMIN" } } as never);
+    vi.mocked(auth).mockResolvedValue({ user: { role: "CHAPTER_ADMIN", id: "ca1" } } as never);
+    vi.mocked(prisma.user.findUnique).mockResolvedValue({ ...CURRENT_ACTOR, id: "ca1", role: "CHAPTER_ADMIN" } as never);
     const response = await PATCH(patchRequest({ gracePeriodDays: 5 }));
     expect(response.status).toBe(403);
   });

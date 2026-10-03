@@ -10,6 +10,12 @@ import { prisma } from "@/lib/prisma";
 import { BniReportType } from "@prisma/client";
 
 import { activeFetchJobWhere } from "@/lib/bni-fetch-job-cleanup";
+import {
+  activeFetchJobError,
+  credentialValidationError,
+  fetchAttemptError,
+  type BniOperatorError,
+} from "@/lib/bni-automation/operator-error";
 
 interface RouteParams {
   params: Promise<{ chapterId: string }>;
@@ -38,7 +44,7 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
         success: boolean;
         completedAt: Date | null;
         reportMonth: string;
-        errorMessage: string | null;
+        error: BniOperatorError;
       } | null
     > = {};
 
@@ -81,7 +87,7 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
             // Submit path historically omitted completedAt — fall back to createdAt
             completedAt: lastFetch.completedAt ?? lastFetch.createdAt,
             reportMonth: lastFetch.reportMonth,
-            errorMessage: lastFetch.errorMessage,
+            error: fetchAttemptError(lastFetch.success, lastFetch.errorMessage),
           }
         : null;
     }
@@ -105,7 +111,7 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
           success: true,
           completedAt: lastManualImport.importedAt,
           reportMonth: lastManualImport.reportMonth || "",
-          errorMessage: null,
+          error: fetchAttemptError(true, null),
         };
       } else {
         const rawSlips = await prisma.rawActivityData.findFirst({
@@ -118,7 +124,7 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
             success: true,
             completedAt: rawSlips.importedAt,
             reportMonth: rawSlips.reportMonth || "",
-            errorMessage: null,
+            error: fetchAttemptError(true, null),
           };
         }
       }
@@ -169,7 +175,7 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
             createdAt: activeJob.createdAt,
             startedAt: activeJob.startedAt,
             attempts: activeJob.attempts,
-            lastError: activeJob.lastError,
+            error: activeFetchJobError(activeJob.lastError),
           }
         : null,
       lastFetchByType,
@@ -186,7 +192,7 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
         ? {
             isValidated: credential.isValidated,
             lastValidatedAt: credential.lastValidatedAt,
-            validationError: credential.validationError,
+            error: credentialValidationError(credential.validationError),
           }
         : null,
     });

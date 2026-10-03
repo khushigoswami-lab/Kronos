@@ -1,5 +1,6 @@
 ﻿import NextAuth from "next-auth";
 import Credentials from "next-auth/providers/credentials";
+import { createHash } from "node:crypto";
 import { prisma } from "@/lib/prisma";
 import {
   requireNextAuthSecret,
@@ -8,7 +9,7 @@ import {
 } from "@/lib/auth-utils";
 import { authConfig } from "./auth.config";
 import { PLAN_KEYS, type PlanKey } from "@/lib/plans";
-import { getPlatformSettings } from "@/lib/billing-settings";
+import { loadChapterModuleEntitlements } from "@/lib/billing/module-entitlements";
 import { checkChapterSeatLimit } from "@/lib/seat-limit";
 import { userCanAccessChapter } from "@/lib/chapter-access";
 import { getPagePlanMap, type PagePlanMap } from "@/lib/page-plan-map";
@@ -22,16 +23,26 @@ if (
   requireNextAuthSecret();
 }
 
-async function computeRenewalLockoutAt(chapterId: string): Promise<string | null> {
-  const chapter = await prisma.chapter.findUnique({
-    where: { id: chapterId },
-    select: { renewalPaymentFailedAt: true },
-  });
-  if (!chapter?.renewalPaymentFailedAt) return null;
-  const settings = await getPlatformSettings();
-  const lockoutAt = new Date(chapter.renewalPaymentFailedAt);
-  lockoutAt.setDate(lockoutAt.getDate() + settings.gracePeriodDays);
-  return lockoutAt.toISOString();
+function clearModuleState(token: Record<string, unknown>) {
+  token.planKeys = [];
+  token.moduleEntitlements = [];
+  token.serviceKeys = [];
+  token.services = [];
+  token.renewalDate = null;
+  token.referenceChapterSlugs = [];
+  // Retain the old field only for token compatibility. Expiry is per module.
+  token.renewalLockoutAt = null;
+}
+
+async function refreshModuleState(token: Record<string, unknown>, chapterId: string) {
+  const value = await loadChapterModuleEntitlements(prisma, chapterId);
+  token.planKeys = value.planKeys;
+  token.moduleEntitlements = value.modules.map(module => ({ ...module, currentPeriodStart: module.currentPeriodStart.toISOString(), currentPeriodEnd: module.currentPeriodEnd.toISOString() }));
+  token.serviceKeys = value.serviceKeys;
+  token.services = value.services;
+  token.renewalDate = value.renewalDate?.toISOString() ?? null;
+  token.referenceChapterSlugs = [];
+  token.renewalLockoutAt = null;
 }
 
 function revisionPart(value: Date | null | undefined): string {
@@ -68,7 +79,8 @@ async function refreshDesignationToken(
     where: {
       memberId,
       chapterId,
-      roleDefinition: { isActive: true },
+      member: { chapterId, status: "ACTIVE" },
+      roleDefinition: { chapterId, isActive: true },
     },
     select: {
       updatedAt: true,
@@ -134,7 +146,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
               include: { chapter: true },
             });
 
-            if (user && user.status === "ACTIVE") {
+            if (user && user.status === "ACTIVE" && !user.activationPending) {
               await prisma.user.update({
                 where: { id: user.id },
                 data: { lastLoginAt: new Date() },
@@ -176,7 +188,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
           return null;
         }
 
-        if (user.status !== "ACTIVE") {
+        if (user.status !== "ACTIVE" || user.activationPending) {
           return null;
         }
 
@@ -213,6 +225,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
           id: true,
           role: true,
           status: true,
+          activationPending: true,
           chapterId: true,
           firstName: true,
           lastName: true,
@@ -221,7 +234,8 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
           updatedAt: true,
         },
       });
-      if (!currentUser || currentUser.status !== "ACTIVE") {
+      if (!currentUser || currentUser.status !== "ACTIVE" || currentUser.activationPending) {
+        clearModuleState(token);
         token.isActive = false;
         token.permissionRevision = `inactive:${revisionPart(currentUser?.updatedAt)}`;
         return token;
@@ -280,7 +294,10 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
       let chapterRevision = "none";
 
       if (currentUser.role === "SUPER_ADMIN") {
+        clearModuleState(token);
         token.planKeys = [...PLAN_KEYS];
+        const references = await prisma.chapter.findMany({ where: { isReferenceChapter: true }, select: { slug: true } });
+        token.referenceChapterSlugs = references.map(chapter => chapter.slug);
         token.renewalLockoutAt = null;
         token.pptSetupCompleted = true;
         token.seatLimitExceeded = false;
@@ -309,7 +326,6 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
           where: { id: activeChapterId },
           select: {
             pptSetupCompletedAt: true,
-            renewalPaymentFailedAt: true,
             slug: true,
             updatedAt: true,
           },
@@ -318,6 +334,10 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
         token.chapterSlug = chapter?.slug ?? null;
         chapterRevision = revisionPart(chapter?.updatedAt);
 
+        // Expiry/revocation takes effect on every live callback; seat caching
+        // must not retain an expired module or a setup service as a page grant.
+        await refreshModuleState(token, activeChapterId);
+
         const lastChecked = typeof token.seatStatusCheckedAt === "number" ? token.seatStatusCheckedAt : 0;
         const shouldRefreshState =
           activeChapterId !== previousChapterId ||
@@ -325,17 +345,10 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
           trigger === "update" ||
           Date.now() - lastChecked >= SEAT_STATUS_REFRESH_MS;
         if (shouldRefreshState) {
-          const activeSubs = await prisma.chapterModuleSubscription.findMany({
-            where: { chapterId: activeChapterId, status: "ACTIVE" },
-            include: { module: true },
-          });
-          token.planKeys = activeSubs.map((subscription) => subscription.module.key);
-          token.renewalLockoutAt = await computeRenewalLockoutAt(activeChapterId);
           await applySeatStatusToToken(token as Record<string, unknown>, activeChapterId);
         }
       } else {
-        token.planKeys = [];
-        token.renewalLockoutAt = null;
+        clearModuleState(token);
         token.pptSetupCompleted = true;
         token.seatLimitExceeded = false;
         token.seatWarningActive = false;
@@ -352,6 +365,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
         chapterRevision,
         accessRevision,
         designationRevision,
+        createHash("sha256").update(JSON.stringify([token.moduleEntitlements, token.services, token.referenceChapterSlugs])).digest("hex"),
       ].join(":");
 
       // The map comes only from the server; session.update() must not inject a
@@ -378,7 +392,12 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
         session.user.firstName = token.firstName as string;
         session.user.lastName = token.lastName as string;
         session.user.planKeys = (token.planKeys as string[]) ?? [];
-        session.user.renewalLockoutAt = (token.renewalLockoutAt as string | null) ?? null;
+        session.user.moduleEntitlements = token.moduleEntitlements ?? [];
+        session.user.serviceKeys = token.serviceKeys ?? [];
+        session.user.services = token.services ?? [];
+        session.user.renewalDate = token.renewalDate ?? null;
+        session.user.referenceChapterSlugs = token.referenceChapterSlugs ?? [];
+        session.user.renewalLockoutAt = null;
         session.user.pptSetupCompleted = token.pptSetupCompleted;
         session.user.memberId = (token.memberId as string | null) ?? null;
         session.user.designations = (token.designations as string[]) ?? [];
@@ -429,7 +448,11 @@ export class PlanRequiredError extends Error {
 export async function requirePlan(chapterId: string, plan: PlanKey) {
   const session = await requireAuth();
   if (session.role === "SUPER_ADMIN") return session;
-  if (!session.planKeys?.includes(plan)) {
+  if (!await userCanAccessChapter(session.id, session.role, chapterId, session.chapterId)) {
+    throw new PlanRequiredError(plan);
+  }
+  const entitlement = await loadChapterModuleEntitlements(prisma, chapterId);
+  if (!entitlement.planKeys.includes(plan)) {
     throw new PlanRequiredError(plan);
   }
   return session;

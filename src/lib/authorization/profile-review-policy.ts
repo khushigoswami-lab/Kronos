@@ -9,12 +9,15 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 function configuredRoles(settings: unknown): unknown {
   if (!isRecord(settings)) return undefined;
 
+  // The canonical top-level policy wins whenever it is explicitly present.
+  // Keep the old nested value as a read-only fallback while older chapters
+  // still have it, rather than mutating unrelated settings JSON on read.
+  if (Array.isArray(settings.profileReviewApprovalRoles)) {
+    return settings.profileReviewApprovalRoles;
+  }
   const permissions = isRecord(settings.permissions) ? settings.permissions : undefined;
   if (Array.isArray(permissions?.profileApprovalRoles)) {
     return permissions.profileApprovalRoles;
-  }
-  if (Array.isArray(settings.profileReviewApprovalRoles)) {
-    return settings.profileReviewApprovalRoles;
   }
   return undefined;
 }

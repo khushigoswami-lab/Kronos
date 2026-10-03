@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { resolveChapterByToken } from "@/lib/public-token";
 import { prisma } from "@/lib/prisma";
+import { requireProfileAccess } from "@/lib/profile-access";
+import { resolveTrustedProfileOtpRecipient } from "@/lib/profile-otp-policy";
 
 type RouteParams = {
   params: Promise<{ token: string; memberId: string; submissionId: string }>;
@@ -16,11 +18,19 @@ export async function PATCH(_request: NextRequest, { params }: RouteParams) {
 
   const member = await prisma.member.findFirst({
     where: { id: memberId, chapterId: chapter.id, status: "ACTIVE" },
-    select: { id: true },
+    select: { id: true, email: true },
   });
   if (!member) {
     return NextResponse.json({ error: "Not found" }, { status: 404 });
   }
+  const access = await requireProfileAccess(_request, {
+    chapterSettings: chapter.settings,
+    chapterId: chapter.id,
+    memberId,
+    recipient: resolveTrustedProfileOtpRecipient(member.email),
+    allowConsumed: true,
+  });
+  if (!access.ok) return access.response;
 
   const result = await prisma.profileSubmission.updateMany({
     where: {

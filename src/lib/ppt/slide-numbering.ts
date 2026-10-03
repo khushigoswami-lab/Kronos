@@ -9,11 +9,27 @@ import {
 import { resolveMaxSlidePages } from "./resolve-max-slide-pages.mjs";
 import { slideHasMissingRequiredAsset } from "./slide-asset-check.mjs";
 import { loadSeatingMemberCount } from "./seating-members";
+import { countChampionPages } from "./champion-pages.mjs";
 
 // Shape of each entry in RULES_BASED_MAP (imported from slide-health.mjs, which
 // is authored as a .mjs so node:test can consume it without TS tooling).
 type RulesBasedEntry = (counts: RulesBasedCounts) => { count: number; note: string };
 const RULES_BASED_ENTRIES = RULES_BASED_MAP as Record<string, RulesBasedEntry | undefined>;
+
+function countPalmsChampionPages(
+  counts: RulesBasedCounts,
+  maxPerSlide: number | undefined,
+): number {
+  return countChampionPages({
+    categoryWinnerCounts: {
+      "Most Referrals": counts.championMostReferrals,
+      "Most 1-2-1s": counts.championMost121s,
+      "Most Visitors": counts.championMostVisitors,
+      "Most TYFCB": counts.championMostTyfcb,
+    },
+    maxPerSlide,
+  });
+}
 
 /**
  * Cumulative 1-based position of a rendered slide in the final deck. A row
@@ -204,7 +220,26 @@ export async function fetchSlideNumbering(
     // slides that are keyed into RULES_BASED_MAP) should number 0 when the
     // underlying rule would produce no rows.
     const rulesEntry = RULES_BASED_ENTRIES[def.slideKey];
-    if (def.slideType === "RULES_BASED" || rulesEntry) {
+    if (def.slideKey === "slide_37_champions") {
+      const championMapping = mappingBySlideKey.get(def.slideKey);
+      const palmsPageCount = countPalmsChampionPages(
+        rulesBasedCounts,
+        championMapping?.roleDefinition.maxPerSlide,
+      );
+      if (palmsPageCount > 0) {
+        counts[def.slideKey] = palmsPageCount;
+        continue;
+      }
+      // PALMS has no positive champion. A DESIGNATION champions slide must
+      // proceed to its mapping below so every manual fallback page is counted.
+      if (def.slideType === "DESIGNATION") {
+        // Fall through to the DESIGNATION accounting block.
+      } else if (rulesEntry) {
+        counts[def.slideKey] = 0;
+        continue;
+      }
+    }
+    if (def.slideType === "RULES_BASED" || (rulesEntry && def.slideType !== "DESIGNATION")) {
       if (rulesEntry) {
         // For RULES_BASED slides, rawCount is a data quantity (e.g. referral
         // count, member count for a tier, sum of champion winners across

@@ -1,3 +1,7 @@
+// The live authorization contract is covered by live-authorization.pg.test.ts.
+vi.mock("@/lib/authorization/chapter-action", () => ({
+  authorizeChapterAction: vi.fn(async () => ({ ok: true, actor: { userId: "u1", chapterId: "ch-1" } })),
+}));
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { NextRequest } from "next/server";
 

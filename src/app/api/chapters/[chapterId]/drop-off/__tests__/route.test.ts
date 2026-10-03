@@ -1,8 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { NextRequest } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 
-const { mockPrisma, mockAuth } = vi.hoisted(() => {
+const { mockPrisma, mockAuth, mockAuthorizeChapterAction } = vi.hoisted(() => {
   const mockAuth = vi.fn();
+  const mockAuthorizeChapterAction = vi.fn();
   const mockPrisma = {
     chapter: {
       findUnique: vi.fn(),
@@ -11,11 +12,14 @@ const { mockPrisma, mockAuth } = vi.hoisted(() => {
       findMany: vi.fn(),
     },
   };
-  return { mockPrisma, mockAuth };
+  return { mockPrisma, mockAuth, mockAuthorizeChapterAction };
 });
 
 vi.mock("@/lib/prisma", () => ({ prisma: mockPrisma }));
 vi.mock("@/lib/auth", () => ({ auth: mockAuth }));
+vi.mock("@/lib/authorization/chapter-action", () => ({
+  authorizeChapterAction: mockAuthorizeChapterAction,
+}));
 
 import { GET } from "../route";
 
@@ -47,6 +51,13 @@ describe("GET /api/chapters/[chapterId]/drop-off", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockAuth.mockResolvedValue({ user: { id: "u1", role: "CHAPTER_ADMIN", chapterId: CHAPTER_ID } });
+    mockAuthorizeChapterAction.mockImplementation((session: { user?: unknown } | null) =>
+      Promise.resolve(
+        session?.user
+          ? { ok: true, actor: { userId: "u1" } }
+          : { ok: false, response: NextResponse.json({ error: "Unauthorized" }, { status: 401 }) },
+      ),
+    );
     mockPrisma.chapter.findUnique.mockResolvedValue({ id: CHAPTER_ID });
     mockPrisma.member.findMany.mockResolvedValue([]);
   });
@@ -60,6 +71,10 @@ describe("GET /api/chapters/[chapterId]/drop-off", () => {
   it("returns 403 for a CHAPTER_ADMIN of another chapter", async () => {
     mockAuth.mockResolvedValue({
       user: { id: "u1", role: "CHAPTER_ADMIN", chapterId: "other-chapter" },
+    });
+    mockAuthorizeChapterAction.mockResolvedValue({
+      ok: false,
+      response: NextResponse.json({ error: "Forbidden" }, { status: 403 }),
     });
     const response = await GET(makeRequest(CHAPTER_ID), makeParams(CHAPTER_ID));
     expect(response.status).toBe(403);

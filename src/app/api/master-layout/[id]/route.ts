@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
 import { auth } from "@/lib/auth";
+import { authorizeChapterAction } from "@/lib/authorization/chapter-action";
 import { prisma } from "@/lib/prisma";
 import { updateMasterLayoutSchema } from "@/lib/validations/master-layout";
 import { defaultLayoutDocument } from "@/lib/ppt/layout-defaults";
@@ -9,32 +10,22 @@ import { parseTemplateKeyFromName } from "@/app/layouts/lib/template-key-parse";
 
 type RouteParams = { params: Promise<{ id: string }> };
 
-// GET /api/master-layout/[id] — full MasterLayout including the JSON document.
-export async function GET(_request: NextRequest, { params }: RouteParams) {
+// GET /api/master-layout/[id] â€” full MasterLayout including the JSON document.
+export async function GET(request: NextRequest, { params }: RouteParams) {
   try {
-    const session = await auth();
-    if (!session?.user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-
     const { id } = await params;
-    const layout = await prisma.masterLayout.findUnique({ where: { id } });
+    const requestedChapterId = new URL(request.url).searchParams.get("chapterId");
+    const authorization = await authorizeChapterAction(await auth(), requestedChapterId, "ppt.read");
+    if (!authorization.ok) return authorization.response;
+    const chapterId = authorization.actor.chapterId;
+    if (!chapterId) {
+      return NextResponse.json({ error: "An explicit chapter context is required" }, { status: 400 });
+    }
+    const layout = await prisma.masterLayout.findFirst({
+      where: { id, chapterId },
+    });
     if (!layout) {
       return NextResponse.json({ error: "Not Found" }, { status: 404 });
-    }
-
-    if (
-      session.user.role !== "SUPER_ADMIN" &&
-      session.user.chapterId !== layout.chapterId
-    ) {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    }
-
-    if (session.user.role !== "SUPER_ADMIN" && !(session.user.planKeys ?? []).includes("ppt")) {
-      return NextResponse.json(
-        { error: "This chapter does not have the ppt plan." },
-        { status: 403 }
-      );
     }
 
     // Auto-upgrade legacy empty document to rich canonical BNI layout
@@ -59,33 +50,26 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
   }
 }
 
-// PATCH /api/master-layout/[id] — update name / description / document /
+// PATCH /api/master-layout/[id] â€” update name / description / document /
 // archive flag. Optimistic locking: if `expectedUpdatedAt` is supplied and
 // doesn't match the current row, returns 409 with the current snapshot so
 // the editor can warn the admin and let them merge. Document is
 // Zod-validated before persist.
 export async function PATCH(request: NextRequest, { params }: RouteParams) {
   try {
-    const session = await auth();
-    if (!session?.user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-
     const { id } = await params;
-    const existing = await prisma.masterLayout.findUnique({ where: { id } });
+    const requestedChapterId = new URL(request.url).searchParams.get("chapterId");
+    const authorization = await authorizeChapterAction(await auth(), requestedChapterId, "ppt.edit");
+    if (!authorization.ok) return authorization.response;
+    const chapterId = authorization.actor.chapterId;
+    if (!chapterId) {
+      return NextResponse.json({ error: "An explicit chapter context is required" }, { status: 400 });
+    }
+    const existing = await prisma.masterLayout.findFirst({
+      where: { id, chapterId },
+    });
     if (!existing) {
       return NextResponse.json({ error: "Not Found" }, { status: 404 });
-    }
-
-    if (!canWrite(session.user, existing.chapterId)) {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    }
-
-    if (session.user.role !== "SUPER_ADMIN" && !(session.user.planKeys ?? []).includes("ppt")) {
-      return NextResponse.json(
-        { error: "This chapter does not have the ppt plan." },
-        { status: 403 }
-      );
     }
 
     const body = await request.json().catch(() => null);
@@ -104,7 +88,7 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
       if (!isNaN(expected) && Math.abs(expected - actual) > 2000) {
         return NextResponse.json(
           {
-            error: "Layout was modified by another session — refresh to see latest",
+            error: "Layout was modified by another session â€” refresh to see latest",
             current: existing,
           },
           { status: 409 },
@@ -112,7 +96,7 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
       }
     }
 
-    const data: Prisma.MasterLayoutUpdateInput = { updatedBy: session.user.id };
+    const data: Prisma.MasterLayoutUpdateInput = { updatedBy: authorization.actor.userId };
     if (input.name !== undefined) data.name = input.name;
     if (input.description !== undefined) data.description = input.description;
     if (input.document !== undefined) data.document = input.document;
@@ -136,52 +120,34 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
   }
 }
 
-// DELETE /api/master-layout/[id] — soft-delete (archives the row). Hard
+// DELETE /api/master-layout/[id] â€” soft-delete (archives the row). Hard
 // delete is intentionally not exposed: SlideDefinition.masterLayoutId
 // references this row and we don't want to orphan slides silently.
 // Use PATCH { isArchived: false } to restore.
-export async function DELETE(_request: NextRequest, { params }: RouteParams) {
+export async function DELETE(request: NextRequest, { params }: RouteParams) {
   try {
-    const session = await auth();
-    if (!session?.user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-
     const { id } = await params;
-    const existing = await prisma.masterLayout.findUnique({ where: { id } });
+    const requestedChapterId = new URL(request.url).searchParams.get("chapterId");
+    const authorization = await authorizeChapterAction(await auth(), requestedChapterId, "ppt.edit");
+    if (!authorization.ok) return authorization.response;
+    const chapterId = authorization.actor.chapterId;
+    if (!chapterId) {
+      return NextResponse.json({ error: "An explicit chapter context is required" }, { status: 400 });
+    }
+    const existing = await prisma.masterLayout.findFirst({
+      where: { id, chapterId },
+    });
     if (!existing) {
       return NextResponse.json({ error: "Not Found" }, { status: 404 });
     }
 
-    if (!canWrite(session.user, existing.chapterId)) {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    }
-
-    if (session.user.role !== "SUPER_ADMIN" && !(session.user.planKeys ?? []).includes("ppt")) {
-      return NextResponse.json(
-        { error: "This chapter does not have the ppt plan." },
-        { status: 403 }
-      );
-    }
-
     const layout = await prisma.masterLayout.update({
       where: { id },
-      data: { isArchived: true, updatedBy: session.user.id },
+      data: { isArchived: true, updatedBy: authorization.actor.userId },
     });
     return NextResponse.json({ layout });
   } catch (err) {
     console.error("[DELETE /api/master-layout/[id]] failed:", err);
     return NextResponse.json({ error: "Internal Server Error" }, { status: 500 });
   }
-}
-
-function canWrite(
-  user: { role?: string | null; chapterId?: string | null },
-  resourceChapterId: string,
-): boolean {
-  if (user.role === "SUPER_ADMIN") return true;
-  if (user.role === "CHAPTER_ADMIN" && user.chapterId === resourceChapterId) {
-    return true;
-  }
-  return false;
 }

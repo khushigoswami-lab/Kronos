@@ -1,5 +1,13 @@
 import { z } from "zod";
 
+const assignmentSchema = z.object({
+  id: z.string().uuid("Invalid designation ID").optional(),
+  roleDefinitionId: z.string().uuid("Invalid role definition ID"),
+  title: z.string().max(120).nullable(),
+  isPrimary: z.boolean(),
+  order: z.number().int().min(0).max(10000),
+}).strict();
+
 export const createLtUserSchema = z.object({
   memberId: z.string().uuid("Invalid member ID"),
   email: z.string().email("Invalid email address"),
@@ -22,8 +30,9 @@ export const updateLtUserSchema = z.object({
   roleDefinitionIds: z
     .array(z.string().uuid("Invalid role definition ID"))
     .optional(),
+  assignments: z.array(assignmentSchema).max(1000).optional(),
   allowedPages: z.array(z.string()).optional(),
-});
+}).refine((value) => !(value.assignments && value.roleDefinitionIds), { message: "Use assignment snapshots or legacy role IDs, not both" });
 
 export const resetLtPasswordSchema = z.object({
   password: z

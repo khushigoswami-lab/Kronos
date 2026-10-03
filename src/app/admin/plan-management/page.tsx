@@ -61,7 +61,7 @@ export default function AdminPlanManagementPage() {
     setEditingModuleId(module.id);
     setEditForm({
       name: module.name,
-      price: String(module.pricePerMemberPerTenure),
+      price: String(module.billingModel === "ONE_TIME_PER_CHAPTER" ? (module.oneTimePricePaise ?? 0) / 100 : module.pricePerMemberPerTenure),
       status: module.status,
     });
   }
@@ -72,7 +72,7 @@ export default function AdminPlanManagementPage() {
         id: moduleId,
         data: {
           name: editForm.name,
-          pricePerMemberPerTenure: Number(editForm.price),
+          ...(data?.data.find(m => m.id === moduleId)?.billingModel === "ONE_TIME_PER_CHAPTER" ? { oneTimePricePaise: Math.round(Number(editForm.price) * 100) } : { pricePerMemberPerTenure: Number(editForm.price) }),
           status: editForm.status,
         },
       });
@@ -191,7 +191,7 @@ export default function AdminPlanManagementPage() {
                 <div>
                   <CardTitle>{module.name}</CardTitle>
                   <p className="text-sm text-muted-foreground">
-                    {module.pricePerMemberPerTenure === 0
+                    {module.billingModel === "ONE_TIME_PER_CHAPTER" ? `${formatCurrency((module.oneTimePricePaise ?? 0) / 100, module.currency)} / chapter / once` : module.pricePerMemberPerTenure === 0
                       ? "Free"
                       : `${formatCurrency(module.pricePerMemberPerTenure, module.currency)} / member / 6 mo`}
                   </p>
@@ -222,7 +222,7 @@ export default function AdminPlanManagementPage() {
                   />
                 </div>
                 <div>
-                  <Label htmlFor={`edit-price-${module.id}`}>Price</Label>
+                  <Label htmlFor={`edit-price-${module.id}`}>{module.billingModel === "ONE_TIME_PER_CHAPTER" ? "Price (INR / chapter / once)" : "Price (INR / member / full six-month tenure)"}</Label>
                   <Input
                     id={`edit-price-${module.id}`}
                     type="number"

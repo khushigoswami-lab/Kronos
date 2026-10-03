@@ -17,6 +17,7 @@ from ppt_jobs.models import (  # noqa: E402
     JobRecord,
     JobRequest,
     JobStatus,
+    JobWarning,
     utc_now,
 )
 from ppt_jobs.store import JobStore  # noqa: E402
@@ -136,6 +137,59 @@ def test_record_serialization_round_trip_preserves_utc_timestamp():
 
     assert restored == record
     assert restored.to_dict()["created_at"].endswith("+00:00")
+
+
+def test_record_warnings_round_trip_and_old_records_default_to_empty():
+    """Champion cap warnings survive a durable reload without breaking old jobs."""
+    record = JobRecord(
+        job_id="job-1",
+        fingerprint="b" * 64,
+        chapter_id="chapter-1",
+        download_filename="meeting.zip",
+        status=JobStatus.READY,
+        phase="ready",
+        created_at=utc_now(),
+        warnings=[
+            JobWarning(
+                code="CHAMPION_PAGE_CAP_EXCEEDED",
+                slide_key="slide_37_champions",
+                configured_cap=1,
+                required_pages=2,
+            )
+        ],
+    )
+
+    serialized = record.to_dict()
+    restored = JobRecord.from_dict(serialized)
+    old_serialized = dict(serialized)
+    old_serialized.pop("warnings")
+
+    assert restored.warnings == record.warnings
+    assert restored.warnings[0].to_public_dict() == {
+        "code": "CHAMPION_PAGE_CAP_EXCEEDED",
+        "slideKey": "slide_37_champions",
+        "configuredCap": 1,
+        "requiredPages": 2,
+    }
+    assert JobRecord.from_dict(old_serialized).warnings == []
+
+
+def test_create_or_get_persists_public_champion_warning_from_generation_payload(tmp_path):
+    """The initial queued status retains warnings from the preparation result."""
+    store = JobStore(tmp_path)
+    prepared = request()
+    prepared.payload["warnings"] = [{
+        "code": "CHAMPION_PAGE_CAP_EXCEEDED",
+        "slideKey": "slide_37_champions",
+        "configuredCap": 1,
+        "requiredPages": 2,
+    }]
+
+    record, deduplicated = store.create_or_get(prepared)
+
+    assert deduplicated is False
+    assert record.warnings[0].to_public_dict()["requiredPages"] == 2
+    assert store.load(record.job_id).warnings == record.warnings
 
 
 @pytest.mark.parametrize(

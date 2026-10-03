@@ -3,19 +3,14 @@ import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { createUserSchema, userQuerySchema } from "@/lib/validations/user";
 import { hashPassword, generateRandomPassword } from "@/lib/auth-utils";
+import { authorizePlatformAction } from "@/lib/authorization/chapter-action";
 
 // GET /api/users - List all users (super_admin only)
 export async function GET(request: NextRequest) {
   try {
     const session = await auth();
-
-    if (!session?.user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-
-    if (session.user.role !== "SUPER_ADMIN") {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    }
+    const authorization = await authorizePlatformAction(session, "users.read");
+    if (!authorization.ok) return authorization.response;
 
     const { searchParams } = new URL(request.url);
     const query = userQuerySchema.parse({
@@ -97,14 +92,8 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   try {
     const session = await auth();
-
-    if (!session?.user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-
-    if (session.user.role !== "SUPER_ADMIN") {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    }
+    const authorization = await authorizePlatformAction(session, "users.manage");
+    if (!authorization.ok) return authorization.response;
 
     const body = await request.json();
     const data = createUserSchema.parse(body);

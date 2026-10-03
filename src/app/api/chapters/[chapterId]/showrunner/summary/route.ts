@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
-import { resolveShowrunnerAccess } from "@/lib/showrunner/authorization";
+import { authorizeChapterAction } from "@/lib/authorization/chapter-action";
 import { buildShowrunnerSummary } from "@/lib/showrunner/meeting-data";
 
 type RouteParams = { params: Promise<{ chapterId: string }> };
@@ -13,19 +13,14 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
   try {
     const session = await auth();
     const { chapterId } = await params;
-    if (!session?.user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-    const access = await resolveShowrunnerAccess(chapterId, session.user);
-    if (!access.canView) {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    }
+    const authorization = await authorizeChapterAction(session, chapterId, "meeting.build.read");
+    if (!authorization.ok) return authorization.response;
 
     const data = await buildShowrunnerSummary(chapterId);
     return NextResponse.json({
       data,
-      canManage: access.canManage,
-      isPresident: access.isPresident,
+      canManage: authorization.actor.capabilities.includes("meeting.build.edit"),
+      isPresident: authorization.actor.isPresident ?? false,
     });
   } catch (error) {
     console.error("Error building showrunner summary:", error);

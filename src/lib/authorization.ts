@@ -82,11 +82,13 @@ export async function hasDesignation(
     return false;
   }
 
-  // Fast path: check session designations if already loaded and match
-  if (Array.isArray(user.designations) && user.designations.length > 0) {
-    const hasMatch = user.designations.some((slug) => slugs.includes(slug));
-    if (hasMatch) return true;
-  }
+  // JWT designation labels are presentation hints, never a private capability.
+  // A linked identity must still be active and owned by this explicit chapter.
+  const member = await prisma.member.findFirst({
+    where: { id: memberId, chapterId, status: "ACTIVE" },
+    select: { id: true },
+  });
+  if (!member) return false;
 
   // Database verification: check active ChapterDesignation records
   if (prisma?.chapterDesignation?.count) {
@@ -95,6 +97,7 @@ export async function hasDesignation(
         chapterId,
         memberId,
         roleDefinition: {
+          chapterId,
           slug: { in: slugs },
           isActive: true,
         },
@@ -114,8 +117,7 @@ export async function resolveChapterUserPermissions(
   user: SessionUser | null | undefined,
   chapterId: string,
 ) {
-  if (!user || (user.role !== "SUPER_ADMIN" && !(await userCanAccessChapter(user.id, user.role, chapterId, user.chapterId)))) {
-    return {
+  const deniedPermissions = {
       canManageChapter: false,
       canManageLtUsers: false,
       canManageRoles: false,
@@ -126,6 +128,20 @@ export async function resolveChapterUserPermissions(
       canManagePresidentDashboard: false,
       designations: [] as string[],
     };
+  if (!user || (user.role !== "SUPER_ADMIN" && !(await userCanAccessChapter(user.id, user.role, chapterId, user.chapterId)))) {
+    return deniedPermissions;
+  }
+
+  // LT page grants cannot restore private write capabilities after its linked
+  // member leaves this chapter. Core chapter read authority is handled separately.
+  if (user.role === "LT_MEMBER") {
+    const memberId = user.memberId ?? (await prisma.user.findUnique({
+      where: { id: user.id }, select: { memberId: true },
+    }))?.memberId;
+    const member = memberId ? await prisma.member.findFirst({
+      where: { id: memberId, chapterId, status: "ACTIVE" }, select: { id: true },
+    }) : null;
+    if (!member) return deniedPermissions;
   }
 
   const isOp = await isChapterOperator(user, chapterId);

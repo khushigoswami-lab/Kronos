@@ -30,7 +30,7 @@ export async function seedActiveModuleSubscriptions(
   const tenureMonths = settings.tenureMonths || DEFAULT_TENURE_MONTHS;
 
   const modules = await client.module.findMany({
-    where: { status: "ACTIVE" },
+    where: { status: "ACTIVE", billingModel: "PER_MEMBER_PER_TENURE" },
     select: { id: true, key: true, purchasableAtSignup: true },
   });
   if (modules.length === 0) return { count: 0, keys: [] };
@@ -52,11 +52,7 @@ export async function seedActiveModuleSubscriptions(
           currentPeriodStart: periodStart,
           currentPeriodEnd: periodEnd,
         },
-        update: {
-          status: "ACTIVE",
-          currentPeriodStart: periodStart,
-          currentPeriodEnd: periodEnd,
-        },
+        update: {},
       });
       activeKeys.push(mod.key);
       continue;

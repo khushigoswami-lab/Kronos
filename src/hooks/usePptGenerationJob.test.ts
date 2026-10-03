@@ -4,11 +4,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { usePptGenerationJob } from "./usePptGenerationJob";
 
 const JOB_ID = "11111111-1111-4111-8111-111111111111";
-const STATUS_URL = `/api/ppt/jobs/${JOB_ID}`;
-const DOWNLOAD_URL = `${STATUS_URL}/download`;
+const CHAPTER_ID = "chapter-1";
+const STATUS_URL = `/api/ppt/jobs/${JOB_ID}?chapterId=${CHAPTER_ID}`;
+const DOWNLOAD_URL = `/api/ppt/jobs/${JOB_ID}/download?chapterId=${CHAPTER_ID}`;
 const NEW_JOB_ID = "33333333-3333-4333-8333-333333333333";
-const NEW_STATUS_URL = `/api/ppt/jobs/${NEW_JOB_ID}`;
-const NEW_DOWNLOAD_URL = `${NEW_STATUS_URL}/download`;
+const NEW_STATUS_URL = `/api/ppt/jobs/${NEW_JOB_ID}?chapterId=${CHAPTER_ID}`;
+const NEW_DOWNLOAD_URL = `/api/ppt/jobs/${NEW_JOB_ID}/download?chapterId=${CHAPTER_ID}`;
 const CREATED_AT = "2026-08-26T10:00:00Z";
 
 function job(
@@ -156,9 +157,13 @@ describe("usePptGenerationJob", () => {
     expect(localStorage.getItem("ppt:key")).toBeNull();
   });
 
-  it("rejects malformed or cross-origin response URLs without exposing parser details", async () => {
+  it.each([
+    ["cross-origin URL", { downloadUrl: "https://example.test/private.zip" }],
+    ["foreign chapter context", { statusUrl: `/api/ppt/jobs/${JOB_ID}?chapterId=chapter-2` }],
+    ["additional query", { downloadUrl: `${DOWNLOAD_URL}&debug=1` }],
+  ])("rejects a %s response URL without exposing parser details", async (_case, urls) => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue(
-      jsonResponse({ ...admission(), downloadUrl: "https://example.test/private.zip" }, 202),
+      jsonResponse({ ...admission(), ...urls }, 202),
     );
     const { result } = renderHook(() => usePptGenerationJob());
 

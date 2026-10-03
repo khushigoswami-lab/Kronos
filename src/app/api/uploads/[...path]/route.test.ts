@@ -108,6 +108,19 @@ describe("GET /api/uploads/[...path] — root-2 (legacy fallback)", () => {
 });
 
 describe("GET /api/uploads/[...path] — 404 + traversal", () => {
+  it("never serves retired layout assets through the generic upload route", async () => {
+    const layoutPath = path.join(legacyRoot, "layouts", "chapter-a");
+    fs.mkdirSync(layoutPath, { recursive: true });
+    fs.writeFileSync(path.join(layoutPath, "legacy.png"), "private-layout");
+
+    const res = await GET(
+      makeRequest(["layouts", "chapter-a", "legacy.png"]),
+      makeParams(["layouts", "chapter-a", "legacy.png"]),
+    );
+
+    expect(res.status).toBe(404);
+  });
+
   it("returns 404 when the file is in neither root", async () => {
     const res = await GET(
       makeRequest(["nope", "missing.jpg"]),

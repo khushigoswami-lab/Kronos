@@ -14,7 +14,7 @@ const mockPrisma = vi.hoisted(() => ({
 
 vi.mock("@/lib/prisma", () => ({ prisma: mockPrisma }));
 vi.mock("@/lib/auth", () => ({ auth: vi.fn() }));
-vi.mock("@/lib/chapter-api-access", () => ({ userMayAccessChapterRoute: vi.fn() }));
+vi.mock("@/lib/authorization/chapter-action", () => ({ authorizeChapterAction: vi.fn().mockResolvedValue({ ok: true, actor: { userId: "period-fixture", role: "SUPER_ADMIN", chapterId: "chapter-a" } }) }));
 vi.mock("@/lib/scoring/calculator", () => ({ getScoringRules: vi.fn() }));
 vi.mock("@/lib/scoring/projected-calculator", () => ({ ensureProjectedScores: vi.fn() }));
 

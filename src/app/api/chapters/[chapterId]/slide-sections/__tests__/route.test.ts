@@ -1,7 +1,13 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { NextRequest } from "next/server";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { NextRequest, NextResponse } from "next/server";
 
 vi.mock("@/lib/auth", () => ({ auth: vi.fn() }));
+const mockAuthorize = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/ppt/jobs/authorization", () => ({
+  authorizePptChapterAction: mockAuthorize,
+  pptAuthErrorResponse: (authorization: { status: number; error: string }) =>
+    NextResponse.json({ error: authorization.error }, { status: authorization.status }),
+}));
 vi.mock("@/lib/prisma", () => ({
   prisma: {
     chapter: {
@@ -33,6 +39,14 @@ function params(chapterId = "ch-1") {
 }
 
 describe("API /api/chapters/[chapterId]/slide-sections", () => {
+  beforeEach(() => {
+    mockAuthorize.mockResolvedValue({
+      ok: true,
+      chapterId: "ch-1",
+      actor: { userId: "live-editor", chapterId: "ch-1", capabilities: ["ppt.read", "ppt.edit"] },
+    });
+  });
+
   afterEach(() => {
     vi.resetAllMocks();
   });
@@ -43,6 +57,7 @@ describe("API /api/chapters/[chapterId]/slide-sections", () => {
 
     const res = await GET(makeReq("GET"), params());
     expect(res.status).toBe(200);
+    expect(mockAuthorize).toHaveBeenCalledWith(expect.anything(), "ch-1", "ppt.read");
     const body = await res.json();
     expect(body.sections).toContain("Opening");
     expect(body.sections).toContain("Leadership Team");
@@ -61,6 +76,7 @@ describe("API /api/chapters/[chapterId]/slide-sections", () => {
       params()
     );
     expect(res.status).toBe(200);
+    expect(mockAuthorize).toHaveBeenCalledWith(expect.anything(), "ch-1", "ppt.edit");
     const body = await res.json();
     expect(body.sections).toEqual(["Opening", "Featured Speaker", "Closing"]);
   });
@@ -132,5 +148,26 @@ describe("API /api/chapters/[chapterId]/slide-sections", () => {
     const body = await res.json();
     expect(body.sections).toEqual(["Opening", "Closing"]);
     expect(prisma.chapter.update).toHaveBeenCalled();
+  });
+
+  it("denies a revoked session before it can read chapter settings", async () => {
+    vi.mocked(auth).mockResolvedValue({ user: { id: "stale", role: "SUPER_ADMIN" } } as never);
+    mockAuthorize.mockResolvedValueOnce({ ok: false, status: 403, error: "Forbidden" });
+
+    const res = await GET(makeReq("GET"), params());
+
+    expect(res.status).toBe(403);
+    expect(prisma.chapter.findUnique).not.toHaveBeenCalled();
+  });
+
+  it("denies a foreign LT write before it updates sections", async () => {
+    vi.mocked(auth).mockResolvedValue({ user: { id: "lt-foreign", role: "LT_MEMBER" } } as never);
+    mockAuthorize.mockResolvedValueOnce({ ok: false, status: 403, error: "Forbidden" });
+
+    const res = await POST(makeReq("POST", { name: "Foreign write" }), params());
+
+    expect(res.status).toBe(403);
+    expect(prisma.chapter.findUnique).not.toHaveBeenCalled();
+    expect(prisma.chapter.update).not.toHaveBeenCalled();
   });
 });

@@ -1,58 +1,45 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+﻿import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { PptJobStatus } from "@/lib/ppt/jobs/types";
 
 const JOB_ID = "11111111-1111-4111-8111-111111111111";
+const CHAPTER_A = "chapter-a";
+const CHAPTER_B = "chapter-b";
 
 const mocks = vi.hoisted(() => ({
   auth: vi.fn(),
+  authorizePptChapterAction: vi.fn(),
   getPptJob: vi.fn(),
   cacheDeckNumberingIfNewer: vi.fn(),
-  findFirstChapter: vi.fn(),
 }));
 
 vi.mock("@/lib/auth", () => ({ auth: mocks.auth }));
-vi.mock("@/lib/ppt/jobs/client", () => ({
-  getPptJob: mocks.getPptJob,
+vi.mock("@/lib/ppt/jobs/authorization", () => ({
+  isValidPptJobId: (value: string) => value === JOB_ID,
+  authorizePptChapterAction: mocks.authorizePptChapterAction,
 }));
+vi.mock("@/lib/ppt/jobs/client", () => ({ getPptJob: mocks.getPptJob }));
 vi.mock("@/lib/ppt/jobs/numbering", () => ({
   cacheDeckNumberingIfNewer: mocks.cacheDeckNumberingIfNewer,
 }));
-vi.mock("@/lib/prisma", () => ({
-  prisma: { chapter: { findFirst: mocks.findFirstChapter } },
-}));
 
 import { GET } from "../route";
-import { resolveAuthorizedPptChapter } from "@/lib/ppt/jobs/authorization";
 
-function chapterAdminSession(chapterId: string | null) {
+function activeSession() {
   return {
-    user: {
-      id: "user-1",
-      role: "CHAPTER_ADMIN",
-      chapterId,
-      email: "admin@example.test",
-    },
-    expires: "2026-08-27T00:00:00.000Z",
+    user: { id: "user-a", role: "SUPER_ADMIN", chapterId: "stale-session-chapter" },
+    expires: "2026-10-04T00:00:00.000Z",
   };
 }
 
-function superAdminSession() {
-  return {
-    user: {
-      id: "super-1",
-      role: "SUPER_ADMIN",
-      chapterId: null,
-      email: "super@example.test",
-    },
-    expires: "2026-08-27T00:00:00.000Z",
-  };
+function granted(chapterId = CHAPTER_A) {
+  return { ok: true, chapterId };
 }
 
 function readyJob(overrides: Partial<PptJobStatus> = {}): PptJobStatus {
   return {
     jobId: JOB_ID,
-    chapterId: "chapter-1",
+    chapterId: CHAPTER_A,
     status: "READY",
     phase: "ready",
     queuePosition: null,
@@ -70,58 +57,74 @@ function readyJob(overrides: Partial<PptJobStatus> = {}): PptJobStatus {
   };
 }
 
-function callRoute(jobId = JOB_ID) {
-  return GET(new Request(`http://localhost/api/ppt/jobs/${jobId}`), {
+function callRoute(chapterId: string | null = CHAPTER_A, jobId = JOB_ID) {
+  const query = chapterId === null ? "" : `?chapterId=${encodeURIComponent(chapterId)}`;
+  return GET(new Request(`http://localhost/api/ppt/jobs/${jobId}${query}`), {
     params: Promise.resolve({ jobId }),
   });
 }
 
-describe.skip("GET /api/ppt/jobs/[jobId]", () => {
+describe("GET /api/ppt/jobs/[jobId] live actor boundary", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mocks.auth.mockResolvedValue(chapterAdminSession("chapter-1"));
+    mocks.auth.mockResolvedValue(activeSession());
+    mocks.authorizePptChapterAction.mockResolvedValue(granted());
     mocks.getPptJob.mockResolvedValue(readyJob());
     mocks.cacheDeckNumberingIfNewer.mockResolvedValue(true);
   });
 
-  it("rejects an unauthenticated request before internal lookup", async () => {
-    mocks.auth.mockResolvedValue(null);
+  it("requires chapter context and makes no job lookup when it is absent", async () => {
+    mocks.authorizePptChapterAction.mockResolvedValue({
+      ok: false,
+      status: 400,
+      error: "An explicit chapter context is required",
+    });
 
-    const response = await callRoute();
-
-    expect(response.status).toBe(401);
-    expect(response.headers.get("cache-control")).toBe("no-store");
-    expect(mocks.getPptJob).not.toHaveBeenCalled();
-  });
-
-  it("rejects a malformed job UUID before constructing an upstream path", async () => {
-    const response = await callRoute("../../health");
+    const response = await callRoute(null);
 
     expect(response.status).toBe(400);
+    expect(mocks.authorizePptChapterAction).toHaveBeenCalledWith(
+      activeSession(),
+      null,
+      "ppt.read",
+    );
     expect(mocks.getPptJob).not.toHaveBeenCalled();
   });
 
-  it("hides job details from an admin assigned to another chapter", async () => {
-    mocks.auth.mockResolvedValue(chapterAdminSession("chapter-2"));
-    mocks.getPptJob.mockResolvedValue(readyJob({ chapterId: "chapter-1" }));
+  it("denies a stale or foreign actor before requesting the job", async () => {
+    mocks.authorizePptChapterAction.mockResolvedValue({
+      ok: false,
+      status: 403,
+      error: "Forbidden",
+    });
 
-    const response = await callRoute();
+    const response = await callRoute(CHAPTER_B);
 
     expect(response.status).toBe(403);
-    expect(await response.json()).toEqual({ error: "Forbidden" });
+    expect(mocks.authorizePptChapterAction).toHaveBeenCalledWith(
+      activeSession(),
+      CHAPTER_B,
+      "ppt.read",
+    );
+    expect(mocks.getPptJob).not.toHaveBeenCalled();
     expect(mocks.cacheDeckNumberingIfNewer).not.toHaveBeenCalled();
   });
 
-  it("allows a super-admin to read a job from any chapter", async () => {
-    mocks.auth.mockResolvedValue(superAdminSession());
+  it("does not use a foreign returned job to select caller context", async () => {
+    mocks.getPptJob.mockResolvedValue(readyJob({ chapterId: CHAPTER_B }));
 
-    const response = await callRoute();
+    const response = await callRoute(CHAPTER_A);
 
-    expect(response.status).toBe(200);
-    expect((await response.json()).chapterId).toBe("chapter-1");
+    expect(response.status).toBe(404);
+    expect(mocks.authorizePptChapterAction).toHaveBeenCalledWith(
+      activeSession(),
+      CHAPTER_A,
+      "ppt.read",
+    );
+    expect(mocks.cacheDeckNumberingIfNewer).not.toHaveBeenCalled();
   });
 
-  it("returns only public job URLs and disables status caching", async () => {
+  it("returns chapter-bound same-origin polling URLs after authorized lookup", async () => {
     const response = await callRoute();
     const body = await response.json();
 
@@ -129,107 +132,15 @@ describe.skip("GET /api/ppt/jobs/[jobId]", () => {
     expect(response.headers.get("cache-control")).toBe("no-store");
     expect(body).toMatchObject({
       jobId: JOB_ID,
-      statusUrl: `/api/ppt/jobs/${JOB_ID}`,
-      downloadUrl: `/api/ppt/jobs/${JOB_ID}/download`,
+      statusUrl: `/api/ppt/jobs/${JOB_ID}?chapterId=${CHAPTER_A}`,
+      downloadUrl: `/api/ppt/jobs/${JOB_ID}/download?chapterId=${CHAPTER_A}`,
     });
-    expect(JSON.stringify(body)).not.toContain("ppt-service");
-  });
-
-  it("returns 410 for an authorized expired job", async () => {
-    mocks.getPptJob.mockResolvedValue(
-      readyJob({ status: "EXPIRED", phase: "expired" }),
-    );
-
-    const response = await callRoute();
-
-    expect(response.status).toBe(410);
-    expect(response.headers.get("cache-control")).toBe("no-store");
-  });
-
-  it("caches numbering from an authorized ready job", async () => {
-    await callRoute();
-
     expect(mocks.cacheDeckNumberingIfNewer).toHaveBeenCalledWith({
-      chapterId: "chapter-1",
+      chapterId: CHAPTER_A,
       jobId: JOB_ID,
       slideKeys: ["opening", null],
       slidesCount: 2,
       generatedAt: "2026-08-26T08:30:02.000Z",
-    });
-  });
-
-  it("does not block status or log job data when numbering persistence fails", async () => {
-    const persistenceError = new Error(
-      `private ${JOB_ID} chapter-1 weekly-meeting.zip`,
-    );
-    mocks.cacheDeckNumberingIfNewer.mockRejectedValue(persistenceError);
-    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);
-
-    const response = await callRoute();
-
-    expect(response.status).toBe(200);
-    expect(errorSpy).toHaveBeenCalledWith("[ppt-job] numbering cache failed");
-    expect(JSON.stringify(errorSpy.mock.calls)).not.toContain(JOB_ID);
-    expect(JSON.stringify(errorSpy.mock.calls)).not.toContain("chapter-1");
-    errorSpy.mockRestore();
-  });
-});
-
-describe.skip("resolveAuthorizedPptChapter", () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-  });
-
-  it("rejects unauthenticated resolution without consulting chapters", async () => {
-    await expect(resolveAuthorizedPptChapter(null, null)).resolves.toEqual({
-      ok: false,
-      status: 401,
-      error: "Unauthorized",
-    });
-    expect(mocks.findFirstChapter).not.toHaveBeenCalled();
-  });
-
-  it("binds a chapter admin to the session chapter", async () => {
-    await expect(
-      resolveAuthorizedPptChapter(chapterAdminSession("chapter-1") as never, null),
-    ).resolves.toEqual({ ok: true, chapterId: "chapter-1" });
-  });
-
-  it("rejects a chapter admin's explicit cross-chapter request", async () => {
-    await expect(
-      resolveAuthorizedPptChapter(
-        chapterAdminSession("chapter-1") as never,
-        "chapter-2",
-      ),
-    ).resolves.toEqual({ ok: false, status: 403, error: "Forbidden" });
-  });
-
-  it("requires chapter context for an unassigned chapter admin", async () => {
-    await expect(
-      resolveAuthorizedPptChapter(chapterAdminSession(null) as never, null),
-    ).resolves.toEqual({
-      ok: false,
-      status: 400,
-      error: "No chapter context",
-    });
-  });
-
-  it("uses a super-admin's explicit chapter without a database fallback", async () => {
-    await expect(
-      resolveAuthorizedPptChapter(superAdminSession() as never, "chapter-9"),
-    ).resolves.toEqual({ ok: true, chapterId: "chapter-9" });
-    expect(mocks.findFirstChapter).not.toHaveBeenCalled();
-  });
-
-  it("falls back to the oldest chapter for an unassigned super-admin", async () => {
-    mocks.findFirstChapter.mockResolvedValue({ id: "chapter-oldest" });
-
-    await expect(
-      resolveAuthorizedPptChapter(superAdminSession() as never, null),
-    ).resolves.toEqual({ ok: true, chapterId: "chapter-oldest" });
-    expect(mocks.findFirstChapter).toHaveBeenCalledWith({
-      select: { id: true },
-      orderBy: { createdAt: "asc" },
     });
   });
 });

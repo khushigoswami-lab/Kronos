@@ -1,14 +1,5 @@
-// Unit tests for the OTP bypass escape hatch.
-//
-// The bypass is gated by BYPASS_PROFILE_OTP=true and exists so we can smoke
-// test the public profile form (autosave + media uploads) end-to-end without
-// burning a real emailed OTP every session. Default behaviour with the env
-// var unset MUST be unchanged.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-
-// Mock the Prisma client BEFORE importing the SUT so the import-time
-// `import prisma from "@/lib/prisma"` resolves to the mock.
 vi.mock("@/lib/prisma", () => ({
   default: {
     profileOtp: {
@@ -19,82 +10,39 @@ vi.mock("@/lib/prisma", () => ({
     },
   },
 }));
-
-vi.mock("@/lib/email", () => ({
-  sendOtpEmail: vi.fn(),
-}));
+vi.mock("@/lib/email", () => ({ sendOtpEmail: vi.fn() }));
 
 import prisma from "@/lib/prisma";
-import { checkOtp, verifyOtp } from "./otp";
+import { checkOtp, hashOtp, verifyOtp } from "./otp";
 
-beforeEach(() => {
-  vi.clearAllMocks();
-});
+beforeEach(() => vi.clearAllMocks());
+afterEach(() => vi.unstubAllEnvs());
 
-afterEach(() => {
-  vi.unstubAllEnvs();
-});
-
-describe("OTP bypass — BYPASS_PROFILE_OTP=true", () => {
-  it("verifyOtp returns true and does NOT touch the database", async () => {
+describe("legacy OTP lookup helpers", () => {
+  it("never treats BYPASS_PROFILE_OTP as a valid verification", async () => {
     vi.stubEnv("BYPASS_PROFILE_OTP", "true");
-    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    vi.mocked(prisma.profileOtp.findFirst).mockResolvedValue(null);
 
-    const result = await verifyOtp("member-xyz", "wrong-code-doesnt-matter");
-
-    expect(result).toBe(true);
-    expect(prisma.profileOtp.findFirst).not.toHaveBeenCalled();
+    await expect(checkOtp("member-xyz", "anything")).resolves.toBe(false);
+    await expect(verifyOtp("member-xyz", "anything")).resolves.toBe(false);
+    expect(prisma.profileOtp.findFirst).toHaveBeenCalledTimes(2);
     expect(prisma.profileOtp.update).not.toHaveBeenCalled();
-    expect(warnSpy).toHaveBeenCalledWith(
-      expect.stringContaining("[otp.bypass]"),
-      expect.objectContaining({ memberId: "member-xyz" }),
-    );
   });
 
-  it("checkOtp returns true and does NOT touch the database", async () => {
-    vi.stubEnv("BYPASS_PROFILE_OTP", "true");
-    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+  it("checks an unverified, unexpired code without consuming it", async () => {
+    vi.mocked(prisma.profileOtp.findFirst).mockResolvedValue({ id: "otp-1" } as never);
 
-    const result = await checkOtp("member-xyz", "anything");
-
-    expect(result).toBe(true);
-    expect(prisma.profileOtp.findFirst).not.toHaveBeenCalled();
-    expect(warnSpy).toHaveBeenCalledWith(
-      expect.stringContaining("[otp.bypass]"),
-      expect.objectContaining({ memberId: "member-xyz" }),
-    );
-  });
-});
-
-describe("OTP bypass — env unset (default behaviour preserved)", () => {
-  it("verifyOtp consults the database normally when env var is not set", async () => {
-    // Ensure no leak from another test — explicitly unstub.
-    vi.unstubAllEnvs();
-    vi.mocked(prisma.profileOtp.findFirst).mockResolvedValue(null);
-
-    const result = await verifyOtp("member-xyz", "999999");
-
-    expect(result).toBe(false);
-    expect(prisma.profileOtp.findFirst).toHaveBeenCalledTimes(1);
+    await expect(checkOtp("member-xyz", "123456")).resolves.toBe(true);
+    expect(prisma.profileOtp.findFirst).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ memberId: "member-xyz", codeHash: hashOtp("123456"), verified: false }),
+    }));
+    expect(prisma.profileOtp.update).not.toHaveBeenCalled();
   });
 
-  it("checkOtp consults the database normally when env var is not set", async () => {
-    vi.unstubAllEnvs();
-    vi.mocked(prisma.profileOtp.findFirst).mockResolvedValue(null);
+  it("consumes only a matching unverified, unexpired code", async () => {
+    vi.mocked(prisma.profileOtp.findFirst).mockResolvedValue({ id: "otp-1" } as never);
 
-    const result = await checkOtp("member-xyz", "999999");
-
-    expect(result).toBe(false);
-    expect(prisma.profileOtp.findFirst).toHaveBeenCalledTimes(1);
-  });
-
-  it("verifyOtp does NOT bypass when env var is the string 'false'", async () => {
-    vi.stubEnv("BYPASS_PROFILE_OTP", "false");
-    vi.mocked(prisma.profileOtp.findFirst).mockResolvedValue(null);
-
-    const result = await verifyOtp("member-xyz", "999999");
-
-    expect(result).toBe(false);
-    expect(prisma.profileOtp.findFirst).toHaveBeenCalled();
+    await expect(verifyOtp("member-xyz", "123456")).resolves.toBe(true);
+    expect(prisma.profileOtp.update).toHaveBeenCalledWith({ where: { id: "otp-1" }, data: { verified: true } });
   });
 });

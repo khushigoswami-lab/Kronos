@@ -1,9 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { auth } from "@/lib/auth";
-import { userMayAccessChapterRoute } from "@/lib/chapter-api-access";
 import { prisma } from "@/lib/prisma";
 import { PPT_DECK_TYPES } from "@/lib/ppt/deck-type";
+import { authorizePptChapterAction, pptAuthErrorResponse } from "@/lib/ppt/jobs/authorization";
 
 type RouteParams = { params: Promise<{ chapterId: string; sequenceId: string }> };
 
@@ -13,22 +13,23 @@ const patchSchema = z.object({
   orderedSlideDefinitionIds: z.array(z.string().uuid()).optional(),
 });
 
+async function ensureOwnedSlides(chapterId: string, ids: string[] | undefined): Promise<boolean> {
+  if (ids === undefined) return true;
+  const expected = [...new Set(ids)];
+  if (expected.length === 0) return true;
+  const slides = await prisma.slideDefinition.findMany({
+    where: { id: { in: expected }, chapterId },
+    select: { id: true },
+  });
+  return slides.length === expected.length;
+}
+
 export async function PATCH(request: NextRequest, { params }: RouteParams) {
   try {
     const session = await auth();
     const { chapterId, sequenceId } = await params;
-    if (!session?.user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-    if (session.user.role !== "SUPER_ADMIN" && !(session.user.planKeys ?? []).includes("ppt")) {
-      return NextResponse.json({ error: "This chapter does not have the ppt plan." }, { status: 403 });
-    }
-    if (
-      session.user.role === "CHAPTER_ADMIN" &&
-      !(await userMayAccessChapterRoute(session.user, chapterId))
-    ) {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    }
+    const authorization = await authorizePptChapterAction(session, chapterId, "ppt.edit");
+    if (!authorization.ok) return pptAuthErrorResponse(authorization);
 
     const existing = await prisma.pptSequence.findFirst({ where: { id: sequenceId, chapterId } });
     if (!existing) {
@@ -39,10 +40,13 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
     if (!parsed.success) {
       return NextResponse.json({ error: "Validation error", details: parsed.error.flatten() }, { status: 400 });
     }
+    if (!(await ensureOwnedSlides(chapterId, parsed.data.orderedSlideDefinitionIds))) {
+      return NextResponse.json({ error: "Slide definition not found" }, { status: 404 });
+    }
 
     const data = await prisma.pptSequence.update({
       where: { id: sequenceId },
-      data: { ...parsed.data, updatedBy: session.user.id },
+      data: { ...parsed.data, updatedBy: authorization.actor.userId },
     });
     return NextResponse.json({ data });
   } catch (error) {
@@ -55,18 +59,8 @@ export async function DELETE(_request: NextRequest, { params }: RouteParams) {
   try {
     const session = await auth();
     const { chapterId, sequenceId } = await params;
-    if (!session?.user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-    if (session.user.role !== "SUPER_ADMIN" && !(session.user.planKeys ?? []).includes("ppt")) {
-      return NextResponse.json({ error: "This chapter does not have the ppt plan." }, { status: 403 });
-    }
-    if (
-      session.user.role === "CHAPTER_ADMIN" &&
-      !(await userMayAccessChapterRoute(session.user, chapterId))
-    ) {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    }
+    const authorization = await authorizePptChapterAction(session, chapterId, "ppt.edit");
+    if (!authorization.ok) return pptAuthErrorResponse(authorization);
 
     const existing = await prisma.pptSequence.findFirst({ where: { id: sequenceId, chapterId } });
     if (!existing) {

@@ -1,9 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { auth } from "@/lib/auth";
-import { userMayAccessChapterRoute } from "@/lib/chapter-api-access";
 import { prisma } from "@/lib/prisma";
 import { PPT_DECK_TYPES } from "@/lib/ppt/deck-type";
+import { authorizePptChapterAction, pptAuthErrorResponse } from "@/lib/ppt/jobs/authorization";
 
 type RouteParams = { params: Promise<{ chapterId: string }> };
 
@@ -13,29 +13,27 @@ const createSchema = z.object({
   orderedSlideDefinitionIds: z.array(z.string().uuid()).default([]),
 });
 
-async function requirePptChapter(chapterId: string) {
+async function requirePptChapter(chapterId: string, capability: "ppt.read" | "ppt.edit") {
   const session = await auth();
-  if (!session?.user) {
-    return { error: NextResponse.json({ error: "Unauthorized" }, { status: 401 }) };
-  }
-  if (session.user.role !== "SUPER_ADMIN" && !(session.user.planKeys ?? []).includes("ppt")) {
-    return {
-      error: NextResponse.json(
-        { error: "This chapter does not have the ppt plan." },
-        { status: 403 },
-      ),
-    };
-  }
-  if (session.user.role === "CHAPTER_ADMIN" && !(await userMayAccessChapterRoute(session.user, chapterId))) {
-    return { error: NextResponse.json({ error: "Forbidden" }, { status: 403 }) };
-  }
-  return { session };
+  const authorization = await authorizePptChapterAction(session, chapterId, capability);
+  if (!authorization.ok) return { error: pptAuthErrorResponse(authorization) };
+  return { actor: authorization.actor };
+}
+
+async function ensureOwnedSlides(chapterId: string, ids: string[]): Promise<boolean> {
+  const expected = [...new Set(ids)];
+  if (expected.length === 0) return true;
+  const slides = await prisma.slideDefinition.findMany({
+    where: { id: { in: expected }, chapterId },
+    select: { id: true },
+  });
+  return slides.length === expected.length;
 }
 
 export async function GET(_request: NextRequest, { params }: RouteParams) {
   try {
     const { chapterId } = await params;
-    const gate = await requirePptChapter(chapterId);
+    const gate = await requirePptChapter(chapterId, "ppt.read");
     if (gate.error) return gate.error;
 
     const data = await prisma.pptSequence.findMany({
@@ -52,12 +50,15 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
 export async function POST(request: NextRequest, { params }: RouteParams) {
   try {
     const { chapterId } = await params;
-    const gate = await requirePptChapter(chapterId);
+    const gate = await requirePptChapter(chapterId, "ppt.edit");
     if (gate.error) return gate.error;
 
     const parsed = createSchema.safeParse(await request.json());
     if (!parsed.success) {
       return NextResponse.json({ error: "Validation error", details: parsed.error.flatten() }, { status: 400 });
+    }
+    if (!(await ensureOwnedSlides(chapterId, parsed.data.orderedSlideDefinitionIds))) {
+      return NextResponse.json({ error: "Slide definition not found" }, { status: 404 });
     }
 
     const created = await prisma.pptSequence.create({
@@ -66,8 +67,8 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
         name: parsed.data.name,
         deckType: parsed.data.deckType,
         orderedSlideDefinitionIds: parsed.data.orderedSlideDefinitionIds,
-        createdBy: gate.session.user.id,
-        updatedBy: gate.session.user.id,
+        createdBy: gate.actor.userId,
+        updatedBy: gate.actor.userId,
       },
     });
     return NextResponse.json({ data: created }, { status: 201 });

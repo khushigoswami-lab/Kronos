@@ -10,7 +10,7 @@ vi.mock("@/lib/prisma", () => ({
       create: vi.fn(),
       update: vi.fn(),
     },
-    chapter: { update: vi.fn() },
+    chapter: { update: vi.fn(), findUnique: vi.fn().mockResolvedValue({ isReferenceChapter: false }) },
     platformSettings: { upsert: vi.fn() },
   },
 }));
@@ -48,7 +48,7 @@ describe("seedActiveModuleSubscriptions", () => {
     const result = await seedActiveModuleSubscriptions(prisma, "ch-new");
 
     expect(prisma.module.findMany).toHaveBeenCalledWith({
-      where: { status: "ACTIVE" },
+      where: { status: "ACTIVE", billingModel: "PER_MEMBER_PER_TENURE" },
       select: { id: true, key: true, purchasableAtSignup: true },
     });
     expect(result).toEqual({

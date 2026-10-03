@@ -2,15 +2,10 @@ import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { authorizeChapterAction } from "@/lib/authorization/chapter-action";
 import { prisma } from "@/lib/prisma";
+import { parseCalendarDate } from "@/lib/dates/calendar-date";
 import { z } from "zod";
 
 type RouteParams = { params: Promise<{ chapterId: string }> };
-
-function parseMeetingDate(value: string): Date {
-  const d = new Date(`${value}T00:00:00.000Z`);
-  if (Number.isNaN(d.getTime())) throw new Error("Invalid date");
-  return d;
-}
 
 // GET /api/chapters/[chapterId]/attendance?meetingDate=YYYY-MM-DD
 export async function GET(request: NextRequest, { params }: RouteParams) {
@@ -26,7 +21,10 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
       return NextResponse.json({ error: "meetingDate is required" }, { status: 400 });
     }
 
-    const meetingDate = parseMeetingDate(meetingDateParam);
+    const meetingDate = parseCalendarDate(meetingDateParam);
+    if (!meetingDate) {
+      return NextResponse.json({ error: "Invalid meetingDate (YYYY-MM-DD)" }, { status: 400 });
+    }
 
     const [members, records] = await Promise.all([
       prisma.member.findMany({
@@ -93,7 +91,10 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
       );
     }
 
-    const meetingDate = parseMeetingDate(parsed.data.meetingDate);
+    const meetingDate = parseCalendarDate(parsed.data.meetingDate);
+    if (!meetingDate) {
+      return NextResponse.json({ error: "Invalid meetingDate (YYYY-MM-DD)" }, { status: 400 });
+    }
     const memberIds = parsed.data.updates.map((u) => u.memberId);
 
     const validMembers = await prisma.member.count({

@@ -52,7 +52,9 @@ function ChapterAutomationTab({ selectedChapterId, commandKeysRef, validationKey
             hasCredentials: data.hasCredentials,
             isValidated: data.isValidated || false,
             lastValidatedAt: data.lastValidatedAt ? new Date(data.lastValidatedAt) : null,
-            validationError: data.validationError || null,
+            validationError: data.hasValidationError
+              ? "Credential validation failed. Update the credentials and validate again."
+              : null,
             bniConnectChapterName: data.bniConnectChapterName ?? null,
           });
         }
@@ -77,7 +79,9 @@ function ChapterAutomationTab({ selectedChapterId, commandKeysRef, validationKey
             hasCredentials: data.hasCredentials,
             isValidated: data.isValidated || false,
             lastValidatedAt: data.lastValidatedAt ? new Date(data.lastValidatedAt) : null,
-            validationError: data.validationError || null,
+            validationError: data.hasValidationError
+              ? "Credential validation failed. Update the credentials and validate again."
+              : null,
             bniConnectChapterName: data.bniConnectChapterName ?? null,
           });
           setRefreshTrigger((prev) => prev + 1);

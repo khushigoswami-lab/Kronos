@@ -16,6 +16,7 @@ import {
 import { processJob, handleJobResult } from "./queue/processor";
 import { evaluateSchedules } from "./queue/scheduler";
 import { reconcileChaptersWithCredentials } from "./queue/reconcile";
+import { pollChapterProvisioningNotifications } from "./queue/chapter-provisioning-notifications";
 import { BrowserManager } from "./browser/manager";
 import { createShutdownHandler } from "./shutdown-handler";
 
@@ -36,6 +37,11 @@ async function main(): Promise<void> {
     pollInterval: config.pollIntervalMs,
   });
 
+  // The durable provisioning outbox is independent of browser startup. Its
+  // bounded poller handles its own failures and rate limit, so it cannot stop
+  // ordinary BNI fetch work.
+  await pollChapterProvisioningNotifications();
+
   // Initialize browser
   await browserManager.initialize();
 
@@ -47,6 +53,8 @@ async function main(): Promise<void> {
     try {
       // Release any stale jobs (from crashed workers)
       await releaseStaleJobs();
+
+      await pollChapterProvisioningNotifications();
 
       // Reconcile chapters with credentials (auto-healing)
       await reconcileChaptersWithCredentials();

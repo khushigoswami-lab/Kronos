@@ -1,4 +1,6 @@
 """Weekly presentation and referral/testimonial slide templates."""
+import copy
+import logging
 import os
 
 from pptx.util import Inches, Pt
@@ -14,14 +16,197 @@ from theme import (
     generate_countdown_video, _generate_countdown_poster,
     fit_font_size,
 )
-from member_intro_media import prepare_intro_media
+from member_intro_media import prepare_intro_media, prepare_intro_poster
+from master_layout import _hex_to_rgb, _render_missing_asset_placeholder, _render_text, render_chrome
+
+log = logging.getLogger(__name__)
 
 _INTRO_CACHE_DIR = os.path.join(
     os.path.dirname(os.path.abspath(__file__)), 'static', 'assets', 'members'
 )
 
 
-def _resolve_intro(data, timer):
+def _merge_slide_timing(slide, incoming):
+    """Add a movie timing tree without dropping existing movie playback."""
+    from pptx.oxml.ns import qn
+
+    existing = slide._element.find(qn("p:timing"))
+    if existing is None:
+        slide._element.append(incoming)
+        return
+
+    used_ids = [
+        int(node.get("id"))
+        for node in existing.iter(qn("p:cTn"))
+        if (node.get("id") or "").isdigit()
+    ]
+    next_id = max(used_ids, default=0)
+    for node in incoming.iter(qn("p:cTn")):
+        next_id += 1
+        node.set("id", str(next_id))
+
+    def child_timing(timing):
+        tn_list = timing.find(qn("p:tnLst"))
+        par = tn_list.find(qn("p:par")) if tn_list is not None else None
+        root = par.find(qn("p:cTn")) if par is not None else None
+        return root.find(qn("p:childTnLst")) if root is not None else None
+
+    old_children = child_timing(existing)
+    new_children = child_timing(incoming)
+    if old_children is None or new_children is None:
+        return
+    old_sequence = old_children.find(qn("p:seq"))
+    for node in list(new_children):
+        if node.tag != qn("p:seq") or old_sequence is None:
+            old_children.append(copy.deepcopy(node))
+            continue
+        old_ctn = old_sequence.find(qn("p:cTn"))
+        new_ctn = node.find(qn("p:cTn"))
+        old_actions = old_ctn.find(qn("p:childTnLst")) if old_ctn is not None else None
+        new_actions = new_ctn.find(qn("p:childTnLst")) if new_ctn is not None else None
+        if old_actions is None or new_actions is None:
+            old_children.append(copy.deepcopy(node))
+        else:
+            for action in list(new_actions):
+                old_actions.append(copy.deepcopy(action))
+
+
+def _set_autoplay_without_replacing_existing_timing(slide, movie_shape):
+    """Use the established PowerPoint autoplay XML while retaining other media."""
+    from pptx.oxml.ns import qn
+
+    previous = copy.deepcopy(slide._element.find(qn("p:timing")))
+    _set_video_autoplay(slide, movie_shape)
+    incoming = slide._element.find(qn("p:timing"))
+    if previous is None or incoming is None:
+        return
+    slide._element.remove(incoming)
+    _merge_slide_timing(slide, previous)
+    _merge_slide_timing(slide, incoming)
+
+
+def _weekly_slot(doc, name, kind, index=0):
+    """Use canonical slot names; retain position-only legacy layouts as fallback."""
+    slots = doc.get("slots", [])
+    named = next((slot for slot in slots if slot.get("name") == name and slot.get("kind") == kind), None)
+    if named is not None:
+        return named
+    unnamed = [slot for slot in slots if slot.get("kind") == kind and not slot.get("name")]
+    return unnamed[index] if index < len(unnamed) else None
+
+
+def _weekly_media_bbox(doc, slots):
+    slot = _weekly_slot(doc, "product_media", "photo_grid", 1)
+    if slot is not None:
+        return slot["bbox"], slot.get("mediaFit", "contain")
+
+    # Old documents have no product-media region. Derive a bounded temporary
+    # box from their identity fields; do not rewrite their stored document.
+    name = slots.get("name")
+    company = slots.get("company")
+    next_presenter = slots.get("next_presenter")
+    if name is None:
+        return None, "contain"
+    box = name["bbox"]
+    x = max(0.0, box["x"])
+    right = min(13.333, x + box["w"])
+    top = max(0.0, (company or name)["bbox"]["y"] + (company or name)["bbox"]["h"] + 0.1)
+    bottom = min(7.5, next_presenter["bbox"]["y"] - 0.1) if next_presenter else 6.2
+    if right <= x or bottom - top < 0.4:
+        return None, "contain"
+    return {"x": x, "y": top, "w": right - x, "h": min(2.4, bottom - top)}, "contain"
+
+
+def _add_slot_movie(slide, path, bbox, poster_path):
+    """Draw a movie and its black letterbox background at one saved slot."""
+    black = slide.shapes.add_shape(
+        MSO_SHAPE.RECTANGLE,
+        left=Inches(bbox["x"]), top=Inches(bbox["y"]),
+        width=Inches(bbox["w"]), height=Inches(bbox["h"]),
+    )
+    black.fill.solid()
+    black.fill.fore_color.rgb = BLACK
+    black.line.fill.background()
+    movie = slide.shapes.add_movie(
+        path,
+        left=Inches(bbox["x"]), top=Inches(bbox["y"]),
+        width=Inches(bbox["w"]), height=Inches(bbox["h"]),
+        mime_type="video/mp4",
+        poster_frame_image=str(poster_path) if poster_path else None,
+    )
+    _set_autoplay_without_replacing_existing_timing(slide, movie)
+    return movie
+
+
+def _render_linked_weekly_slide(prs, data, document, asset_lookup):
+    """Render weekly member content against the same resolved doc as export."""
+    slide = prs.slides.add_slide(prs.slide_layouts[11])
+    render_chrome(slide, document, asset_lookup)
+    slots = {
+        "title": _weekly_slot(document, "title", "title"),
+        "photo": _weekly_slot(document, "photo", "photo_grid"),
+        "name": _weekly_slot(document, "name", "names"),
+        "category": _weekly_slot(document, "category", "body", 0),
+        "company": _weekly_slot(document, "company", "body", 1),
+        "next_presenter": _weekly_slot(document, "next_presenter", "body", 2),
+    }
+
+    photo = slots["photo"]
+    if photo is not None:
+        bbox = photo["bbox"]
+        picture = _add_rounded_photo(
+            slide, data.get("photo", ""), Inches(bbox["x"]), Inches(bbox["y"]),
+            Inches(bbox["w"]), Inches(bbox["h"]), ring_color_hex=data.get("photo_ring_color"), ring_pt=6,
+            crop_x=data.get("photo_crop_x"), crop_y=data.get("photo_crop_y"),
+            crop_zoom=data.get("photo_crop_zoom"),
+        )
+        if picture and photo.get("borderColor"):
+            picture.line.color.rgb = _hex_to_rgb(photo["borderColor"])
+        if picture and photo.get("borderWidth") is not None:
+            picture.line.width = Pt(photo["borderWidth"])
+
+    category = data.get("business_type", "")
+    if ">" in category:
+        category = category.split(">")[-1].strip()
+    values = {
+        "title": data.get("title", "Weekly Presentation"),
+        "name": data.get("name", ""),
+        "category": category,
+        "company": data.get("company", ""),
+        "next_presenter": f"Next Presenter – {data['next_presenter']}" if data.get("next_presenter") else "",
+    }
+    default_font = {"family": "Calibri", "size": 24, "weight": 400, "color": "#222222"}
+    for name, text in values.items():
+        slot = slots[name]
+        if slot is None or not text:
+            continue
+        _render_text(slide, {
+            "bbox": slot["bbox"],
+            "text": text,
+            "font": slot.get("defaultFont", default_font),
+            "align": slot.get("align", "left"),
+            "verticalAlign": slot.get("verticalAlign", "middle"),
+        })
+
+    timer = int(data.get("timer", 30))
+    media_bbox, fit = _weekly_media_bbox(document, slots)
+    intro_path = _resolve_intro(data, timer, media_bbox, fit) if media_bbox else None
+    video_path = str(intro_path) if intro_path else data.get("video_path", "")
+    requested_media = bool(data.get("productServiceVideo") or data.get("productPhotos") or video_path)
+    if media_bbox and video_path and os.path.isfile(video_path):
+        _add_slot_movie(slide, video_path, media_bbox, prepare_intro_poster(video_path, _INTRO_CACHE_DIR))
+    elif media_bbox and requested_media:
+        _render_missing_asset_placeholder(slide, media_bbox)
+
+    if data.get("show_timer") or data.get("showTimer"):
+        _add_countdown_badge(
+            slide, timer, Inches(11.95), Inches(6.9), Inches(0.65), Inches(0.55),
+            audio_mode="silent", audio_file=data.get("audio_file"),
+        )
+    return slide
+
+
+def _resolve_intro(data, timer, media_bbox=None, fit="contain"):
     """Pick video_path from uploaded member media (trim/stitch) or fall through."""
     intro = prepare_intro_media(
         member_id=str(data.get('member_id') or data.get('name') or 'unknown'),
@@ -29,6 +214,9 @@ def _resolve_intro(data, timer):
         product_photos=data.get('productPhotos') or [],
         timer_seconds=timer,
         cache_dir=_INTRO_CACHE_DIR,
+        target_width=media_bbox["w"] if media_bbox else None,
+        target_height=media_bbox["h"] if media_bbox else None,
+        fit=fit,
     )
     return str(intro) if intro else ''
 
@@ -131,13 +319,13 @@ def _add_countdown_badge(slide, timer, left, top, width, height,
   </p:tnLst>
 </p:timing>'''
 
-        # Remove existing timing, add navigation-safe version
-        existing = sld.find('{http://schemas.openxmlformats.org/presentationml/2006/main}timing')
-        if existing is not None:
-            sld.remove(existing)
-        sld.append(etree.fromstring(timing_xml))
+        # Keep the product-media autoplay timeline when the countdown is also
+        # present; both movies start at slide entry and navigation remains
+        # controlled by the countdown's own timing tree.
+        _merge_slide_timing(slide, etree.fromstring(timing_xml))
 
     except Exception:
+        log.exception("could not render weekly countdown movie")
         # Fallback: static black oval badge
         badge = slide.shapes.add_shape(
             MSO_SHAPE.ROUNDED_RECTANGLE,
@@ -160,7 +348,7 @@ def _add_countdown_badge(slide, timer, left, top, width, height,
         p.alignment = PP_ALIGN.CENTER
 
 
-def build_weekly_presentation_slide(prs, data=None):
+def build_weekly_presentation_slide(prs, data=None, resolved_layout=None, asset_lookup=None):
     """
     Member weekly presentation slide with two layouts:
     - PHOTO MODE (no video): photo left, name + business right, timer badge
@@ -186,6 +374,8 @@ def build_weekly_presentation_slide(prs, data=None):
     if data.get('__unit') == 'power_slot':
         from templates_power_slot import build_power_slot_slide
         return build_power_slot_slide(prs, data)
+    if resolved_layout is not None:
+        return _render_linked_weekly_slide(prs, data, resolved_layout, asset_lookup or {})
     timer = int(data.get('timer', 30))
     audio_file = data.get('audio_file', None)
     intro_path = _resolve_intro(data, timer)

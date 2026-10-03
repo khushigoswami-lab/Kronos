@@ -33,16 +33,14 @@ export default function ChapterBillingPage() {
       <div>
         <h1 className="text-2xl font-bold text-foreground">Billing & modules</h1>
         <p className="text-muted-foreground">
-          Add Presentation Suite or other modules your chapter does not have yet. Trial vouchers
-          are not valid here.
+          Purchase available modules, renew selected modules or request optional setup support.
         </p>
       </div>
       <Card>
         <CardHeader className="pb-2">
           <CardTitle className="text-lg">Available modules</CardTitle>
           <CardDescription>
-            Full-price purchase via Zoho Payments. Cards must be India-issued (Visa, Mastercard,
-            RuPay); UPI and net banking are available on the checkout page.
+            Review the server quote, apply an eligible voucher, then choose a supported payment method in Zoho.
           </CardDescription>
         </CardHeader>
         <CardContent>

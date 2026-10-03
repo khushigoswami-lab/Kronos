@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen } from "@testing-library/react";
 import SettingsPage from "./page";
 import { useChapterContext } from "@/contexts/ChapterContext";
@@ -54,6 +55,11 @@ vi.mock("@/components/settings/ScoringRulesTab", () => ({
   ScoringRulesTab: () => <div>Scoring rules tab</div>,
 }));
 
+function renderSettingsPage() {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(<QueryClientProvider client={client}><SettingsPage /></QueryClientProvider>);
+}
+
 describe("SettingsPage", () => {
   beforeEach(() => {
     vi.mocked(useChapterContext).mockReturnValue({
@@ -75,7 +81,7 @@ describe("SettingsPage", () => {
   });
 
   it("mounts ChapterInfoTab with meeting day details by default", () => {
-    render(<SettingsPage />);
+    renderSettingsPage();
 
     expect(screen.getByText("Chapter Information")).toBeInTheDocument();
     expect(screen.getByText("Meeting Day")).toBeInTheDocument();
@@ -83,7 +89,7 @@ describe("SettingsPage", () => {
 
   it("switches tabs when clicking on category buttons", async () => {
     const { fireEvent } = await import("@testing-library/react");
-    render(<SettingsPage />);
+    renderSettingsPage();
 
     // Click Presentation tab
     const presentationTabs = screen.getAllByRole("tab", { name: /Presentation/i });

@@ -4,12 +4,13 @@ import cronParser from "cron-parser";
 import { BniReportType, MeetingDay } from "@prisma/client";
 import {
   getMeetingDaysInRange,
-  getSchedulingPhase,
   getFrequencyForPhase,
   calculateNextFetchTimeAligned,
   isAtT1EveningAnchor,
+  meetingDayToNumber,
   type FrequencyConfig,
   type MeetingDay as MeetingDayType,
+  type SchedulingPhase,
 } from "../utils/meeting-schedule";
 import { isInCutoffWindow } from "../utils/cutoff-window";
 
@@ -19,6 +20,42 @@ import { isInCutoffWindow } from "../utils/cutoff-window";
  * without colliding with the previous week's anchor.
  */
 const T1_ANCHOR_DEDUPE_WINDOW_MS = 20 * 60 * 60 * 1000;
+
+const WEEKDAY_NUMBERS: Record<string, number> = {
+  Sun: 0,
+  Mon: 1,
+  Tue: 2,
+  Wed: 3,
+  Thu: 4,
+  Fri: 5,
+  Sat: 6,
+};
+
+/**
+ * Resolve the cadence phase from the chapter's local calendar day.  The
+ * worker host can be UTC while a chapter has already crossed midnight; using
+ * Date#getDay in that case incorrectly leaves a completed meeting in T-1.
+ */
+function getChapterLocalSchedulingPhase(
+  now: Date,
+  meetingDay: MeetingDayType,
+  timezone: string,
+): SchedulingPhase {
+  const weekday = new Intl.DateTimeFormat("en-GB", {
+    timeZone: timezone,
+    weekday: "short",
+  }).format(now);
+  const currentDay = WEEKDAY_NUMBERS[weekday];
+  if (currentDay === undefined) {
+    throw new Error(`Unable to resolve chapter-local weekday for timezone ${timezone}`);
+  }
+
+  const daysUntilMeeting = (meetingDayToNumber(meetingDay) - currentDay + 7) % 7;
+  if (daysUntilMeeting <= 1) return "t_minus_1";
+  if (daysUntilMeeting <= 2) return "t_minus_2";
+  if (daysUntilMeeting <= 3) return "t_minus_3";
+  return "default";
+}
 
 export async function evaluateSchedules(): Promise<void> {
   const now = new Date();
@@ -96,7 +133,7 @@ async function evaluateMeetingDaySchedule(
   // Determine current phase based on proximity to NEXT meeting
   // Phases: default (12h x2/day), t_minus_3 (6h), t_minus_2 (4h), t_minus_1 (2h)
   // Note: meeting day itself is t_minus_1 (daysUntilMeeting = 0 ≤ 1)
-  const phase = getSchedulingPhase(now, meetings);
+  const phase = getChapterLocalSchedulingPhase(now, meetingDay, schedule.timezone);
 
   // Get frequency for this phase (with optional custom config)
   const customConfig = schedule.frequencyConfig as Record<string, FrequencyConfig> | null;

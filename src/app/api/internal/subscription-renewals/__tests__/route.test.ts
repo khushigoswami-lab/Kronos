@@ -1,8 +1,11 @@
-import { describe, test, expect, vi, afterEach, beforeEach } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { NextRequest } from "next/server";
 
 vi.mock("@/lib/prisma", () => ({
-  prisma: { chapter: { updateMany: vi.fn() } },
+  prisma: {
+    platformSettings: { findUnique: vi.fn() },
+    chapterModuleSubscription: { updateMany: vi.fn() },
+  },
 }));
 
 import { prisma } from "@/lib/prisma";
@@ -16,6 +19,7 @@ function makeRequest(apiKey?: string): NextRequest {
 
 describe("POST /api/internal/subscription-renewals", () => {
   beforeEach(() => {
+    vi.clearAllMocks();
     vi.stubEnv("WORKER_API_KEY", "test-key");
   });
   afterEach(() => {
@@ -27,31 +31,40 @@ describe("POST /api/internal/subscription-renewals", () => {
     const { POST } = await import("../route");
     const response = await POST(makeRequest("wrong-key"));
     expect(response.status).toBe(401);
+    expect(prisma.chapterModuleSubscription.updateMany).not.toHaveBeenCalled();
   });
 
-  test("marks chapters past their renewal date as overdue, idempotently", async () => {
-    (prisma.chapter.updateMany as ReturnType<typeof vi.fn>).mockResolvedValue({ count: 3 });
+  test("expires only non-reference recurring module subscriptions after configured grace", async () => {
+    vi.spyOn(Date, "now").mockReturnValue(new Date("2026-10-03T12:00:00.000Z").valueOf());
+    (prisma.platformSettings.findUnique as ReturnType<typeof vi.fn>).mockResolvedValue({ gracePeriodDays: 2 });
+    (prisma.chapterModuleSubscription.updateMany as ReturnType<typeof vi.fn>).mockResolvedValue({ count: 3 });
+
     const { POST } = await import("../route");
     const response = await POST(makeRequest("test-key"));
-    expect(response.status).toBe(200);
-    expect((await response.json()).data.markedOverdue).toBe(3);
 
-    const callArgs = (prisma.chapter.updateMany as ReturnType<typeof vi.fn>).mock.calls[0][0];
-    expect(callArgs.where.renewalPaymentFailedAt).toBeNull();
-    expect(callArgs.where.subscriptionRenewalDate.lt).toBeInstanceOf(Date);
-    expect(callArgs.data.renewalPaymentFailedAt).toBeInstanceOf(Date);
+    expect(response.status).toBe(200);
+    expect((await response.json()).data).toEqual({ expiredModules: 3 });
+    expect(prisma.platformSettings.findUnique).toHaveBeenCalledWith({ where: { id: "singleton" } });
+    expect(prisma.chapterModuleSubscription.updateMany).toHaveBeenCalledWith({
+      where: {
+        status: "ACTIVE",
+        currentPeriodEnd: { lte: new Date("2026-10-01T12:00:00.000Z") },
+        chapter: { isReferenceChapter: false },
+        module: { billingModel: "PER_MEMBER_PER_TENURE" },
+      },
+      data: { status: "EXPIRED" },
+    });
   });
 
-  test("never marks the production Kronos chapter overdue, even belt-and-suspenders", async () => {
-    // Kronos is grandfathered with subscriptionRenewalDate in 2099, so the
-    // date filter alone would already exclude it in practice. This test
-    // verifies the independent, explicit slug guard that protects Kronos
-    // even if its subscriptionRenewalDate were ever misconfigured.
-    (prisma.chapter.updateMany as ReturnType<typeof vi.fn>).mockResolvedValue({ count: 0 });
+  test("uses zero grace when no platform settings record exists", async () => {
+    vi.spyOn(Date, "now").mockReturnValue(new Date("2026-10-03T12:00:00.000Z").valueOf());
+    (prisma.platformSettings.findUnique as ReturnType<typeof vi.fn>).mockResolvedValue(null);
+    (prisma.chapterModuleSubscription.updateMany as ReturnType<typeof vi.fn>).mockResolvedValue({ count: 0 });
+
     const { POST } = await import("../route");
     await POST(makeRequest("test-key"));
 
-    const callArgs = (prisma.chapter.updateMany as ReturnType<typeof vi.fn>).mock.calls[0][0];
-    expect(callArgs.where.slug).toEqual({ not: "kronos" });
+    const call = (prisma.chapterModuleSubscription.updateMany as ReturnType<typeof vi.fn>).mock.calls[0][0];
+    expect(call.where.currentPeriodEnd).toEqual({ lte: new Date("2026-10-03T12:00:00.000Z") });
   });
 });

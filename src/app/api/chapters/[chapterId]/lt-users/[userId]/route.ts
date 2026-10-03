@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { isChapterOperator } from "@/lib/authorization";
+import { authorizeChapterAction } from "@/lib/authorization/chapter-action";
 import { updateLtUserSchema } from "@/lib/validations/lt-user";
+import { applyChapterDesignationReconciliation, ChapterDesignationReconcileError, lockAndReadChapterDesignationScope, type DesiredChapterDesignation } from "@/lib/roles/chapter-designation-reconcile";
 
 type RouteParams = { params: Promise<{ chapterId: string; userId: string }> };
 
@@ -12,13 +13,8 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
     const session = await auth();
     const { chapterId, userId } = await params;
 
-    if (!session?.user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-
-    if (!(await isChapterOperator(session.user, chapterId))) {
-      return NextResponse.json({ error: "Forbidden: Chapter Admin access required" }, { status: 403 });
-    }
+    const access = await authorizeChapterAction(session, chapterId, "roles.manage");
+    if (!access.ok) return access.response;
 
     const user = await prisma.user.findFirst({
       where: {
@@ -59,6 +55,9 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
           roleDefinitionId: d.roleDefinitionId,
           name: d.roleDefinition.name,
           slug: d.roleDefinition.slug,
+          title: d.title,
+          isPrimary: d.isPrimary,
+          order: d.order,
         })) ?? [],
       },
     });
@@ -74,13 +73,8 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
     const session = await auth();
     const { chapterId, userId } = await params;
 
-    if (!session?.user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-
-    if (!(await isChapterOperator(session.user, chapterId))) {
-      return NextResponse.json({ error: "Forbidden: Chapter Admin access required" }, { status: 403 });
-    }
+    const access = await authorizeChapterAction(session, chapterId, "roles.manage");
+    if (!access.ok) return access.response;
 
     const targetUser = await prisma.user.findFirst({
       where: {
@@ -105,7 +99,8 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
       );
     }
 
-    const { email, phone, status, roleDefinitionIds, allowedPages } = parsed.data;
+    const { email, phone, status, roleDefinitionIds, assignments, allowedPages } = parsed.data;
+    const selectedRoleIds = assignments ? [...new Set(assignments.map((assignment) => assignment.roleDefinitionId))] : roleDefinitionIds;
 
     // Check email collision if email is being updated
     if (email && email.toLowerCase() !== targetUser.email.toLowerCase()) {
@@ -120,15 +115,17 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
       }
     }
 
-    // Validate roleDefinitionIds if provided
-    if (roleDefinitionIds && roleDefinitionIds.length > 0) {
-      const validRoles = await prisma.roleDefinition.findMany({
+    // Validate requested role IDs in this chapter. The canonical writer locks
+    // them again with the member snapshot before it makes any change.
+    let validRoles: Awaited<ReturnType<typeof prisma.roleDefinition.findMany>> = [];
+    if (selectedRoleIds && selectedRoleIds.length > 0) {
+      validRoles = await prisma.roleDefinition.findMany({
         where: {
-          id: { in: roleDefinitionIds },
+          id: { in: selectedRoleIds },
           chapterId,
         },
       });
-      if (validRoles.length !== roleDefinitionIds.length) {
+      if (validRoles.length !== selectedRoleIds.length) {
         return NextResponse.json(
           { error: "One or more selected roles are invalid for this chapter" },
           { status: 400 },
@@ -155,23 +152,50 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
         });
       }
 
-      // 3. Update designations if provided
-      if (targetUser.memberId && roleDefinitionIds !== undefined) {
-        await tx.chapterDesignation.deleteMany({
-          where: { chapterId, memberId: targetUser.memberId },
+      // 3. Reconcile exact assignment snapshots. Legacy role IDs retain every
+      // selected existing row by ID, title, primary flag, and raw order; they
+      // may add only active roles that do not already have a holder.
+      if (targetUser.memberId && assignments !== undefined) {
+        await applyChapterDesignationReconciliation(tx, {
+          scope: { kind: "MEMBER", chapterId, memberId: targetUser.memberId },
+          desired: assignments.map((assignment) => ({ ...assignment, memberId: targetUser.memberId! })),
+          actorUserId: access.actor.userId,
+          requestId: request.headers.get("x-request-id"),
         });
-
-        for (let i = 0; i < roleDefinitionIds.length; i++) {
-          await tx.chapterDesignation.create({
-            data: {
-              chapterId,
-              memberId: targetUser.memberId,
-              roleDefinitionId: roleDefinitionIds[i],
-              order: i,
-              isPrimary: i === 0,
-            },
+      } else if (targetUser.memberId && roleDefinitionIds !== undefined) {
+        const scope = { kind: "MEMBER" as const, chapterId, memberId: targetUser.memberId };
+        const current = await lockAndReadChapterDesignationScope(tx, scope);
+        const selected = new Set(roleDefinitionIds);
+        const roleById = new Map(validRoles.map((role) => [role.id, role]));
+        const desired: DesiredChapterDesignation[] = current
+          .filter((designation) => selected.has(designation.roleDefinitionId))
+          .map((designation) => ({
+            id: designation.id,
+            memberId: designation.memberId,
+            roleDefinitionId: designation.roleDefinitionId,
+            title: designation.title,
+            isPrimary: designation.isPrimary,
+            order: designation.order,
+          }));
+        let nextOrder = Math.max(-1, ...current.map((designation) => designation.order)) + 1;
+        for (const roleId of roleDefinitionIds) {
+          if (current.some((designation) => designation.roleDefinitionId === roleId)) continue;
+          const role = roleById.get(roleId);
+          if (!role?.isActive) throw new ChapterDesignationReconcileError("Inactive roles cannot receive a new designation.");
+          desired.push({
+            memberId: targetUser.memberId,
+            roleDefinitionId: roleId,
+            title: null,
+            isPrimary: current.length === 0 && desired.length === 0,
+            order: nextOrder++,
           });
         }
+        await applyChapterDesignationReconciliation(tx, {
+          scope,
+          desired,
+          actorUserId: access.actor.userId,
+          requestId: request.headers.get("x-request-id"),
+        });
       }
 
       return user;
@@ -187,6 +211,7 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
       message: "LT user updated successfully",
     });
   } catch (error) {
+    if (error instanceof ChapterDesignationReconcileError) return NextResponse.json({ error: error.message }, { status: 409 });
     console.error("Error updating LT user:", error);
     return NextResponse.json({ error: "Internal server error" }, { status: 500 });
   }
@@ -198,13 +223,8 @@ export async function DELETE(_request: NextRequest, { params }: RouteParams) {
     const session = await auth();
     const { chapterId, userId } = await params;
 
-    if (!session?.user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-
-    if (!(await isChapterOperator(session.user, chapterId))) {
-      return NextResponse.json({ error: "Forbidden: Chapter Admin access required" }, { status: 403 });
-    }
+    const access = await authorizeChapterAction(session, chapterId, "roles.manage");
+    if (!access.ok) return access.response;
 
     const targetUser = await prisma.user.findFirst({
       where: {
@@ -218,14 +238,16 @@ export async function DELETE(_request: NextRequest, { params }: RouteParams) {
       return NextResponse.json({ error: "LT user not found" }, { status: 404 });
     }
 
-    // Delete the User login record (leaves the Member record and designations intact)
-    await prisma.user.delete({
+    // Revoke the login while retaining the account, linked member, and role
+    // history. A later explicit PATCH status=ACTIVE is the only re-enable path.
+    await prisma.user.update({
       where: { id: userId },
+      data: { status: "INACTIVE" },
     });
 
     return NextResponse.json({
       ok: true,
-      message: "LT account login deleted successfully",
+      message: "LT account login revoked successfully",
     });
   } catch (error) {
     console.error("Error deleting LT user:", error);

@@ -1,17 +1,19 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { NextRequest } from "next/server";
 
-const { mockPrisma, mockAuth } = vi.hoisted(() => {
+const { mockPrisma, mockAuth, mockMayAccess } = vi.hoisted(() => {
   const mockAuth = vi.fn();
+  const mockMayAccess = vi.fn();
   const mockPrisma = {
     chapter: { findUnique: vi.fn() },
     member: { findMany: vi.fn() },
   };
-  return { mockPrisma, mockAuth };
+  return { mockPrisma, mockAuth, mockMayAccess };
 });
 
 vi.mock("@/lib/prisma", () => ({ prisma: mockPrisma }));
 vi.mock("@/lib/auth", () => ({ auth: mockAuth }));
+vi.mock("@/lib/chapter-api-access", () => ({ userMayAccessChapterRoute: mockMayAccess }));
 
 import { GET } from "../route";
 
@@ -31,6 +33,7 @@ describe("GET /api/chapters/[chapterId]/form-monitoring", () => {
     mockAuth.mockResolvedValue({
       user: { id: "u1", role: "CHAPTER_ADMIN", chapterId: CHAPTER_ID },
     });
+    mockMayAccess.mockResolvedValue(true);
     mockPrisma.chapter.findUnique.mockResolvedValue({ id: CHAPTER_ID });
     mockPrisma.member.findMany.mockResolvedValue([
       {
@@ -59,6 +62,7 @@ describe("GET /api/chapters/[chapterId]/form-monitoring", () => {
     mockAuth.mockResolvedValue({
       user: { id: "u1", role: "CHAPTER_ADMIN", chapterId: "other" },
     });
+    mockMayAccess.mockResolvedValue(false);
     const res = await GET(makeRequest(), makeParams());
     expect(res.status).toBe(403);
   });

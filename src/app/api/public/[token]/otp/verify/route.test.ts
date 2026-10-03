@@ -1,0 +1,80 @@
+﻿import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { NextRequest } from "next/server";
+
+vi.mock("@/lib/prisma", () => ({
+  prisma: { member: { findFirst: vi.fn() }, $transaction: vi.fn() },
+}));
+vi.mock("@/lib/public-token", () => ({ resolveChapterByToken: vi.fn() }));
+vi.mock("@/lib/profile-access-grant-service", () => ({
+  issueProfileAccessGrant: vi.fn(),
+  newProfileAccessGrantNonce: vi.fn(() => "nonce-for-profile-grant-test"),
+}));
+
+import { prisma } from "@/lib/prisma";
+import { resolveChapterByToken } from "@/lib/public-token";
+import { issueProfileAccessGrant } from "@/lib/profile-access-grant-service";
+import { POST } from "./route";
+
+const TOKEN = "valid-token-1234567890";
+const CHAPTER_ID = "chapter-aaaaa";
+const MEMBER_ID = "member-bbbbb";
+const params = { params: Promise.resolve({ token: TOKEN }) };
+
+function request(body: unknown) {
+  return new NextRequest(`http://localhost/api/public/${TOKEN}/otp/verify`, {
+    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
+  });
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  vi.mocked(resolveChapterByToken).mockResolvedValue({ id: CHAPTER_ID, settings: { requireProfileOtp: true } } as never);
+  vi.mocked(prisma.member.findFirst).mockResolvedValue({ id: MEMBER_ID, email: "Real@Example.com" } as never);
+  vi.mocked(issueProfileAccessGrant).mockResolvedValue({ ok: true, grantId: "grant-1", expiresAt: new Date(Date.now() + 30_000) } as never);
+  vi.mocked(prisma.$transaction).mockImplementation(async (callback: any) => callback({}));
+  vi.stubEnv("PROFILE_ACCESS_SIGNING_KEY", "test-signing-key");
+});
+afterEach(() => vi.unstubAllEnvs());
+
+describe("POST /api/public/:token/otp/verify", () => {
+  it("consumes a valid OTP once and sends only an opaque HttpOnly grant cookie", async () => {
+    const response = await POST(request({ memberId: MEMBER_ID, code: "123456" }), params);
+
+    expect(response.status).toBe(200);
+    expect(issueProfileAccessGrant).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+      chapterId: CHAPTER_ID, memberId: MEMBER_ID, recipient: "real@example.com", otpCode: "123456",
+    }));
+    const cookie = response.headers.get("set-cookie") ?? "";
+    expect(cookie).toContain("profile_access_grant=");
+    expect(cookie).toContain("HttpOnly");
+    expect(cookie).toContain("SameSite=lax");
+    expect(cookie).not.toContain("real@example.com");
+  });
+
+  it("fails closed before OTP consumption when the grant signing key is absent", async () => {
+    vi.stubEnv("PROFILE_ACCESS_SIGNING_KEY", "");
+    const response = await POST(request({ memberId: MEMBER_ID, code: "123456" }), params);
+
+    expect(response.status).toBe(503);
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it("does not accept a global bypass or an invalid OTP", async () => {
+    vi.stubEnv("BYPASS_PROFILE_OTP", "true");
+    vi.mocked(issueProfileAccessGrant).mockResolvedValue({ ok: false, reason: "INVALID_OTP" } as never);
+
+    const response = await POST(request({ memberId: MEMBER_ID, code: "wrong" }), params);
+
+    expect(response.status).toBe(401);
+  });
+
+  it("keeps OFF chapters compatible without issuing a cookie or transaction", async () => {
+    vi.mocked(resolveChapterByToken).mockResolvedValue({ id: CHAPTER_ID, settings: {} } as never);
+    const response = await POST(request({ memberId: MEMBER_ID, code: "any" }), params);
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ verified: true, otpRequired: false });
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+    expect(response.headers.get("set-cookie")).toBeNull();
+  });
+});

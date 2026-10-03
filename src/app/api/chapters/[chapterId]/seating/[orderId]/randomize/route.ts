@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { auth } from "@/lib/auth";
-import { userMayEditSeating } from "@/lib/seating/seating-access";
+import { authorizeChapterAction } from "@/lib/authorization/chapter-action";
 import { prisma } from "@/lib/prisma";
 import { randomize, type Assignment } from "@/lib/seating/randomize";
 import { isSeatingMember } from "@/lib/seating/member-eligibility";
@@ -18,17 +18,11 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
   try {
     const session = await auth();
     const { chapterId, orderId } = await params;
-    if (!session?.user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    if (session.user.role !== "SUPER_ADMIN" && !(session.user.planKeys ?? []).includes("ppt")) {
-      return NextResponse.json({ error: "This chapter does not have the ppt plan." }, { status: 403 });
-    }
-    if (session.user.role !== "SUPER_ADMIN" && !(await userMayEditSeating(session.user, chapterId))) {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    }
+    const access = await authorizeChapterAction(session, chapterId, "seating.edit");
+    if (!access.ok) return access.response;
 
-    const order = await prisma.seatingOrder.findUnique({ where: { id: orderId }, include: { assignments: true } });
+    const order = await prisma.seatingOrder.findUnique({ where: { id: orderId, chapterId }, include: { assignments: true } });
     if (!order) return NextResponse.json({ error: "Seating order not found" }, { status: 404 });
-    if (order.chapterId !== chapterId) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     if (order.status !== "DRAFT") {
       return NextResponse.json({ error: "Can only randomize a DRAFT seating order" }, { status: 400 });
     }

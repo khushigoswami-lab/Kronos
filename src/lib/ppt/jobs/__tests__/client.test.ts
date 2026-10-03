@@ -50,6 +50,7 @@ function queuedStatus(): PptJobStatus {
     completedAt: null,
     expiresAt: null,
     error: null,
+    warnings: [],
   };
 }
 
@@ -85,6 +86,33 @@ describe("PPT job runtime parsers", () => {
     ).toEqual({ ...queuedStatus(), deduplicated: false });
   });
 
+  it("accepts legacy statuses without warnings as an empty warning list", () => {
+    const legacyStatus = Object.fromEntries(
+      Object.entries(queuedStatus()).filter(([key]) => key !== "warnings"),
+    );
+
+    expect(parsePptJobStatus(legacyStatus)).toEqual(queuedStatus());
+    expect(
+      parsePptJobAdmission({ ...legacyStatus, deduplicated: false }),
+    ).toEqual({ ...queuedStatus(), deduplicated: false });
+  });
+
+  it("accepts typed champion warnings without relaxing their schema", () => {
+    const status = {
+      ...queuedStatus(),
+      warnings: [
+        {
+          code: "CHAMPION_PAGE_CAP_EXCEEDED",
+          slideKey: "slide_37_champions",
+          configuredCap: 3,
+          requiredPages: 4,
+        },
+      ],
+    };
+
+    expect(parsePptJobStatus(status)).toEqual(status);
+  });
+
   it.each([
     ["non-UUID jobId", { ...queuedStatus(), jobId: "job-1" }],
     ["unknown status", { ...queuedStatus(), status: "WAITING" }],
@@ -98,6 +126,49 @@ describe("PPT job runtime parsers", () => {
     ["invalid slide key", { ...queuedStatus(), slideKeys: [false] }],
     ["non-ISO timestamp", { ...queuedStatus(), createdAt: "0" }],
     ["unexpected field", { ...queuedStatus(), privatePayload: {} }],
+    [
+      "unknown warning field",
+      {
+        ...queuedStatus(),
+        warnings: [
+          {
+            code: "CHAMPION_PAGE_CAP_EXCEEDED",
+            slideKey: "slide_37_champions",
+            configuredCap: 3,
+            requiredPages: 4,
+            privatePayload: {},
+          },
+        ],
+      },
+    ],
+    [
+      "unrecognized warning code",
+      {
+        ...queuedStatus(),
+        warnings: [
+          {
+            code: "UNRECOGNIZED",
+            slideKey: "slide_37_champions",
+            configuredCap: 3,
+            requiredPages: 4,
+          },
+        ],
+      },
+    ],
+    [
+      "impossible warning page count",
+      {
+        ...queuedStatus(),
+        warnings: [
+          {
+            code: "CHAMPION_PAGE_CAP_EXCEEDED",
+            slideKey: "slide_37_champions",
+            configuredCap: 4,
+            requiredPages: 4,
+          },
+        ],
+      },
+    ],
   ])("rejects %s", (_name, response) => {
     expect(() => parsePptJobStatus(response)).toThrow(TypeError);
   });
@@ -121,8 +192,8 @@ describe("PPT job runtime parsers", () => {
   it("adds only job-derived public status and download URLs", () => {
     expect(addPublicPptJobUrls(queuedStatus())).toEqual({
       ...queuedStatus(),
-      statusUrl: `/api/ppt/jobs/${JOB_ID}`,
-      downloadUrl: `/api/ppt/jobs/${JOB_ID}/download`,
+      statusUrl: `/api/ppt/jobs/${JOB_ID}?chapterId=chapter-1`,
+      downloadUrl: `/api/ppt/jobs/${JOB_ID}/download?chapterId=chapter-1`,
     });
   });
 });

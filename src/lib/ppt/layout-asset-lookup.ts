@@ -1,9 +1,9 @@
 import path from "path";
 import fs from "fs";
 
-// LayoutAsset files land at public/uploads/layouts/<chapterId>/<filename>
-// (see src/app/api/uploads/layout-asset/route.ts). ppt-service needs
-// absolute filesystem paths, not web URLs, to embed images via python-pptx.
+// Managed PPT layout files live in UPLOAD_DIR/private-layouts/<chapterId>.
+// Public candidates remain as a rollout fallback for pre-existing records while
+// the copy/hash migration proves every byte in the private namespace.
 
 const SEED_ASSETS_MAP: Record<string, string> = {
   "_seed/kronos-bg": "kronos-bg.jpeg",
@@ -36,6 +36,7 @@ export function buildLayoutAssetLookup(
   const envUploadDir = process.env.UPLOAD_DIR || "./uploads";
   for (const asset of assets) {
     const candidates = [
+      path.resolve(envUploadDir, "private-layouts", asset.chapterId, asset.filename),
       path.join(process.cwd(), "public", "uploads", "layouts", asset.chapterId, asset.filename),
       path.resolve(envUploadDir, "layouts", asset.chapterId, asset.filename),
       path.resolve(envUploadDir, "..", "public", "uploads", "layouts", asset.chapterId, asset.filename),

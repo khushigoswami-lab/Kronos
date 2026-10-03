@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
-import { userMayAccessChapterRoute } from "@/lib/chapter-api-access";
+import { authorizeChapterAction } from "@/lib/authorization/chapter-action";
 import { prisma } from "@/lib/prisma";
 import crypto from "crypto";
 
@@ -12,9 +12,8 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
   const { chapterId } = await params;
   const session = await auth();
 
-  if (!session?.user || (session.user.role === "CHAPTER_ADMIN" && !(await userMayAccessChapterRoute(session.user, chapterId)))) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
+  const authorization = await authorizeChapterAction(session, chapterId, "settings.manage");
+  if (!authorization.ok) return authorization.response;
 
   const chapter = await prisma.chapter.findUnique({
     where: { id: chapterId },
@@ -32,9 +31,8 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
   const { chapterId } = await params;
   const session = await auth();
 
-  if (!session?.user || (session.user.role === "CHAPTER_ADMIN" && !(await userMayAccessChapterRoute(session.user, chapterId)))) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
+  const authorization = await authorizeChapterAction(session, chapterId, "settings.manage");
+  if (!authorization.ok) return authorization.response;
 
   const token = crypto.randomBytes(18).toString("base64url");
 

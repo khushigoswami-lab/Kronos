@@ -1,0 +1,20 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { NextRequest, NextResponse } from "next/server";
+const mocks = vi.hoisted(() => ({ auth: vi.fn(), guard: vi.fn(), reorder: vi.fn(), seed: vi.fn(), count: vi.fn(), transaction: vi.fn() }));
+vi.mock("@/lib/auth", () => ({ auth: mocks.auth }));
+vi.mock("@/lib/authorization/chapter-action", () => ({ authorizeChapterAction: mocks.guard }));
+vi.mock("@/lib/roles/role-definition-mutations", () => ({ reorderRoleDefinitions: mocks.reorder }));
+vi.mock("@/lib/seedRoleDefaults", () => ({ seedMissingDefaultRoles: mocks.seed }));
+vi.mock("@/lib/prisma", () => ({ prisma: { roleDefinition: { count: mocks.count, update: vi.fn() }, $transaction: mocks.transaction } }));
+vi.mock("@/lib/chapter-api-access", () => ({ userMayAccessChapterRoute: vi.fn().mockResolvedValue(true) }));
+vi.mock("@/lib/auth/get-session-user", () => ({ getSessionUser: vi.fn().mockResolvedValue({ id: "actor" }) }));
+import { PUT } from "../reorder/route";
+import { POST } from "../seed-missing/route";
+const params = { params: Promise.resolve({ chapterId: "chapter-a" }) };
+const request = (body: unknown) => new NextRequest("http://fixture/roles", { method: "PUT", body: JSON.stringify(body) });
+beforeEach(() => { vi.clearAllMocks(); mocks.auth.mockResolvedValue({ user: { id: "actor", role: "SUPER_ADMIN" } }); mocks.guard.mockResolvedValue({ ok: true, actor: { userId: "actor", chapterId: "chapter-a", capabilities: ["roles.manage"] } }); mocks.count.mockResolvedValue(1); mocks.reorder.mockResolvedValue(undefined); mocks.seed.mockResolvedValue({ added: 3 }); });
+describe("explicit role maintenance boundaries", () => {
+  it("denies reorder through live roles.manage before any mutation", async () => { mocks.guard.mockResolvedValue({ ok: false, response: NextResponse.json({ error: "Forbidden" }, { status: 403 }) }); const response = await PUT(request({ orderedIds: ["aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"] }), params); expect(response.status).toBe(403); expect(mocks.transaction).not.toHaveBeenCalled(); expect(mocks.reorder).not.toHaveBeenCalled(); });
+  it("passes exact IDs to the locked audited writer", async () => { const orderedIds = ["aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"]; const response = await PUT(request({ orderedIds }), params); expect(response.status).toBe(200); expect(mocks.reorder).toHaveBeenCalledWith("chapter-a", expect.objectContaining({ userId: "actor" }), { orderedIds }); });
+  it("retires automatic missing-role healing with 409 and zero side effects", async () => { const response = await POST(request({}), params); expect(response.status).toBe(409); expect(mocks.guard).toHaveBeenCalledWith(expect.anything(), "chapter-a", "roles.manage"); expect(mocks.seed).not.toHaveBeenCalled(); });
+});

@@ -8,7 +8,7 @@ import { Progress } from "@/components/ui/progress";
 import { FilmIcon, Loader2, RefreshCw, Trash2, Users, Info } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { FieldProps } from "./types";
-import { uploadVideoWithCompression } from "./upload";
+import { uploadVideoWithCompression, waitForSlideVideoTranscode } from "./upload";
 import { shouldCompress } from "./compress-video";
 import {
   VIDEO_MAX_BYTES,
@@ -182,16 +182,32 @@ function SponsorVideoUploader({
   const [originalSize, setOriginalSize] = useState<number | undefined>(undefined);
   const [finalSize, setFinalSize] = useState<number | undefined>(undefined);
   const [transcoded, setTranscoded] = useState(false);
+  const [optimizedPreview, setOptimizedPreview] = useState<{ source: string; url: string } | null>(null);
+  const transcodeAbortRef = useRef<AbortController | null>(null);
+  const sourceVersionRef = useRef(value);
 
   // Reset stale upload metadata when the parent value clears or changes
   // independently (e.g. another tab saved).
   useEffect(() => {
+    if (sourceVersionRef.current !== value) {
+      transcodeAbortRef.current?.abort();
+      sourceVersionRef.current = value;
+      setOptimizedPreview((current) => current?.source === value ? current : null);
+    }
     if (!value) {
       setOriginalSize(undefined);
       setFinalSize(undefined);
       setTranscoded(false);
     }
   }, [value]);
+
+  useEffect(() => {
+    transcodeAbortRef.current?.abort();
+    sourceVersionRef.current = value;
+    setOptimizedPreview(null);
+  }, [chapterId, slideId]);
+
+  useEffect(() => () => transcodeAbortRef.current?.abort(), []);
 
   const filename = value ? value.split("/").pop() ?? value : "";
 
@@ -222,9 +238,32 @@ function SponsorVideoUploader({
           setProgress(pct);
         },
       });
-      onChange(result.fileUrl);
+      const sourceFileUrl = result.sourceFileUrl ?? result.fileUrl;
+      transcodeAbortRef.current?.abort();
+      sourceVersionRef.current = sourceFileUrl;
+      onChange(sourceFileUrl);
       if (typeof result.size === "number") setFinalSize(result.size);
       if (result.transcoded) setTranscoded(true);
+      if (result.transcodeReceipt?.jobId) {
+        const controller = new AbortController();
+        transcodeAbortRef.current = controller;
+        void waitForSlideVideoTranscode({
+          chapterId,
+          slideId,
+          sourceFileUrl,
+          jobId: result.transcodeReceipt.jobId,
+          signal: controller.signal,
+        }).then((status) => {
+          if (
+            !controller.signal.aborted &&
+            status?.status === "READY" &&
+            status.previewUrl &&
+            sourceVersionRef.current === sourceFileUrl
+          ) {
+            setOptimizedPreview({ source: sourceFileUrl, url: status.previewUrl });
+          }
+        });
+      }
     } catch (e) {
       setUploadError(e instanceof Error ? e.message : "Upload failed");
     } finally {
@@ -238,6 +277,9 @@ function SponsorVideoUploader({
 
   const handleRemove = () => {
     if (disabled || busy) return;
+    transcodeAbortRef.current?.abort();
+    sourceVersionRef.current = "";
+    setOptimizedPreview(null);
     onChange("");
   };
 
@@ -272,6 +314,16 @@ function SponsorVideoUploader({
                 ? ` (${Math.round((1 - finalSize / originalSize) * 100)}% smaller)`
                 : ""}
             </p>
+          ) : null}
+          {optimizedPreview?.source === value ? (
+            <a
+              href={optimizedPreview.url}
+              target="_blank"
+              rel="noreferrer"
+              className="text-xs text-primary underline underline-offset-2 w-fit"
+            >
+              Preview optimized video
+            </a>
           ) : null}
           <div className="flex gap-2">
             <Button

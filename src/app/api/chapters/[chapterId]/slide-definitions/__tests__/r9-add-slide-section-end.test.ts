@@ -32,6 +32,13 @@ vi.mock("@/lib/auth", () => ({
   auth: vi.fn(),
 }));
 
+vi.mock("@/lib/authorization/chapter-action", () => ({
+  authorizeChapterAction: vi.fn(async (session, chapterId, capability) => ({
+    ok: true,
+    actor: { userId: session.user.id, chapterId, capabilities: [capability] },
+  })),
+}));
+
 vi.mock("@/lib/seedRoleDefaults", () => ({
   seedDefaultSlides: vi.fn(),
 }));

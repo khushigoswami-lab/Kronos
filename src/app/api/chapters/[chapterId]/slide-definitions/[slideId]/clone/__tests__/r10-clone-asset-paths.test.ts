@@ -1,16 +1,16 @@
-// R10 / M30 — clone route asset-path bug regression test.
+// R10 / M30 â€” clone route asset-path bug regression test.
 //
 // Background: uploads write to /uploads/slide-content/<chapterId>/<slide.id>/
 // (the [slideId] dynamic param resolves to SlideDefinition.id, the UUID).
 // The clone route was previously calling planSlideAssetCopy with the source's
-// `slideKey` as the dir segment — which never matched stored paths, so
+// `slideKey` as the dir segment â€” which never matched stored paths, so
 // assetPlan.copies was always [] and the physical copy loop never ran. The
 // clone's config retained the source's UUID-keyed paths, sharing files with
 // the source. Editing/deleting source assets blanked the clone.
 //
 // Fix: pass src.id and clone.id (UUIDs) as the dir segments. After the fix,
 // (a) the asset planner produces a non-empty copy plan and (b) fs.copyFile is
-// called with the source UUID dir → clone UUID dir.
+// called with the source UUID dir â†’ clone UUID dir.
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { NextRequest } from "next/server";
 import type { Session } from "next-auth";
@@ -18,7 +18,7 @@ import type { Session } from "next-auth";
 vi.mock("@/lib/prisma", () => ({
   prisma: {
     slideDefinition: {
-      findUnique: vi.fn(),
+      findFirst: vi.fn(),
       updateMany: vi.fn(),
       create: vi.fn(),
       update: vi.fn(),
@@ -27,11 +27,19 @@ vi.mock("@/lib/prisma", () => ({
       findMany: vi.fn().mockResolvedValue([]),
       createMany: vi.fn(),
     },
+    masterLayout: { findFirst: vi.fn().mockResolvedValue({ id: "layout-1" }) },
   },
 }));
 
 vi.mock("@/lib/auth", () => ({
   auth: vi.fn(),
+}));
+
+vi.mock("@/lib/authorization/chapter-action", () => ({
+  authorizeChapterAction: vi.fn(async (session, chapterId, capability) => ({
+    ok: true,
+    actor: { userId: session.user.id, chapterId, capabilities: [capability] },
+  })),
 }));
 
 // Mock fs/promises so the route never touches disk. Use vi.hoisted so the
@@ -85,12 +93,12 @@ beforeEach(() => {
   vi.mocked(prisma.roleSlideMapping.findMany).mockResolvedValue([] as never);
 });
 
-describe("R10 M30 — clone route asset paths use SlideDefinition.id (UUID)", () => {
-  it("plans + copies assets keyed by src.id → clone.id, NOT slideKey", async () => {
+describe("R10 M30 â€” clone route asset paths use SlideDefinition.id (UUID)", () => {
+  it("plans + copies assets keyed by src.id â†’ clone.id, NOT slideKey", async () => {
     // Source has an image stored under its UUID-keyed dir (this matches what
     // the upload route actually writes to disk).
     const srcImage = `/uploads/slide-content/${CHAPTER_ID}/${SRC_ID}/photo.png`;
-    vi.mocked(prisma.slideDefinition.findUnique).mockResolvedValue({
+    vi.mocked(prisma.slideDefinition.findFirst).mockResolvedValue({
       id: SRC_ID,
       chapterId: CHAPTER_ID,
       slideKey: "slide_04_president_announcement_1",
@@ -131,7 +139,7 @@ describe("R10 M30 — clone route asset paths use SlideDefinition.id (UUID)", ()
     expect(res.status).toBe(201);
 
     // copyFile must have been called exactly once with absolute paths whose
-    // URL form is the SRC_ID dir → CLONE_ID dir (UUID-keyed both ends).
+    // URL form is the SRC_ID dir â†’ CLONE_ID dir (UUID-keyed both ends).
     expect(copyFile).toHaveBeenCalledTimes(1);
     const [fromAbs, toAbs] = vi.mocked(copyFile).mock.calls[0] as [string, string];
     // fromAbs ends with /<SRC_ID>/photo.png on any OS (forward or back slashes)
@@ -165,7 +173,7 @@ describe("R10 M30 — clone route asset paths use SlideDefinition.id (UUID)", ()
   });
 
   it("does NOT call copyFile when source has no asset paths", async () => {
-    vi.mocked(prisma.slideDefinition.findUnique).mockResolvedValue({
+    vi.mocked(prisma.slideDefinition.findFirst).mockResolvedValue({
       id: SRC_ID,
       chapterId: CHAPTER_ID,
       slideKey: "slide_01_welcome",

@@ -1,31 +1,75 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+// @vitest-environment node
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { PrismaClient } from "@prisma/client";
+import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
-import { GET } from "../route";
-import { prisma } from "@/lib/prisma";
-import { auth } from "@/lib/auth";
+
+const mocks = vi.hoisted(() => ({
+  authorizePptChapterAction: vi.fn(),
+}));
 
 vi.mock("@/lib/auth", () => ({ auth: vi.fn() }));
+vi.mock("@/lib/ppt/jobs/authorization", () => ({
+  authorizePptChapterAction: mocks.authorizePptChapterAction,
+}));
 
-describe("GET /api/ppt/preview-slide/[slideKey]", () => {
+import { GET } from "../route";
+import { auth } from "@/lib/auth";
+
+const fixtureUrl = process.env.PPT_PREVIEW_TEST_DATABASE_URL;
+
+function ownedLoopbackFixture(url: string): string {
+  const address = new URL(url);
+  if (address.protocol !== "postgresql:" || address.hostname !== "127.0.0.1" || address.pathname !== "/attempt_fixture") {
+    throw new Error("PPT_PREVIEW_TEST_DATABASE_URL must be the owned loopback attempt_fixture database");
+  }
+  if (process.env.DATABASE_URL !== url) {
+    throw new Error("DATABASE_URL must exactly match PPT_PREVIEW_TEST_DATABASE_URL for this fixture");
+  }
+  return address.toString();
+}
+
+const fixturePrisma = fixtureUrl
+  ? new PrismaClient({ datasources: { db: { url: ownedLoopbackFixture(fixtureUrl) } } })
+  : null;
+const createdChapterIds = new Set<string>();
+
+describe.skipIf(!fixtureUrl)("GET /api/ppt/preview-slide/[slideKey] on owned PostgreSQL", () => {
   const originalFetch = global.fetch;
 
   beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.authorizePptChapterAction.mockImplementation(
+      async (_session: unknown, chapterId: string) => ({ ok: true, chapterId }),
+    );
     vi.mocked(auth).mockResolvedValue({
-      user: { id: "u1", role: "SUPER_ADMIN", chapterId: null },
+      user: { id: "preview-fixture-user", role: "SUPER_ADMIN", chapterId: null },
     } as never);
-    if (!process.env.PPT_SERVICE_URL?.trim()) {
-      process.env.PPT_SERVICE_URL = "http://127.0.0.1:5051";
-    }
   });
 
-  afterEach(() => {
+  afterEach(async () => {
     global.fetch = originalFetch;
+    for (const chapterId of createdChapterIds) {
+      await fixturePrisma!.chapter.delete({ where: { id: chapterId } }).catch(() => undefined);
+    }
+    createdChapterIds.clear();
   });
 
-  it("sends chapter_id and the resolved chapter-active layout to ppt-service", async () => {
-    const chapter = await prisma.chapter.create({
-      data: { name: "Preview Test Chapter", slug: `preview-test-${Date.now()}`, meetingDay: "WEDNESDAY" },
+  afterAll(async () => {
+    await fixturePrisma?.$disconnect();
+  });
+
+  async function fixtureChapter(name: string) {
+    const marker = randomUUID();
+    const chapter = await fixturePrisma!.chapter.create({
+      data: { id: `preview-chapter-${marker}`, name, slug: `preview-${marker}`, meetingDay: "WEDNESDAY" },
     });
+    createdChapterIds.add(chapter.id);
+    return chapter;
+  }
+
+  it("sends the explicit chapter and its applied layout to ppt-service", async () => {
+    const chapter = await fixtureChapter("Preview fixture");
     const doc = {
       version: 1,
       size: { w: 13.333, h: 7.5, unit: "in" },
@@ -33,92 +77,84 @@ describe("GET /api/ppt/preview-slide/[slideKey]", () => {
       elements: [],
       slots: [],
     };
-    const layout = await prisma.masterLayout.create({
+    const layout = await fixturePrisma!.masterLayout.create({
       data: { chapterId: chapter.id, name: "Applied", document: doc },
     });
-    await prisma.chapter.update({
+    await fixturePrisma!.chapter.update({
       where: { id: chapter.id },
       data: { activeMasterLayoutId: layout.id, activeLayoutSnapshot: doc, activeLayoutAppliedAt: new Date() },
     });
-    const slide = await prisma.slideDefinition.create({
+    await fixturePrisma!.slideDefinition.create({
       data: {
-        chapterId: chapter.id, slideKey: "slide_welcome", label: "Welcome", slideType: "RULES_BASED",
-        section: "Test", templateKey: "welcome", displayOrder: 0,
+        chapterId: chapter.id,
+        slideKey: "slide_welcome",
+        label: "Welcome",
+        slideType: "RULES_BASED",
+        section: "Test",
+        templateKey: "welcome",
+        displayOrder: 0,
       },
     });
 
     let capturedBody: Record<string, unknown> | null = null;
     global.fetch = vi.fn(async (url: string, init?: RequestInit) => {
-      if (typeof url === "string" && url.includes("/meeting-data")) {
-        return new Response(JSON.stringify({ slides: {} }), { status: 200 });
-      }
-      if (typeof url === "string" && url.includes("/preview-slide")) {
+      if (url.includes("/preview-slide")) {
         capturedBody = JSON.parse(init?.body as string);
         return new Response(new ArrayBuffer(4), { status: 200, headers: { "Content-Type": "image/png" } });
       }
       throw new Error(`Unexpected fetch: ${url}`);
     }) as typeof fetch;
 
-    const request = new NextRequest(`http://x/api/ppt/preview-slide/slide_welcome?chapterId=${chapter.id}`);
-    const response = await GET(request, { params: Promise.resolve({ slideKey: "slide_welcome" }) });
-    expect(response.status).toBe(200);
+    const response = await GET(
+      new NextRequest(`http://x/api/ppt/preview-slide/slide_welcome?chapterId=${chapter.id}`),
+      { params: Promise.resolve({ slideKey: "slide_welcome" }) },
+    );
 
+    expect(response.status).toBe(200);
     expect(capturedBody).not.toBeNull();
     expect(capturedBody!.chapter_id).toBe(chapter.id);
     expect(capturedBody!).not.toHaveProperty("kronos_chapter_id");
     expect(capturedBody!.resolved_layouts).toEqual({
       slide_welcome: { ...doc, templateKey: "welcome" },
     });
-
-    await prisma.slideDefinition.delete({ where: { id: slide.id } });
-    await prisma.chapter.update({ where: { id: chapter.id }, data: { activeMasterLayoutId: null } });
-    await prisma.masterLayout.delete({ where: { id: layout.id } });
-    await prisma.chapter.delete({ where: { id: chapter.id } });
   });
 
-  it("sends resolved_layouts as null for a chapter with no applied layout (true blank)", async () => {
-    const chapter = await prisma.chapter.create({
-      data: { name: "Blank Preview Test Chapter", slug: `blank-preview-test-${Date.now()}`, meetingDay: "WEDNESDAY" },
-    });
-    const slide = await prisma.slideDefinition.create({
+  it("sends a true blank layout for a chapter with no applied layout", async () => {
+    const chapter = await fixtureChapter("Blank preview fixture");
+    await fixturePrisma!.slideDefinition.create({
       data: {
-        chapterId: chapter.id, slideKey: "slide_welcome", label: "Welcome", slideType: "RULES_BASED",
-        section: "Test", templateKey: "welcome", displayOrder: 0,
+        chapterId: chapter.id,
+        slideKey: "slide_blank",
+        label: "Blank",
+        slideType: "RULES_BASED",
+        section: "Test",
+        templateKey: "title_only",
+        displayOrder: 0,
       },
     });
 
     let capturedBody: Record<string, unknown> | null = null;
     global.fetch = vi.fn(async (url: string, init?: RequestInit) => {
-      if (typeof url === "string" && url.includes("/meeting-data")) {
-        return new Response(JSON.stringify({ slides: {} }), { status: 200 });
-      }
-      if (typeof url === "string" && url.includes("/preview-slide")) {
+      if (url.includes("/preview-slide")) {
         capturedBody = JSON.parse(init?.body as string);
         return new Response(new ArrayBuffer(4), { status: 200, headers: { "Content-Type": "image/png" } });
       }
       throw new Error(`Unexpected fetch: ${url}`);
     }) as typeof fetch;
 
-    const request = new NextRequest(`http://x/api/ppt/preview-slide/slide_welcome?chapterId=${chapter.id}`);
-    await GET(request, { params: Promise.resolve({ slideKey: "slide_welcome" }) });
+    const response = await GET(
+      new NextRequest(`http://x/api/ppt/preview-slide/slide_blank?chapterId=${chapter.id}`),
+      { params: Promise.resolve({ slideKey: "slide_blank" }) },
+    );
 
-    expect(capturedBody).not.toBeNull();
+    expect(response.status).toBe(200);
     expect(capturedBody!.chapter_id).toBe(chapter.id);
-    expect(capturedBody!.resolved_layouts).toEqual({ slide_welcome: null });
-
-    await prisma.slideDefinition.delete({ where: { id: slide.id } });
-    await prisma.chapter.delete({ where: { id: chapter.id } });
+    expect(capturedBody!.resolved_layouts).toEqual({ slide_blank: null });
   });
 
-  it("forces welcome chapter_name and next meeting date from the chapter, not shared meeting-data", async () => {
-    const chapter = await prisma.chapter.create({
-      data: {
-        name: "Kronos",
-        slug: `welcome-name-${Date.now()}`,
-        meetingDay: "WEDNESDAY",
-      },
-    });
-    const slide = await prisma.slideDefinition.create({
+  it("uses this chapter's welcome name and next meeting date, never shared service data", async () => {
+    const chapter = await fixtureChapter("Fixture chapter name");
+    await fixturePrisma!.slideDefinition.create({
       data: {
         chapterId: chapter.id,
         slideKey: "slide_01_welcome",
@@ -132,17 +168,7 @@ describe("GET /api/ppt/preview-slide/[slideKey]", () => {
 
     let capturedBody: Record<string, unknown> | null = null;
     global.fetch = vi.fn(async (url: string, init?: RequestInit) => {
-      if (typeof url === "string" && url.includes("/meeting-data")) {
-        return new Response(
-          JSON.stringify({
-            slides: {
-              slide_01_welcome: { chapter_name: "Test", date: "09 September 2026" },
-            },
-          }),
-          { status: 200 },
-        );
-      }
-      if (typeof url === "string" && url.includes("/preview-slide")) {
+      if (url.includes("/preview-slide")) {
         capturedBody = JSON.parse(init?.body as string);
         return new Response(new ArrayBuffer(4), {
           status: 200,
@@ -152,22 +178,14 @@ describe("GET /api/ppt/preview-slide/[slideKey]", () => {
       throw new Error(`Unexpected fetch: ${url}`);
     }) as typeof fetch;
 
-    const request = new NextRequest(
-      `http://x/api/ppt/preview-slide/slide_01_welcome?chapterId=${chapter.id}`,
-    );
-    const response = await GET(request, {
-      params: Promise.resolve({ slideKey: "slide_01_welcome" }),
-    });
-    expect(response.status).toBe(200);
-    expect(capturedBody).not.toBeNull();
-    expect((capturedBody!.data as Record<string, unknown>).chapter_name).toBe("Kronos");
-    expect((capturedBody!.data as Record<string, unknown>).chapter_name).not.toBe("Test");
-    expect((capturedBody!.data as Record<string, unknown>).date).not.toBe("09 September 2026");
-    expect((capturedBody!.data as Record<string, unknown>).date).toMatch(
-      /^\d{1,2} - \w+ - \d{4}$/,
+    const response = await GET(
+      new NextRequest(`http://x/api/ppt/preview-slide/slide_01_welcome?chapterId=${chapter.id}`),
+      { params: Promise.resolve({ slideKey: "slide_01_welcome" }) },
     );
 
-    await prisma.slideDefinition.delete({ where: { id: slide.id } });
-    await prisma.chapter.delete({ where: { id: chapter.id } });
+    expect(response.status).toBe(200);
+    expect(capturedBody).not.toBeNull();
+    expect((capturedBody!.data as Record<string, unknown>).chapter_name).toBe(chapter.name);
+    expect((capturedBody!.data as Record<string, unknown>).date).toMatch(/^\d{1,2} - \w+ - \d{4}$/);
   });
 });

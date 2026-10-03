@@ -3,14 +3,21 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { PptJobStatus } from "@/lib/ppt/jobs/types";
 
 const JOB_ID = "11111111-1111-4111-8111-111111111111";
+const CHAPTER_A = "chapter-1";
+const CHAPTER_B = "chapter-2";
 
 const mocks = vi.hoisted(() => ({
   auth: vi.fn(),
+  authorizePptChapterAction: vi.fn(),
   getPptJob: vi.fn(),
   fetchPptJobDownload: vi.fn(),
 }));
 
 vi.mock("@/lib/auth", () => ({ auth: mocks.auth }));
+vi.mock("@/lib/ppt/jobs/authorization", () => ({
+  isValidPptJobId: (value: string) => value === JOB_ID,
+  authorizePptChapterAction: mocks.authorizePptChapterAction,
+}));
 vi.mock("@/lib/ppt/jobs/client", () => ({
   getPptJob: mocks.getPptJob,
   fetchPptJobDownload: mocks.fetchPptJobDownload,
@@ -46,9 +53,14 @@ function readyJob(overrides: Partial<PptJobStatus> = {}): PptJobStatus {
   };
 }
 
-function callRoute(jobId = JOB_ID, headers?: HeadersInit) {
+function callRoute(
+  jobId = JOB_ID,
+  headers?: HeadersInit,
+  chapterId: string | null = CHAPTER_A,
+) {
+  const query = chapterId === null ? "" : `?chapterId=${encodeURIComponent(chapterId)}`;
   return GET(
-    new Request(`http://localhost/api/ppt/jobs/${jobId}/download`, { headers }),
+    new Request(`http://localhost/api/ppt/jobs/${jobId}/download${query}`, { headers }),
     { params: Promise.resolve({ jobId }) },
   );
 }
@@ -57,6 +69,7 @@ describe("GET /api/ppt/jobs/[jobId]/download", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.auth.mockResolvedValue(session("chapter-1"));
+    mocks.authorizePptChapterAction.mockResolvedValue({ ok: true, chapterId: CHAPTER_A });
     mocks.getPptJob.mockResolvedValue(readyJob());
     mocks.fetchPptJobDownload.mockResolvedValue(
       new Response("zip-body", {
@@ -84,23 +97,46 @@ describe("GET /api/ppt/jobs/[jobId]/download", () => {
     expect(mocks.fetchPptJobDownload).not.toHaveBeenCalled();
   });
 
-  it("authorizes the returned chapter before requesting content", async () => {
-    mocks.auth.mockResolvedValue(session("chapter-2"));
-    mocks.getPptJob.mockResolvedValue(readyJob({ chapterId: "chapter-1" }));
+  it("requires explicit context before any job or content lookup", async () => {
+    mocks.authorizePptChapterAction.mockResolvedValue({
+      ok: false,
+      status: 400,
+      error: "An explicit chapter context is required",
+    });
 
-    const response = await callRoute();
+    const response = await callRoute(JOB_ID, undefined, null);
 
-    expect(response.status).toBe(403);
+    expect(response.status).toBe(400);
+    expect(mocks.authorizePptChapterAction).toHaveBeenCalledWith(
+      session("chapter-1"),
+      null,
+      "ppt.read",
+    );
+    expect(mocks.getPptJob).not.toHaveBeenCalled();
     expect(mocks.fetchPptJobDownload).not.toHaveBeenCalled();
   });
 
-  it("allows a super-admin to download from any chapter", async () => {
-    mocks.auth.mockResolvedValue(session("chapter-2", "SUPER_ADMIN"));
+  it("denies a stale or foreign actor before any job or content lookup", async () => {
+    mocks.authorizePptChapterAction.mockResolvedValue({
+      ok: false,
+      status: 403,
+      error: "Forbidden",
+    });
+
+    const response = await callRoute(JOB_ID, undefined, CHAPTER_B);
+
+    expect(response.status).toBe(403);
+    expect(mocks.getPptJob).not.toHaveBeenCalled();
+    expect(mocks.fetchPptJobDownload).not.toHaveBeenCalled();
+  });
+
+  it("does not use a returned foreign job as caller context", async () => {
+    mocks.getPptJob.mockResolvedValue(readyJob({ chapterId: CHAPTER_B }));
 
     const response = await callRoute();
 
-    expect(response.status).toBe(200);
-    expect(mocks.fetchPptJobDownload).toHaveBeenCalledOnce();
+    expect(response.status).toBe(404);
+    expect(mocks.fetchPptJobDownload).not.toHaveBeenCalled();
   });
 
   it.each([200, 206] as const)(

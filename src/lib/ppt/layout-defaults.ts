@@ -496,6 +496,16 @@ export function defaultLayoutDocument(templateKey?: TemplateKey): MasterLayoutDo
           bbox: { x: 5.4, y: 3.5, w: 7.0, h: 0.7 },
         },
         {
+          id: "slot-product-media",
+          kind: "photo_grid",
+          name: "product_media",
+          label: "Product photos / video",
+          photoShape: "rect",
+          photoCount: 1,
+          mediaFit: "contain",
+          bbox: { x: 5.4, y: 4.3, w: 7.0, h: 1.6 },
+        },
+        {
           id: "slot-next",
           kind: "body",
           name: "next_presenter",

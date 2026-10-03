@@ -1,0 +1,90 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { NextRequest, NextResponse } from "next/server";
+
+const mocks = vi.hoisted(() => ({
+  auth: vi.fn(),
+  authorize: vi.fn(),
+  findSequence: vi.fn(),
+  updateSequence: vi.fn(),
+  deleteSequence: vi.fn(),
+  findSlides: vi.fn(),
+}));
+
+vi.mock("@/lib/auth", () => ({ auth: mocks.auth }));
+vi.mock("@/lib/ppt/jobs/authorization", () => ({
+  authorizePptChapterAction: mocks.authorize,
+  pptAuthErrorResponse: (authorization: { status: number; error: string }) =>
+    NextResponse.json({ error: authorization.error }, { status: authorization.status }),
+}));
+vi.mock("@/lib/prisma", () => ({
+  prisma: {
+    pptSequence: {
+      findFirst: mocks.findSequence,
+      update: mocks.updateSequence,
+      delete: mocks.deleteSequence,
+    },
+    slideDefinition: { findMany: mocks.findSlides },
+  },
+}));
+
+import { DELETE, PATCH } from "../route";
+
+const chapterId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+const sequenceId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+const params = { params: Promise.resolve({ chapterId, sequenceId }) };
+
+describe("PPT sequence item live authority", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.auth.mockResolvedValue({ user: { id: "old-super-admin", role: "SUPER_ADMIN" } });
+    mocks.authorize.mockResolvedValue({
+      ok: true,
+      chapterId,
+      actor: { userId: "live-editor", chapterId, capabilities: ["ppt.edit"] },
+    });
+    mocks.findSequence.mockResolvedValue({ id: sequenceId, chapterId });
+  });
+
+  it("denies a revoked super-admin before looking up or deleting a sequence", async () => {
+    mocks.authorize.mockResolvedValueOnce({ ok: false, status: 403, error: "Forbidden" });
+
+    const response = await DELETE(new NextRequest("http://localhost/private"), params);
+
+    expect(response.status).toBe(403);
+    expect(mocks.findSequence).not.toHaveBeenCalled();
+    expect(mocks.deleteSequence).not.toHaveBeenCalled();
+  });
+
+  it("updates only an owned sequence and verifies nested slide ownership", async () => {
+    const slideId = "11111111-1111-4111-8111-111111111111";
+    mocks.findSlides.mockResolvedValue([{ id: slideId }]);
+    mocks.updateSequence.mockResolvedValue({ id: sequenceId, orderedSlideDefinitionIds: [slideId] });
+
+    const response = await PATCH(new NextRequest("http://localhost/private", {
+      method: "PATCH",
+      body: JSON.stringify({ orderedSlideDefinitionIds: [slideId] }),
+    }), params);
+
+    expect(response.status).toBe(200);
+    expect(mocks.authorize).toHaveBeenCalledWith(expect.anything(), chapterId, "ppt.edit");
+    expect(mocks.findSequence).toHaveBeenCalledWith({ where: { id: sequenceId, chapterId } });
+    expect(mocks.findSlides).toHaveBeenCalledWith({
+      where: { id: { in: [slideId] }, chapterId },
+      select: { id: true },
+    });
+    expect(mocks.updateSequence).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ updatedBy: "live-editor" }),
+    }));
+  });
+
+  it("does not mutate when a sequence update names a foreign slide", async () => {
+    mocks.findSlides.mockResolvedValue([]);
+    const response = await PATCH(new NextRequest("http://localhost/private", {
+      method: "PATCH",
+      body: JSON.stringify({ orderedSlideDefinitionIds: ["11111111-1111-4111-8111-111111111111"] }),
+    }), params);
+
+    expect(response.status).toBe(404);
+    expect(mocks.updateSequence).not.toHaveBeenCalled();
+  });
+});

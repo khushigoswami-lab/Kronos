@@ -1,148 +1,124 @@
-import { describe, it, expect, vi, afterEach } from "vitest";
-import { POST } from "../route";
-import { prisma } from "@/lib/prisma";
-import { auth } from "@/lib/auth";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { NextRequest, NextResponse } from "next/server";
+import { Prisma } from "@prisma/client";
 import { STARTER_THEMES } from "@/lib/ppt/starter-themes";
 
-vi.mock("@/lib/auth", () => ({ auth: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+  auth: vi.fn(),
+  authorize: vi.fn(),
+  createLayout: vi.fn(),
+}));
 
-// Track chapters created in each test so we can clean up regardless of
-// which assertion fails.
-const createdChapterIds: string[] = [];
+vi.mock("@/lib/auth", () => ({ auth: mocks.auth }));
+vi.mock("@/lib/authorization/chapter-action", () => ({
+  authorizeChapterAction: mocks.authorize,
+}));
+vi.mock("@/lib/prisma", () => ({
+  prisma: { masterLayout: { create: mocks.createLayout } },
+}));
 
-async function seedChapter(id: string) {
-  const chapter = await prisma.chapter.create({
-    data: { id, name: id, slug: `${id}-${Date.now()}`, meetingDay: "WEDNESDAY" },
-  });
-  createdChapterIds.push(chapter.id);
-  return chapter;
+import { POST } from "../route";
+
+const chapterId = "starter-theme-route-fixture";
+const actor = {
+  userId: "starter-theme-actor",
+  chapterId,
+  capabilities: ["ppt.edit"],
+  permissionRevision: "fixture-revision",
+};
+
+let layouts: Array<Record<string, unknown>>;
+
+function params() {
+  return { params: Promise.resolve({ chapterId }) };
 }
 
-afterEach(async () => {
-  while (createdChapterIds.length) {
-    const id = createdChapterIds.pop()!;
-    await prisma.masterLayout.deleteMany({ where: { chapterId: id } });
-    await prisma.chapter.delete({ where: { id } }).catch(() => {});
-  }
+function request(starterThemeKey = "deep-navy") {
+  return new NextRequest(`http://fixture.test/api/chapters/${chapterId}/master-layout/from-starter-theme`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ starterThemeKey }),
+  });
+}
+
+beforeEach(() => {
   vi.clearAllMocks();
+  layouts = [];
+  mocks.auth.mockResolvedValue({ user: { id: actor.userId } });
+  mocks.authorize.mockResolvedValue({ ok: true, actor });
+  mocks.createLayout.mockImplementation(async ({ data }: { data: Record<string, unknown> }) => {
+    if (layouts.some((layout) => layout.name === data.name)) {
+      throw new Prisma.PrismaClientKnownRequestError("unique name", {
+        code: "P2002",
+        clientVersion: "5.22.0",
+      });
+    }
+    const layout = {
+      id: `layout-${layouts.length + 1}`,
+      ...data,
+      document: structuredClone(data.document),
+    };
+    layouts.push(layout);
+    return layout;
+  });
 });
 
 describe("POST /api/chapters/[chapterId]/master-layout/from-starter-theme", () => {
-  it("clones a starter theme's document into a brand-new chapter-owned MasterLayout", async () => {
-    const chapter = await seedChapter("starter-chapter-1");
-    vi.mocked(auth).mockResolvedValue({
-      user: { id: "admin-1", role: "CHAPTER_ADMIN", chapterId: chapter.id, planKeys: ["ppt"] },
-    } as any);
+  it("clones a starter document into a new layout attributed to the live actor", async () => {
+    const response = await POST(request(), params());
+    const theme = STARTER_THEMES.find((candidate) => candidate.key === "deep-navy")!;
 
-    const theme = STARTER_THEMES.find((t) => t.key === "deep-navy")!;
-    const request = new Request("http://x", {
-      method: "POST",
-      body: JSON.stringify({ starterThemeKey: "deep-navy" }),
-    }) as any;
-    const response = await POST(request, { params: Promise.resolve({ chapterId: chapter.id }) });
     expect(response.status).toBe(201);
-
-    const body = await response.json();
-    expect(body.layout.chapterId).toBe(chapter.id);
-    expect(body.layout.name).toBe("Deep Navy");
-    expect(body.layout.document).toEqual(theme.document);
-
-    const inDb = await prisma.masterLayout.findUnique({ where: { id: body.layout.id } });
-    expect(inDb).not.toBeNull();
-    expect(inDb!.chapterId).toBe(chapter.id);
-  });
-
-  it("suffixes the name on collision: 'Deep Navy' then 'Deep Navy (2)'", async () => {
-    const chapter = await seedChapter("starter-chapter-2");
-    vi.mocked(auth).mockResolvedValue({
-      user: { id: "admin-2", role: "CHAPTER_ADMIN", chapterId: chapter.id, planKeys: ["ppt"] },
-    } as any);
-
-    const makeRequest = () =>
-      new Request("http://x", {
-        method: "POST",
-        body: JSON.stringify({ starterThemeKey: "deep-navy" }),
-      }) as any;
-
-    const first = await POST(makeRequest(), { params: Promise.resolve({ chapterId: chapter.id }) });
-    expect(first.status).toBe(201);
-    const firstBody = await first.json();
-    expect(firstBody.layout.name).toBe("Deep Navy");
-
-    const second = await POST(makeRequest(), { params: Promise.resolve({ chapterId: chapter.id }) });
-    expect(second.status).toBe(201);
-    const secondBody = await second.json();
-    expect(secondBody.layout.name).toBe("Deep Navy (2)");
-  });
-
-  it("returns 403 for a CHAPTER_ADMIN of a different chapter", async () => {
-    const chapter = await seedChapter("starter-chapter-3");
-    vi.mocked(auth).mockResolvedValue({
-      user: { id: "admin-3", role: "CHAPTER_ADMIN", chapterId: "some-other-chapter", planKeys: ["ppt"] },
-    } as any);
-
-    const request = new Request("http://x", {
-      method: "POST",
-      body: JSON.stringify({ starterThemeKey: "deep-navy" }),
-    }) as any;
-    const response = await POST(request, { params: Promise.resolve({ chapterId: chapter.id }) });
-    expect(response.status).toBe(403);
-  });
-
-  it("returns 404 for an unknown starter theme key", async () => {
-    const chapter = await seedChapter("starter-chapter-4");
-    vi.mocked(auth).mockResolvedValue({
-      user: { id: "admin-4", role: "CHAPTER_ADMIN", chapterId: chapter.id, planKeys: ["ppt"] },
-    } as any);
-
-    const request = new Request("http://x", {
-      method: "POST",
-      body: JSON.stringify({ starterThemeKey: "does-not-exist" }),
-    }) as any;
-    const response = await POST(request, { params: Promise.resolve({ chapterId: chapter.id }) });
-    expect(response.status).toBe(404);
-  });
-
-  it("clones an independent copy — editing one chapter's clone never affects another chapter's clone of the same theme", async () => {
-    const chapterA = await seedChapter("starter-chapter-5a");
-    const chapterB = await seedChapter("starter-chapter-5b");
-
-    vi.mocked(auth).mockResolvedValue({
-      user: { id: "admin-5a", role: "CHAPTER_ADMIN", chapterId: chapterA.id, planKeys: ["ppt"] },
-    } as any);
-    const reqA = new Request("http://x", {
-      method: "POST",
-      body: JSON.stringify({ starterThemeKey: "deep-navy" }),
-    }) as any;
-    const resA = await POST(reqA, { params: Promise.resolve({ chapterId: chapterA.id }) });
-    const layoutA = (await resA.json()).layout;
-
-    vi.mocked(auth).mockResolvedValue({
-      user: { id: "admin-5b", role: "CHAPTER_ADMIN", chapterId: chapterB.id, planKeys: ["ppt"] },
-    } as any);
-    const reqB = new Request("http://x", {
-      method: "POST",
-      body: JSON.stringify({ starterThemeKey: "deep-navy" }),
-    }) as any;
-    const resB = await POST(reqB, { params: Promise.resolve({ chapterId: chapterB.id }) });
-    const layoutB = (await resB.json()).layout;
-
-    expect(layoutA.id).not.toBe(layoutB.id);
-
-    // Mutate chapter A's cloned copy directly in the DB (simulating the
-    // admin editing it via the canvas editor's save path).
-    await prisma.masterLayout.update({
-      where: { id: layoutA.id },
-      data: {
-        document: {
-          ...layoutA.document,
-          background: { type: "color", value: "#FF00FF" },
-        },
+    await expect(response.json()).resolves.toMatchObject({
+      layout: {
+        chapterId,
+        name: "Deep Navy",
+        document: theme.document,
+        createdBy: actor.userId,
+        updatedBy: actor.userId,
       },
     });
+    expect(mocks.authorize).toHaveBeenCalledWith(expect.anything(), chapterId, "ppt.edit");
+  });
 
-    const unchangedB = await prisma.masterLayout.findUniqueOrThrow({ where: { id: layoutB.id } });
-    expect(unchangedB.document).toEqual(layoutB.document); // still the original starter document
-    expect((unchangedB.document as any).background.value).toBe("#0F172A");
+  it("uses the atomic P2002 retry to suffix a second same-theme layout", async () => {
+    const first = await POST(request(), params());
+    const second = await POST(request(), params());
+
+    expect(first.status).toBe(201);
+    expect(second.status).toBe(201);
+    await expect(second.json()).resolves.toMatchObject({ layout: { name: "Deep Navy (2)" } });
+    expect(mocks.createLayout).toHaveBeenCalledTimes(3);
+  });
+
+  it("returns the live-actor denial before a starter lookup or layout create", async () => {
+    mocks.authorize.mockResolvedValueOnce({
+      ok: false,
+      response: NextResponse.json({ error: "Forbidden" }, { status: 403 }),
+    });
+
+    const response = await POST(request(), params());
+
+    expect(response.status).toBe(403);
+    expect(mocks.createLayout).not.toHaveBeenCalled();
+  });
+
+  it("returns 404 for an unknown starter theme only after authorization", async () => {
+    const response = await POST(request("does-not-exist"), params());
+
+    expect(response.status).toBe(404);
+    expect(mocks.createLayout).not.toHaveBeenCalled();
+  });
+
+  it("keeps cloned documents independent once the persistence boundary copies JSON", async () => {
+    const first = await POST(request(), params());
+    const second = await POST(request(), params());
+    const firstLayout = (await first.json()).layout;
+    const secondLayout = (await second.json()).layout;
+
+    firstLayout.document.background = { type: "color", value: "#FF00FF" };
+
+    expect(secondLayout.document.background).toEqual({ type: "color", value: "#0F172A" });
+    expect(layouts[0].document).not.toBe(layouts[1].document);
   });
 });

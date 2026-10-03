@@ -49,7 +49,6 @@ import {
   ChevronDown,
   ClipboardCheck,
   Copy,
-  Crown,
   FileText,
   Key,
   Loader2,
@@ -63,60 +62,23 @@ import {
   UserPlus,
   UserX,
   Users,
-  Settings,
 } from "lucide-react";
 import { toast } from "sonner";
 import Link from "next/link";
 import { cn } from "@/lib/utils";
-
-export interface AvailablePage {
-  id: string;
-  name: string;
-  path: string;
-  category: "Operations" | "Meetings & Presentation" | "Analytics & Settings";
-}
-
-export const AVAILABLE_PAGES: AvailablePage[] = [
-  // Operations
-  { id: "attendance", name: "Attendance", path: "/attendance", category: "Operations" },
-  { id: "profile-reviews", name: "Profile Reviews", path: "/profile-reviews", category: "Operations" },
-  { id: "members", name: "Members", path: "/members", category: "Operations" },
-  { id: "assignments", name: "Assignments", path: "/assignments", category: "Operations" },
-
-  // Meetings & Presentation
-  { id: "president-dashboard", name: "President", path: "/president-dashboard", category: "Meetings & Presentation" },
-  { id: "showrunner", name: "Showrunner", path: "/showrunner", category: "Meetings & Presentation" },
-  { id: "seating", name: "Seating", path: "/seating", category: "Meetings & Presentation" },
-  { id: "slide-manager", name: "Slide Manager", path: "/slide-manager", category: "Meetings & Presentation" },
-  { id: "slide-rules", name: "Slide Rules", path: "/slide-rules", category: "Meetings & Presentation" },
-  { id: "layouts", name: "Layouts", path: "/layouts", category: "Meetings & Presentation" },
-
-  // Analytics & Settings
-  { id: "traffic-lights", name: "Traffic Lights", path: "/traffic-lights", category: "Analytics & Settings" },
-  { id: "evolution", name: "Evolution", path: "/evolution", category: "Analytics & Settings" },
-  { id: "scoring-system", name: "Scoring System", path: "/scoring-system", category: "Analytics & Settings" },
-  { id: "settings", name: "Settings", path: "/settings", category: "Analytics & Settings" },
-];
-
-export const ROLE_PAGE_PRESETS: Record<string, string[]> = {
-  vp: ["/attendance", "/profile-reviews", "/traffic-lights", "/evolution"],
-  "vice-president": ["/attendance", "/profile-reviews", "/traffic-lights", "/evolution"],
-  president: [
-    "/president-dashboard",
-    "/attendance",
-    "/profile-reviews",
-    "/traffic-lights",
-    "/evolution",
-    "/members",
-  ],
-  showrunner: ["/showrunner", "/slide-manager", "/seating", "/layouts"],
-  secretary: ["/attendance", "/members", "/evolution"],
-  "secretary-treasurer": ["/attendance", "/members", "/evolution"],
-};
+import { AVAILABLE_PAGES, ROLE_PAGE_PRESETS } from "@/components/roles/role-page-options";
+import { BulkSlideLinkDialog } from "@/components/roles/BulkSlideLinkDialog";
+import { actorCacheScope } from "@/lib/authorization/cache-scope";
+import { accountAssignmentSaveRows } from "@/components/roles/assignment-retention";
+import { ProfileReviewPermissionCard } from "@/components/roles/ProfileReviewPermissionCard";
 
 export default function RolesPage() {
+  const { data: session } = useSession(); const { selectedChapterId } = useChapterContext();
+  return <RolesPageInner key={actorCacheScope(session?.user, selectedChapterId)} />;
+}
+function RolesPageInner() {
   const { data: session } = useSession();
-  const { selectedChapterId: chapterId } = useChapterContext();
+  const { selectedChapterId: chapterId, selectedChapter } = useChapterContext();
 
   const isOperator =
     session?.user?.role === "SUPER_ADMIN" ||
@@ -124,7 +86,7 @@ export default function RolesPage() {
 
   const { data: usersData, isLoading: loadingUsers } = useLTUsers(chapterId);
   const { data: rolesData, isLoading: loadingRoles } = useRoleDefinitions(chapterId, {
-    includeInactive: false,
+    includeInactive: true,
   });
   const { data: membersData, isLoading: loadingMembers } = useMembers(chapterId, {
     status: "ACTIVE",
@@ -160,7 +122,9 @@ export default function RolesPage() {
   const [deletingUser, setDeletingUser] = useState<LTUser | null>(null);
 
   const ltUsers = useMemo(() => usersData?.data ?? [], [usersData]);
-  const roleDefinitions = useMemo(() => rolesData?.data ?? [], [rolesData]);
+  const allRoleDefinitions = useMemo(() => rolesData?.data ?? [], [rolesData]);
+  const roleDefinitions = useMemo(() => allRoleDefinitions.filter((role) => role.isActive), [allRoleDefinitions]);
+  const [bulkOpen, setBulkOpen] = useState(false);
   const activeMembers = useMemo(() => membersData?.data ?? [], [membersData]);
 
   const presRole = useMemo(
@@ -375,7 +339,7 @@ export default function RolesPage() {
     setEditingUser(user);
     const currentRoles =
       user.member?.designations.map((d) => d.roleDefinitionId) || [];
-    setEditRoleIds(currentRoles);
+    setEditRoleIds([...new Set(currentRoles)]);
     setEditAllowedPages(user.allowedPages && user.allowedPages.length > 0 ? user.allowedPages : []);
   };
 
@@ -390,7 +354,7 @@ export default function RolesPage() {
       await updateLTUser.mutateAsync({
         userId: editingUser.id,
         input: {
-          roleDefinitionIds: editRoleIds,
+          assignments: accountAssignmentSaveRows(editingUser.member?.designations.map((row) => ({ id: row.id, roleDefinitionId: row.roleDefinitionId, title: row.title ?? null, isPrimary: row.isPrimary, order: row.order })) ?? [], editRoleIds, new Set(allRoleDefinitions.filter((role) => !role.isActive).map((role) => role.id))),
           allowedPages: editAllowedPages,
         },
       });
@@ -704,6 +668,8 @@ export default function RolesPage() {
         </Card>
       </div>
 
+      <ProfileReviewPermissionCard />
+
       {/* Explainer / Guide banner */}
       <div className="bg-muted/40 border rounded-lg p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs text-muted-foreground">
         <div>
@@ -720,6 +686,8 @@ export default function RolesPage() {
         </Button>
       </div>
 
+      <Button variant="outline" onClick={() => setBulkOpen(true)}>Link roles to slides</Button>
+      <BulkSlideLinkDialog chapterId={chapterId} actorUserId={session?.user?.id ?? null} permissionRevision={session?.user?.permissionRevision} chapterName={selectedChapter?.name ?? `Selected chapter (${chapterId})`} open={bulkOpen} onOpenChange={setBulkOpen} />
       {/* Main Tabs: Leadership Team Logins vs Available Chapter Roster */}
       <Tabs defaultValue="logins" className="space-y-4">
         <TabsList className="bg-muted/60 p-1">
@@ -1272,10 +1240,11 @@ export default function RolesPage() {
             </DialogDescription>
           </DialogHeader>
 
-          <div className="space-y-4 py-2">
+          <fieldset disabled={updateLTUser.isPending} inert={updateLTUser.isPending} className="space-y-4 py-2 min-w-0">
             {/* Roles Selection */}
             <div className="space-y-2">
               <Label className="font-semibold text-sm">Assigned Role Designation(s)</Label>
+              {editingUser?.member && <div aria-label="Retained inactive account assignments">{editingUser.member.designations.filter((row) => allRoleDefinitions.some((role) => role.id === row.roleDefinitionId && !role.isActive)).map((row) => <p key={row.id} className="text-sm text-muted-foreground">{row.name}{row.title ? `: ${row.title}` : ""}{row.isPrimary ? " (primary)" : ""} — inactive assignment retained read-only (order {row.order})</p>)}</div>}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-40 overflow-y-auto p-1 border rounded-md">
                 {roleDefinitions.map((role) => {
                   const isChecked = editRoleIds.includes(role.id);
@@ -1429,7 +1398,7 @@ export default function RolesPage() {
                 })}
               </div>
             </div>
-          </div>
+          </fieldset>
 
           <DialogFooter className="pt-4 border-t">
             <Button variant="outline" onClick={() => setEditingUser(null)}>
