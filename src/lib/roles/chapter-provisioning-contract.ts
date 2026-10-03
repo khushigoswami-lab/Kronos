@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { createChapterSchema } from "@/lib/validations/chapter";
+import { signupSchema } from "@/lib/validations/signup";
 
 export const CHAPTER_PROVISIONING_CONTRACT_VERSION = "B20_CHAPTER_PROVISIONING_V1" as const;
 export const CHAPTER_PROVISIONING_LOCK_VERSION = "B20_CHAPTER_PROVISIONING_LOCK_V1" as const;
@@ -10,15 +11,28 @@ const scopeSchema = z.object({
   id: z.string().trim().min(1).max(128),
 }).strict();
 
+const signupHashSchema = signupSchema.transform((signup) => ({
+  memberBandId: signup.memberBandId,
+  chapterName: signup.chapterName,
+  adminEmail: signup.adminEmail.toLowerCase(),
+  meetingDay: signup.meetingDay,
+  skipLtSetup: signup.skipLtSetup,
+  ltRoleCount: signup.skipLtSetup ? 0 : (signup.ltRoleCount ?? 0),
+  adminFirstName: signup.adminFirstName,
+  adminLastName: signup.adminLastName,
+}));
+
 const commandSchema = z.object({
   creationRequestId: z.string().uuid(),
   input: createChapterSchema.strict(),
+  signup: signupHashSchema.optional(),
 }).strict();
 
 export type ChapterProvisioningScope = z.output<typeof scopeSchema>;
 export type ChapterProvisioningAuthority =
   | Readonly<{ kind: "ADMIN_USER"; userId: string }>
   | Readonly<{ kind: "ONBOARDING_ATTEMPT"; attemptId: string; capabilitySecret: string }>;
+export type AcceptedSignupProvisioningData = z.output<typeof signupHashSchema>;
 export type SanitizedChapterProvisioningResult = Readonly<{
   chapterId: string;
   slug: string;
@@ -30,6 +44,7 @@ export type SanitizedChapterProvisioningResult = Readonly<{
 export type ChapterProvisioningCommand = Readonly<{
   creationRequestId: string;
   input: z.output<typeof createChapterSchema>;
+  signup?: AcceptedSignupProvisioningData;
   requestHash: string;
 }>;
 
@@ -82,6 +97,7 @@ export function canonicalizeProvisioningRequest(request: Pick<ChapterProvisionin
   return canonicalJson(asCanonicalValue({
     version: CHAPTER_PROVISIONING_CONTRACT_VERSION,
     input: request.input,
+    signup: request.signup ?? null,
   }));
 }
 
@@ -99,10 +115,17 @@ export function parseChapterProvisioningCommand(value: unknown): ChapterProvisio
     throw error;
   }
   const input = parsed.input;
+  const signup = parsed.signup;
+  if (signup && (input.name !== signup.chapterName
+    || input.memberBandId !== signup.memberBandId
+    || input.meetingDay !== signup.meetingDay)) {
+    throw new ChapterProvisioningContractError("Signup context must agree with the chapter fields it will provision");
+  }
   return {
     creationRequestId: parsed.creationRequestId,
     input,
-    requestHash: hashChapterProvisioningRequest({ input }),
+    ...(signup ? { signup } : {}),
+    requestHash: hashChapterProvisioningRequest({ input, ...(signup ? { signup } : {}) }),
   };
 }
 

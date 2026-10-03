@@ -66,6 +66,50 @@ describe("chapter provisioning contract", () => {
     expect(JSON.stringify(request)).not.toContain("unpersisted-server-only-capability");
   });
 
+  it("hashes accepted normalized signup data while dropping candidate and generated credentials", () => {
+    const rawSignup = {
+      memberBandId: "31-40",
+      chapterName: "Chapter Alpha",
+      adminEmail: "Owner@Example.Test",
+      meetingDay: "WEDNESDAY" as const,
+      skipLtSetup: false,
+      ltRoleCount: 3,
+      adminFirstName: "Owner",
+      adminLastName: "Admin",
+    };
+    const first = parseChapterProvisioningCommand({
+      creationRequestId: key,
+      input: { name: "Chapter Alpha", memberBandId: "31-40" },
+      signup: { ...rawSignup, password: "candidate-one", confirmPassword: "candidate-one" },
+    });
+    const sameAcceptedSignup = parseChapterProvisioningCommand({
+      creationRequestId: key,
+      input: { name: "Chapter Alpha", memberBandId: "31-40" },
+      signup: { ...rawSignup, adminEmail: "owner@example.test", password: "candidate-two", confirmPassword: "candidate-two" },
+    });
+    const changedAcceptedSignup = parseChapterProvisioningCommand({
+      creationRequestId: key,
+      input: { name: "Chapter Alpha", memberBandId: "31-40" },
+      signup: { ...rawSignup, adminFirstName: "Different", password: "candidate-one", confirmPassword: "candidate-one" },
+    });
+
+    expect(first.requestHash).toBe(sameAcceptedSignup.requestHash);
+    expect(first.requestHash).not.toBe(changedAcceptedSignup.requestHash);
+    expect(JSON.stringify(first)).not.toContain("candidate-one");
+    expect(first.signup).toMatchObject({ adminEmail: "owner@example.test" });
+  });
+
+  it("requires a signup hash context to agree with the chapter fields it will provision", () => {
+    expect(() => parseChapterProvisioningCommand({
+      creationRequestId: key,
+      input: { name: "Other Chapter", memberBandId: "31-40" },
+      signup: {
+        memberBandId: "31-40", chapterName: "Chapter Alpha", adminEmail: "owner@example.test", meetingDay: "WEDNESDAY",
+        skipLtSetup: true, adminFirstName: "Owner", adminLastName: "Admin",
+      },
+    })).toThrow(/agree/i);
+  });
+
   it("uses scope and stable request key for the advisory-lock identity", () => {
     expect(provisioningAdvisoryLockIdentity({
       scope: { kind: "ONBOARDING_ATTEMPT", id: "attempt-a" },
