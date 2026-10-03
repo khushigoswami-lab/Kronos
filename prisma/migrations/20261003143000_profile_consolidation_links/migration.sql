@@ -44,16 +44,23 @@ BEGIN
   PERFORM pg_advisory_xact_lock(hashtextextended(endpoint,0)) FROM
     (SELECT NEW."sourceChapterId"||':'||NEW."sourceMemberId" AS endpoint
      UNION SELECT NEW."canonicalChapterId"||':'||NEW."canonicalMemberId") endpoints ORDER BY endpoint;
+  IF EXISTS (
+    SELECT 1 FROM "ProfileConsolidationLink" WHERE
+      "canonicalMemberId"=NEW."sourceMemberId" OR "sourceMemberId"=NEW."canonicalMemberId" OR
+      "canonicalProfileId"=NEW."sourceProfileId" OR "sourceProfileId"=NEW."canonicalProfileId"
+  ) THEN
+    RAISE EXCEPTION 'Profile consolidation endpoint already participates in the opposite direction';
+  END IF;
   SELECT role='SUPER_ADMIN' AND status='ACTIVE' AND NOT "activationPending" INTO actor_ok
-    FROM "User" WHERE id=NEW."createdByUserId" FOR KEY SHARE;
+    FROM "User" WHERE id=NEW."createdByUserId" FOR SHARE;
   IF actor_ok IS DISTINCT FROM true THEN
     RAISE EXCEPTION 'Profile consolidation requires a current active super administrator';
   END IF;
   SELECT m."chapterId" INTO source_owner FROM "Member" m JOIN "MemberProfile" p ON p."memberId"=m.id
-    WHERE m.id=NEW."sourceMemberId" AND p.id=NEW."sourceProfileId" FOR KEY SHARE OF m,p;
+    WHERE m.id=NEW."sourceMemberId" AND p.id=NEW."sourceProfileId" FOR SHARE OF m,p;
   SELECT m."chapterId", (m.status='ACTIVE' AND c.status='ACTIVE') INTO canonical_owner,target_ok
     FROM "Member" m JOIN "MemberProfile" p ON p."memberId"=m.id JOIN "Chapter" c ON c.id=m."chapterId"
-    WHERE m.id=NEW."canonicalMemberId" AND p.id=NEW."canonicalProfileId" FOR KEY SHARE OF m,p,c;
+    WHERE m.id=NEW."canonicalMemberId" AND p.id=NEW."canonicalProfileId" FOR SHARE OF m,p,c;
   IF source_owner IS DISTINCT FROM NEW."sourceChapterId" OR canonical_owner IS DISTINCT FROM NEW."canonicalChapterId" THEN
     RAISE EXCEPTION 'Profile consolidation profile ownership must match both exact chapter/member endpoints';
   END IF;
