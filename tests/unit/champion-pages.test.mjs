@@ -4,6 +4,7 @@ import test from "node:test";
 import {
   buildChampionPagePlan,
   CHAMPION_PAGE_CAP_EXCEEDED,
+  countChampionPages,
 } from "../../src/lib/ppt/champion-pages.mjs";
 
 function member(id, name, value, overrides = {}) {
@@ -144,4 +145,26 @@ test("B09-T05 clamps capacity to one through six and warns without truncating wh
     configuredCap: 1,
     requiredPages: 2,
   }]);
+});
+
+test("counts category pages with the same ordered capacity rules without allocating winner cards", () => {
+  assert.equal(
+    countChampionPages({
+      categoryWinnerCounts: {
+        "Most Referrals": 7,
+        "Most 1-2-1s": 2,
+        "Most Visitors": 0,
+        "Most TYFCB": 13,
+      },
+      maxPerSlide: 6,
+    }),
+    6,
+  );
+  assert.equal(
+    countChampionPages({
+      categoryWinnerCounts: { "Most Referrals": 7 },
+      maxPerSlide: 0,
+    }),
+    7,
+  );
 });

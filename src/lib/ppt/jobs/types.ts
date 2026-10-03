@@ -50,7 +50,12 @@ export interface PptJobStatus {
   completedAt: string | null;
   expiresAt: string | null;
   error: PptJobError | null;
-  warnings: PptJobWarning[];
+  /**
+   * Older PPT services do not emit this field. The parser normalizes an
+   * omitted field to `[]`; optional typing keeps existing typed fixtures and
+   * callers source-compatible while services roll forward.
+   */
+  warnings?: PptJobWarning[];
 }
 
 export interface PptJobAdmission extends PptJobStatus {

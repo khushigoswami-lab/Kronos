@@ -44,6 +44,25 @@ export function clampChampionPageCapacity(maxPerSlide) {
 }
 
 /**
+ * Count physical PALMS pages from already-selected tied-winner counts. This
+ * deliberately preserves the one-category-per-page contract used by the full
+ * page planner without manufacturing card data for numbering or health.
+ *
+ * @param {{ categoryWinnerCounts?: Record<string, number>; maxPerSlide?: number }} args
+ * @returns {number}
+ */
+export function countChampionPages({ categoryWinnerCounts = {}, maxPerSlide } = {}) {
+  const capacity = clampChampionPageCapacity(maxPerSlide);
+  return CHAMPION_CATEGORY_ORDER.reduce((pageCount, category) => {
+    const rawCount = Number(categoryWinnerCounts?.[category]);
+    const winnerCount = Number.isFinite(rawCount) && rawCount > 0
+      ? Math.floor(rawCount)
+      : 0;
+    return pageCount + Math.ceil(winnerCount / capacity);
+  }, 0);
+}
+
+/**
  * Produce the final champion source and physical-page plan shared by
  * generation, health, and numbering. A page cap informs a durable warning but
  * never removes a winner from the plan.
