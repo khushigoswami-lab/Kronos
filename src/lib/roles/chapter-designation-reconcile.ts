@@ -207,8 +207,9 @@ export function reconcileChapterDesignations(input: Readonly<{
 /**
  * Bounded lifecycle helper for an exact local role ID. It deliberately avoids
  * revalidating or rewriting unrelated historical assignment rows, including
- * rows whose role/member has since become inactive. The lifecycle owner emits
- * its separate DEACTIVATE/DELETE_ROLE event after using these REMOVE intents.
+ * rows whose role/member has since become inactive. It is for an explicitly
+ * authorized assignment-removal flow only: role deactivation and deletion
+ * retain holders and must not use this planner.
  */
 export function reconcileExactRoleRemoval(input: Readonly<{
   chapterId: string;
