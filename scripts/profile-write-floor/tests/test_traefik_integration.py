@@ -125,6 +125,7 @@ class IsolatedTraefikFloorTests(unittest.TestCase):
                 "--env", "GOMAXPROCS=2",
                 "--label", f"profile-write-floor.owner={cls.owner}",
                 cls.traefik_image,
+                "--log.level=DEBUG",
                 "--providers.docker=true",
                 "--providers.docker.exposedbydefault=false",
                 f"--providers.docker.network={cls.network}",
@@ -250,13 +251,17 @@ class IsolatedTraefikFloorTests(unittest.TestCase):
             except AssertionError as error:
                 gate_state = docker("inspect", "--format", "{{json .State}}", self.gate, check=False).stdout
                 gate_logs = docker("logs", self.gate, check=False)
+                gate_labels = docker("inspect", "--format", "{{json .Config.Labels}}", self.gate, check=False).stdout
+                traefik_logs = docker("logs", self.traefik, check=False)
+                direct = docker("exec", self.upstream, "python", "-c", "import urllib.request,urllib.error; r=urllib.request.Request('http://" + self.gate + ":8080/api/profile',data=b'x',method='POST');\ntry:\n print(urllib.request.urlopen(r,timeout=2).status)\nexcept urllib.error.HTTPError as e:\n print(e.code,e.read().decode())", check=False)
                 if start.poll() is not None:
                     start_stdout, start_stderr = start.communicate(timeout=2)
                 else:
                     start_stdout, start_stderr = "", "activation still waiting for drain"
                 raise AssertionError(
                     f"{error}; gateState={gate_state}; gateStdout={gate_logs.stdout}; gateStderr={gate_logs.stderr}; "
-                    f"activationStdout={start_stdout}; activationStderr={start_stderr}"
+                    f"activationStdout={start_stdout}; activationStderr={start_stderr}; gateLabels={gate_labels}; "
+                    f"directStdout={direct.stdout}; directStderr={direct.stderr}; traefikStdout={traefik_logs.stdout}; traefikStderr={traefik_logs.stderr}"
                 ) from error
             get_status, _headers, get_body = http("GET", f"http://127.0.0.1:{self.web_port}/api/profile")
             self.assertEqual((get_status, get_body), (200, b"upstream-get"))
