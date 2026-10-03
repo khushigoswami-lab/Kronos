@@ -37,6 +37,25 @@ stages:
   - test
   - deploy
 
+# Run the complete portable unit suites before builds and deployment.
+# Native PostgreSQL and deployed-flow receipts remain separate release gates.
+unit-tests:
+  extends: .node-setup
+  stage: validate
+  script:
+    - mkdir -p .ci
+    - npm run test:unit -- --reporter=json --outputFile=.ci/unit-tests.json
+    - npm run test:node
+  artifacts:
+    when: always
+    paths:
+      - .ci/unit-tests.json
+    expire_in: 7 days
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
+    - if: '$CI_COMMIT_BRANCH == "next" && $CI_PIPELINE_SOURCE != "schedule"'
+    - if: '$CI_COMMIT_BRANCH == "main" && $CI_PIPELINE_SOURCE != "schedule"'
+
 variables:
   CI_REGISTRY_IMAGE: $CI_REGISTRY/$CI_PROJECT_PATH
   # FastZip for faster cache compression
