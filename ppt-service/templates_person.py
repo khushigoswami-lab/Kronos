@@ -11,6 +11,7 @@ from theme import (
     _add_rounded_photo, _add_title, _add_label, _add_multiline_label,
     fit_font_size,
 )
+from linked_bindings import register_shape
 
 
 def _resolve_color(value, default):
@@ -82,7 +83,7 @@ def _coerce_int(value, default):
         return default
 
 
-def build_single_person_slide(prs, data=None, *, name_top=4.62):
+def build_single_person_slide(prs, data=None, *, name_top=4.62, binding_names=None):
     """
     Single person with photo LEFT and name/role RIGHT.
 
@@ -123,6 +124,14 @@ def build_single_person_slide(prs, data=None, *, name_top=4.62):
             the Next-Presenter overlay at top=4.30".
     """
     data = data or {}
+    binding_names = binding_names or {}
+
+    def bind(slot, shape):
+        if shape is None:
+            return None
+        name = binding_names.get(slot, slot)
+        return register_shape(slide, name, shape) if name else shape
+
     slide = prs.slides.add_slide(prs.slide_layouts[11])
 
     title = data.get('title', 'Announcement')
@@ -131,7 +140,7 @@ def build_single_person_slide(prs, data=None, *, name_top=4.62):
     tc_str = str(data.get('title_color', '')).lower()
     title_color = BLACK if tc_str == 'black' else RED
     if title and not no_title:
-        _add_title(slide, title, font_size=40, color=title_color, top=0.35, italic=italic)
+        bind('title', _add_title(slide, title, font_size=40, color=title_color, top=0.35, italic=italic))
 
     company = (data.get('company', '') or '').strip()
     category = (data.get('category', '') or '').strip()
@@ -150,12 +159,12 @@ def build_single_person_slide(prs, data=None, *, name_top=4.62):
         photo_h = Inches(4.5)
         photo_left = Inches(0.55)
         photo_top = Inches(1.50)
-        _add_rounded_photo(
+        bind('photo', _add_rounded_photo(
             slide, data.get('photo', ''), photo_left, photo_top, photo_w, photo_h,
             crop_x=data.get('photo_crop_x'),
             crop_y=data.get('photo_crop_y'),
             crop_zoom=data.get('photo_crop_zoom'),
-        )
+        ))
 
         col_left = Inches(5.0)
         col_width = Inches(7.5)
@@ -181,6 +190,7 @@ def build_single_person_slide(prs, data=None, *, name_top=4.62):
             p.font.color.rgb = color
             p.font.bold = bold
             p.alignment = PP_ALIGN.LEFT
+            return box
 
         def _add_accent(top_in):
             """Red accent rectangle just above the Name row.
@@ -214,32 +224,32 @@ def build_single_person_slide(prs, data=None, *, name_top=4.62):
         if role_for_top:
             # ROLE_TITLE mode — four rows.
             # Role y=1.55 h=0.75 28pt BLACK bold
-            _add_row(
+            bind('role', _add_row(
                 role_for_top, 1.55, 0.75,
                 size=28, color=BLACK, bold=True,
                 floor_thresholds=[(20, 28), (30, 24), (45, 20), (60, 17), (80, 15), (100, 14)],
-            )
+            ))
             # Red accent line at y=2.30" (between Role bottom @2.30 and Name top @2.40).
             if has_any_text:
                 _add_accent(2.30)
             # Name y=2.40 h=0.95 44pt RED bold (floor 9)
-            _add_row(
+            bind('name', _add_row(
                 data.get('name', ''), 2.40, 0.95,
                 size=44, color=RED, bold=True,
                 floor_thresholds=[(18, 44), (24, 38), (30, 32), (40, 26), (60, 22), (80, 18), (110, 12), (140, 9)],
-            )
+            ))
             # Category y=3.45 h=0.70 28pt BLACK bold (floor 14)
-            _add_row(
+            bind('category', _add_row(
                 category, 3.45, 0.70,
                 size=28, color=BLACK, bold=True,
                 floor_thresholds=[(20, 28), (30, 24), (45, 20), (60, 17), (80, 15), (100, 14)],
-            )
+            ))
             # Company y=4.25 h=0.80 24pt RED regular (floor 14)
-            _add_row(
+            bind('company', _add_row(
                 company, 4.25, 0.80,
                 size=24, color=RED, bold=False,
                 floor_thresholds=[(25, 24), (40, 20), (55, 18), (70, 16), (90, 15), (120, 14)],
-            )
+            ))
         else:
             # COMPANY_INFO / MEMBER_NAME — three rows, Name at top.
             # Red accent line at y=1.45" (just above Name @ y=1.55), mirroring
@@ -247,23 +257,23 @@ def build_single_person_slide(prs, data=None, *, name_top=4.62):
             if has_any_text:
                 _add_accent(1.45)
             # Name y=1.55 h=0.95 44pt RED bold
-            _add_row(
+            bind('name', _add_row(
                 data.get('name', ''), 1.55, 0.95,
                 size=44, color=RED, bold=True,
                 floor_thresholds=[(18, 44), (24, 38), (30, 32), (40, 26), (60, 22), (80, 18), (110, 12), (140, 9)],
-            )
+            ))
             # Category y=2.60 h=0.70 28pt BLACK bold
-            _add_row(
+            bind('category', _add_row(
                 category, 2.60, 0.70,
                 size=28, color=BLACK, bold=True,
                 floor_thresholds=[(20, 28), (30, 24), (45, 20), (60, 17), (80, 15), (100, 14)],
-            )
+            ))
             # Company y=3.40 h=0.80 24pt RED regular
-            _add_row(
+            bind('company', _add_row(
                 company, 3.40, 0.80,
                 size=24, color=RED, bold=False,
                 floor_thresholds=[(25, 24), (40, 20), (55, 18), (70, 16), (90, 15), (120, 14)],
-            )
+            ))
         return slide
 
     # ── Legacy bottom-weighted layout (unchanged) ───────────────────
@@ -272,12 +282,12 @@ def build_single_person_slide(prs, data=None, *, name_top=4.62):
     photo_h = Inches(4.87)
     photo_left = Inches(0.63)
     photo_top = Inches(1.32)
-    _add_rounded_photo(
+    bind('photo', _add_rounded_photo(
         slide, data.get('photo', ''), photo_left, photo_top, photo_w, photo_h,
         crop_x=data.get('photo_crop_x'),
         crop_y=data.get('photo_crop_y'),
         crop_zoom=data.get('photo_crop_zoom'),
-    )
+    ))
 
     if legacy_subtitle:
         role_box = slide.shapes.add_textbox(
@@ -292,6 +302,7 @@ def build_single_person_slide(prs, data=None, *, name_top=4.62):
         p.font.color.rgb = BLACK
         p.font.bold = True
         p.alignment = PP_ALIGN.LEFT
+        bind('role', role_box)
 
         # Red accent line at (4.90", 4.50") — only drawn when subtitle present.
         accent = slide.shapes.add_shape(
@@ -318,6 +329,7 @@ def build_single_person_slide(prs, data=None, *, name_top=4.62):
         p.font.color.rgb = RED
         p.font.bold = True
         p.alignment = PP_ALIGN.LEFT
+        bind('name', name_box)
 
     return slide
 
@@ -673,12 +685,23 @@ def _build_multi_person_rows(prs, title, people, title_color=None,
             'subtitle': person.get('role', ''),
             'photo': person.get('photo', ''),
         }
-        return build_single_person_slide(prs, data)
+        return build_single_person_slide(
+            prs,
+            data,
+            binding_names={
+                'title': 'title',
+                'photo': 'photos',
+                'name': 'names',
+                'role': 'roles',
+                'category': None,
+                'company': None,
+            },
+        )
 
     slide = prs.slides.add_slide(prs.slide_layouts[11])
     # Title moved up to y=0.35" so it overlaps the header image (rendered
     # on top) instead of pushing body cards into the footer chrome.
-    _add_title(slide, title, font_size=36, color=title_color or RED, top=0.35)
+    register_shape(slide, 'title', _add_title(slide, title, font_size=36, color=title_color or RED, top=0.35))
 
     if count == 0:
         return slide
@@ -741,14 +764,14 @@ def _build_multi_person_rows(prs, title, people, title_color=None,
             card_x = row_x + col * (pw + gap_x)
 
             # Photo
-            _add_rounded_photo(
+            register_shape(slide, 'photos', _add_rounded_photo(
                 slide, person.get('photo', ''),
                 Inches(card_x), Inches(row_y),
                 Inches(pw), Inches(ph),
                 crop_x=person.get('photo_crop_x'),
                 crop_y=person.get('photo_crop_y'),
                 crop_zoom=person.get('photo_crop_zoom'),
-            )
+            ))
 
             # Text block beneath photo — widened 0.15" each side (capped to
             # the inter-card horizontal gap of 0.40" so neighbour text
@@ -767,14 +790,14 @@ def _build_multi_person_rows(prs, title, people, title_color=None,
                 text_width = slide_right_limit - text_left
 
             text_top = row_y + ph + _MULTI_PERSON_TEXT_GAP
-            _add_multi_person_text_block(
+            register_shape(slide, 'names', _add_multi_person_text_block(
                 slide, person,
                 Inches(text_left), Inches(text_top),
                 Inches(text_width), Inches(t_reserve),
                 name_pt=name_pt, role_pt=role_pt,
                 role_color=role_color_override,
                 role_bold=bool(role_bold_override) if role_bold_override is not None else False,
-            )
+            ))
             idx += 1
 
     return slide

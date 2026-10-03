@@ -32,6 +32,7 @@ from theme import (
     RED, BLACK, SLIDE_W,
     _add_rounded_photo, _add_title,
 )
+from linked_bindings import register_shape
 
 
 def build_sponsor_card_slide(prs, data=None):
@@ -55,18 +56,18 @@ def build_sponsor_card_slide(prs, data=None):
     # ── Slide title ───────────────────────────────────────────────────
     title = (data.get('title', '') or '').strip()
     if title:
-        _add_title(slide, title, font_size=40, color=RED, top=0.35)
+        register_shape(slide, 'title', _add_title(slide, title, font_size=40, color=RED, top=0.35))
 
     # ── Photo LEFT at (0.63", 1.32"), size 3.62" x 4.87" ─────────────
     photo_path = data.get('photo', '') or ''
-    _add_rounded_photo(
+    register_shape(slide, 'photo', _add_rounded_photo(
         slide, photo_path,
         left=Inches(0.63), top=Inches(1.32),
         width=Inches(3.62), height=Inches(4.87),
         crop_x=data.get('photo_crop_x'),
         crop_y=data.get('photo_crop_y'),
         crop_zoom=data.get('photo_crop_zoom'),
-    )
+    ))
 
     # ── Subtitle textbox — BLACK bold at (4.79", 2.85") ──────────────
     subtitle = (data.get('subtitle', '') or '').strip()
@@ -83,6 +84,7 @@ def build_sponsor_card_slide(prs, data=None):
         p.font.color.rgb = BLACK
         p.font.bold = True
         p.alignment = PP_ALIGN.LEFT
+        register_shape(slide, 'subtitle', subtitle_box)
 
         # ── Red accent rectangle at (4.90", 4.50"), 0.84" x 0.05" ───
         accent = slide.shapes.add_shape(
@@ -110,5 +112,6 @@ def build_sponsor_card_slide(prs, data=None):
         p.font.color.rgb = RED
         p.font.bold = True
         p.alignment = PP_ALIGN.LEFT
+        register_shape(slide, 'name', name_box)
 
     return slide
