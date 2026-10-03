@@ -254,7 +254,9 @@ describe("MemberImprovementModal", () => {
     );
 
     expect(stubDashboardSpy).toHaveBeenCalled();
-    const { monthlyScore } = stubDashboardSpy.mock.calls.at(-1)[0];
+    const lastCall = stubDashboardSpy.mock.calls.at(-1);
+    if (!lastCall) throw new Error("Expected the improvement dashboard to render");
+    const { monthlyScore } = lastCall[0];
 
     expect(monthlyScore.month).toBe("2026-10");
     expect(monthlyScore.totalScore).toBe(95);
