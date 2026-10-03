@@ -114,12 +114,13 @@ class IsolatedTraefikFloorTests(unittest.TestCase):
         cls.network_id = docker("network", "create", "--label", f"profile-write-floor.owner={cls.owner}", cls.network).stdout.strip()
         try:
             cls.traefik_id = docker(
-                "run", "--detach", "--rm", "--name", cls.traefik,
+                "run", "--detach", "--name", cls.traefik,
                 "--network", cls.network,
-                "--read-only", "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--pids-limit", "64", "--memory", "128m", "--cpus", "0.5",
+                "--read-only", "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--pids-limit", "128", "--memory", "128m", "--cpus", "0.25",
                 "--publish", f"127.0.0.1:{cls.web_port}:80",
                 "--publish", f"127.0.0.1:{cls.metrics_port}:8082",
                 "--mount", "type=bind,src=/var/run/docker.sock,dst=/var/run/docker.sock,readonly",
+                "--env", "GOMAXPROCS=2",
                 "--label", f"profile-write-floor.owner={cls.owner}",
                 "traefik:v2.11.10",
                 "--providers.docker=true",
@@ -131,9 +132,9 @@ class IsolatedTraefikFloorTests(unittest.TestCase):
                 "--metrics.prometheus.entryPoint=metrics",
             ).stdout.strip()
             cls.upstream_id = docker(
-                "run", "--detach", "--rm", "--name", cls.upstream,
+                "run", "--detach", "--name", cls.upstream,
                 "--network", cls.network,
-                "--read-only", "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--pids-limit", "32", "--memory", "64m", "--cpus", "0.25",
+                "--read-only", "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--pids-limit", "64", "--memory", "128m", "--cpus", "0.25",
                 "--expose", "8080",
                 "--mount", f"type=bind,src={SELF_PATH},dst=/fixture/test_traefik_integration.py,readonly",
                 "--label", f"profile-write-floor.owner={cls.owner}",
@@ -148,10 +149,16 @@ class IsolatedTraefikFloorTests(unittest.TestCase):
             try:
                 cls.wait_for(lambda: http("GET", f"http://127.0.0.1:{cls.web_port}/health")[0] == 200, "upstream router")
             except AssertionError as error:
-                upstream_log = docker("logs", cls.upstream, check=False).stderr
-                traefik_log = docker("logs", cls.traefik, check=False).stderr
+                upstream_logs = docker("logs", cls.upstream, check=False)
+                traefik_logs = docker("logs", cls.traefik, check=False)
                 labels = docker("inspect", "--format", "{{json .Config.Labels}}", cls.upstream, check=False).stdout
-                raise AssertionError(f"{error}; labels={labels}; upstream={upstream_log}; traefik={traefik_log}") from error
+                upstream_state = docker("inspect", "--format", "{{json .State}}", cls.upstream, check=False).stdout
+                traefik_state = docker("inspect", "--format", "{{json .State}}", cls.traefik, check=False).stdout
+                raise AssertionError(
+                    f"{error}; labels={labels}; upstreamState={upstream_state}; traefikState={traefik_state}; "
+                    f"upstreamStdout={upstream_logs.stdout}; upstreamStderr={upstream_logs.stderr}; "
+                    f"traefikStdout={traefik_logs.stdout}; traefikStderr={traefik_logs.stderr}"
+                ) from error
         except Exception:
             cls.tearDownClass()
             raise

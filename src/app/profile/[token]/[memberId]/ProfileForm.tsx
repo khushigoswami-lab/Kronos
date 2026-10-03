@@ -68,6 +68,14 @@ type SessionStatus =
 
 type AutosaveStatus = "idle" | "saving" | "saved" | "error";
 
+function retryAfterDeadline(header: string | null, now: number = Date.now()): number {
+  if (!header) return now;
+  const seconds = Number(header);
+  if (Number.isFinite(seconds) && seconds >= 0) return now + Math.min(seconds, 60) * 1000;
+  const date = Date.parse(header);
+  return Number.isFinite(date) ? Math.min(Math.max(date, now), now + 60_000) : now;
+}
+
 interface PendingSubmissionInfo {
   id: string;
   submittedAt: string;
@@ -163,6 +171,7 @@ export function ProfileForm({
 
   // Autosave + restore-prompt + pending-banner state.
   const [autosaveStatus, setAutosaveStatus] = useState<AutosaveStatus>("idle");
+  const [autosaveRetryAt, setAutosaveRetryAt] = useState<number | null>(null);
   const [draftRestorable, setDraftRestorable] = useState<{
     payload: ReturnType<typeof parseDraftDataToFormData>;
     updatedAt: string;
@@ -483,6 +492,7 @@ export function ProfileForm({
             startNewDraft: false,
           });
           pendingDraftAttemptRef.current = null;
+          setAutosaveRetryAt(null);
           setAutosaveStatus("saved");
         } else if (res.status === 409) {
           pendingDraftAttemptRef.current = null;
@@ -499,6 +509,9 @@ export function ProfileForm({
           setOtpModalKey((key) => key + 1);
           setOtpModalOpen(true);
         } else {
+          if (res.status === 503) {
+            setAutosaveRetryAt(retryAfterDeadline(res.headers.get("Retry-After")));
+          }
           setAutosaveStatus("error");
         }
       })
@@ -513,6 +526,17 @@ export function ProfileForm({
 
     return () => controller.abort();
   });
+
+  function retryAutosave() {
+    if (autosaveRetryAt && Date.now() < autosaveRetryAt) {
+      const remaining = Math.ceil((autosaveRetryAt - Date.now()) / 1000);
+      setError(`Please retry saving in ${remaining} seconds.`);
+      return;
+    }
+    setError("");
+    setAutosaveRetryAt(null);
+    setAutosaveRetryNonce((nonce) => nonce + 1);
+  }
 
   // ── Submission ──────────────────────────────────────────────────────────
   async function submitProfile() {
@@ -1653,6 +1677,7 @@ export function ProfileForm({
                     <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-status-warning text-status-warning-text">
                       <AlertCircle className="w-3 h-3" />
                       Couldn&apos;t save draft
+                      <button type="button" onClick={retryAutosave} className="underline font-medium">Retry saving draft</button>
                     </span>
                   )}
                 </div>
