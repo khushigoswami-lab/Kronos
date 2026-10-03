@@ -7,6 +7,13 @@ function wrapper() { const client = new QueryClient({ defaultOptions: { queries:
 const response = (data: unknown, status = 200) => new Response(JSON.stringify(status === 200 ? { data } : data), { status });
 afterEach(() => vi.unstubAllGlobals());
 describe("actor/chapter scoped bulk role slide transport", () => {
+  it("a same-actor permission revision change hides old preview data and aborts its pending review", async () => {
+    let signal: AbortSignal | undefined; let release: ((response: Response) => void) | undefined;
+    const fetch = vi.fn().mockResolvedValueOnce(response({ roles: [], previewToken: "private-before-revoke" })).mockImplementationOnce((_url, options) => { signal = options.signal; return new Promise<Response>((resolve) => { release = resolve; }); }).mockResolvedValueOnce(response({ error: "Forbidden" }, 403)); vi.stubGlobal("fetch", fetch);
+    const { result, rerender } = renderHook(({ revision }) => useRoleSlideLinks({ chapterId: "chapter-a", actorUserId: "actor-a", permissionRevision: revision }), { initialProps: { revision: "before" }, wrapper: wrapper() }); await waitFor(() => expect(result.current.preview.data?.previewToken).toBe("private-before-revoke"));
+    let pending: Promise<unknown> | undefined; await act(async () => { pending = result.current.review.mutateAsync({ intent: "manual", roleIds: [] }).catch((error) => error); }); rerender({ revision: "revoked" });
+    await waitFor(() => expect(result.current.preview.isError).toBe(true)); expect(result.current.preview.data).toBeUndefined(); expect(signal?.aborted).toBe(true); release?.(response({ roles: [], previewToken: "late-private" })); expect(await pending).toMatchObject({ name: "AbortError" });
+  });
   it.each([{ actorUserId: null, chapterId: "chapter-a" }, { actorUserId: "actor-a", chapterId: null }, { actorUserId: "actor-a", chapterId: "chapter-a", enabled: false }])("does not query without the explicit active scope", (scope) => {
     const fetch = vi.fn(); vi.stubGlobal("fetch", fetch); renderHook(() => useRoleSlideLinks(scope), { wrapper: wrapper() }); expect(fetch).not.toHaveBeenCalled();
   });

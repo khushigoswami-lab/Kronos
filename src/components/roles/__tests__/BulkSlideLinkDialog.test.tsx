@@ -13,6 +13,14 @@ function setup(candidates = Array.from({ length: 17 }, (_, i) => candidate(i)), 
   const props = { chapterId: "chapter-a", chapterName: "Owned chapter", preview, review, apply, undo, ...overrides }; const result = render(<BulkSlideLinkEditor {...props} />); return { ...result, props, review, apply, undo };
 }
 describe("bulk role links complete review/apply flow", () => {
+  it("previews an exact chosen template only after signing the complete operation set", async () => {
+    const fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify({ error: "Renderer unavailable" }), { status: 503 })); vi.stubGlobal("fetch", fetch);
+    const { review } = setup([candidate(0), candidate(1)], false, { slideIds: { custom_fixture_0: "owned-slide-zero", custom_fixture_1: "owned-slide-one" } });
+    expect(screen.queryByRole("button", { name: "Preview reviewed template: Slide 0" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Review changes/ })); fireEvent.click(await screen.findByRole("button", { name: "Preview reviewed template: Slide 0" })); await screen.findByRole("alert");
+    const body = JSON.parse(fetch.mock.calls[0][1].body); expect(body).toMatchObject({ slideId: "owned-slide-zero", proposedRoleMapping: { previewToken: "reviewed", roleId, slideKey: "custom_fixture_0", templateKey: "sponsor_card", operations: review.mock.calls[0][0].draftOperations, confirmedRoleIds: [] } }); expect(body).not.toHaveProperty("document");
+    fireEvent.change(screen.getByLabelText("Template for Slide 0 in President"), { target: { value: "presenter_card" } }); expect(screen.queryByRole("button", { name: "Preview reviewed template: Slide 0" })).not.toBeInTheDocument();
+  });
   it("bulk template override covers selected links outside the filter and clears a previously signed review", async () => {
     const { review } = setup([candidate(0), candidate(1), candidate(2, { selected: false })]); fireEvent.click(screen.getByRole("button", { name: /Review changes/ })); await screen.findByRole("button", { name: "Apply 2 links" });
     fireEvent.change(screen.getByLabelText("Search role slide links"), { target: { value: "Slide 0" } }); fireEvent.change(screen.getByLabelText("Bulk template for selected links"), { target: { value: "presenter_card" } }); fireEvent.click(screen.getByRole("button", { name: "Use template for selected links" }));

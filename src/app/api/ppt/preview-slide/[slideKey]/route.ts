@@ -32,6 +32,7 @@ import {
   buildReviewedDraftRoleMappingSlides,
 } from "@/lib/ppt/draft-role-mapping-preview";
 import { RoleSlideLinkError } from "@/lib/ppt/role-slide-link-preview";
+import { proposedNewRoleSchema, validateNewRoleTemplatePreview } from "@/lib/ppt/new-role-template-preview";
 
 const PPT_SERVICE_URL =
   process.env.PPT_SERVICE_URL ||
@@ -355,8 +356,10 @@ export async function POST(
     return NextResponse.json({ error: authorization.error }, { status: authorization.status });
   }
   const proposedRoleMapping = body?.proposedRoleMapping;
+  const newRole = body?.proposedNewRole !== undefined ? proposedNewRoleSchema.safeParse(body.proposedNewRole) : null;
+  if (newRole && (!newRole.success || proposedRoleMapping !== undefined || Object.prototype.hasOwnProperty.call(body, "document"))) return NextResponse.json({ error: "Invalid new role template preview" }, { status: 400 });
   let mappingActor = authorization.actor;
-  if (proposedRoleMapping !== undefined) {
+  if (proposedRoleMapping !== undefined || newRole) {
     const roleAuthorization = await authorizeChapterAction(
       session,
       chapterId,
@@ -385,7 +388,7 @@ export async function POST(
   if (hasDraftDocument && draft && !draft.success) {
     return NextResponse.json({ error: "Invalid layout document", details: draft.error.flatten() }, { status: 400 });
   }
-  if (!hasDraftDocument && proposedRoleMapping === undefined) {
+  if (!hasDraftDocument && proposedRoleMapping === undefined && !newRole) {
     return NextResponse.json({ error: "Invalid layout document" }, { status: 400 });
   }
   // Browser URLs and filesystem paths are not an asset authorization model.
@@ -423,7 +426,21 @@ export async function POST(
   ]);
   if (!slide || !chapter) return NextResponse.json({ error: "Slide not found" }, { status: 404 });
 
-  const slideTemplateKey = slide.templateKey || SLIDE_TEMPLATE_MAP[slideKey] || "title_only";
+  const normalLayoutTemplateKey = slide.templateKey || SLIDE_TEMPLATE_MAP[slideKey] || "title_only";
+  let slideTemplateKey = normalLayoutTemplateKey;
+  if (newRole?.success) {
+    try {
+      const keys = newRole.data.mappings.map((row) => row.slideId);
+      const [slides, owners] = await Promise.all([
+        prisma.slideDefinition.findMany({ where: { chapterId, slideKey: { in: keys } }, select: { slideKey: true, slideType: true, isArchived: true } }),
+        prisma.roleSlideMapping.findMany({ where: { chapterId, slideId: { in: keys } }, select: { slideId: true } }),
+      ]);
+      slideTemplateKey = validateNewRoleTemplatePreview(newRole.data, slideKey, slides, owners);
+    } catch (error) {
+      if (error instanceof RoleSlideLinkError) return NextResponse.json({ error: error.message }, { status: error.status });
+      return NextResponse.json({ error: "New role template preview unavailable" }, { status: 500 });
+    }
+  }
   let layoutSource = draft?.data ?? null;
   if (!layoutSource) {
     const chapterActiveSnapshot = resolveChapterLayoutSource({
@@ -446,11 +463,11 @@ export async function POST(
           chapterId,
           isArchived: false,
           OR: [
-            { name: `Default — ${slideTemplateKey}` },
+            { name: `Default — ${normalLayoutTemplateKey}` },
             { name: `Default — ${slideKey}` },
             { name: `Default — ${slide.label}` },
             { name: slideKey },
-            { name: slideTemplateKey },
+            { name: normalLayoutTemplateKey },
           ],
         },
         select: { document: true },
@@ -511,7 +528,11 @@ export async function POST(
 
   let data: Record<string, unknown> = {};
   let customSlideDef: { template: string; label: string; fields: unknown[] } | null = null;
-  if (proposedRoleMapping !== undefined) {
+  if (newRole?.success) {
+    // A role without holders produces no final designation slide. Render only
+    // its owned effective template, with no member data or temporary role.
+    customSlideDef = { template: slideTemplateKey, label: slide.label, fields: [] };
+  } else if (proposedRoleMapping !== undefined) {
     try {
       const generated = {
         slides: await buildReviewedDraftRoleMappingSlides({
@@ -607,6 +628,7 @@ export async function POST(
       "Content-Type": "image/png",
       "Cache-Control": "no-store",
       "X-Ppt-Preview-Mode": "draft",
+      ...(newRole ? { "X-Ppt-Preview-Content": "unassigned-template" } : {}),
     },
   });
 }

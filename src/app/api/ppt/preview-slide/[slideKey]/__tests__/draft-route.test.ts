@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => ({
   authorizePptChapterAction: vi.fn(),
   authorizeChapterAction: vi.fn(),
   buildReviewedDraftRoleMappingSlides: vi.fn(),
+  findSlides: vi.fn(), findMappings: vi.fn(),
 }));
 
 vi.mock("@/lib/auth", () => ({ auth: mocks.auth }));
@@ -34,7 +35,8 @@ vi.mock("@/lib/ppt/build-chapter-generated-slides", () => ({
 }));
 vi.mock("@/lib/prisma", () => ({
   prisma: {
-    slideDefinition: { findFirst: mocks.findSlide },
+    slideDefinition: { findFirst: mocks.findSlide, findMany: mocks.findSlides },
+    roleSlideMapping: { findMany: mocks.findMappings },
     chapter: { findUnique: mocks.findChapter, findFirst: mocks.findFirstChapter },
     chapterTheme: { findUnique: mocks.findTheme },
     layoutAsset: { findMany: mocks.findAssets },
@@ -62,6 +64,33 @@ function request(body: Record<string, unknown>) {
 }
 
 describe("POST /api/ppt/preview-slide/[slideKey]", () => {
+  it("renders a new role's owned effective template with empty data, without a persisted role or member lookup", async () => {
+    mocks.findSlide.mockResolvedValue({ slideKey: "welcome", slideType: "DESIGNATION", isArchived: false, isCustom: true, templateKey: "single_person", label: "Owned designation", config: {} });
+    mocks.findSlides.mockResolvedValue([{ slideKey: "welcome", slideType: "DESIGNATION", isArchived: false }]); mocks.findMappings.mockResolvedValue([]);
+    mocks.findNamedLayout.mockResolvedValue({ document });
+    const render = vi.fn<(url: RequestInfo | URL, init?: RequestInit) => Promise<Response>>().mockResolvedValue(new Response(new ArrayBuffer(3), { status: 200 })); vi.stubGlobal("fetch", render);
+    const response = await POST(request({ chapterId: "chapter-a", slideId: "slide-owned", previewMode: "draft", proposedNewRole: { metadata: { name: "New sponsor", allowMultiple: true, frequency: "WEEKLY" }, mappings: [{ slideId: "welcome", templateKey: "sponsor_card", displayOrder: 0, displayMode: "COMPANY_INFO" }], slideKey: "welcome", templateKey: "sponsor_card" } }), { params: Promise.resolve({ slideKey: "welcome" }) });
+    expect(response.status).toBe(200); expect(mocks.authorizeChapterAction).toHaveBeenCalledWith(expect.anything(), "chapter-a", "roles.manage");
+    expect(mocks.buildChapterGeneratedSlides).not.toHaveBeenCalled(); expect(mocks.buildReviewedDraftRoleMappingSlides).not.toHaveBeenCalled();
+    const payload = JSON.parse(render.mock.calls[0][1]!.body as string); expect(payload.data).toEqual({}); expect(payload.customSlideDef.template).toBe("sponsor_card"); expect(payload.resolved_layouts.welcome.templateKey).toBe("sponsor_card");
+    expect(response.headers.get("X-Ppt-Preview-Content")).toBe("unassigned-template");
+    expect(mocks.findNamedLayout).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ chapterId: "chapter-a", OR: expect.arrayContaining([{ name: "single_person" }]) }) }));
+  });
+  it.each(["foreign", "archived", "static", "owned"])("rejects a %s mapping anywhere in a new role's complete set before rendering", async (failure) => {
+    mocks.findSlide.mockResolvedValue({ slideKey: "welcome", slideType: "DESIGNATION", isArchived: false, isCustom: true, templateKey: "single_person", label: "Owned", config: {} });
+    const selected = { slideKey: "welcome", slideType: "DESIGNATION", isArchived: false };
+    const second = { slideKey: "second", slideType: failure === "static" ? "STATIC" : "DESIGNATION", isArchived: failure === "archived" };
+    mocks.findSlides.mockResolvedValue(failure === "foreign" ? [selected] : [selected, second]); mocks.findMappings.mockResolvedValue(failure === "owned" ? [{ slideId: "second" }] : []);
+    const render = vi.fn(); vi.stubGlobal("fetch", render);
+    const response = await POST(request({ chapterId: "chapter-a", slideId: "slide-owned", previewMode: "draft", proposedNewRole: { metadata: { name: "New sponsor", allowMultiple: true, frequency: "WEEKLY" }, mappings: ["welcome", "second"].map((slideId) => ({ slideId, templateKey: "sponsor_card", displayOrder: 0, displayMode: "COMPANY_INFO" })), slideKey: "welcome", templateKey: "sponsor_card" } }), { params: Promise.resolve({ slideKey: "welcome" }) });
+    expect(response.status).toBe(failure === "owned" ? 409 : 404); expect(render).not.toHaveBeenCalled(); expect(mocks.buildChapterGeneratedSlides).not.toHaveBeenCalled();
+  });
+  it("rejects invented identity or caller layout in new-role mode before domain reads", async () => {
+    const render = vi.fn(); vi.stubGlobal("fetch", render);
+    const proposedNewRole = { metadata: { name: "New sponsor", allowMultiple: true, frequency: "WEEKLY" }, roleId: "invented", mappings: [{ slideId: "welcome", templateKey: "sponsor_card", displayOrder: 0, displayMode: "COMPANY_INFO" }], slideKey: "welcome", templateKey: "sponsor_card" };
+    const response = await POST(request({ chapterId: "chapter-a", slideId: "slide-owned", previewMode: "draft", proposedNewRole, document }), { params: Promise.resolve({ slideKey: "welcome" }) });
+    expect(response.status).toBe(400); expect(mocks.findSlide).not.toHaveBeenCalled(); expect(mocks.findSlides).not.toHaveBeenCalled(); expect(render).not.toHaveBeenCalled();
+  });
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.auth.mockResolvedValue({ user: { id: "user-a", role: "SUPER_ADMIN", chapterId: null } });

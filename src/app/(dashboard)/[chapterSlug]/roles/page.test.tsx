@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { DASHBOARD_NAV, ADMIN_NAV } from "@/constants/routes";
-import { ROLE_PAGE_PRESETS } from "./page";
+import { ROLE_PAGE_PRESETS } from "@/components/roles/role-page-options";
 
 describe("Showrunner role preset", () => {
   it("grants the required PPT work pages without billing, role administration, or profile review", () => {

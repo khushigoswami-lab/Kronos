@@ -17,6 +17,9 @@ const metadata = z.object({ name: z.string().trim().min(1).max(100), allowMultip
 export const createRoleDefinitionSchema = metadata.extend({ mappings: mappings.optional() }).strict();
 export const updateRoleDefinitionSchema = metadata.partial().extend({ isActive: z.boolean().optional(), mappings: mappings.optional(), expectedMappingRevision: z.number().int().min(0).optional() }).strict();
 export const replaceRoleMappingsSchema = z.object({ mappings, expectedMappingRevision: z.number().int().min(0).optional() }).strict();
+export const reorderRoleDefinitionsSchema = z.object({ orderedIds: z.array(z.string().uuid()).min(1) }).strict().superRefine((input, ctx) => {
+  if (new Set(input.orderedIds).size !== input.orderedIds.length) ctx.addIssue({ code: "custom", message: "A role may appear only once." });
+});
 type Tx = Prisma.TransactionClient;
 type OwnedRole = Awaited<ReturnType<typeof lockOwnedRoles>>[number];
 const bad = (message: string, status = 409, details?: unknown) => new RoleSlideLinkError(message, status, details);
@@ -109,5 +112,16 @@ export async function replaceRoleSlideMappings(chapterId: string, roleId: string
       const updated = await tx.roleDefinition.findUniqueOrThrow({ where: { id: roleId }, include: { slideMappings: true } }); await history(tx, chapterId, actor, "UPDATE", updated, role, updated);
     }
     return tx.roleSlideMapping.findMany({ where: { chapterId, roleDefinitionId: roleId }, orderBy: { displayOrder: "asc" } });
+  });
+}
+export async function reorderRoleDefinitions(chapterId: string, actor: ChapterActionActor, input: unknown, db: PrismaClient = prisma) {
+  const parsed = parse(reorderRoleDefinitionsSchema, input); actorScope(chapterId, actor);
+  return transaction(db, chapterId, actor, async (tx) => {
+    const locked = new Map((await lockOwnedRoles(tx, chapterId, parsed.orderedIds)).map((role) => [role.id, role]));
+    for (const [displayOrder, id] of parsed.orderedIds.entries()) {
+      const role = locked.get(id)!; if (role.displayOrder === displayOrder) continue;
+      const updated = await tx.roleDefinition.update({ where: { id }, data: { displayOrder, updatedBy: actor.userId, mappingRevision: { increment: 1 } }, include: { slideMappings: true } });
+      await history(tx, chapterId, actor, "UPDATE", updated, role, updated);
+    }
   });
 }

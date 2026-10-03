@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ApplyRoleSlideLinksInput, PreviewRoleSlideLinksInput } from "@/lib/ppt/role-slide-link-contract";
 import type { RoleSlideLinkPreview, RoleSlideLinkResult } from "@/lib/ppt/role-slide-mapping-service";
-export type RoleSlideLinkScope = { chapterId: string | null; actorUserId: string | null; enabled?: boolean; roleIds?: string[]; intent?: "onboarding" | "manual" };
+export type RoleSlideLinkScope = { chapterId: string | null; actorUserId: string | null; permissionRevision?: string; enabled?: boolean; roleIds?: string[]; intent?: "onboarding" | "manual" };
 export class RoleSlideLinkApiError extends Error { constructor(message: string, public status: number, public details?: unknown) { super(message); } }
 async function post<T>(url: string, input: unknown, signal: AbortSignal): Promise<T> {
   const response = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input), signal, cache: "no-store" });
@@ -11,8 +11,8 @@ async function post<T>(url: string, input: unknown, signal: AbortSignal): Promis
   if (body.data === undefined) throw new Error("Slide links did not return a result. Try again."); return body.data;
 }
 export function useRoleSlideLinks(scope: RoleSlideLinkScope) {
-  const { chapterId, actorUserId, roleIds, intent = "manual", enabled = true } = scope;
-  const scopeKey = JSON.stringify([actorUserId, chapterId]); const currentScope = useRef(scopeKey); currentScope.current = scopeKey;
+  const { chapterId, actorUserId, permissionRevision, roleIds, intent = "manual", enabled = true } = scope;
+  const scopeKey = JSON.stringify([actorUserId, chapterId, permissionRevision ?? "unknown"]); const currentScope = useRef(scopeKey); currentScope.current = scopeKey;
   const controllers = useRef(new Set<AbortController>()); const client = useQueryClient();
   useEffect(() => {
     const active = controllers.current;
@@ -30,7 +30,7 @@ export function useRoleSlideLinks(scope: RoleSlideLinkScope) {
     } finally { controllers.current.delete(controller); }
   }, [actorUserId, chapterId, endpoint, scopeKey, enabled]);
   const preview = useQuery({
-    queryKey: ["role-slide-links", actorUserId, chapterId, intent, roleIds ? [...roleIds].sort() : null], enabled: enabled && !!actorUserId && !!chapterId, retry: false, gcTime: 0,
+    queryKey: ["role-slide-links", actorUserId, chapterId, permissionRevision ?? "unknown", intent, roleIds ? [...roleIds].sort() : null], enabled: enabled && !!actorUserId && !!chapterId, retry: false, gcTime: 0,
     queryFn: ({ signal }) => post<RoleSlideLinkPreview>(`${endpoint}/preview`, { intent, ...(roleIds !== undefined ? { roleIds } : {}) }, signal),
   });
   const review = useMutation({ mutationFn: (input: PreviewRoleSlideLinksInput) => mutationPost<RoleSlideLinkPreview>("preview", input) });

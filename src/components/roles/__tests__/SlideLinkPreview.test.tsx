@@ -7,6 +7,13 @@ const create = vi.fn().mockReturnValue("blob:owned-fixture"); const revoke = vi.
 beforeEach(() => { vi.clearAllMocks(); vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: create, revokeObjectURL: revoke })); });
 afterEach(() => vi.unstubAllGlobals());
 describe("real B15 renderer consumer protocol", () => {
+  it("posts the complete signed mapping selection with the owned slide ID and no layout document", async () => {
+    const fetch = vi.fn().mockResolvedValue(png()); vi.stubGlobal("fetch", fetch);
+    const proposedRoleMapping = { previewToken: "signed-proof", operations: [{ roleId: "role-a", expectedMappingRevision: 3, mode: "replace-confirmed" as const, mappings: [{ slideId: "custom_fixture", templateKey: "multi_person", displayOrder: 0, displayMode: "COMPANY_INFO" as const }] }], confirmedRoleIds: ["role-a"], roleId: "role-a", slideKey: "custom_fixture", templateKey: "multi_person" };
+    render(<SlideLinkPreview chapterId="chapter-owned" slideKey="custom_fixture" slideId="owned-slide-id" label="Chosen template" proposedRoleMapping={proposedRoleMapping} />);
+    await screen.findByRole("img", { name: "Reviewed role link preview of Chosen template" });
+    expect(fetch).toHaveBeenCalledWith("/api/ppt/preview-slide/custom_fixture", expect.objectContaining({ method: "POST", body: JSON.stringify({ chapterId: "chapter-owned", slideId: "owned-slide-id", previewMode: "draft", proposedRoleMapping }) }));
+  });
   it("requests the explicit chapter/page current renderer and labels the actual image as applied", async () => {
     const fetch = vi.fn().mockResolvedValue(png()); vi.stubGlobal("fetch", fetch); const { unmount } = render(<SlideLinkPreview chapterId="chapter-owned" slideKey="custom_fixture" label="President slide" page={2} />);
     expect(await screen.findByRole("img", { name: "Current applied preview of President slide" })).toHaveAttribute("src", "blob:owned-fixture"); expect(fetch).toHaveBeenCalledWith("/api/ppt/preview-slide/custom_fixture?chapterId=chapter-owned&page=2", expect.objectContaining({ cache: "no-store", signal: expect.any(AbortSignal) })); unmount(); expect(revoke).toHaveBeenCalledWith("blob:owned-fixture");
