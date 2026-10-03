@@ -52,7 +52,7 @@ export function Sidebar({ onClose }: SidebarProps) {
   const pagePlanMap = session?.user?.pagePlanMap;
 
   /** Chapter-scoped keys so Super Admin sees the same Reports nav as the chapter. */
-  const [chapterPlanKeys, setChapterPlanKeys] = useState<string[] | null>(null);
+  const [chapterEntitlements, setChapterEntitlements] = useState<{ chapterKey: string; planKeys: string[]; isReference: boolean } | null>(null);
 
   const currentChapterSlug =
     (params?.chapterSlug as string) ||
@@ -69,48 +69,37 @@ export function Sidebar({ onClose }: SidebarProps) {
 
   useEffect(() => {
     if (!chapterKey) {
-      setChapterPlanKeys(null);
+      setChapterEntitlements(null);
       return;
     }
     let cancelled = false;
-    setChapterPlanKeys(null); // clear so we don't keep a previous chapter's keys
+    setChapterEntitlements(null);
     fetch(`/api/chapters/${encodeURIComponent(chapterKey)}/plan-keys`)
       .then((res) => (res.ok ? res.json() : null))
       .then((json) => {
         if (cancelled) return;
         const keys = json?.data?.planKeys;
-        setChapterPlanKeys(Array.isArray(keys) ? keys : []);
+        setChapterEntitlements({ chapterKey, planKeys: Array.isArray(keys) ? keys : [], isReference: Array.isArray(json?.data?.modules) && json.data.modules.some((module: { provenance?: string; state?: string }) => module.provenance === "REFERENCE" && module.state === "ACTIVE") });
       })
       .catch(() => {
-        if (!cancelled) setChapterPlanKeys([]);
+        if (!cancelled) setChapterEntitlements({ chapterKey, planKeys: [], isReference: false });
       });
     return () => {
       cancelled = true;
     };
-  }, [chapterKey]);
+  }, [chapterKey, session?.user?.permissionRevision]);
 
-  const isTestKronos =
-    currentChapterSlug === "test-kronos" ||
-    currentChapterSlug === "kronos" ||
-    selectedChapter?.slug === "test-kronos" ||
-    selectedChapter?.slug === "kronos" ||
-    Boolean((selectedChapter as { isReferenceChapter?: boolean } | null)?.isReferenceChapter);
-
-  // Super Admin session has every plan key — never use that for Reports gating.
-  // Test/demo chapter has all modules active.
-  const ALL_PLAN_KEYS = ["traffic-lights", "ppt", "reports"];
-  const planKeys = isTestKronos
-    ? ALL_PLAN_KEYS
-    : isSuperAdmin
-    ? (chapterPlanKeys ?? [])
-    : (chapterPlanKeys && chapterPlanKeys.length > 0
-      ? chapterPlanKeys
-      : sessionPlanKeys);
+  const live = chapterEntitlements?.chapterKey === chapterKey ? chapterEntitlements : null;
+  const isSessionChapter = chapterKey === session?.user?.chapterId || chapterKey === session?.user?.chapterSlug;
+  // A successful empty read or failed read is authoritative. Neither stale JWT
+  // keys nor the previous chapter's response can repopulate expired modules.
+  const planKeys = live?.planKeys ?? (!isSuperAdmin && isSessionChapter ? sessionPlanKeys : []);
+  const isReferenceChapter = live?.isReference ?? (isSessionChapter && (session?.user?.moduleEntitlements?.some(module => module.provenance === "REFERENCE" && module.state === "ACTIVE") ?? false));
 
   function requiredPlanForNav(href: string, fallback?: string): string | null | undefined {
     if (pagePlanMap && Object.prototype.hasOwnProperty.call(pagePlanMap, href)) {
       // Explicit Super Admin map always wins: module key, Core (null), or Off.
-      return pagePlanMap[href];
+      return isReferenceChapter && pagePlanMap[href] === "off" ? fallback : pagePlanMap[href];
     }
     return fallback;
   }
@@ -155,19 +144,17 @@ export function Sidebar({ onClose }: SidebarProps) {
         </div>
 
         {DASHBOARD_NAV.filter((item) => {
-          // Demo / reference chapter shows all pages so visitors/admins can see the full product
-          if (isTestKronos) return true;
-          // Global Super Admin kill-switch — hide from every view including Super Admin.
-          if (requiredPlanForNav(item.href) === "off") return false;
           // PPT Builder etc. — never shown to non-super-admins
           if (item.superAdminOnly && !isSuperAdmin) return false;
+          if (item.operatorOnly && !isOperator) return false;
+          if (item.billingRecovery) return isOperator;
+          if (!isReferenceChapter && requiredPlanForNav(item.href) === "off") return false;
           // Gate only by pagePlanMap (Super Admin Plan Management) + chapter modules.
           const requiredPlan = requiredPlanForNav(item.href, item.requiredPlan);
           if (requiredPlan && requiredPlan !== "off" && !planKeys.includes(requiredPlan)) {
             return false;
           }
           // Operator only (e.g. Billing)
-          if (item.operatorOnly && !isOperator) return false;
           return maySeeDesignationNavItem(item, {
             isLtMember,
             isChapterAdmin,
@@ -200,7 +187,7 @@ export function Sidebar({ onClose }: SidebarProps) {
         })}
 
         {/* Admin Section */}
-        {(isOperator || isTestKronos) && (
+        {isOperator && (
           <>
             <div className="pt-6 mb-4">
               <p className="px-3 text-xs font-semibold text-muted-foreground uppercase tracking-wider">
@@ -209,8 +196,7 @@ export function Sidebar({ onClose }: SidebarProps) {
             </div>
 
             {ADMIN_NAV.filter((item) => {
-              if (isTestKronos && !item.superAdminOnly) return true;
-              if (requiredPlanForNav(item.href) === "off") return false;
+              if (!isReferenceChapter && requiredPlanForNav(item.href) === "off") return false;
               if (item.superAdminOnly && !isSuperAdmin) return false;
               if (item.operatorOnly && !isOperator) return false;
               if (item.superAdminOnly && isSuperAdmin) return true;

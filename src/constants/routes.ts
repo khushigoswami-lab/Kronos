@@ -35,6 +35,8 @@ export interface NavItem {
   requiredDesignations?: string[];
   requiredPlan?: PlanKey;
   rootLevel?: boolean;
+  /** Operator recovery path independent of module expiry or page-plan mappings. */
+  billingRecovery?: boolean;
 }
 
 export const DASHBOARD_NAV: NavItem[] = [
@@ -163,6 +165,7 @@ export const DASHBOARD_NAV: NavItem[] = [
     icon: CreditCard,
     description: "Buy Presentation Suite and other add-on modules",
     operatorOnly: true,
+    billingRecovery: true,
   },
 ];
 

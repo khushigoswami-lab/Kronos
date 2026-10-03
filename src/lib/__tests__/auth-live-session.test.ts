@@ -6,12 +6,14 @@ const {
   mockRevokeUnpaidAddonModuleSubscriptions,
   mockCheckChapterSeatLimit,
   mockGetPagePlanMap,
+  mockLoadEntitlements,
 } = vi.hoisted(() => ({
   mockUserCanAccessChapter: vi.fn(),
   mockHealSupportingChapterFromPrimary: vi.fn(),
   mockRevokeUnpaidAddonModuleSubscriptions: vi.fn(),
   mockCheckChapterSeatLimit: vi.fn(),
   mockGetPagePlanMap: vi.fn(),
+  mockLoadEntitlements: vi.fn(),
 }));
 
 vi.mock("@/lib/prisma", () => ({
@@ -39,6 +41,7 @@ vi.mock("@/lib/seed-active-modules", () => ({
 vi.mock("@/lib/seat-limit", () => ({
   checkChapterSeatLimit: mockCheckChapterSeatLimit,
 }));
+vi.mock("@/lib/billing/module-entitlements", () => ({ loadChapterModuleEntitlements: mockLoadEntitlements }));
 vi.mock("@/lib/page-plan-map", () => ({
   getPagePlanMap: mockGetPagePlanMap,
 }));
@@ -100,6 +103,7 @@ beforeEach(async () => {
     seatCeiling: 100,
   });
   mockGetPagePlanMap.mockResolvedValue({});
+  mockLoadEntitlements.mockResolvedValue({ planKeys: [], modules: [], serviceKeys: [], services: [], renewalDate: null });
   await import("../auth");
 });
 
@@ -169,9 +173,7 @@ describe("auth.ts live JWT refresh", () => {
     const now = 1_700_000_000_000;
     vi.spyOn(Date, "now").mockReturnValue(now);
     mockUserCanAccessChapter.mockResolvedValue(false);
-    (prisma.chapterModuleSubscription.findMany as ReturnType<typeof vi.fn>).mockResolvedValue([
-      { module: { key: "ppt" } },
-    ]);
+    mockLoadEntitlements.mockResolvedValue({ planKeys: ["ppt"], modules: [], serviceKeys: [], services: [], renewalDate: null });
 
     try {
       const token = await capturedConfig.callbacks.jwt({
@@ -192,9 +194,7 @@ describe("auth.ts live JWT refresh", () => {
       expect(token.renewalLockoutAt).toBeNull();
       expect(token.seatLimitExceeded).toBe(false);
       expect(token.seatWarningActive).toBe(false);
-      expect(prisma.chapterModuleSubscription.findMany).toHaveBeenCalledWith(
-        expect.objectContaining({ where: { chapterId: CHAPTER_A, status: "ACTIVE" } }),
-      );
+      expect(mockLoadEntitlements).toHaveBeenCalledWith(prisma, CHAPTER_A);
       expect(mockCheckChapterSeatLimit).toHaveBeenCalledWith(CHAPTER_A);
     } finally {
       vi.restoreAllMocks();

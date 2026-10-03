@@ -17,12 +17,15 @@ function chapterAdmin(pptSetupCompleted: boolean | undefined) {
 }
 
 describe("auth.config authorized() — PPT first-run wizard", () => {
-  it("redirects an incomplete CHAPTER_ADMIN away from /traffic-lights", async () => {
+  it("does not lock an unrelated paid module behind PPT setup", async () => {
     const result: any = await authConfig.callbacks!.authorized!({
       auth: chapterAdmin(false),
       request: makeRequest("/traffic-lights"),
     } as any);
-    expect(result.status).toBe(307);
+    expect(result).toBe(true);
+  });
+  it("retains the first-run wizard for an entitled PPT page", async () => {
+    const result: any = await authConfig.callbacks!.authorized!({ auth: chapterAdmin(false), request: makeRequest("/slide-manager") } as any);
     expect(result.headers.get("location")).toContain("/onboarding/ppt-setup");
   });
 
