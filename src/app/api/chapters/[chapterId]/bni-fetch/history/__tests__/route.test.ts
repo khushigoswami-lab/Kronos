@@ -1,16 +1,19 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
-const { mockAuth, mockPrisma } = vi.hoisted(() => ({
+const { mockAuth, mockAuthorizeChapterAction, mockPrisma } = vi.hoisted(() => ({
   mockAuth: vi.fn(),
+  mockAuthorizeChapterAction: vi.fn(),
   mockPrisma: {
     bniFetchHistory: { count: vi.fn(), findMany: vi.fn() },
   },
 }));
 
 vi.mock("@/lib/auth", () => ({ auth: mockAuth }));
+vi.mock("@/lib/authorization/chapter-action", () => ({
+  authorizeChapterAction: mockAuthorizeChapterAction,
+}));
 vi.mock("@/lib/prisma", () => ({ prisma: mockPrisma }));
-vi.mock("@/lib/chapter-api-access", () => ({ userMayAccessChapterRoute: vi.fn() }));
 
 import { GET } from "../route";
 
@@ -21,6 +24,10 @@ describe("GET /api/chapters/:chapterId/bni-fetch/history", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockAuth.mockResolvedValue({ user: { id: "sa-1", role: "SUPER_ADMIN" } });
+    mockAuthorizeChapterAction.mockResolvedValue({
+      ok: true,
+      actor: { userId: "sa-1" },
+    });
     mockPrisma.bniFetchHistory.count.mockResolvedValue(1);
   });
 
@@ -63,5 +70,10 @@ describe("GET /api/chapters/:chapterId/bni-fetch/history", () => {
       pagination: { total: 1, limit: 20, offset: 0, hasMore: false },
     });
     expect(json.history[0]).not.toHaveProperty("errorMessage");
+    expect(mockAuthorizeChapterAction).toHaveBeenCalledWith(
+      { user: { id: "sa-1", role: "SUPER_ADMIN" } },
+      CHAPTER_ID,
+      "credentials.read",
+    );
   });
 });
