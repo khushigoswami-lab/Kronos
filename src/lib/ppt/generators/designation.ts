@@ -1,5 +1,5 @@
 import { prisma } from "@/lib/prisma";
-import { SLIDE_SPEC_MAP } from "@/lib/ppt-slides";
+import { CANONICAL_DESIGNATION_TEMPLATES, SLIDE_SPEC_MAP } from "@/lib/ppt-slides";
 import { SlideData, DisplayMode, buildSlideData, resolveUploadPath } from "../types";
 import { distributeEvenly } from "./distribute-evenly";
 import {
@@ -131,7 +131,8 @@ export async function buildDesignationSlides(
         ),
       resolveUploadPath,
       lookupCatalogTemplateKey: (slideId: string) =>
-        SLIDE_SPEC_MAP.get(slideId)?.templateKey,
+        SLIDE_SPEC_MAP.get(slideId)?.templateKey ??
+        CANONICAL_DESIGNATION_TEMPLATES[slideId],
       getSlideConfig: (slideId: string) => slideConfigByKey.get(slideId),
     }
   );
