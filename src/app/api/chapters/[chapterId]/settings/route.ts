@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
-import { userMayAccessChapterRoute } from "@/lib/chapter-api-access";
 import { prisma } from "@/lib/prisma";
 import { mergeChapterSettingsWithRetry } from "@/lib/chapter-settings-merge";
 import { authorizeChapterAction } from "@/lib/authorization/chapter-action";
@@ -38,11 +37,8 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    if (
-      session.user.role !== "SUPER_ADMIN" && !(await userMayAccessChapterRoute(session.user, chapterId))
-    ) {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    }
+    const authorization = await authorizeChapterAction(session, chapterId, "settings.manage");
+    if (!authorization.ok) return authorization.response;
 
     const chapter = await prisma.chapter.findUnique({
       where: { id: chapterId },
@@ -71,6 +67,9 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
+    const authorization = await authorizeChapterAction(session, chapterId, "settings.manage");
+    if (!authorization.ok) return authorization.response;
+
     const body = await request.json();
     const parsed = patchSettingsSchema.parse(body);
 
@@ -87,13 +86,6 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
         );
       }
 
-      const authorization = await authorizeChapterAction(
-        session,
-        chapterId,
-        "settings.manage",
-      );
-      if (!authorization.ok) return authorization.response;
-
       const settings = await updateProfileReviewApprovalPolicy({
         chapterId,
         actorUserId: authorization.actor.userId,
@@ -105,17 +97,8 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
       return NextResponse.json({ data: settings });
     }
 
-    if (session.user.role !== "SUPER_ADMIN" && session.user.role !== "CHAPTER_ADMIN") {
-      return NextResponse.json({ error: "Only chapter administrators can update settings" }, { status: 403 });
-    }
-    if (
-      session.user.role !== "SUPER_ADMIN" && !(await userMayAccessChapterRoute(session.user, chapterId))
-    ) {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    }
-
     // Only Super Admin may change which Settings tabs chapter users can see.
-    if (parsed.settingsTabVisibility !== undefined && session.user.role !== "SUPER_ADMIN") {
+    if (parsed.settingsTabVisibility !== undefined && authorization.actor.role !== "SUPER_ADMIN") {
       return NextResponse.json(
         { error: "Only Super Admin can update settings visibility" },
         { status: 403 }

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { userCanAccessChapter } from "@/lib/chapter-access";
+import { authorizePlatformAction } from "@/lib/authorization/chapter-action";
 
 /**
  * POST /api/me/chapter-access/switch
@@ -18,7 +19,9 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    if (session.user.role !== "CHAPTER_ADMIN") {
+    const authorization = await authorizePlatformAction(session, "chapter-access.list");
+    if (!authorization.ok) return authorization.response;
+    if (authorization.actor.role !== "CHAPTER_ADMIN") {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
 
@@ -31,8 +34,8 @@ export async function POST(request: NextRequest) {
     }
 
     const allowed = await userCanAccessChapter(
-      session.user.id,
-      session.user.role,
+      authorization.actor.userId,
+      authorization.actor.role,
       chapterId,
     );
     if (!allowed) {

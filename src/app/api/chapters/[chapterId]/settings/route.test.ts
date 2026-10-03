@@ -13,7 +13,7 @@ import { userMayAccessChapterRoute } from "@/lib/chapter-api-access";
 import { mergeChapterSettingsWithRetry } from "@/lib/chapter-settings-merge";
 import { authorizeChapterAction } from "@/lib/authorization/chapter-action";
 import { updateProfileReviewApprovalPolicy } from "@/lib/chapter-profile-review-policy";
-import { PATCH } from "./route";
+import { GET, PATCH } from "./route";
 
 const chapterId = "chapter-a";
 const params = { params: Promise.resolve({ chapterId }) };
@@ -48,14 +48,52 @@ describe("PATCH chapter profile OTP policy", () => {
     expect(mergeChapterSettingsWithRetry).not.toHaveBeenCalled();
 
     vi.mocked(auth).mockResolvedValue({ user: { id: "showrunner", role: "SHOWRUNNER" } } as never);
+    vi.mocked(authorizeChapterAction).mockResolvedValue({
+      ok: false,
+      response: new Response(JSON.stringify({ error: "Forbidden" }), { status: 403 }),
+    } as never);
     const showrunner = await PATCH(request({ requireProfileOtp: true }), params);
     expect(showrunner.status).toBe(403);
     expect(mergeChapterSettingsWithRetry).not.toHaveBeenCalled();
   });
 
+  it("requires live settings authority before reading settings", async () => {
+    vi.mocked(auth).mockResolvedValue({ user: { id: "stale-admin", role: "CHAPTER_ADMIN" } } as never);
+    vi.mocked(authorizeChapterAction).mockResolvedValue({
+      ok: false,
+      response: new Response(JSON.stringify({ error: "Forbidden" }), { status: 403 }),
+    } as never);
+
+    const response = await GET(new NextRequest(`http://localhost/api/chapters/${chapterId}/settings`), params);
+
+    expect(response.status).toBe(403);
+    expect(authorizeChapterAction).toHaveBeenCalledWith(expect.anything(), chapterId, "settings.manage");
+    expect(vi.mocked(userMayAccessChapterRoute)).not.toHaveBeenCalled();
+  });
+
+  it("requires live settings authority before parsing a general settings patch", async () => {
+    vi.mocked(auth).mockResolvedValue({ user: { id: "stale-admin", role: "CHAPTER_ADMIN" } } as never);
+    vi.mocked(authorizeChapterAction).mockResolvedValue({
+      ok: false,
+      response: new Response(JSON.stringify({ error: "Forbidden" }), { status: 403 }),
+    } as never);
+    const incoming = request({ requireProfileOtp: true });
+    const readBody = vi.spyOn(incoming, "json");
+
+    const response = await PATCH(incoming, params);
+
+    expect(response.status).toBe(403);
+    expect(authorizeChapterAction).toHaveBeenCalledWith(expect.anything(), chapterId, "settings.manage");
+    expect(readBody).not.toHaveBeenCalled();
+    expect(mergeChapterSettingsWithRetry).not.toHaveBeenCalled();
+  });
+
   it("requires an owned chapter for a Chapter Administrator", async () => {
     vi.mocked(auth).mockResolvedValue({ user: { id: "admin", role: "CHAPTER_ADMIN" } } as never);
-    vi.mocked(userMayAccessChapterRoute).mockResolvedValue(false);
+    vi.mocked(authorizeChapterAction).mockResolvedValue({
+      ok: false,
+      response: new Response(JSON.stringify({ error: "Forbidden" }), { status: 403 }),
+    } as never);
 
     const response = await PATCH(request({ requireProfileOtp: true }), params);
 

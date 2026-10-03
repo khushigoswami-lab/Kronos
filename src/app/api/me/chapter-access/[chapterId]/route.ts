@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { authorizePlatformAction } from "@/lib/authorization/chapter-action";
 
 type RouteParams = { params: Promise<{ chapterId: string }> };
 
@@ -15,7 +16,9 @@ export async function DELETE(_request: NextRequest, { params }: RouteParams) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    if (session.user.role !== "CHAPTER_ADMIN") {
+    const authorization = await authorizePlatformAction(session, "chapter-access.list");
+    if (!authorization.ok) return authorization.response;
+    if (authorization.actor.role !== "CHAPTER_ADMIN") {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
 
@@ -23,7 +26,7 @@ export async function DELETE(_request: NextRequest, { params }: RouteParams) {
 
     const row = await prisma.userChapterAccess.findUnique({
       where: {
-        userId_chapterId: { userId: session.user.id, chapterId },
+        userId_chapterId: { userId: authorization.actor.userId, chapterId },
       },
     });
 
@@ -39,7 +42,7 @@ export async function DELETE(_request: NextRequest, { params }: RouteParams) {
     }
 
     const dbUser = await prisma.user.findUnique({
-      where: { id: session.user.id },
+      where: { id: authorization.actor.userId },
       select: { chapterId: true },
     });
     if (dbUser?.chapterId === chapterId) {
