@@ -120,7 +120,7 @@ function contractError(error: z.ZodError): ChapterProvisioningContractError {
  * the receipt/advisory-lock identity, while this hash detects a changed create
  * body for the same identity.
  */
-export function canonicalizeProvisioningRequest(request: Pick<ChapterProvisioningCommand, "input">): string {
+export function canonicalizeProvisioningRequest(request: Pick<ChapterProvisioningCommand, "input" | "signup">): string {
   return canonicalJson(asCanonicalValue({
     version: CHAPTER_PROVISIONING_CONTRACT_VERSION,
     input: request.input,
@@ -128,7 +128,7 @@ export function canonicalizeProvisioningRequest(request: Pick<ChapterProvisionin
   }));
 }
 
-export function hashChapterProvisioningRequest(request: Pick<ChapterProvisioningCommand, "input">): string {
+export function hashChapterProvisioningRequest(request: Pick<ChapterProvisioningCommand, "input" | "signup">): string {
   return createHash("sha256").update(canonicalizeProvisioningRequest(request)).digest("hex");
 }
 

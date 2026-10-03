@@ -240,3 +240,173 @@ export function reconcileExactRoleRemoval(input: Readonly<{
   }
   return { unchanged, creates: [], updates: [], removals, events };
 }
+
+type ChapterDesignationTransaction = Prisma.TransactionClient;
+
+type LockedDesignation = CurrentChapterDesignation;
+
+function designationIdentity(memberId: string, roleDefinitionId: string): string {
+  return `${memberId}\u0000${roleDefinitionId}`;
+}
+
+function sameChapterId(rows: readonly CurrentChapterDesignation[], chapterId: string): boolean {
+  return rows.every((row) => row.chapterId === chapterId);
+}
+
+/**
+ * Persists a plan that was prepared from chapter rows already locked by the
+ * caller. This supports lifecycle callers that must retain unrelated legacy
+ * rows while removing one exact role. It has no authority parsing surface.
+ */
+export async function applyChapterDesignationPlan(
+  tx: ChapterDesignationTransaction,
+  plan: ChapterDesignationReconcilePlan,
+  input: Readonly<{ actorUserId: string; requestId: string | null }>,
+): Promise<void> {
+  const affected = [...plan.unchanged, ...plan.removals, ...plan.updates.map((update) => update.before)];
+  const chapterId = affected[0]?.chapterId ?? plan.events[0]?.chapterId;
+  if (!chapterId || !sameChapterId(affected, chapterId) || plan.events.some((event) => event.chapterId !== chapterId)) {
+    throw new ChapterDesignationReconcileError("A designation reconciliation plan must affect exactly one chapter.");
+  }
+
+  const createdByIdentity = new Map<string, string>();
+  for (const create of plan.creates) {
+    const created = await tx.chapterDesignation.create({
+      data: {
+        chapterId,
+        memberId: create.memberId,
+        roleDefinitionId: create.roleDefinitionId,
+        title: normalizedTitle(create.title),
+        isPrimary: create.isPrimary,
+        order: create.order,
+        updatedBy: input.actorUserId,
+      },
+      select: { id: true },
+    });
+    createdByIdentity.set(designationIdentity(create.memberId, create.roleDefinitionId), created.id);
+  }
+  for (const update of plan.updates) {
+    await tx.chapterDesignation.update({
+      where: { id: update.id },
+      data: {
+        title: normalizedTitle(update.after.title),
+        isPrimary: update.after.isPrimary,
+        order: update.after.order,
+        updatedBy: input.actorUserId,
+      },
+    });
+  }
+  for (const removal of plan.removals) {
+    await tx.chapterDesignation.delete({ where: { id: removal.id } });
+  }
+  if (plan.events.length) {
+    await tx.roleAssignmentEvent.createMany({
+      data: plan.events.map((event) => {
+        const createdDesignationId = event.type === "ADD"
+          ? createdByIdentity.get(designationIdentity(event.memberId, event.role.id))
+          : undefined;
+        if (event.type === "ADD" && !createdDesignationId) {
+          throw new ChapterDesignationReconcileError("A new assignment event has no created designation ID.");
+        }
+        const after = createdDesignationId && event.after
+          ? { ...event.after, designationId: createdDesignationId }
+          : event.after;
+        return {
+          chapterId: event.chapterId,
+          roleId: event.role.id,
+          memberId: event.memberId,
+          designationId: createdDesignationId ?? event.designationId,
+          eventType: event.type,
+          roleName: event.role.name,
+          roleSlug: event.role.slug,
+          beforeJson: event.before ? event.before as Prisma.InputJsonValue : Prisma.DbNull,
+          afterJson: after ? after as Prisma.InputJsonValue : Prisma.DbNull,
+          actorUserId: input.actorUserId,
+          requestId: input.requestId,
+        };
+      }),
+    });
+  }
+}
+
+async function lockChapter(tx: ChapterDesignationTransaction, chapterId: string): Promise<void> {
+  const rows = await tx.$queryRaw<{ id: string }[]>`
+    SELECT "id" FROM "Chapter" WHERE "id" = ${chapterId} FOR UPDATE`;
+  if (rows.length !== 1) throw new ChapterDesignationReconcileError("Selected chapter no longer exists.");
+}
+
+async function lockScopedDesignations(tx: ChapterDesignationTransaction, scope: DesignationScope): Promise<LockedDesignation[]> {
+  if (scope.kind === "MEMBER") {
+    return tx.$queryRaw<LockedDesignation[]>`
+      SELECT "id", "chapterId", "memberId", "roleDefinitionId", "title", "isPrimary", "order"
+      FROM "ChapterDesignation"
+      WHERE "chapterId" = ${scope.chapterId} AND "memberId" = ${scope.memberId}
+      FOR UPDATE`;
+  }
+  return tx.$queryRaw<LockedDesignation[]>`
+    SELECT "id", "chapterId", "memberId", "roleDefinitionId", "title", "isPrimary", "order"
+    FROM "ChapterDesignation" WHERE "chapterId" = ${scope.chapterId} FOR UPDATE`;
+}
+
+async function lockRoles(
+  tx: ChapterDesignationTransaction,
+  chapterId: string,
+  roleIds: readonly string[],
+): Promise<ReconcileRole[]> {
+  if (roleIds.length === 0) return [];
+  return tx.$queryRaw<ReconcileRole[]>`
+    SELECT "id", "chapterId", "name", "slug", "isActive"
+    FROM "RoleDefinition"
+    WHERE "chapterId" = ${chapterId} AND "id" IN (${Prisma.join([...roleIds])})
+    FOR UPDATE`;
+}
+
+async function lockActiveOwnedMemberIds(
+  tx: ChapterDesignationTransaction,
+  chapterId: string,
+  memberIds: readonly string[],
+): Promise<string[]> {
+  if (memberIds.length === 0) return [];
+  const rows = await tx.$queryRaw<{ id: string }[]>`
+    SELECT "id" FROM "Member"
+    WHERE "chapterId" = ${chapterId}
+      AND "status" = 'ACTIVE'::"MemberStatus"
+      AND "id" IN (${Prisma.join([...memberIds])})
+    FOR UPDATE`;
+  return rows.map((row) => row.id);
+}
+
+async function requireActiveActor(tx: ChapterDesignationTransaction, actorUserId: string): Promise<void> {
+  const rows = await tx.$queryRaw<{ id: string }[]>`
+    SELECT "id" FROM "User" WHERE "id" = ${actorUserId} AND "status" = 'ACTIVE'::"UserStatus" FOR UPDATE`;
+  if (rows.length !== 1) throw new ChapterDesignationReconcileError("An active audit actor is required.");
+}
+
+/**
+ * Locks the selected chapter before reading, then validates only desired
+ * assignment IDs as active local rows. Existing historical rows stay intact
+ * unless the caller explicitly omits them from this scoped desired state.
+ */
+export async function applyChapterDesignationReconciliation(
+  tx: ChapterDesignationTransaction,
+  input: Readonly<{
+    scope: DesignationScope;
+    desired: readonly DesiredChapterDesignation[];
+    actorUserId: string;
+    requestId: string | null;
+  }>,
+): Promise<ChapterDesignationReconcilePlan> {
+  await lockChapter(tx, input.scope.chapterId);
+  await requireActiveActor(tx, input.actorUserId);
+  const existing = await lockScopedDesignations(tx, input.scope);
+  const roleIds = [...new Set([...existing.map((row) => row.roleDefinitionId), ...input.desired.map((row) => row.roleDefinitionId)])];
+  const memberIds = [...new Set(input.desired.map((row) => row.memberId))];
+  const [roles, ownedMemberIds] = await Promise.all([
+    lockRoles(tx, input.scope.chapterId, roleIds),
+    lockActiveOwnedMemberIds(tx, input.scope.chapterId, memberIds),
+  ]);
+  const plan = reconcileChapterDesignations({ scope: input.scope, existing, desired: input.desired, ownedMemberIds, roles });
+  await applyChapterDesignationPlan(tx, plan, { actorUserId: input.actorUserId, requestId: input.requestId });
+  return plan;
+}
+import { Prisma } from "@prisma/client";
