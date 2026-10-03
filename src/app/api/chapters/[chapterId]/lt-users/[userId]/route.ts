@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { isChapterOperator } from "@/lib/authorization";
+import { authorizeChapterAction } from "@/lib/authorization/chapter-action";
 import { updateLtUserSchema } from "@/lib/validations/lt-user";
 import { applyChapterDesignationReconciliation, ChapterDesignationReconcileError } from "@/lib/roles/chapter-designation-reconcile";
 
@@ -13,13 +13,8 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
     const session = await auth();
     const { chapterId, userId } = await params;
 
-    if (!session?.user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-
-    if (!(await isChapterOperator(session.user, chapterId))) {
-      return NextResponse.json({ error: "Forbidden: Chapter Admin access required" }, { status: 403 });
-    }
+    const access = await authorizeChapterAction(session, chapterId, "roles.manage");
+    if (!access.ok) return access.response;
 
     const user = await prisma.user.findFirst({
       where: {
@@ -78,13 +73,8 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
     const session = await auth();
     const { chapterId, userId } = await params;
 
-    if (!session?.user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-
-    if (!(await isChapterOperator(session.user, chapterId))) {
-      return NextResponse.json({ error: "Forbidden: Chapter Admin access required" }, { status: 403 });
-    }
+    const access = await authorizeChapterAction(session, chapterId, "roles.manage");
+    if (!access.ok) return access.response;
 
     const targetUser = await prisma.user.findFirst({
       where: {
@@ -229,13 +219,8 @@ export async function DELETE(_request: NextRequest, { params }: RouteParams) {
     const session = await auth();
     const { chapterId, userId } = await params;
 
-    if (!session?.user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-
-    if (!(await isChapterOperator(session.user, chapterId))) {
-      return NextResponse.json({ error: "Forbidden: Chapter Admin access required" }, { status: 403 });
-    }
+    const access = await authorizeChapterAction(session, chapterId, "roles.manage");
+    if (!access.ok) return access.response;
 
     const targetUser = await prisma.user.findFirst({
       where: {

@@ -9,6 +9,10 @@ vi.mock("@/lib/auth/get-session-user", () => ({
   getSessionUser: vi.fn(),
 }));
 
+vi.mock("@/lib/chapter-api-access", () => ({
+  userMayAccessChapterRoute: vi.fn(),
+}));
+
 vi.mock("@/lib/prisma", () => ({
   prisma: {
     chapterDesignation: { findMany: vi.fn() },
@@ -17,6 +21,7 @@ vi.mock("@/lib/prisma", () => ({
 
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { userMayAccessChapterRoute } from "@/lib/chapter-api-access";
 import { GET } from "../route";
 
 function buildRequest(): NextRequest {
@@ -25,6 +30,7 @@ function buildRequest(): NextRequest {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  (userMayAccessChapterRoute as ReturnType<typeof vi.fn>).mockResolvedValue(true);
   (prisma.chapterDesignation.findMany as ReturnType<typeof vi.fn>).mockResolvedValue([]);
 });
 

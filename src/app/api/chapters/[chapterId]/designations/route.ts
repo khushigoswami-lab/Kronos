@@ -1,26 +1,29 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { userMayAccessChapterRoute } from "@/lib/chapter-api-access";
-import { getSessionUser } from "@/lib/auth/get-session-user";
+import { authorizeChapterAction } from "@/lib/authorization/chapter-action";
 import { prisma } from "@/lib/prisma";
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { isChapterOperator } from "@/lib/authorization";
+import { applyChapterDesignationReconciliation, ChapterDesignationReconcileError } from "@/lib/roles/chapter-designation-reconcile";
 
 interface RouteParams {
   params: Promise<{ chapterId: string }>;
 }
 
 const assignSchema = z.object({
+  id: z.string().uuid().optional(),
   memberId: z.string().uuid(),
   roleDefinitionId: z.string().uuid(),
   isPrimary: z.boolean().default(false),
   title: z.string().trim().max(120).nullable().optional(),
-});
+  order: z.number().int().min(0).max(10000).optional(),
+}).strict();
 
 const bulkSchema = z.object({
   assignments: z.array(assignSchema),
-});
+}).strict();
 
 // GET /api/chapters/:chapterId/designations
 export async function GET(request: NextRequest, { params }: RouteParams) {
@@ -99,45 +102,33 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     const session = await auth();
     const { chapterId } = await params;
 
-    if (!session?.user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
+    const access = await authorizeChapterAction(session, chapterId, "roles.manage");
+    if (!access.ok) return access.response;
 
-    if (!(await isChapterOperator(session.user, chapterId))) {
-      return NextResponse.json({ error: "Forbidden: Chapter Admin access required" }, { status: 403 });
-    }
-
-    const body = await request.json();
+    const body: unknown = await request.json();
 
     // R11 / M34 — every designation write stamps `updatedBy` so the
     // /slide-manager DESIGNATION row's badge can MAX(slide, mapping,
     // designation) timestamps and resolve the latest editor.
-    const actor = await getSessionUser();
-
-    // Support both single assignment and bulk
-    if (body.assignments) {
+    if (body && typeof body === "object" && "assignments" in body) {
       const parsed = bulkSchema.parse(body);
 
-      // Delete all existing designations for this chapter and replace
-      await prisma.$transaction(async (tx) => {
-        await tx.chapterDesignation.deleteMany({ where: { chapterId } });
-
-        if (parsed.assignments.length > 0) {
-          await tx.chapterDesignation.createMany({
-            data: parsed.assignments.map((a, i) => ({
-              chapterId,
-              memberId: a.memberId,
-              roleDefinitionId: a.roleDefinitionId,
-              isPrimary: a.isPrimary,
-              order: i,
-              title: a.title ?? null,
-              updatedBy: actor?.id ?? null,
-            })),
-          });
-        }
+      await prisma.$transaction((tx) => applyChapterDesignationReconciliation(tx, {
+        scope: { kind: "CHAPTER", chapterId },
+        desired: parsed.assignments.map((assignment, index) => ({
+          ...assignment,
+          title: assignment.title ?? null,
+          order: assignment.order ?? index,
+        })),
+        actorUserId: access.actor.userId,
+        requestId: request.headers.get("x-request-id"),
+      }));
+      const rows = await prisma.chapterDesignation.findMany({
+        where: { chapterId },
+        select: { id: true, memberId: true, roleDefinitionId: true, title: true, isPrimary: true, order: true },
+        orderBy: [{ roleDefinitionId: "asc" }, { order: "asc" }, { id: "asc" }],
       });
-
-      return NextResponse.json({ success: true, count: parsed.assignments.length });
+      return NextResponse.json({ data: rows, count: rows.length });
     }
 
     // Single assignment — manual findFirst + update/create (compound unique index is expression-based)
@@ -158,7 +149,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
           data: {
             isPrimary: parsed.isPrimary,
             title: parsed.title ?? null,
-            updatedBy: actor?.id ?? null,
+            updatedBy: access.actor.userId,
           },
           include: {
             roleDefinition: {
@@ -177,7 +168,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
             roleDefinitionId: parsed.roleDefinitionId,
             isPrimary: parsed.isPrimary,
             title: parsed.title ?? null,
-            updatedBy: actor?.id ?? null,
+            updatedBy: access.actor.userId,
           },
           include: {
             roleDefinition: {
@@ -194,6 +185,9 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
   } catch (error) {
     if (error instanceof z.ZodError) {
       return NextResponse.json({ error: "Validation error", details: error.flatten() }, { status: 400 });
+    }
+    if (error instanceof ChapterDesignationReconcileError) {
+      return NextResponse.json({ error: error.message }, { status: 409 });
     }
     // P2002 = unique constraint violation. In practice this only fires when two
     // assignments for the same (chapter, role, member) share a normalized title.
