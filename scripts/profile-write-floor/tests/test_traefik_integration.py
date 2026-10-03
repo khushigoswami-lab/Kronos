@@ -287,7 +287,7 @@ class IsolatedTraefikFloorTests(unittest.TestCase):
             "/api/public/token/members/member/profile",
             "/api/public/token/members/member/profile/draft",
             "/api/public/token/members/member/profile/review-decision/decision/ack",
-            "/api/public/token/upload", "/api/chapters/chapter/members",
+            "/api/public/token/upload", "/api/chapters/chapter", "/api/chapters/chapter/members",
             "/api/chapters/chapter/members/member",
             "/api/chapters/chapter/members/member/profile",
             "/api/chapters/chapter/members/member/connections",
@@ -319,6 +319,7 @@ class IsolatedTraefikFloorTests(unittest.TestCase):
             # The fixture upstream has no implementation for these methods:
             # 501 proves they reached it instead of the 503 gate.
             self.assertEqual(http(method, f"http://127.0.0.1:{self.web_port}/api/profile")[0], 501)
+            self.assertEqual(http(method, f"http://127.0.0.1:{self.web_port}/api/chapters/chapter")[0], 501)
 
 
 if __name__ == "__main__":

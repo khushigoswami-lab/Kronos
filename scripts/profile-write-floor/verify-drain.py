@@ -33,6 +33,7 @@ PROFILE_WRITE_PATH_AUDIT = (
     "/api/public/{token}/members/{memberId}/profile/review-decision/{submissionId}/ack",
     "/api/public/{token}/upload",
     # Chapter-admin member, profile, review, import, and media writers.
+    "/api/chapters/{chapterId}",
     "/api/chapters/{chapterId}/members",
     "/api/chapters/{chapterId}/members/{memberId}",
     "/api/chapters/{chapterId}/members/{memberId}/profile",

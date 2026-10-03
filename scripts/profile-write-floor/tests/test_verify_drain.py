@@ -40,6 +40,7 @@ traefik_entrypoint_open_connections{entrypoint=\"web\"} 99
             "/api/profile/upload",
             "/api/public/{token}/members/{memberId}/profile",
             "/api/public/{token}/upload",
+            "/api/chapters/{chapterId}",
             "/api/chapters/{chapterId}/members/{memberId}/profile",
             "/api/chapters/{chapterId}/profile-submissions/{submissionId}",
             "/api/chapters/{chapterId}/slide-content/{slideId}/upload",
