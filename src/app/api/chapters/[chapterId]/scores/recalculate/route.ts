@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
+import { authorizeChapterAction } from "@/lib/authorization/chapter-action";
 import { prisma } from "@/lib/prisma";
 import { recalculateAllScores } from "@/lib/scoring/calculator";
 
@@ -13,9 +14,10 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     const { chapterId } = await params;
     const session = await auth();
 
-    // Only SUPER_ADMIN can trigger recalculation
-    if (!session?.user || session.user.role !== "SUPER_ADMIN") {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    const authorization = await authorizeChapterAction(session, chapterId, "traffic-lights.edit");
+    if (!authorization.ok) return authorization.response;
+    if (authorization.actor.role !== "SUPER_ADMIN") {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
 
     // Verify chapter exists
