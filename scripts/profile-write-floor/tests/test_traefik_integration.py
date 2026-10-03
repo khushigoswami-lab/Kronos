@@ -1,5 +1,6 @@
 import json
 import os
+import shutil
 import socket
 import subprocess
 import sys
@@ -14,7 +15,7 @@ from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parents[1]
 SELF_PATH = Path(__file__).resolve()
-GIT_BASH = Path(r"C:\Program Files\Git\bin\bash.exe")
+WINDOWS_GIT_BASH = Path(r"C:\Program Files\Git\bin\bash.exe")
 
 
 class _UpstreamState:
@@ -97,8 +98,9 @@ class IsolatedTraefikFloorTests(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls) -> None:
-        if not GIT_BASH.is_file():
-            raise unittest.SkipTest("Git Bash is required to run gate-docker.sh on Windows")
+        cls.bash = str(WINDOWS_GIT_BASH) if os.name == "nt" and WINDOWS_GIT_BASH.is_file() else shutil.which("bash")
+        if not cls.bash:
+            raise unittest.SkipTest("bash is required to run gate-docker.sh")
         cls.owner = f"mr-h-floor-selftest-{os.getpid()}"
         cls.network = f"mr-h-floor-net-{os.getpid()}"
         cls.traefik = f"mr-h-floor-traefik-{os.getpid()}"
@@ -109,11 +111,12 @@ class IsolatedTraefikFloorTests(unittest.TestCase):
         _UpstreamState.old_started.clear()
         _UpstreamState.release_old.clear()
 
-        docker("network", "create", "--label", f"profile-write-floor.owner={cls.owner}", cls.network)
+        cls.network_id = docker("network", "create", "--label", f"profile-write-floor.owner={cls.owner}", cls.network).stdout.strip()
         try:
-            docker(
+            cls.traefik_id = docker(
                 "run", "--detach", "--rm", "--name", cls.traefik,
                 "--network", cls.network,
+                "--read-only", "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--pids-limit", "64", "--memory", "128m", "--cpus", "0.5",
                 "--publish", f"127.0.0.1:{cls.web_port}:80",
                 "--publish", f"127.0.0.1:{cls.metrics_port}:8082",
                 "--mount", "type=bind,src=/var/run/docker.sock,dst=/var/run/docker.sock,readonly",
@@ -126,10 +129,11 @@ class IsolatedTraefikFloorTests(unittest.TestCase):
                 "--entrypoints.metrics.address=:8082",
                 "--metrics.prometheus=true",
                 "--metrics.prometheus.entryPoint=metrics",
-            )
-            docker(
+            ).stdout.strip()
+            cls.upstream_id = docker(
                 "run", "--detach", "--rm", "--name", cls.upstream,
                 "--network", cls.network,
+                "--read-only", "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--pids-limit", "32", "--memory", "64m", "--cpus", "0.25",
                 "--expose", "8080",
                 "--mount", f"type=bind,src={SELF_PATH},dst=/fixture/test_traefik_integration.py,readonly",
                 "--label", f"profile-write-floor.owner={cls.owner}",
@@ -140,7 +144,7 @@ class IsolatedTraefikFloorTests(unittest.TestCase):
                 "--label", "traefik.http.routers.floor-upstream.service=floor-upstream",
                 "--label", "traefik.http.services.floor-upstream.loadbalancer.server.port=8080",
                 "python:3.12-alpine", "python", "/fixture/test_traefik_integration.py", "--serve-upstream",
-            )
+            ).stdout.strip()
             try:
                 cls.wait_for(lambda: http("GET", f"http://127.0.0.1:{cls.web_port}/health")[0] == 200, "upstream router")
             except AssertionError as error:
@@ -154,16 +158,16 @@ class IsolatedTraefikFloorTests(unittest.TestCase):
 
     @classmethod
     def tearDownClass(cls) -> None:
-        for container in (getattr(cls, "gate", ""), getattr(cls, "upstream", ""), getattr(cls, "traefik", "")):
-            if not container:
+        for container, expected_id in ((getattr(cls, "gate", ""), getattr(cls, "gate_id", "")), (getattr(cls, "upstream", ""), getattr(cls, "upstream_id", "")), (getattr(cls, "traefik", ""), getattr(cls, "traefik_id", ""))):
+            if not container or not expected_id:
                 continue
-            owner = docker("inspect", "--format", "{{ index .Config.Labels \"profile-write-floor.owner\" }}", container, check=False)
-            if owner.returncode == 0 and owner.stdout.strip() == getattr(cls, "owner", ""):
+            inspect = docker("inspect", "--format", "{{json .}}", container, check=False)
+            if inspect.returncode == 0 and json.loads(inspect.stdout)["Id"] == expected_id and json.loads(inspect.stdout)["Config"]["Labels"].get("profile-write-floor.owner") == getattr(cls, "owner", ""):
                 docker("rm", "--force", container, check=False)
         network = getattr(cls, "network", "")
         if network:
-            label = docker("network", "inspect", "--format", "{{ index .Labels \"profile-write-floor.owner\" }}", network, check=False)
-            if label.returncode == 0 and label.stdout.strip() == getattr(cls, "owner", ""):
+            label = docker("network", "inspect", "--format", "{{json .}}", network, check=False)
+            if label.returncode == 0 and json.loads(label.stdout)["Id"] == getattr(cls, "network_id", "") and json.loads(label.stdout)["Labels"].get("profile-write-floor.owner") == getattr(cls, "owner", ""):
                 docker("network", "rm", network, check=False)
 
     @classmethod
@@ -181,7 +185,7 @@ class IsolatedTraefikFloorTests(unittest.TestCase):
 
     def gate_command(self, *args: str) -> subprocess.CompletedProcess[str]:
         return subprocess.run(
-            [str(GIT_BASH), str(ROOT / "gate-docker.sh"), *args],
+            [self.bash, str(ROOT / "gate-docker.sh"), *args],
             check=False,
             capture_output=True,
             text=True,
@@ -208,8 +212,9 @@ class IsolatedTraefikFloorTests(unittest.TestCase):
             )
 
             start = subprocess.Popen(
-                [str(GIT_BASH), str(ROOT / "gate-docker.sh"),
+                [self.bash, str(ROOT / "gate-docker.sh"),
                 "start", "--name", self.gate, "--network", self.network, "--host", "floor.test",
+                "--owner", self.owner,
                 "--metrics-url", f"http://127.0.0.1:{self.metrics_port}/metrics",
                 "--service", "floor-upstream@docker",
                 "--worker-check-command", f'"{sys.executable}" -c "import sys; sys.exit(0)"',
@@ -222,6 +227,7 @@ class IsolatedTraefikFloorTests(unittest.TestCase):
                 lambda: http("POST", f"http://127.0.0.1:{self.web_port}/api/profile", body=b"new")[0] == 503,
                 "high-priority retry gate discovery before drain",
             )
+            self.gate_id = docker("inspect", "--format", "{{.Id}}", self.gate).stdout.strip()
             get_status, _headers, get_body = http("GET", f"http://127.0.0.1:{self.web_port}/api/profile")
             self.assertEqual((get_status, get_body), (200, b"upstream-get"))
 
