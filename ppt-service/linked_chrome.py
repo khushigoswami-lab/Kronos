@@ -1,5 +1,5 @@
 """Selected master composition for explicitly registered source-template families."""
-from linked_bindings import apply_bound_layout, get_bindings
+from linked_bindings import apply_bound_layout, get_bindings, validate_bound_layout_geometry
 from master_layout import render_chrome
 
 
@@ -77,6 +77,7 @@ def apply_selected_bound_layout(slide, doc, asset_lookup, *, template_key):
     # Validate the actual producer mode before removing or painting any nodes.
     # This also rejects optional role placement when a one-card role is absent.
     mode = validate_bound_layout(template_key, doc, source_bindings=bindings)
+    validate_bound_layout_geometry(slide, doc)
     source_shapes = tuple(slide.shapes)
     source_ids = {id(shape._element) for shape in source_shapes}
     bound_ids = {id(shape._element) for shapes in bindings.values() for shape in shapes}

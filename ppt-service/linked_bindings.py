@@ -50,7 +50,7 @@ def bind_new_shapes(slide, name, start_index):
 
 def _box(slot):
     box = slot.get("bbox", {})
-    if any(isinstance(box.get(k), bool) or not isinstance(box.get(k), (int, float)) or not math.isfinite(box[k]) for k in ("x", "y", "w", "h")) or box["w"] <= 0 or box["h"] <= 0:
+    if not isinstance(box, dict) or any(isinstance(box.get(k), bool) or not isinstance(box.get(k), (int, float)) or not math.isfinite(box[k]) for k in ("x", "y", "w", "h")) or box["w"] <= 0 or box["h"] <= 0:
         raise ValueError("invalid bound layout geometry")
     return tuple(Inches(box[k]) for k in ("x", "y", "w", "h"))
 
@@ -72,14 +72,17 @@ def _font(target, spec):
         target.color.rgb = _hex_to_rgb(spec["color"])
 
 
-def apply_bound_layout(slide, doc, asset_lookup):
-    """Transform explicitly bound groups, preserving relationships/media/timing.
-
-    This helper does not render static chrome or resolve replacement assets.
-    Unbound optional slots add no content; family adapters prove their named
-    capabilities before the dispatcher can enable them.
-    """
+def _bound_layout_plans(slide, doc):
     bindings = get_bindings(slide)
+    shape_ids = set()
+    for group in bindings.values():
+        for shape in group:
+            if shape._element.getparent() is not slide.shapes._spTree:
+                raise ValueError("bound shape belongs to another slide or nested group")
+            identity = id(shape._element)
+            if identity in shape_ids:
+                raise ValueError("duplicate shape in binding groups")
+            shape_ids.add(identity)
     slots, seen = [], set()
     for slot in doc.get("slots", []):
         name = slot.get("name")
@@ -91,22 +94,45 @@ def apply_bound_layout(slide, doc, asset_lookup):
         slots.append((name, slot))
     plans = []
     for name, slot in slots:
+        target = _box(slot)
+        preserve_native = False
+        if "nativeGeometrySeed" in slot:
+            seed = slot["nativeGeometrySeed"]
+            _box({"bbox": seed})
+            preserve_native = all(slot["bbox"][key] == seed[key] for key in ("x", "y", "w", "h"))
         shapes = bindings.get(name, ())
         if not shapes:
             continue
-        target = _box(slot)
         left, top = min(s.left for s in shapes), min(s.top for s in shapes)
         width = max(s.left + s.width for s in shapes) - left
         height = max(s.top + s.height for s in shapes) - top
         if width <= 0 or height <= 0:
             raise ValueError("bound shape group has zero geometry")
-        plans.append((shapes, slot, target, (left, top, width, height)))
-    for shapes, slot, (x, y, w, h), (left, top, width, height) in plans:
+        plans.append((shapes, slot, target, (left, top, width, height), preserve_native))
+    return plans
+
+
+def validate_bound_layout_geometry(slide, doc):
+    """Validate actual memberships and every slot/seed before chrome mutation."""
+    _bound_layout_plans(slide, doc)
+
+
+def apply_bound_layout(slide, doc, asset_lookup):
+    """Apply explicit slot controls, preserving source flow for untouched seeds.
+
+    A synthetic future slot's initial bbox is not a fixed-size source content
+    region. Matching nativeGeometrySeed keeps the actual generated coordinates;
+    editing any bbox value enables the existing affine transform. Font and
+    text-frame controls remain explicit and apply independently of geometry.
+    """
+    plans = _bound_layout_plans(slide, doc)
+    for shapes, slot, (x, y, w, h), (left, top, width, height), preserve_native in plans:
         for shape in shapes:
-            shape.left = round(x + (shape.left - left) * w / width)
-            shape.top = round(y + (shape.top - top) * h / height)
-            shape.width = round(shape.width * w / width)
-            shape.height = round(shape.height * h / height)
+            if not preserve_native:
+                shape.left = round(x + (shape.left - left) * w / width)
+                shape.top = round(y + (shape.top - top) * h / height)
+                shape.width = round(shape.width * w / width)
+                shape.height = round(shape.height * h / height)
             if not shape.has_text_frame:
                 continue
             tf = shape.text_frame
