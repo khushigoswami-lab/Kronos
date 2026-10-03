@@ -123,7 +123,9 @@ describe("E2E Manual Browser QA: Full Leadership Team User Flow", () => {
       const user = session?.user;
       const designations = Array.isArray(user?.designations) ? user.designations : [];
       const operator = user?.role === "SUPER_ADMIN" || (user?.role === "CHAPTER_ADMIN" && user.chapterId === chapterId);
-      const granted = operator || (
+      const currentPresident = action === "meeting.complete" && user?.chapterId === chapterId
+        && await hasDesignation(user, chapterId, ROLE_SLUGS.PRESIDENT);
+      const granted = operator || currentPresident || (
         user?.chapterId === chapterId && (
           (action === "profile.review.approve" && designations.some((slug: string) => ["vice-president", "vp"].includes(slug))) ||
           (action === "attendance.edit" && designations.some((slug: string) => ["vice-president", "vp", "attendance", "attendance-coordinator"].includes(slug)))
@@ -505,6 +507,18 @@ describe("E2E Manual Browser QA: Full Leadership Team User Flow", () => {
       expect(res.status).toBe(200);
     });
 
+    it("a President label cannot complete a meeting after the current member becomes inactive", async () => {
+      mockAuth.mockResolvedValue(presidentSession);
+      mockPrisma.member.findFirst.mockResolvedValue(null);
+      const req = new NextRequest(`http://localhost:3000/api/chapters/${CHAPTER_ID}/meetings/complete`, {
+        method: "POST", body: JSON.stringify({ meetingDate: "2026-08-20" }),
+      });
+      const res = await completeMeeting(req, makeParams({ chapterId: CHAPTER_ID }));
+      expect(res.status).toBe(403);
+      expect(mockPrisma.meetingCompletion.upsert).not.toHaveBeenCalled();
+      expect(mockPrisma.chapterDesignation.count).not.toHaveBeenCalled();
+    });
+
     it("Step 2.2: President cannot approve profile submissions (VP only)", async () => {
       mockAuth.mockResolvedValue(presidentSession);
 
@@ -576,7 +590,8 @@ describe("E2E Manual Browser QA: Full Leadership Team User Flow", () => {
       const res = await completeMeeting(req, makeParams({ chapterId: CHAPTER_ID }));
       expect(res.status).toBe(403);
       const json = await res.json();
-      expect(json.error).toContain("President or Chapter Admin access required");
+      expect(json.error).toBe("Forbidden");
+      expect(mockPrisma.meetingCompletion.upsert).not.toHaveBeenCalled();
     });
 
     // ---------------- Showrunner Checks ----------------
