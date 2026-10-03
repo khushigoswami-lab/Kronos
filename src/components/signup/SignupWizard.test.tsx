@@ -16,7 +16,7 @@ beforeAll(() => {
 });
 beforeEach(() => { sessionStorage.clear(); navigation.push.mockClear(); });
 
-async function fillSignup() {
+async function fillSignup(options: { includePassword?: boolean } = {}) {
   const user = userEvent.setup();
   await user.click(screen.getByRole("combobox", { name: /member band/i }));
   await user.click(await screen.findByRole("option", { name: /71.80 members/i }));
@@ -29,6 +29,10 @@ async function fillSignup() {
   await user.click(screen.getByRole("button", { name: /continue/i }));
   await user.type(screen.getByLabelText(/first name/i), "Test");
   await user.type(screen.getByLabelText(/last name/i), "Admin");
+  if (options.includePassword !== false) {
+    await user.type(screen.getByLabelText(/^password$/i), "correct-horse");
+    await user.type(screen.getByLabelText(/^confirm password$/i), "correct-horse");
+  }
   return user;
 }
 
@@ -40,7 +44,7 @@ describe("SignupWizard", () => {
   it("hands a completed provisioning replay to ordinary login and keeps its request identity", async () => {
     sessionStorage.setItem(activeKey, attemptId); sessionStorage.setItem(requestKey, "a3f0f2d5-c8ce-4c2d-bc71-f903368f4bed");
     vi.stubGlobal("fetch", vi.fn(async (url: string) => ({ ok: true, json: async () => url.endsWith("/attempt") ? { data: { attemptId, expiresAt: "2099-01-01T00:00:00Z" } } : { data: { chapterId: "already-created", completed: true } } })));
-    render(<SignupWizard />); const user = await fillSignup();
+    render(<SignupWizard />); const user = await fillSignup({ includePassword: false });
     await user.click(screen.getByRole("button", { name: /create account/i }));
     await waitFor(() => expect(navigation.push).toHaveBeenCalledWith("/login"));
     expect(sessionStorage.getItem(activeKey)).toBe(attemptId); expect(sessionStorage.getItem(requestKey)).toBe("a3f0f2d5-c8ce-4c2d-bc71-f903368f4bed");
@@ -69,6 +73,37 @@ describe("SignupWizard", () => {
     expect(checkoutBodies[0].creationRequestId).toMatch(/^[a-f\d-]{36}$/);
     expect(checkoutBodies[1].creationRequestId).toBe(checkoutBodies[0].creationRequestId);
     expect(new Headers(bootstrapHeaders[1]).get("x-onboarding-attempt-id")).toBe(attemptId);
+  });
+
+  it("collects a new admin password only for the initial command and never writes it to session storage", async () => {
+    const checkoutBodies: Array<Record<string, unknown>> = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.endsWith("/attempt")) return { ok: true, json: async () => ({ data: { attemptId, expiresAt: "2099-01-01T00:00:00Z" } }) };
+      checkoutBodies.push(JSON.parse(String(init?.body)));
+      return { ok: true, json: async () => ({ data: { chapterId: "new-chapter" } }) };
+    }));
+    render(<SignupWizard />);
+    const user = await fillSignup();
+
+    expect(screen.getByLabelText(/^password$/i)).toHaveAttribute("type", "password");
+    expect(screen.getByLabelText(/^confirm password$/i)).toHaveAttribute("type", "password");
+    await user.click(screen.getByRole("button", { name: /create account/i }));
+
+    await waitFor(() => expect(checkoutBodies).toHaveLength(1));
+    expect(checkoutBodies[0]).toMatchObject({ password: "correct-horse", confirmPassword: "correct-horse" });
+    expect([...Array(sessionStorage.length).keys()].map((index) => sessionStorage.key(index))).not.toEqual(expect.arrayContaining([expect.stringMatching(/password/i)]));
+  });
+
+  it("requires a password before creating a fresh persisted attempt, while a replay may omit it", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    render(<SignupWizard />);
+    const user = await fillSignup({ includePassword: false });
+
+    await user.click(screen.getByRole("button", { name: /create account/i }));
+
+    expect(await screen.findByText(/choose a password for your administrator account/i)).toBeInTheDocument();
+    expect(fetchMock.mock.calls.some(([url]) => String(url).endsWith("/attempt") || String(url).endsWith("/checkout"))).toBe(false);
   });
   it("requires deliberate restart after expiry and preserves its key when restart fails", async () => {
     sessionStorage.setItem(activeKey, attemptId); sessionStorage.setItem(requestKey, "old-request"); sessionStorage.setItem("unrelated", "keep");

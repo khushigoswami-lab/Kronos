@@ -131,13 +131,21 @@ export function SignupWizard() {
   }
 
   async function onSubmit(data: SignupInput) {
+    // A fresh persisted-attempt checkout needs a user-chosen credential. A
+    // response-loss replay already has a stable attempt/request receipt, so it
+    // must not require the browser to retain or re-enter that secret.
+    const rememberedAttemptId = sessionStorage.getItem(ACTIVE_ATTEMPT_KEY);
+    if (!rememberedAttemptId && (!data.password || !data.confirmPassword)) {
+      setError("password", { message: "Choose a password for your administrator account." });
+      setError("confirmPassword", { message: "Confirm your password." });
+      return;
+    }
     setIsSubmitting(true);
     setSubmitError(null);
     try {
-      const remembered = sessionStorage.getItem(ACTIVE_ATTEMPT_KEY);
       const bootstrap = await fetch("/api/public/signup/attempt", {
         method: "POST",
-        headers: remembered ? { "x-onboarding-attempt-id": remembered } : {},
+        headers: rememberedAttemptId ? { "x-onboarding-attempt-id": rememberedAttemptId } : {},
       });
       const session = await bootstrap.json().catch(() => ({}));
       if (!bootstrap.ok) {
@@ -146,7 +154,7 @@ export function SignupWizard() {
         return;
       }
       const attemptId = session.data?.attemptId;
-      if (typeof attemptId !== "string" || !UUID.test(attemptId) || (remembered !== null && remembered !== attemptId)) throw new Error("Invalid signup continuity");
+      if (typeof attemptId !== "string" || !UUID.test(attemptId) || (rememberedAttemptId !== null && rememberedAttemptId !== attemptId)) throw new Error("Invalid signup continuity");
       sessionStorage.setItem(ACTIVE_ATTEMPT_KEY, attemptId);
       const key = requestStorageKey(attemptId);
       const creationRequestId = sessionStorage.getItem(key) ?? crypto.randomUUID();
@@ -326,6 +334,32 @@ export function SignupWizard() {
                   <Input id="adminLastName" {...register("adminLastName")} />
                   {errors.adminLastName && (
                     <p className="text-sm text-destructive">{errors.adminLastName.message}</p>
+                  )}
+                </div>
+              </div>
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div className="space-y-2">
+                  <Label htmlFor="password">Password</Label>
+                  <Input
+                    id="password"
+                    type="password"
+                    autoComplete="new-password"
+                    {...register("password", { setValueAs: (value) => value === "" ? undefined : value })}
+                  />
+                  {errors.password && (
+                    <p className="text-sm text-destructive">{errors.password.message}</p>
+                  )}
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="confirmPassword">Confirm password</Label>
+                  <Input
+                    id="confirmPassword"
+                    type="password"
+                    autoComplete="new-password"
+                    {...register("confirmPassword", { setValueAs: (value) => value === "" ? undefined : value })}
+                  />
+                  {errors.confirmPassword && (
+                    <p className="text-sm text-destructive">{errors.confirmPassword.message}</p>
                   )}
                 </div>
               </div>
