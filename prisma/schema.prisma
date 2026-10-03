@@ -38,6 +38,7 @@ model User {
   updatedChapterPptDrafts ChapterPptDraft[] @relation("ChapterPptDraftUpdatedBy")
   roleAssignmentEvents RoleAssignmentEvent[] @relation("RoleAssignmentActor")
   provisioningNotifications ChapterProvisioningNotification[] @relation("ProvisioningRecipient")
+  onboardingAccessGrants OnboardingAccessGrant[] @relation("OnboardingGrantUser")
 
   @@index([email])
   @@index([chapterId])
@@ -1805,10 +1806,33 @@ model PendingOnboarding {
   adminUser                  User                     @relation("PendingOnboardingAdmin", fields: [adminUserId], references: [id], onDelete: Restrict)
   pendingCheckout            PendingCheckout?         @relation("PendingOnboardingCheckout", fields: [pendingCheckoutReferenceId], references: [referenceId], onDelete: Restrict)
   checkoutQuotes             CheckoutQuote[]
+  accessGrants               OnboardingAccessGrant[]
 
   @@index([chapterId, status, expiresAt])
   @@index([adminUserId, status])
   @@index([customerEmail, expiresAt])
+}
+
+enum OnboardingGrantRevocationReason {
+  COMPLETED
+  EXPLICIT
+}
+
+/// Password-authenticated recovery retains the original pending capability.
+model OnboardingAccessGrant {
+  id                  String                           @id @default(uuid())
+  pendingOnboardingId String
+  userId              String
+  capabilityHash      String                           @unique
+  expiresAt           DateTime
+  createdAt           DateTime                         @default(now())
+  revokedAt           DateTime?
+  revocationReason    OnboardingGrantRevocationReason?
+  pendingOnboarding   PendingOnboarding                @relation(fields: [pendingOnboardingId], references: [id], onDelete: Restrict)
+  user                User                             @relation("OnboardingGrantUser", fields: [userId], references: [id], onDelete: Restrict)
+
+  @@index([pendingOnboardingId, createdAt])
+  @@index([userId, expiresAt])
 }
 
 model ChapterServicePurchase {
