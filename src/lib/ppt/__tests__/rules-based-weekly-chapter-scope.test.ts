@@ -46,19 +46,19 @@ describe("weekly Referrals & Testimonials month selection", () => {
     vi.mocked(prisma.chapter.findUnique).mockResolvedValue({
       meetingDay: "WEDNESDAY", timezone: "Asia/Kolkata", slipCutoffTimeOfDay: "08:00",
     } as never);
-    vi.mocked(prisma.rawActivityData.findFirst).mockImplementation(async ({ where }: any) => {
+    vi.mocked(prisma.rawActivityData.findFirst).mockImplementation((async ({ where }: any) => {
       // This mirrors the recorded incident: B has a newer import, but the
       // requested A deck must select A's own current business-period row.
       return where.chapterId === CHAPTER_A
         ? ({ reportMonth: "2026-09" } as never)
         : ({ reportMonth: "2026-10" } as never);
-    });
-    vi.mocked(prisma.rawActivityData.findMany).mockImplementation(async ({ where }: any) => {
+    }) as unknown as typeof prisma.rawActivityData.findFirst);
+    vi.mocked(prisma.rawActivityData.findMany).mockImplementation((async ({ where }: any) => {
       if (where.chapterId === CHAPTER_A && where.reportType === "MONTHLY" && where.reportMonth === "2026-09" && !where.member) {
         return [{ memberId: "member-a", rawRowData: { slipsDraft: { referralsGiven: 7, oneToOnes: 3, ceus: 2 } } }] as never;
       }
       return [] as never;
-    });
+    }) as typeof prisma.rawActivityData.findMany);
   });
 
   it("uses the requested chapter's selected period for both the month and the rows", async () => {
