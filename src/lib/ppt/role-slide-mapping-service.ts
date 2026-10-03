@@ -136,10 +136,14 @@ export async function applyRoleSlideLinks(chapterId: string, actor: ChapterActio
   } catch (error) { return collisionOrThrow(db, chapterId, "APPLY", parsed.idempotencyKey, actor, hash, error); }
 }
 /** Called only after the complete operation is validated under deterministic role locks. */
-export async function replaceValidatedMappings(tx: Tx, chapterId: string, actorUserId: string, operations: MappingOperation[]) {
+export async function replaceValidatedMappings(tx: Tx, chapterId: string, actorUserId: string, operations: MappingOperation[], options?: { nullableTemplates?: ReadonlySet<string>; preserveUnchanged?: boolean }) {
   for (const operation of operations) {
-    await tx.roleSlideMapping.deleteMany({ where: { chapterId, roleDefinitionId: operation.roleId } });
-    if (operation.mappings.length) await tx.roleSlideMapping.createMany({ data: operation.mappings.map((row) => ({ ...row, chapterId, roleDefinitionId: operation.roleId, updatedBy: actorUserId })) });
+    const data = operation.mappings.map((row) => ({ ...row, templateKey: options?.nullableTemplates?.has(row.slideId) ? null : row.templateKey, chapterId, roleDefinitionId: operation.roleId, updatedBy: actorUserId }));
+    const current = options?.preserveUnchanged ? await tx.roleSlideMapping.findMany({ where: { chapterId, roleDefinitionId: operation.roleId } }) : [];
+    const unchanged = current.filter((row) => data.some((next) => next.slideId === row.slideId && next.templateKey === row.templateKey && next.displayMode === row.displayMode && next.displayOrder === row.displayOrder));
+    await tx.roleSlideMapping.deleteMany({ where: { chapterId, roleDefinitionId: operation.roleId, ...(unchanged.length ? { id: { notIn: unchanged.map((row) => row.id) } } : {}) } });
+    const creates = data.filter((row) => !unchanged.some((existing) => existing.slideId === row.slideId));
+    if (creates.length) await tx.roleSlideMapping.createMany({ data: creates });
     await tx.roleDefinition.update({ where: { id: operation.roleId }, data: { mappingRevision: { increment: 1 }, updatedBy: actorUserId } });
   }
 }
