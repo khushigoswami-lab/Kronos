@@ -1,24 +1,31 @@
-import { describe, it, expect, vi, beforeEach, beforeAll } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
-vi.mock("@/lib/prisma", () => ({
-  prisma: {
-    member: {
-      findMany: vi.fn(),
-      findUnique: vi.fn(),
-      update: vi.fn(),
-      create: vi.fn(),
-    },
-    memberProfile: {
-      upsert: vi.fn(),
-    },
-    bniFetchHistory: {
-      create: vi.fn(),
-    },
-  },
-}));
+const { mockWithClaimedSubmission, mockAppendRevision, mockBuildEnvelope, mockTx } = vi.hoisted(() => {
+  const mockTx = {
+    member: { findMany: vi.fn() },
+    memberProfile: { findUnique: vi.fn(), upsert: vi.fn() },
+    bniFetchHistory: { create: vi.fn() },
+    profileDraft: { findUnique: vi.fn(), update: vi.fn() },
+    profileSubmission: { findFirst: vi.fn(), update: vi.fn() },
+  };
+  return {
+    mockWithClaimedSubmission: vi.fn(),
+    mockAppendRevision: vi.fn(),
+    mockBuildEnvelope: vi.fn((input: unknown) => input),
+    mockTx,
+  };
+});
 
-import { prisma } from "@/lib/prisma";
+vi.mock("@/lib/internal-bni-fetch-job-claim", () => ({
+  withClaimedBniSubmission: mockWithClaimedSubmission,
+  isInternalBniSubmissionError: (error: unknown) =>
+    Boolean(error && typeof error === "object" && "status" in error),
+}));
+vi.mock("@/lib/profile-preservation", () => ({
+  appendProfileRevision: mockAppendRevision,
+  buildPreservationEnvelope: mockBuildEnvelope,
+}));
 
 let POST: typeof import("../route").POST;
 beforeAll(async () => {
@@ -26,11 +33,19 @@ beforeAll(async () => {
   ({ POST } = await import("../route"));
 });
 
-function buildRequest(body: unknown): NextRequest {
+const JOB_ID = "11111111-1111-4111-8111-111111111111";
+const CHAPTER_ID = "22222222-2222-4222-8222-222222222222";
+
+function buildRequest(body: Record<string, unknown>) {
   return new NextRequest("http://localhost/api/internal/bni-fetch/submit-profile", {
     method: "POST",
     headers: { "x-api-key": "test-worker-key", "content-type": "application/json" },
-    body: JSON.stringify(body),
+    body: JSON.stringify({
+      jobId: JOB_ID,
+      chapterId: CHAPTER_ID,
+      workerId: "worker-one",
+      ...body,
+    }),
   });
 }
 
@@ -46,97 +61,136 @@ const ROSTER_HTML = `
 const TRAINING_HTML = `
 <table><tr valign="top" align="left">
 <td colspan="2">Nikunj Trivedi</td>
-<td>x</td>
-<td>x</td>
-<td>x</td>
-<td>01/06/20</td>
-<td>9876543210</td>
+<td>x</td><td>x</td><td>x</td>
+<td>01/06/20</td><td>9876543210</td>
 <td><a href="mailto:nikunj@example.com">Email</a></td>
 </tr></table>
 `;
 
 beforeEach(() => {
   vi.clearAllMocks();
-  (prisma.member.findMany as ReturnType<typeof vi.fn>).mockResolvedValue([]);
-  (prisma.member.findUnique as ReturnType<typeof vi.fn>).mockResolvedValue(null);
-  (prisma.member.create as ReturnType<typeof vi.fn>).mockResolvedValue({ id: "new-member-1" });
-  (prisma.member.update as ReturnType<typeof vi.fn>).mockResolvedValue({});
-  (prisma.memberProfile.upsert as ReturnType<typeof vi.fn>).mockResolvedValue({});
-  (prisma.bniFetchHistory.create as ReturnType<typeof vi.fn>).mockResolvedValue({});
+  mockWithClaimedSubmission.mockImplementation(async (_input: unknown, apply: (context: unknown) => Promise<unknown>) => ({
+    chapterId: CHAPTER_ID,
+    replayed: false,
+    result: await apply({
+      tx: mockTx,
+      job: {
+        id: JOB_ID,
+        chapterId: CHAPTER_ID,
+        reportTypes: ["CHAPTER_ROSTER", "MEMBER_TRAINING"],
+        reportMonth: "2026-10",
+        triggeredBy: "BNI_WORKER",
+      },
+    }),
+  }));
+  mockTx.member.findMany.mockResolvedValue([]);
+  mockTx.memberProfile.findUnique.mockResolvedValue({
+    id: "profile-existing",
+    displayFirstName: "Nikunj",
+    displayLastName: "Trivedi",
+    companyName: "Old Company",
+    phoneNumber: "111",
+    email: "old@example.com",
+    bniCategory: "Old Category",
+    joinDate: new Date("2020-01-01T00:00:00.000Z"),
+    updatedAt: new Date("2026-10-01T00:00:00.000Z"),
+  });
+  mockTx.memberProfile.upsert.mockResolvedValue({
+    id: "profile-existing",
+    displayFirstName: "Nikunj",
+    displayLastName: "Trivedi",
+    companyName: "TechnoDoc Solutions",
+    phoneNumber: "9876543210",
+    email: "nikunj@example.com",
+    bniCategory: "IT Consultant",
+    joinDate: new Date("2020-06-01T00:00:00.000Z"),
+    updatedAt: new Date("2026-10-03T00:00:00.000Z"),
+  });
+  mockTx.bniFetchHistory.create.mockResolvedValue({});
 });
 
-describe("POST /api/internal/bni-fetch/submit-profile — member creation", () => {
-  it("creates a new Member for a roster name that matches no existing member", async () => {
-    const response = await POST(
-      buildRequest({
-        jobId: "11111111-1111-4111-8111-111111111111",
-        chapterId: "22222222-2222-4222-8222-222222222222",
-        rosterHtml: ROSTER_HTML,
-        trainingHtml: TRAINING_HTML,
-      }),
-    );
+describe("POST /api/internal/bni-fetch/submit-profile — claimed canonical profile refresh", () => {
+  it("derives the chapter from the persisted claim and rejects a mismatched body before profile queries", async () => {
+    mockWithClaimedSubmission.mockRejectedValue({ status: 409, message: "chapter mismatch" });
+
+    const response = await POST(buildRequest({
+      chapterId: "33333333-3333-4333-8333-333333333333",
+      rosterHtml: ROSTER_HTML,
+    }));
+
+    expect(response.status).toBe(409);
+    expect(mockTx.member.findMany).not.toHaveBeenCalled();
+  });
+
+  it("uses an exact current email match, preserves pending/draft state, and archives before and after approved refresh", async () => {
+    mockTx.member.findMany.mockResolvedValue([
+      {
+        id: "member-1",
+        firstName: "Different",
+        lastName: "Display Name",
+        email: "nikunj@example.com",
+        bniConnectId: null,
+      },
+    ]);
+
+    const response = await POST(buildRequest({ rosterHtml: ROSTER_HTML, trainingHtml: TRAINING_HTML }));
     const json = await response.json();
 
     expect(response.status).toBe(200);
-    expect(prisma.member.create).toHaveBeenCalledOnce();
-
-    const createCall = (prisma.member.create as ReturnType<typeof vi.fn>).mock.calls[0][0];
-    expect(createCall.data).toMatchObject({
-      chapterId: "22222222-2222-4222-8222-222222222222",
-      firstName: "Nikunj",
-      lastName: "Trivedi",
-      email: "nikunj@example.com",
-      company: "TechnoDoc Solutions",
-      category: "IT Consultant",
-      status: "ACTIVE",
-    });
-
-    expect(json.notFound).toBe(0);
-    expect(json.notFoundNames).toEqual([]);
+    expect(mockWithClaimedSubmission).toHaveBeenCalledWith(
+      expect.objectContaining({
+        jobId: JOB_ID,
+        workerId: "worker-one",
+        reportType: "PROFILE_SYNC",
+        requestedChapterId: CHAPTER_ID,
+        expectedReportTypes: ["CHAPTER_ROSTER", "MEMBER_TRAINING"],
+      }),
+      expect.any(Function),
+    );
+    expect(mockTx.memberProfile.upsert).toHaveBeenCalledWith(expect.objectContaining({
+      where: { memberId: "member-1" },
+      update: expect.objectContaining({
+        companyName: "TechnoDoc Solutions",
+        email: "nikunj@example.com",
+        bniCategory: "IT Consultant",
+      }),
+    }));
+    expect(mockAppendRevision).toHaveBeenCalledTimes(2);
+    expect(mockAppendRevision).toHaveBeenNthCalledWith(1, mockTx, expect.objectContaining({
+      sourceEvent: "worker.bni_profile_refresh.before",
+      memberId: "member-1",
+    }));
+    expect(mockAppendRevision).toHaveBeenNthCalledWith(2, mockTx, expect.objectContaining({
+      sourceEvent: "worker.bni_profile_refresh.after",
+      memberId: "member-1",
+    }));
+    expect(mockTx.profileDraft.findUnique).not.toHaveBeenCalled();
+    expect(mockTx.profileDraft.update).not.toHaveBeenCalled();
+    expect(mockTx.profileSubmission.findFirst).not.toHaveBeenCalled();
+    expect(mockTx.profileSubmission.update).not.toHaveBeenCalled();
+    expect(json).toMatchObject({ success: true, refreshed: 1, skippedUnknown: 0, skippedAmbiguous: 0 });
   });
 
-  it("updates, not creates, when the roster name matches an existing member", async () => {
-    (prisma.member.findMany as ReturnType<typeof vi.fn>).mockResolvedValue([
-      { id: "existing-member-1", firstName: "Nikunj", lastName: "Trivedi" },
-    ]);
-
-    const response = await POST(
-      buildRequest({
-        jobId: "11111111-1111-4111-8111-111111111111",
-        chapterId: "22222222-2222-4222-8222-222222222222",
-        rosterHtml: ROSTER_HTML,
-        trainingHtml: TRAINING_HTML,
-      }),
-    );
+  it("does not create a member or profile update for an unknown roster identity", async () => {
+    const response = await POST(buildRequest({ rosterHtml: ROSTER_HTML }));
     const json = await response.json();
 
-    expect(prisma.member.create).not.toHaveBeenCalled();
-    expect(prisma.member.update).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { id: "existing-member-1" } }),
-    );
-    expect(json.created).toBe(0);
-    expect(json.updated).toBe(1);
+    expect(response.status).toBe(200);
+    expect(mockTx.memberProfile.upsert).not.toHaveBeenCalled();
+    expect(json).toMatchObject({ success: true, refreshed: 0, skippedUnknown: 1 });
   });
 
-  it("adopts an existing member by generated email instead of creating a duplicate", async () => {
-    // Simulates PALMS/SLIPS_AUDIT (earlier in the same job) having already
-    // auto-created this person under a name that didn't exact-match the roster.
-    (prisma.member.findUnique as ReturnType<typeof vi.fn>).mockResolvedValue({
-      id: "auto-created-by-palms",
-    });
+  it("skips an ambiguous exact-name match instead of choosing a member", async () => {
+    mockTx.member.findMany.mockResolvedValue([
+      { id: "member-1", firstName: "Nikunj", lastName: "Trivedi", email: "one@example.com", bniConnectId: null },
+      { id: "member-2", firstName: "Nikunj", lastName: "Trivedi", email: "two@example.com", bniConnectId: null },
+    ]);
 
-    await POST(
-      buildRequest({
-        jobId: "11111111-1111-4111-8111-111111111111",
-        chapterId: "22222222-2222-4222-8222-222222222222",
-        rosterHtml: ROSTER_HTML,
-        trainingHtml: TRAINING_HTML,
-      }),
-    );
+    const response = await POST(buildRequest({ rosterHtml: ROSTER_HTML }));
+    const json = await response.json();
 
-    expect(prisma.member.create).not.toHaveBeenCalled();
-    expect(prisma.member.update).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { id: "auto-created-by-palms" } }),
-    );
+    expect(response.status).toBe(200);
+    expect(mockTx.memberProfile.upsert).not.toHaveBeenCalled();
+    expect(json).toMatchObject({ success: true, refreshed: 0, skippedAmbiguous: 1 });
   });
 });

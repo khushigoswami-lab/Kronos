@@ -9,6 +9,7 @@ vi.mock("../db/prisma", () => ({
     },
     bniFetchJob: {
       create: vi.fn(),
+      findUnique: vi.fn(),
     },
     bniCredential: {
       update: vi.fn(),
@@ -72,6 +73,7 @@ describe("handleJobResult — VALIDATION success", () => {
     vi.clearAllMocks();
     vi.mocked(prisma.bniFetchSchedule.upsert).mockResolvedValue({} as never);
     vi.mocked(prisma.bniFetchJob.create).mockResolvedValue({} as never);
+    vi.mocked(prisma.bniFetchJob.findUnique).mockResolvedValue({ resultData: null } as never);
     vi.mocked(prisma.bniCredential.update).mockResolvedValue({} as never);
   });
 
@@ -95,5 +97,55 @@ describe("handleJobResult — VALIDATION success", () => {
 
     expect(prisma.bniFetchSchedule.upsert).not.toHaveBeenCalled();
     expect(prisma.bniFetchJob.create).not.toHaveBeenCalled();
+  });
+
+
+  test("preserves canonical submission receipts when the worker finalizes the job", async () => {
+    vi.mocked(prisma.bniFetchJob.findUnique).mockResolvedValue({
+      resultData: {
+        bniWorkerSubmissionReceipts: { PROFILE_SYNC: { v: 1, payloadHash: "hash", result: { refreshed: 1 } } },
+        bniAutomationCommandReceipts: { ENABLE: { v: 1 } },
+      },
+    } as never);
+    const job = makeValidationJob({ triggerType: "MANUAL" });
+    const { completeJob } = await import("../queue/poller");
+
+    await handleJobResult(job, {
+      success: true,
+      results: new Map([["PALMS", { success: true, reportType: "PALMS", fileBuffer: Buffer.from("x") }]]),
+    });
+
+    expect(completeJob).toHaveBeenCalledWith(
+      "job-1",
+      true,
+      expect.objectContaining({
+        PALMS: { success: true, fileSize: 1, error: null },
+        bniWorkerSubmissionReceipts: expect.any(Object),
+        bniAutomationCommandReceipts: expect.any(Object),
+      }),
+    );
+  });
+
+  test("does not erase a route receipt when a later report exhausts its retries", async () => {
+    vi.mocked(prisma.bniFetchJob.findUnique).mockResolvedValue({
+      resultData: {
+        bniWorkerSubmissionReceipts: { PROFILE_SYNC: { v: 1, payloadHash: "hash", result: { refreshed: 1 } } },
+        bniAutomationCommandReceipts: { ENABLE: { v: 1 } },
+      },
+    } as never);
+    const job = makeValidationJob({ triggerType: "MANUAL", attempts: 3, maxAttempts: 3 });
+    const { completeJob } = await import("../queue/poller");
+
+    await handleJobResult(job, { success: false, results: new Map(), error: "second report failed" });
+
+    expect(completeJob).toHaveBeenCalledWith(
+      "job-1",
+      false,
+      expect.objectContaining({
+        bniWorkerSubmissionReceipts: expect.any(Object),
+        bniAutomationCommandReceipts: expect.any(Object),
+      }),
+      "second report failed",
+    );
   });
 });

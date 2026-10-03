@@ -1,21 +1,23 @@
 /**
  * Internal BNI Fetch Submit API Endpoint
- * POST /api/internal/bni-fetch/submit - Worker submits scraped report data
- *
- * This endpoint is called by the BNI worker after scraping a report.
- * It processes the HTML content and imports the data into the database.
+ * POST /api/internal/bni-fetch/submit - worker report import boundary.
  */
 
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { z } from "zod";
-import { BniReportType, ImportSource, Prisma } from "@prisma/client";
+import { ImportSource, Prisma } from "@prisma/client";
 import { parseHtmlPalmsReport, parseHtmlSponsorReport, parseHtmlVisitorReport } from "@/lib/import/html-parser";
 import { MemberMatcher } from "@/lib/import/member-matcher";
 import { normalizeName } from "@/lib/import/fuzzy-match";
 import { recalculateAllScores, getRolling6Months } from "@/lib/scoring/calculator";
 import { titleCaseName } from "@/lib/utils";
 import { checkFetchTransitionAndAlert } from "@/lib/bni-fetch-alerts";
+import {
+  InternalBniSubmissionConflictError,
+  isInternalBniSubmissionError,
+  withClaimedBniSubmission,
+} from "@/lib/internal-bni-fetch-job-claim";
 import {
   aggregatePalmsRow,
   type PalmsBase,
@@ -24,15 +26,11 @@ import {
 import { validateChapterName } from "@/lib/import/validator";
 import { resolveBniConnectChapterName } from "@/lib/bni-connect-chapter-name";
 
-// Internal API key for worker authentication
 const WORKER_API_KEY = process.env.WORKER_API_KEY;
-
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function resolveImportUser(triggeredBy: string | null): string {
-  if (triggeredBy && (UUID_RE.test(triggeredBy) || triggeredBy === "BNI_WORKER")) {
-    return triggeredBy;
-  }
+  if (triggeredBy && (UUID_RE.test(triggeredBy) || triggeredBy === "BNI_WORKER")) return triggeredBy;
   return "BNI_WORKER";
 }
 
@@ -41,336 +39,220 @@ const submitSchema = z.object({
   reportType: z.enum(["PALMS", "SPONSOR", "SLIPS_AUDIT"]),
   htmlContent: z.string().min(100, "HTML content too short"),
   reportMonth: z.string().regex(/^\d{4}-\d{2}$/).optional(),
-  workerId: z.string().optional(),
+  workerId: z.string().trim().min(1),
 });
+
+type SubmissionReceipt = {
+  success: boolean;
+  response: Record<string, unknown>;
+  alert: {
+    chapterId: string;
+    chapterName: string;
+    reportType: "PALMS" | "SPONSOR" | "SLIPS_AUDIT";
+    previousSuccess: boolean | null;
+    errorMessage: string | null;
+  };
+  recalculate: "PALMS" | "SLIPS_AUDIT" | null;
+};
 
 export async function POST(request: NextRequest) {
   try {
-    // Verify worker API key
     const apiKey = request.headers.get("x-api-key");
     if (!WORKER_API_KEY || apiKey !== WORKER_API_KEY) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    // Parse request body
-    const body = await request.json();
-    const result = submitSchema.safeParse(body);
-
-    if (!result.success) {
-      return NextResponse.json(
-        { error: "Invalid input", details: result.error.flatten() },
-        { status: 400 }
-      );
+    const parsed = submitSchema.safeParse(await request.json());
+    if (!parsed.success) {
+      return NextResponse.json({ error: "Invalid input", details: parsed.error.flatten() }, { status: 400 });
     }
+    const { jobId, reportType, htmlContent, reportMonth, workerId } = parsed.data;
 
-    const { jobId, reportType, htmlContent, reportMonth, workerId } = result.data;
-
-    // Get the job
-    const job = await prisma.bniFetchJob.findUnique({
-      where: { id: jobId },
-      include: { chapter: true },
-    });
-
-    // Verify job exists (worker is authenticated via x-api-key)
-    if (!job) {
-      return NextResponse.json({ error: "Job not found" }, { status: 404 });
-    }
-
-    // Process based on report type
-    if (reportType === "PALMS") {
-      const importResult = await processPalmsHtml(
-        job.chapterId,
-        htmlContent,
-        reportMonth || job.reportMonth || getCurrentMonth(),
-        job.triggeredBy
-      );
-
-      const previousPalmsHistory = await prisma.bniFetchHistory.findFirst({
-        where: { chapterId: job.chapterId, reportType: "PALMS" },
-        orderBy: { createdAt: "desc" },
-      });
-
-      // Record history
-      await prisma.bniFetchHistory.create({
-        data: {
-          chapterId: job.chapterId,
-          jobId: job.id,
-          reportType: "PALMS",
-          success: importResult.success,
-          reportMonth: reportMonth || job.reportMonth || getCurrentMonth(),
-          recordsFound: importResult.membersProcessed,
-          recordsImported: importResult.membersMatched,
-          errorMessage: importResult.errors?.join("; ") || null,
-          importBatchId: importResult.importBatchId,
-          startedAt: new Date(),
-          completedAt: new Date(),
-          metadata: {
-            workerId,
-            membersCreated: importResult.membersCreated,
-          } as Prisma.InputJsonValue,
-        },
-      });
-
-      // Update job status (only mark COMPLETED/FAILED if this was a single-report job; multi-report jobs are finalized by worker)
-      await prisma.bniFetchJob.update({
-        where: { id: jobId },
-        data: {
-          ...(job.reportTypes.length <= 1
-            ? {
-                status: importResult.success ? "COMPLETED" : "FAILED",
-                completedAt: new Date(),
-              }
-            : {}),
-          lastError: importResult.success ? null : importResult.errors?.join("; "),
-          resultData: {
-            reportType: "PALMS",
-            membersProcessed: importResult.membersProcessed,
-            membersMatched: importResult.membersMatched,
-            membersCreated: importResult.membersCreated,
-          } as Prisma.InputJsonValue,
-        },
-      });
-
-      try {
-        await checkFetchTransitionAndAlert({
-          chapterId: job.chapterId,
-          chapterName: job.chapter.name,
-          reportType: "PALMS",
-          previousSuccess: previousPalmsHistory?.success ?? null,
-          currentSuccess: importResult.success,
-          errorMessage: importResult.success ? null : importResult.errors?.join("; ") ?? null,
-        });
-      } catch (err) {
-        console.error("Fetch transition alert failed:", err);
-      }
-
-      // Recalculate scores after PALMS import
-      if (importResult.success) {
-        await recalculateAllScores(job.chapterId).catch((err) =>
-          console.error("Score recalculation failed after PALMS:", err)
+    const accepted = await withClaimedBniSubmission<SubmissionReceipt>({
+      jobId,
+      workerId,
+      reportType,
+      expectedReportTypes: [reportType],
+      payload: { htmlContent, reportMonth: reportMonth ?? null },
+    }, async ({ tx, job }) => {
+      if (job.reportMonth && reportMonth && job.reportMonth !== reportMonth) {
+        throw new InternalBniSubmissionConflictError(
+          "The submitted report month does not match the persisted job report month.",
         );
       }
-
-      return NextResponse.json({
-        success: importResult.success,
-        membersProcessed: importResult.membersProcessed,
-        membersMatched: importResult.membersMatched,
-        membersCreated: importResult.membersCreated,
-        errors: importResult.errors,
+      const effectiveMonth = job.reportMonth ?? reportMonth ?? getCurrentMonth();
+      const chapter = await tx.chapter.findUnique({
+        where: { id: job.chapterId },
+        select: { name: true },
       });
-    }
+      const chapterName = chapter?.name ?? job.chapterId;
 
-    if (reportType === "SPONSOR") {
-      const importResult = await processSponsorHtml(
-        job.chapterId,
-        htmlContent,
-        reportMonth || job.reportMonth || getCurrentMonth(),
-        job.triggeredBy
-      );
-
-      const previousSponsorHistory = await prisma.bniFetchHistory.findFirst({
-        where: { chapterId: job.chapterId, reportType: "SPONSOR" },
-        orderBy: { createdAt: "desc" },
-      });
-
-      // Record history
-      await prisma.bniFetchHistory.create({
-        data: {
-          chapterId: job.chapterId,
-          jobId: job.id,
-          reportType: "SPONSOR",
-          success: importResult.success,
-          reportMonth: reportMonth || job.reportMonth || getCurrentMonth(),
-          recordsFound: importResult.sponsorsProcessed,
-          recordsImported: importResult.membersUpdated,
-          errorMessage: importResult.errors?.join("; ") || null,
-          startedAt: new Date(),
-          completedAt: new Date(),
-          metadata: {
-            workerId,
-            unmatchedSponsors: importResult.unmatchedSponsors,
-          } as Prisma.InputJsonValue,
-        },
-      });
-
-      // Update job status (only mark COMPLETED/FAILED if single-report job)
-      await prisma.bniFetchJob.update({
-        where: { id: jobId },
-        data: {
-          ...(job.reportTypes.length <= 1
-            ? {
-                status: importResult.success ? "COMPLETED" : "FAILED",
-                completedAt: new Date(),
-              }
-            : {}),
-          lastError: importResult.success ? null : importResult.errors?.join("; "),
-          resultData: {
-            reportType: "SPONSOR",
-            sponsorsProcessed: importResult.sponsorsProcessed,
-            membersUpdated: importResult.membersUpdated,
-            unmatchedSponsors: importResult.unmatchedSponsors,
-          } as Prisma.InputJsonValue,
-        },
-      });
-
-      try {
-        await checkFetchTransitionAndAlert({
-          chapterId: job.chapterId,
-          chapterName: job.chapter.name,
-          reportType: "SPONSOR",
-          previousSuccess: previousSponsorHistory?.success ?? null,
-          currentSuccess: importResult.success,
-          errorMessage: importResult.success ? null : importResult.errors?.join("; ") ?? null,
+      if (reportType === "PALMS") {
+        const imported = await processPalmsHtml(job.chapterId, htmlContent, effectiveMonth, job.triggeredBy);
+        const previous = await tx.bniFetchHistory.findFirst({
+          where: { chapterId: job.chapterId, reportType: "PALMS" },
+          orderBy: { createdAt: "desc" },
+          select: { success: true },
         });
-      } catch (err) {
-        console.error("Fetch transition alert failed:", err);
+        await tx.bniFetchHistory.create({
+          data: {
+            chapterId: job.chapterId,
+            jobId: job.id,
+            reportType: "PALMS",
+            success: imported.success,
+            reportMonth: effectiveMonth,
+            recordsFound: imported.membersProcessed,
+            recordsImported: imported.membersMatched,
+            errorMessage: imported.errors?.join("; ") || null,
+            importBatchId: imported.importBatchId,
+            startedAt: new Date(),
+            completedAt: new Date(),
+            metadata: { workerId, membersCreated: imported.membersCreated } as Prisma.InputJsonValue,
+          },
+        });
+        return {
+          success: imported.success,
+          response: {
+            success: imported.success,
+            membersProcessed: imported.membersProcessed,
+            membersMatched: imported.membersMatched,
+            membersCreated: imported.membersCreated,
+            errors: imported.errors,
+          },
+          alert: {
+            chapterId: job.chapterId,
+            chapterName,
+            reportType: "PALMS",
+            previousSuccess: previous?.success ?? null,
+            errorMessage: imported.success ? null : imported.errors?.join("; ") ?? null,
+          },
+          recalculate: imported.success ? "PALMS" : null,
+        };
       }
 
-      return NextResponse.json({
-        success: importResult.success,
-        sponsorsProcessed: importResult.sponsorsProcessed,
-        membersUpdated: importResult.membersUpdated,
-        unmatchedSponsors: importResult.unmatchedSponsors,
-        errors: importResult.errors,
-      });
-    }
+      if (reportType === "SPONSOR") {
+        const imported = await processSponsorHtml(job.chapterId, htmlContent, effectiveMonth, job.triggeredBy);
+        const previous = await tx.bniFetchHistory.findFirst({
+          where: { chapterId: job.chapterId, reportType: "SPONSOR" },
+          orderBy: { createdAt: "desc" },
+          select: { success: true },
+        });
+        await tx.bniFetchHistory.create({
+          data: {
+            chapterId: job.chapterId,
+            jobId: job.id,
+            reportType: "SPONSOR",
+            success: imported.success,
+            reportMonth: effectiveMonth,
+            recordsFound: imported.sponsorsProcessed,
+            recordsImported: imported.membersUpdated,
+            errorMessage: imported.errors?.join("; ") || null,
+            startedAt: new Date(),
+            completedAt: new Date(),
+            metadata: { workerId, unmatchedSponsors: imported.unmatchedSponsors } as Prisma.InputJsonValue,
+          },
+        });
+        return {
+          success: imported.success,
+          response: {
+            success: imported.success,
+            sponsorsProcessed: imported.sponsorsProcessed,
+            membersUpdated: imported.membersUpdated,
+            unmatchedSponsors: imported.unmatchedSponsors,
+            errors: imported.errors,
+          },
+          alert: {
+            chapterId: job.chapterId,
+            chapterName,
+            reportType: "SPONSOR",
+            previousSuccess: previous?.success ?? null,
+            errorMessage: imported.success ? null : imported.errors?.join("; ") ?? null,
+          },
+          recalculate: null,
+        };
+      }
 
-    if (reportType === "SLIPS_AUDIT") {
-      const importResult = await processSlipsAuditHtml(
-        job.chapterId,
-        htmlContent,
-        reportMonth || job.reportMonth || getCurrentMonth(),
-        job.triggeredBy
-      );
-
-      const previousSlipsAuditHistory = await prisma.bniFetchHistory.findFirst({
+      const imported = await processSlipsAuditHtml(job.chapterId, htmlContent, effectiveMonth, job.triggeredBy);
+      const previous = await tx.bniFetchHistory.findFirst({
         where: { chapterId: job.chapterId, reportType: "SLIPS_AUDIT" },
         orderBy: { createdAt: "desc" },
+        select: { success: true },
       });
-
-      // Record history
-      await prisma.bniFetchHistory.create({
+      await tx.bniFetchHistory.create({
         data: {
           chapterId: job.chapterId,
           jobId: job.id,
           reportType: "SLIPS_AUDIT",
-          success: importResult.success,
-          reportMonth: importResult.meetingMonth,
-          recordsFound: importResult.membersInReport,
-          recordsImported: importResult.membersMatched,
-          errorMessage: importResult.errors?.join("; ") || null,
+          success: imported.success,
+          reportMonth: imported.meetingMonth,
+          recordsFound: imported.membersInReport,
+          recordsImported: imported.membersMatched,
+          errorMessage: imported.errors?.join("; ") || null,
           startedAt: new Date(),
           completedAt: new Date(),
           metadata: {
             workerId,
-            meetingDate: importResult.meetingDate,
-            activatedCount: importResult.activatedCount,
-            deactivatedCount: importResult.deactivatedCount,
-            membersCreated: importResult.membersCreated,
+            meetingDate: imported.meetingDate,
+            activatedCount: imported.activatedCount,
+            deactivatedCount: imported.deactivatedCount,
+            membersCreated: imported.membersCreated,
           } as Prisma.InputJsonValue,
         },
       });
-
-      // Update job status (only mark COMPLETED/FAILED if single-report job)
-      await prisma.bniFetchJob.update({
-        where: { id: jobId },
-        data: {
-          ...(job.reportTypes.length <= 1
-            ? {
-                status: importResult.success ? "COMPLETED" : "FAILED",
-                completedAt: new Date(),
-              }
-            : {}),
-          lastError: importResult.success ? null : importResult.errors?.join("; "),
-          resultData: {
-            reportType: "SLIPS_AUDIT",
-            membersInReport: importResult.membersInReport,
-            membersMatched: importResult.membersMatched,
-            activatedCount: importResult.activatedCount,
-            deactivatedCount: importResult.deactivatedCount,
-            membersCreated: importResult.membersCreated,
-          } as Prisma.InputJsonValue,
+      return {
+        success: imported.success,
+        response: {
+          success: imported.success,
+          meetingDate: imported.meetingDate,
+          meetingMonth: imported.meetingMonth,
+          membersInReport: imported.membersInReport,
+          membersMatched: imported.membersMatched,
+          activatedCount: imported.activatedCount,
+          deactivatedCount: imported.deactivatedCount,
+          membersCreated: imported.membersCreated,
+          errors: imported.errors,
         },
-      });
+        alert: {
+          chapterId: job.chapterId,
+          chapterName,
+          reportType: "SLIPS_AUDIT",
+          previousSuccess: previous?.success ?? null,
+          errorMessage: imported.success ? null : imported.errors?.join("; ") ?? null,
+        },
+        recalculate: imported.success ? "SLIPS_AUDIT" : null,
+      };
+    });
 
+    if (!accepted.replayed) {
       try {
         await checkFetchTransitionAndAlert({
-          chapterId: job.chapterId,
-          chapterName: job.chapter.name,
-          reportType: "SLIPS_AUDIT",
-          previousSuccess: previousSlipsAuditHistory?.success ?? null,
-          currentSuccess: importResult.success,
-          errorMessage: importResult.success ? null : importResult.errors?.join("; ") ?? null,
+          ...accepted.result.alert,
+          currentSuccess: accepted.result.success,
         });
-      } catch (err) {
-        console.error("Fetch transition alert failed:", err);
+      } catch (error) {
+        console.error("Fetch transition alert failed:", error);
       }
-
-      // Recalculate scores after SLIPS_AUDIT import
-      if (importResult.success) {
-        recalculateAllScores(job.chapterId).catch((err) =>
-          console.error("Score recalculation failed after SLIPS_AUDIT:", err)
+      if (accepted.result.recalculate === "PALMS") {
+        await recalculateAllScores(accepted.chapterId).catch((error) =>
+          console.error("Score recalculation failed after PALMS:", error),
         );
       }
-
-      return NextResponse.json({
-        success: importResult.success,
-        meetingDate: importResult.meetingDate,
-        meetingMonth: importResult.meetingMonth,
-        membersInReport: importResult.membersInReport,
-        membersMatched: importResult.membersMatched,
-        activatedCount: importResult.activatedCount,
-        deactivatedCount: importResult.deactivatedCount,
-        membersCreated: importResult.membersCreated,
-        errors: importResult.errors,
-      });
+      if (accepted.result.recalculate === "SLIPS_AUDIT") {
+        recalculateAllScores(accepted.chapterId).catch((error) =>
+          console.error("Score recalculation failed after SLIPS_AUDIT:", error),
+        );
+      }
     }
 
-    if (reportType === "VISITOR") {
-      const importResult = await processVisitorHtml(
-        job.chapterId,
-        htmlContent,
-        reportMonth || job.reportMonth || getCurrentMonth(),
-        job.triggeredBy
-      );
-
-      const previousVisitorHistory = await prisma.bniFetchHistory.findFirst({
-        where: { chapterId: job.chapterId, reportType: "VISITOR" },
-        orderBy: { createdAt: "desc" },
-      });
-
-      await prisma.bniFetchHistory.create({
-        data: {
-          chapterId: job.chapterId,
-          jobId: job.id,
-          reportType: "VISITOR",
-          success: importResult.success,
-          reportMonth: reportMonth || job.reportMonth || getCurrentMonth(),
-          errorMessage: importResult.success ? null : importResult.errors?.join("; "),
-          startedAt: new Date(),
-          completedAt: new Date(),
-        },
-      });
-
-      return NextResponse.json({
-        success: importResult.success,
-        errors: importResult.errors,
-      });
-    }
-
-    return NextResponse.json(
-      { error: `Report type ${reportType} not supported` },
-      { status: 400 }
-    );
+    return NextResponse.json({ ...accepted.result.response, replayed: accepted.replayed });
   } catch (error) {
+    if (isInternalBniSubmissionError(error)) {
+      return NextResponse.json({ error: error.message }, { status: error.status });
+    }
     console.error("Error processing BNI fetch submission:", error);
-    return NextResponse.json(
-      { error: "Failed to process submission" },
-      { status: 500 }
-    );
+    return NextResponse.json({ error: "Failed to process submission" }, { status: 500 });
   }
 }
-
 interface PalmsImportResult {
   success: boolean;
   membersProcessed: number;
