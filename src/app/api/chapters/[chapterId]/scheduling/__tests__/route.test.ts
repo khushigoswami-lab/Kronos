@@ -21,6 +21,14 @@ const { mockPrisma, mockAuth, mockMayAccess } = vi.hoisted(() => {
 vi.mock("@/lib/prisma", () => ({ prisma: mockPrisma }));
 vi.mock("@/lib/auth", () => ({ auth: mockAuth }));
 vi.mock("@/lib/chapter-api-access", () => ({ userMayAccessChapterRoute: mockMayAccess }));
+// Domain fixtures stub typed policy; live role/action checks use the owned PG suite.
+vi.mock("@/lib/authorization/chapter-action", () => ({
+  authorizeChapterAction: vi.fn(async (session: { user?: { id: string; role: string } } | null, chapterId: string) => {
+    if (!session?.user) return { ok: false, response: Response.json({ error: "Unauthorized" }, { status: 401 }) };
+    if (session.user.role !== "SUPER_ADMIN" && !(await mockMayAccess(session.user, chapterId))) return { ok: false, response: Response.json({ error: "Forbidden" }, { status: 403 }) };
+    return { ok: true, actor: { userId: session.user.id, chapterId } };
+  }),
+}));
 
 // ---------------------------------------------------------------------------
 // Import the route handlers under test (after mocks are registered)
