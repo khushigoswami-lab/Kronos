@@ -7,7 +7,7 @@ import { createOnboardingCapability } from "../onboarding-capability";
 import { ONBOARDING_ACCESS_GRANT_COOKIE, onboardingActor } from "../onboarding-session";
 
 const url = process.env.K_COMMERCE_TEST_DATABASE_URL;
-const db = new PrismaClient(url ? { datasources: { db: { url } } } : {});
+const db = new PrismaClient({ datasources: { db: { url: url ?? "postgresql://unused:unused@127.0.0.1:1/unused" } } });
 const suite = url ? describe : describe.skip;
 
 function request(id: string, secret: string) {
