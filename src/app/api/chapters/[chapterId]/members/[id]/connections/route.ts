@@ -25,7 +25,7 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
     }
 
     const connections = await prisma.memberConnection.findMany({
-      where: { fromMemberId: memberId },
+      where: { fromMemberId: memberId, toMember: { chapterId } },
       select: {
         toMemberId: true,
         toMember: {

@@ -24,6 +24,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
       },
       include: {
         monthlyScores: {
+          where: { chapterId },
           orderBy: { month: "desc" },
           take: 6,
         },
@@ -42,6 +43,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
       const rawData = await prisma.rawActivityData.findFirst({
         where: {
           memberId: id,
+          chapterId,
           reportMonth: latestScore.month,
           reportType: "MONTHLY",
         },

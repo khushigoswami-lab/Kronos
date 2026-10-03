@@ -45,6 +45,39 @@ describe("member detail central authorization", () => {
     );
   });
 
+  it("keeps nested monthly scores and raw activity data in the selected chapter", async () => {
+    mockPrisma.member.findFirst.mockResolvedValue({
+      id: MEMBER_ID,
+      chapterId: CHAPTER_ID,
+      monthlyScores: [{ month: "2026-09" }],
+    });
+    mockPrisma.rawActivityData.findFirst.mockResolvedValue({ tyfcbValue: 1250 });
+    mockPrisma.chapter.findUnique.mockResolvedValue({ membershipFee: 100, currency: "INR" });
+
+    const response = await GET(
+      new NextRequest(`http://localhost/api/chapters/${CHAPTER_ID}/members/${MEMBER_ID}`),
+      params,
+    );
+
+    expect(response.status).toBe(200);
+    expect(mockPrisma.member.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        include: {
+          monthlyScores: expect.objectContaining({ where: { chapterId: CHAPTER_ID } }),
+        },
+      }),
+    );
+    expect(mockPrisma.rawActivityData.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          memberId: MEMBER_ID,
+          chapterId: CHAPTER_ID,
+          reportMonth: "2026-09",
+        }),
+      }),
+    );
+  });
+
   it("returns central denial before looking up a foreign member id", async () => {
     mockAuthorize.mockResolvedValue({ ok: false, response: NextResponse.json({ error: "Forbidden" }, { status: 403 }) });
 

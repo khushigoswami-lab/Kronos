@@ -43,6 +43,23 @@ describe("member connection read central authorization", () => {
     expect(mockAuthorize).toHaveBeenCalledWith(expect.anything(), CHAPTER_ID, "member.read");
   });
 
+  it("filters historical connection targets to the selected chapter", async () => {
+    const response = await GET(
+      new NextRequest(`http://localhost/api/chapters/${CHAPTER_ID}/members/${MEMBER_ID}/connections`),
+      params,
+    );
+
+    expect(response.status).toBe(200);
+    expect(mockPrisma.memberConnection.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          fromMemberId: MEMBER_ID,
+          toMember: { chapterId: CHAPTER_ID },
+        },
+      }),
+    );
+  });
+
   it("returns central denial before querying the connection graph", async () => {
     mockAuthorize.mockResolvedValue({ ok: false, response: NextResponse.json({ error: "Forbidden" }, { status: 403 }) });
 
