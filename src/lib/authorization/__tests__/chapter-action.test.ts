@@ -88,6 +88,21 @@ describe("authorizeChapterAction", () => {
     });
   });
 
+  it("exposes distinct traffic-light read and edit authority to a current admin", async () => {
+    for (const action of ["traffic-lights.read", "traffic-lights.edit"] as const) {
+      const result = await authorizeChapterAction(session(), CHAPTER_A, action as never);
+      expect(result.ok).toBe(true);
+    }
+  });
+
+  it("keeps chapter readers separate from traffic-light editors", async () => {
+    mockPrisma.user.findUnique.mockResolvedValue({ ...activeAdmin, role: "LT_MEMBER" });
+    expect((await authorizeChapterAction(session("LT_MEMBER"), CHAPTER_A, "traffic-lights.read" as never)).ok).toBe(true);
+    const edit = await authorizeChapterAction(session("LT_MEMBER"), CHAPTER_A, "traffic-lights.edit" as never);
+    expect(edit.ok).toBe(false);
+    if (!edit.ok) expect(edit.response.status).toBe(403);
+  });
+
   it("denies a foreign LT account from chapter management even with a live supporting grant", async () => {
     mockPrisma.user.findUnique.mockResolvedValue({
       ...activeAdmin,

@@ -4,6 +4,8 @@ import { designationCanApproveProfile } from "./profile-review-policy";
 
 export const CHAPTER_ACTIONS = [
   "member.read",
+  "traffic-lights.read",
+  "traffic-lights.edit",
   "attendance.read",
   "attendance.edit",
   "meeting.registration.read",
@@ -89,6 +91,7 @@ const SHOWRUNNER_CAPABILITIES: ChapterAction[] = [
 // designation capabilities still require the linked, active Member below.
 const LT_CHAPTER_READ_CAPABILITIES: ChapterAction[] = [
   "member.read",
+  "traffic-lights.read",
   "attendance.read",
   "meeting.registration.read",
 ];
