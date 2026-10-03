@@ -137,6 +137,9 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
       orderByClause.push({ totalScore: "desc" });
     }
 
+    // Append stable unique tiebreaker for deterministic pagination
+    orderByClause.push({ memberId: "asc" });
+
     // Get scores for the end month (latest in range) with member info
     const [scores, totalCount, summary, chapterData] = await Promise.all([
       prisma.monthlyScore.findMany({

@@ -541,6 +541,8 @@ function TrafficLightsContent() {
         memberName={selectedMember?.memberName || ""}
         company={selectedMember?.company || ""}
         rank={selectedMember?.rank || 0}
+        score={selectedMember ?? null}
+        periodMonth={effectiveEndMonth}
         open={!!selectedMemberId}
         onClose={handleCloseModal}
       />

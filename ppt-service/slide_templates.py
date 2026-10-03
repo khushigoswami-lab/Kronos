@@ -4,6 +4,7 @@ Entry point: TEMPLATE_MAP and build_full_presentation.
 """
 import os
 import io
+import re
 
 from pptx import Presentation
 from theme import SLIDE_W, SLIDE_H, title_case, resolve_theme_path
@@ -73,6 +74,9 @@ TEMPLATE_MAP = {
     'power_slot': build_power_slot_slide,
     'education_slot': build_education_slot_slide,
 }
+
+
+OVERFLOW_KEY_RE = re.compile(r'^(?P<base>.+)__(?P<idx>\d+)$')
 
 
 def build_full_presentation(slides_config, output_path=None, chapter_id=None,
@@ -164,8 +168,21 @@ def build_full_presentation(slides_config, output_path=None, chapter_id=None,
                         val = card.get(key)
                         if val and isinstance(val, str):
                             card[key] = title_case(val)
+        resolved_doc = None
+        if resolved_layouts and origin_id in resolved_layouts:
+            resolved_doc = resolved_layouts[origin_id]
+        elif (
+            origin_id
+            and origin_id in linked_layout_keys
+            and isinstance(origin_id, str)
+            and resolved_layouts
+        ):
+            overflow_match = OVERFLOW_KEY_RE.match(origin_id)
+            if overflow_match:
+                base_origin = overflow_match.group('base')
+                if base_origin in linked_layout_keys and resolved_layouts.get(base_origin) is not None:
+                    resolved_doc = resolved_layouts[base_origin]
 
-        resolved_doc = resolved_layouts.get(origin_id) if resolved_layouts else None
         if origin_id in linked_layout_keys and resolved_doc is None:
             raise ValueError("selected linked layout document is missing")
         if resolved_doc:
@@ -229,7 +246,6 @@ def build_full_presentation(slides_config, output_path=None, chapter_id=None,
             # people, build_visitor_welcome_slide chunking visitors). Every
             # slide the builder just added shares this entry's origin_id, so
             # the resolved chrome (if any) applies to all of them uniformly.
-            resolved_doc = resolved_layouts.get(origin_id) if resolved_layouts else None
             if resolved_doc is not None and not linked_weekly and not linked_rendered and not linked_bound:
                 for slide_index in range(before, after):
                     render_chrome(prs.slides[slide_index], resolved_doc, asset_lookup=asset_lookup)
