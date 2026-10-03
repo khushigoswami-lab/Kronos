@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   preparePublicProfileAliasMutationConflict,
+  readCanonicalProfileConsolidationContext,
   readProfileConsolidationContext,
   resolvePublicProfileConsolidation,
   type ProfileConsolidationLinkRecord,
@@ -31,6 +32,7 @@ const link: ProfileConsolidationLinkRecord = {
 function repository(overrides: Partial<ProfileConsolidationRepository> = {}): ProfileConsolidationRepository {
   return {
     findExactActiveCanonicalLink: vi.fn().mockResolvedValue(link),
+    findExactActiveCanonicalLinkByCanonical: vi.fn().mockResolvedValue(link),
     readSourceHistoryAndDrafts: vi.fn().mockResolvedValue({
       sourceHistory: [{
         id: "snapshot-1",
@@ -91,6 +93,24 @@ describe("profile consolidation public routing", () => {
 });
 
 describe("profile consolidation context", () => {
+  it("requires the exact current canonical endpoint before it reads retained source history", async () => {
+    const repo = repository();
+    await expect(readCanonicalProfileConsolidationContext({
+      canonicalChapterId: "canonical-chapter",
+      canonicalMemberId: "canonical/member",
+      canonicalProfileId: "canonical-profile",
+      access: { canonicalChapterId: "canonical-chapter", canonicalMemberId: "canonical/member", authorized: true },
+    }, repo)).resolves.toMatchObject({ kind: "CONSOLIDATION_CONTEXT", draftChoice: "BOTH_RETAINED" });
+
+    await expect(readCanonicalProfileConsolidationContext({
+      canonicalChapterId: "canonical-chapter",
+      canonicalMemberId: "foreign-member",
+      canonicalProfileId: "canonical-profile",
+      access: { canonicalChapterId: "canonical-chapter", canonicalMemberId: "foreign-member", authorized: true },
+    }, repo)).resolves.toEqual({ kind: "NO_ALIAS" });
+    expect(repo.readSourceHistoryAndDrafts).toHaveBeenCalledTimes(1);
+  });
+
   it("does not expose source history or drafts without current canonical read authorization", async () => {
     const repo = repository();
     const result = await readProfileConsolidationContext({

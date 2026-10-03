@@ -4,10 +4,12 @@ import { NextRequest } from "next/server";
 vi.mock("@/lib/prisma", () => ({ prisma: { member: { findFirst: vi.fn() } } }));
 vi.mock("@/lib/public-token", () => ({ resolveChapterByToken: vi.fn() }));
 vi.mock("@/lib/otp", () => ({ sendOtp: vi.fn() }));
+vi.mock("@/lib/profile-consolidation-route-adapter", () => ({ resolvePublicProfileAliasForScopedMember: vi.fn() }));
 
 import { prisma } from "@/lib/prisma";
 import { resolveChapterByToken } from "@/lib/public-token";
 import { sendOtp } from "@/lib/otp";
+import { resolvePublicProfileAliasForScopedMember } from "@/lib/profile-consolidation-route-adapter";
 import { POST } from "./route";
 
 const TOKEN = "valid-token-1234567890";
@@ -30,6 +32,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(resolveChapterByToken).mockResolvedValue({ id: CHAPTER_ID, name: "Kronos", settings: { requireProfileOtp: true } } as never);
   vi.mocked(prisma.member.findFirst).mockResolvedValue(member as never);
+  vi.mocked(resolvePublicProfileAliasForScopedMember).mockResolvedValue({ kind: "RETAIN_SOURCE" });
 });
 afterEach(() => vi.unstubAllEnvs());
 
@@ -74,5 +77,23 @@ describe("POST /api/public/:token/otp/send", () => {
 
     expect(res.status).toBe(429);
     expect(sendOtp).toHaveBeenCalledOnce();
+  });
+
+  it("returns a canonical conflict for a mapped source member without sending an OTP", async () => {
+    vi.mocked(resolvePublicProfileAliasForScopedMember).mockResolvedValue({
+      kind: "CANONICAL_REDIRECT", canonicalUrl: "/profile/canonical/member", sourceProfileId: "source-profile",
+    });
+    const response = await POST(makeRequest({ memberId: MEMBER_ID }), params);
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ canonicalUrl: "/profile/canonical/member", requiresCanonicalOtpReverification: true });
+    expect(sendOtp).not.toHaveBeenCalled();
+  });
+
+  it("returns 404 for an unscoped foreign member before an alias or email send", async () => {
+    vi.mocked(prisma.member.findFirst).mockResolvedValue(null);
+    const response = await POST(makeRequest({ memberId: "foreign-member" }), params);
+    expect(response.status).toBe(404);
+    expect(resolvePublicProfileAliasForScopedMember).not.toHaveBeenCalled();
+    expect(sendOtp).not.toHaveBeenCalled();
   });
 });

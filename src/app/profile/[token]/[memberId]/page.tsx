@@ -3,6 +3,8 @@ import { resolveChapterByToken } from "@/lib/public-token";
 import { resolveChapterProfileLogoUrl } from "@/lib/chapter-public-logo";
 import { prisma } from "@/lib/prisma";
 import { getProfileOtpPolicy } from "@/lib/profile-otp-policy";
+import { createProfileConsolidationRepository } from "@/lib/profile-consolidation";
+import { resolvePublicProfileAliasRoute } from "@/lib/profile-consolidation-route-adapter";
 import { ProfileForm } from "./ProfileForm";
 import { GooglePlacesScript } from "./GooglePlacesScript";
 
@@ -17,6 +19,22 @@ export default async function ProfileFormPage({
   const { token, memberId } = await params;
   const chapter = await resolveChapterByToken(token);
   if (!chapter) notFound();
+
+  // Resolve an immutable source-to-canonical link before the source member's
+  // status check. A source chapter can later be archived, but only the exact
+  // Chapter + Member + MemberProfile endpoint triple may redirect.
+  const sourceProfile = await prisma.memberProfile.findFirst({
+    where: { memberId },
+    select: { id: true },
+  });
+  if (sourceProfile) {
+    const alias = await resolvePublicProfileAliasRoute({
+      sourceChapterId: chapter.id,
+      sourceMemberId: memberId,
+      sourceProfileId: sourceProfile.id,
+    }, createProfileConsolidationRepository(prisma));
+    if (alias.kind === "CANONICAL_REDIRECT") redirect(alias.canonicalUrl);
+  }
 
   if (chapter.matchedBy === "token") {
     redirect(`/profile/${chapter.slug}/${memberId}`);

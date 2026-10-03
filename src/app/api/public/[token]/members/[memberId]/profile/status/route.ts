@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { pickMemberReviewDecision } from "@/lib/profile-reviews/member-review-decision";
 import { requireProfileAccess } from "@/lib/profile-access";
 import { resolveTrustedProfileOtpRecipient } from "@/lib/profile-otp-policy";
+import { resolvePublicProfileAliasForScopedMember } from "@/lib/profile-consolidation-route-adapter";
 
 type RouteParams = { params: Promise<{ token: string; memberId: string }> };
 
@@ -28,7 +29,7 @@ function fieldCountOf(value: unknown): number {
  * timestamp. A chapter with profile OTP enabled still protects this metadata
  * because it reveals a member's review state.
  */
-export async function GET(_request: NextRequest, { params }: RouteParams) {
+export async function GET(request: NextRequest, { params }: RouteParams) {
   const { token, memberId } = await params;
 
   const chapter = await resolveChapterByToken(token);
@@ -37,13 +38,23 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
   }
 
   const member = await prisma.member.findFirst({
-    where: { id: memberId, chapterId: chapter.id, status: "ACTIVE" },
-    select: { id: true, email: true },
+    where: { id: memberId, chapterId: chapter.id },
+    select: { id: true, email: true, status: true },
   });
   if (!member) {
     return NextResponse.json({ error: "Member not found" }, { status: 404 });
   }
-  const access = await requireProfileAccess(_request, {
+  const alias = await resolvePublicProfileAliasForScopedMember({
+    sourceChapterId: chapter.id,
+    sourceMemberId: memberId,
+  }, prisma);
+  if (alias.kind === "CANONICAL_REDIRECT") {
+    return NextResponse.redirect(new URL(alias.canonicalUrl, request.url), 307);
+  }
+  if (member.status !== "ACTIVE") {
+    return NextResponse.json({ error: "Member not found" }, { status: 404 });
+  }
+  const access = await requireProfileAccess(request, {
     chapterSettings: chapter.settings,
     chapterId: chapter.id,
     memberId,

@@ -9,6 +9,12 @@ export type ProfileConsolidationIdentity = {
   sourceProfileId: string;
 };
 
+export type CanonicalProfileConsolidationIdentity = {
+  canonicalChapterId: string;
+  canonicalMemberId: string;
+  canonicalProfileId: string;
+};
+
 /** A validated row from the immutable link plus its canonical routing facts. */
 export type ProfileConsolidationLinkRecord = ProfileConsolidationIdentity & {
   id: string;
@@ -59,6 +65,7 @@ type ProfileConsolidationHistoryAndDrafts = {
  */
 export interface ProfileConsolidationRepository {
   findExactActiveCanonicalLink(input: ProfileConsolidationIdentity): Promise<ProfileConsolidationLinkRecord | null>;
+  findExactActiveCanonicalLinkByCanonical(input: CanonicalProfileConsolidationIdentity): Promise<ProfileConsolidationLinkRecord | null>;
   readSourceHistoryAndDrafts(link: ProfileConsolidationLinkRecord): Promise<ProfileConsolidationHistoryAndDrafts>;
 }
 
@@ -162,7 +169,7 @@ function asCanonicalRoute(link: ProfileConsolidationLinkRecord): CanonicalProfil
  */
 export async function resolvePublicProfileConsolidation(
   input: ProfileConsolidationIdentity,
-  repository: ProfileConsolidationRepository,
+  repository: Pick<ProfileConsolidationRepository, "findExactActiveCanonicalLink">,
 ): Promise<PublicProfileConsolidationResolution> {
   const candidate = await repository.findExactActiveCanonicalLink(input);
   if (!isExactActiveLink(input, candidate)) return { kind: "NO_ALIAS" };
@@ -229,6 +236,33 @@ export async function readProfileConsolidationContext(
     canonicalDraft: context.canonicalDraft,
     draftChoice: draftChoice(context.sourceDraft, context.canonicalDraft),
   };
+}
+
+/**
+ * Reverse lookup exists only for an already-authorized canonical profile
+ * reader. It first proves the exact canonical endpoint, then reuses the
+ * source-side validator so a loose inverse row cannot expose source history.
+ */
+export async function readCanonicalProfileConsolidationContext(
+  input: CanonicalProfileConsolidationIdentity & { access: CurrentCanonicalProfileReadAccess },
+  repository: ProfileConsolidationRepository,
+): Promise<ProfileConsolidationContext> {
+  const candidate = await repository.findExactActiveCanonicalLinkByCanonical(input);
+  if (!candidate) return { kind: "NO_ALIAS" };
+  const source: ProfileConsolidationIdentity = {
+    sourceChapterId: candidate.sourceChapterId,
+    sourceMemberId: candidate.sourceMemberId,
+    sourceProfileId: candidate.sourceProfileId,
+  };
+  if (
+    !isExactActiveLink(source, candidate)
+    || candidate.canonicalChapterId !== input.canonicalChapterId
+    || candidate.canonicalMemberId !== input.canonicalMemberId
+    || candidate.canonicalProfileId !== input.canonicalProfileId
+  ) {
+    return { kind: "NO_ALIAS" };
+  }
+  return readProfileConsolidationContext({ ...source, access: input.access }, repository);
 }
 
 /**
@@ -345,6 +379,54 @@ export function createProfileConsolidationRepository(
         WHERE link."sourceChapterId" = ${input.sourceChapterId}
           AND link."sourceMemberId" = ${input.sourceMemberId}
           AND link."sourceProfileId" = ${input.sourceProfileId}
+        LIMIT 1
+      `);
+      return rows[0] ?? null;
+    },
+
+    async findExactActiveCanonicalLinkByCanonical(input) {
+      const rows = await client.$queryRaw<ProfileConsolidationLinkRecord[]>(Prisma.sql`
+        SELECT
+          link."id",
+          link."sourceChapterId",
+          link."canonicalChapterId",
+          link."sourceMemberId",
+          link."canonicalMemberId",
+          link."sourceProfileId",
+          link."canonicalProfileId",
+          source_member."chapterId" AS "sourceMemberChapterId",
+          source_profile."memberId" AS "sourceProfileMemberId",
+          canonical_member."chapterId" AS "canonicalMemberChapterId",
+          canonical_profile."memberId" AS "canonicalProfileMemberId",
+          link."evidenceManifestSha256",
+          link."identityMethod"::text AS "identityMethod",
+          link."createdByUserId",
+          link."createdAt",
+          canonical_chapter."slug" AS "canonicalChapterSlug",
+          canonical_chapter."status"::text AS "canonicalChapterStatus",
+          canonical_member."status"::text AS "canonicalMemberStatus"
+        FROM "ProfileConsolidationLink" AS link
+        INNER JOIN "Chapter" AS source_chapter
+          ON source_chapter."id" = link."sourceChapterId"
+        INNER JOIN "Member" AS source_member
+          ON source_member."id" = link."sourceMemberId"
+          AND source_member."chapterId" = link."sourceChapterId"
+        INNER JOIN "MemberProfile" AS source_profile
+          ON source_profile."id" = link."sourceProfileId"
+          AND source_profile."memberId" = link."sourceMemberId"
+        INNER JOIN "Chapter" AS canonical_chapter
+          ON canonical_chapter."id" = link."canonicalChapterId"
+          AND canonical_chapter."status"::text = 'ACTIVE'
+        INNER JOIN "Member" AS canonical_member
+          ON canonical_member."id" = link."canonicalMemberId"
+          AND canonical_member."chapterId" = link."canonicalChapterId"
+          AND canonical_member."status"::text = 'ACTIVE'
+        INNER JOIN "MemberProfile" AS canonical_profile
+          ON canonical_profile."id" = link."canonicalProfileId"
+          AND canonical_profile."memberId" = link."canonicalMemberId"
+        WHERE link."canonicalChapterId" = ${input.canonicalChapterId}
+          AND link."canonicalMemberId" = ${input.canonicalMemberId}
+          AND link."canonicalProfileId" = ${input.canonicalProfileId}
         LIMIT 1
       `);
       return rows[0] ?? null;

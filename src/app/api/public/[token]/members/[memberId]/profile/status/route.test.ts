@@ -21,10 +21,12 @@ vi.mock("@/lib/public-token", () => ({
   resolveChapterByToken: vi.fn(),
 }));
 vi.mock("@/lib/profile-access", () => ({ requireProfileAccess: vi.fn() }));
+vi.mock("@/lib/profile-consolidation-route-adapter", () => ({ resolvePublicProfileAliasForScopedMember: vi.fn() }));
 
 import { prisma } from "@/lib/prisma";
 import { resolveChapterByToken } from "@/lib/public-token";
 import { requireProfileAccess } from "@/lib/profile-access";
+import { resolvePublicProfileAliasForScopedMember } from "@/lib/profile-consolidation-route-adapter";
 import { GET } from "./route";
 
 const TOKEN = "valid-token-1234567890";
@@ -46,6 +48,7 @@ const mockMember = { id: MEMBER_ID, chapterId: CHAPTER_ID, status: "ACTIVE" } as
 beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(requireProfileAccess).mockResolvedValue({ ok: true, required: false } as never);
+  vi.mocked(resolvePublicProfileAliasForScopedMember).mockResolvedValue({ kind: "RETAIN_SOURCE" });
   vi.mocked(prisma.profileSubmission.findMany).mockResolvedValue([]);
 });
 
@@ -75,6 +78,17 @@ describe("GET /api/public/:token/members/:memberId/profile/status", () => {
 
     const res = await GET(makeRequest(), params);
     expect(res.status).toBe(404);
+  });
+
+  it("redirects an exact mapped source route before exposing review metadata", async () => {
+    vi.mocked(resolveChapterByToken).mockResolvedValue(mockChapter);
+    vi.mocked(prisma.member.findFirst).mockResolvedValue(mockMember);
+    vi.mocked(resolvePublicProfileAliasForScopedMember).mockResolvedValue({
+      kind: "CANONICAL_REDIRECT", canonicalUrl: "/profile/canonical/member", sourceProfileId: "source-profile",
+    });
+    const response = await GET(makeRequest(), params);
+    expect(response.status).toBe(307);
+    expect(prisma.profileSubmission.findFirst).not.toHaveBeenCalled();
   });
 
   it("returns nulls when no submissions exist", async () => {

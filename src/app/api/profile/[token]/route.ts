@@ -8,11 +8,17 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { profileSubmissionSchema } from "@/lib/validations/profile";
-import { canonicalJsonSha256, submitProfileRevision } from "@/lib/profile-preservation";
+import { appendProfileRevision, canonicalJsonSha256, submitProfileRevision } from "@/lib/profile-preservation";
+import { requireProfileAccess } from "@/lib/profile-access";
+import { resolveTrustedProfileOtpRecipient } from "@/lib/profile-otp-policy";
+import {
+  preparePublicProfileAliasMutationConflictWithPrisma,
+  resolvePublicProfileAliasWithPrisma,
+} from "@/lib/profile-consolidation-route-adapter";
 
 // GET /api/profile/[token] - Get member profile by public token
 export async function GET(
-  _request: NextRequest,
+  request: NextRequest,
   { params }: { params: Promise<{ token: string }> }
 ) {
   try {
@@ -43,6 +49,15 @@ export async function GET(
       );
     }
 
+    const alias = await resolvePublicProfileAliasWithPrisma({
+      sourceChapterId: profile.member.chapterId,
+      sourceMemberId: profile.member.id,
+      sourceProfileId: profile.id,
+    }, prisma);
+    if (alias.kind === "CANONICAL_REDIRECT") {
+      return NextResponse.redirect(new URL(alias.canonicalUrl, request.url), 307);
+    }
+
     // Fetch all active members in the same chapter for the dropdown
     const chapterMembers = await prisma.member.findMany({
       where: { chapterId: profile.member.chapterId, status: "ACTIVE" },
@@ -70,7 +85,16 @@ export async function POST(
 
     const profile = await prisma.memberProfile.findUnique({
       where: { profileToken: token },
-      include: { member: { select: { chapterId: true } } },
+      include: {
+        member: {
+          select: {
+            id: true,
+            chapterId: true,
+            email: true,
+            chapter: { select: { settings: true } },
+          },
+        },
+      },
     });
 
     if (!profile) {
@@ -78,6 +102,46 @@ export async function POST(
         { error: "Profile not found" },
         { status: 404 }
       );
+    }
+
+    const alias = await resolvePublicProfileAliasWithPrisma({
+      sourceChapterId: profile.member.chapterId,
+      sourceMemberId: profile.memberId,
+      sourceProfileId: profile.id,
+    }, prisma);
+    if (alias.kind === "CANONICAL_REDIRECT") {
+      // This confirms only the old source grant/session. It deliberately does
+      // not consume, issue, or reinterpret a source OTP as canonical access.
+      const access = await requireProfileAccess(request, {
+        chapterSettings: profile.member.chapter.settings,
+        chapterId: profile.member.chapterId,
+        memberId: profile.memberId,
+        recipient: resolveTrustedProfileOtpRecipient(profile.member.email),
+        allowConsumed: true,
+      });
+      if (!access.ok) return access.response;
+
+      const receivedPayload = await request.json().catch(() => null);
+      const requestId = typeof receivedPayload?.requestId === "string" && receivedPayload.requestId.length > 0
+        ? receivedPayload.requestId
+        : `legacy:profile-token-alias:${canonicalJsonSha256(receivedPayload)}`;
+      const conflict = await preparePublicProfileAliasMutationConflictWithPrisma({
+        sourceChapterId: profile.member.chapterId,
+        sourceMemberId: profile.memberId,
+        sourceProfileId: profile.id,
+        requestId,
+        mutationKind: "SUBMISSION",
+        receivedPayload,
+      }, prisma);
+      if (conflict.kind !== "ALIAS_MUTATION_CONFLICT") {
+        return NextResponse.json({ error: "Profile alias changed; retry the canonical profile URL" }, { status: 409 });
+      }
+      await prisma.$transaction((tx) => appendProfileRevision(tx, conflict.sourceArchive));
+      return NextResponse.json({
+        error: "This profile has moved to its canonical member record",
+        canonicalUrl: conflict.canonicalUrl,
+        requiresCanonicalOtpReverification: true,
+      }, { status: conflict.status });
     }
 
     const body = await request.json();

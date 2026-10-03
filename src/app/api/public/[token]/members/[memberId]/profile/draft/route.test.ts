@@ -7,13 +7,21 @@ vi.mock("@/lib/prisma", () => ({
 vi.mock("@/lib/public-token", () => ({ resolveChapterByToken: vi.fn() }));
 vi.mock("@/lib/profile-access", () => ({ requireProfileAccess: vi.fn() }));
 vi.mock("@/lib/profile-preservation", () => ({
-  canonicalJsonSha256: vi.fn(() => "legacy-hash"), saveProfileDraftRevision: vi.fn(),
+  appendProfileRevision: vi.fn(), canonicalJsonSha256: vi.fn(() => "legacy-hash"), saveProfileDraftRevision: vi.fn(),
+}));
+vi.mock("@/lib/profile-consolidation-route-adapter", () => ({
+  resolvePublicProfileAliasForScopedMember: vi.fn(),
+  preparePublicProfileAliasMutationConflictWithPrisma: vi.fn(),
 }));
 
 import { prisma } from "@/lib/prisma";
 import { resolveChapterByToken } from "@/lib/public-token";
 import { requireProfileAccess } from "@/lib/profile-access";
-import { saveProfileDraftRevision } from "@/lib/profile-preservation";
+import { appendProfileRevision, saveProfileDraftRevision } from "@/lib/profile-preservation";
+import {
+  preparePublicProfileAliasMutationConflictWithPrisma,
+  resolvePublicProfileAliasForScopedMember,
+} from "@/lib/profile-consolidation-route-adapter";
 import { GET, PUT } from "./route";
 
 const params = { params: Promise.resolve({ token: "token", memberId: "member-1" }) };
@@ -27,8 +35,9 @@ const saved = { ok: true as const, entityId: "draft-1", revision: 1, replayed: f
 beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(resolveChapterByToken).mockResolvedValue({ id: "chapter-1", settings: {} } as never);
-  vi.mocked(prisma.member.findFirst).mockResolvedValue({ id: "member-1", email: "sasha@example.com" } as never);
+  vi.mocked(prisma.member.findFirst).mockResolvedValue({ id: "member-1", email: "sasha@example.com", status: "ACTIVE" } as never);
   vi.mocked(requireProfileAccess).mockResolvedValue({ ok: true, required: false } as never);
+  vi.mocked(resolvePublicProfileAliasForScopedMember).mockResolvedValue({ kind: "RETAIN_SOURCE" });
   vi.mocked(saveProfileDraftRevision).mockResolvedValue(saved);
   vi.mocked(prisma.$transaction).mockImplementation(async (callback: any) => callback({}));
 });
@@ -94,5 +103,20 @@ describe("profile draft preservation adapter", () => {
     expect(saveProfileDraftRevision).toHaveBeenCalledWith({}, expect.objectContaining({
       chapterId: "chapter-1", memberId: "member-1", draftId: "sealed", requestId: "late-1",
     }));
+  });
+
+  it("archives an authorized mapped source autosave and never mutates a canonical draft", async () => {
+    vi.mocked(resolvePublicProfileAliasForScopedMember).mockResolvedValue({
+      kind: "CANONICAL_REDIRECT", canonicalUrl: "/profile/canonical/member", sourceProfileId: "source-profile",
+    });
+    vi.mocked(preparePublicProfileAliasMutationConflictWithPrisma).mockResolvedValue({
+      kind: "ALIAS_MUTATION_CONFLICT", status: 409, canonicalUrl: "/profile/canonical/member",
+      requiresCanonicalOtpReverification: true,
+      sourceArchive: { chapterId: "chapter-1", memberId: "member-1", sourceEvent: "profile_consolidation.alias_mutation_conflict", envelope: {} as never },
+    });
+    const response = await PUT(request({ requestId: "late-1", draftData: { retained: true } }), params);
+    expect(response.status).toBe(409);
+    expect(appendProfileRevision).toHaveBeenCalledOnce();
+    expect(saveProfileDraftRevision).not.toHaveBeenCalled();
   });
 });

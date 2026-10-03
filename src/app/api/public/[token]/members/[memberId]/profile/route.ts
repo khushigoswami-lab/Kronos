@@ -3,10 +3,14 @@ import { resolveChapterByToken } from "@/lib/public-token";
 import { prisma } from "@/lib/prisma";
 import { profileSubmissionSchema } from "@/lib/validations/profile";
 import { titleCaseName } from "@/lib/utils";
-import { canonicalJsonSha256, submitProfileRevision } from "@/lib/profile-preservation";
+import { appendProfileRevision, canonicalJsonSha256, submitProfileRevision } from "@/lib/profile-preservation";
 import { requireProfileAccess } from "@/lib/profile-access";
 import { resolveTrustedProfileOtpRecipient } from "@/lib/profile-otp-policy";
 import { consumeProfileAccessGrantForSubmission } from "@/lib/profile-access-grant-service";
+import {
+  preparePublicProfileAliasMutationConflictWithPrisma,
+  resolvePublicProfileAliasForScopedMember,
+} from "@/lib/profile-consolidation-route-adapter";
 import {
   sendProfileSubmissionConfirmationEmail,
   sendProfileSubmissionAdminNotificationEmail,
@@ -23,14 +27,24 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
   }
 
   const member = await prisma.member.findFirst({
-    where: { id: memberId, chapterId: chapter.id, status: "ACTIVE" },
+    where: { id: memberId, chapterId: chapter.id },
     select: {
       id: true, firstName: true, lastName: true,
-      company: true, category: true, email: true, joinDate: true,
+      company: true, category: true, email: true, joinDate: true, status: true,
     },
   });
 
   if (!member) {
+    return NextResponse.json({ error: "Member not found" }, { status: 404 });
+  }
+  const alias = await resolvePublicProfileAliasForScopedMember({
+    sourceChapterId: chapter.id,
+    sourceMemberId: memberId,
+  }, prisma);
+  if (alias.kind === "CANONICAL_REDIRECT") {
+    return NextResponse.redirect(new URL(alias.canonicalUrl, request.url), 307);
+  }
+  if (member.status !== "ACTIVE") {
     return NextResponse.json({ error: "Member not found" }, { status: 404 });
   }
   const access = await requireProfileAccess(request, {
@@ -151,10 +165,51 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
   }
 
   const member = await prisma.member.findFirst({
-    where: { id: memberId, chapterId: chapter.id, status: "ACTIVE" },
+    where: { id: memberId, chapterId: chapter.id },
   });
 
   if (!member) {
+    return NextResponse.json({ error: "Member not found" }, { status: 404 });
+  }
+
+  const alias = await resolvePublicProfileAliasForScopedMember({
+    sourceChapterId: chapter.id,
+    sourceMemberId: memberId,
+  }, prisma);
+  if (alias.kind === "CANONICAL_REDIRECT") {
+    const sourceRecipient = resolveTrustedProfileOtpRecipient(member.email);
+    const sourceAccess = await requireProfileAccess(request, {
+      chapterSettings: chapter.settings,
+      chapterId: chapter.id,
+      memberId,
+      recipient: sourceRecipient,
+      allowConsumed: true,
+    });
+    if (!sourceAccess.ok) return sourceAccess.response;
+
+    const receivedPayload = await request.json().catch(() => null);
+    const requestId = typeof receivedPayload?.requestId === "string" && receivedPayload.requestId.length > 0
+      ? receivedPayload.requestId
+      : `legacy:submit-alias:${canonicalJsonSha256(receivedPayload)}`;
+    const conflict = await preparePublicProfileAliasMutationConflictWithPrisma({
+      sourceChapterId: chapter.id,
+      sourceMemberId: memberId,
+      sourceProfileId: alias.sourceProfileId,
+      requestId,
+      mutationKind: "SUBMISSION",
+      receivedPayload,
+    }, prisma);
+    if (conflict.kind !== "ALIAS_MUTATION_CONFLICT") {
+      return NextResponse.json({ error: "Profile alias changed; retry the canonical profile URL" }, { status: 409 });
+    }
+    await prisma.$transaction((tx) => appendProfileRevision(tx, conflict.sourceArchive));
+    return NextResponse.json({
+      error: "This profile has moved to its canonical member record",
+      canonicalUrl: conflict.canonicalUrl,
+      requiresCanonicalOtpReverification: true,
+    }, { status: conflict.status });
+  }
+  if (member.status !== "ACTIVE") {
     return NextResponse.json({ error: "Member not found" }, { status: 404 });
   }
 

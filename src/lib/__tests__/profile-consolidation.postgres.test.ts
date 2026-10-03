@@ -6,6 +6,7 @@ import { resolve } from "node:path";
 import { PrismaClient } from "@prisma/client";
 import {
   createProfileConsolidationRepository,
+  readCanonicalProfileConsolidationContext,
   readProfileConsolidationContext,
   resolvePublicProfileConsolidation,
 } from "../profile-consolidation";
@@ -167,6 +168,16 @@ describeIntegration("profile consolidation repository with PostgreSQL", () => {
       sourceHistory: [{ id: "source-snapshot", memberId: "source-member", snapshotJson: { retained: true } }],
       sourceDraft: { id: "source-draft", memberId: "source-member" },
       canonicalDraft: { id: "canonical-draft", memberId: "canonical-member" },
+    });
+
+    await expect(readCanonicalProfileConsolidationContext({
+      canonicalChapterId: "canonical",
+      canonicalMemberId: "canonical-member",
+      canonicalProfileId: "canonical-profile",
+      access: { canonicalChapterId: "canonical", canonicalMemberId: "canonical-member", authorized: true },
+    }, repository)).resolves.toMatchObject({
+      kind: "CONSOLIDATION_CONTEXT",
+      sourceHistory: [{ id: "source-snapshot", memberId: "source-member" }],
     });
 
     sql("UPDATE \"Member\" SET \"status\" = 'INACTIVE' WHERE \"id\" = 'canonical-member';");
