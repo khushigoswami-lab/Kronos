@@ -52,7 +52,6 @@ import { prisma } from "@/lib/prisma";
 
 // We import the routes AFTER the mocks so they pick up the mocked prisma.
 import { POST as bundlePOST } from "../generate-bundle/route";
-import { POST as pptPOST } from "../route";
 
 const CHAPTER_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const JOB_ID = "11111111-1111-4111-8111-111111111111";
@@ -274,106 +273,5 @@ describe("POST /api/ppt/generate-bundle — enabled-dict enrichment", () => {
     expect(forwarded.enabled.slide_20a_triple_diamond_club).toBe(false);
     expect(forwarded.enabled.slide_20b_four_diamonds_club).toBe(true);
     expect(forwarded.enabled.slide_21b_5_consecutive_months).toBe(true);
-  });
-});
-
-// ── retired synchronous full-deck action ────────────────────────────────────
-
-it("rejects the retired generate-full action without querying or forwarding", async () => {
-  vi.clearAllMocks();
-  const fetchSpy = installFetchSpy();
-  const request = makeJsonRequest(
-    "http://localhost/api/ppt?action=generate-full",
-    { slides: {}, enabled: {} },
-  );
-
-  const response = await pptPOST(request);
-
-  expect(response.status).toBe(400);
-  expect(await response.json()).toEqual({ error: "Invalid action" });
-  expect(fetchSpy.lastForwardedBody()).toBeNull();
-  expect(fetchSpy.fetchCalls()).toBe(0);
-  expect(prisma.slideDefinition.findMany).not.toHaveBeenCalled();
-});
-
-// ── /api/ppt?action=generate ────────────────────────────────────────────────
-
-describe("POST /api/ppt?action=generate — enabled-dict enrichment", () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    vi.mocked(prisma.chapter.findFirst as any).mockResolvedValue({ id: CHAPTER_ID });
-  });
-
-  it("enriches body.enabled before forwarding to ppt-service", async () => {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    vi.mocked(prisma.slideDefinition.findMany as any).mockResolvedValue([
-      { slideKey: "slide_01_welcome", isEnabled: true },
-      { slideKey: "slide_99_disabled", isEnabled: false },
-    ]);
-
-    const spy = installFetchSpy();
-    const req = makeJsonRequest(
-      "http://localhost/api/ppt?action=generate",
-      { slides: {}, enabled: {} },
-    );
-
-    const res = await pptPOST(req);
-    expect(res.status).toBe(200);
-
-    const forwarded = spy.lastForwardedBody() as { enabled: Record<string, boolean> };
-    expect(forwarded.enabled.slide_99_disabled).toBe(false);
-  });
-});
-
-// ── /api/ppt?action=save ────────────────────────────────────────────────────
-
-describe("POST /api/ppt?action=save — enabled-dict enrichment", () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    vi.mocked(prisma.chapter.findFirst as any).mockResolvedValue({ id: CHAPTER_ID });
-  });
-
-  it("enriches body.enabled before persisting via ppt-service /meeting-data", async () => {
-    // The save path also needs enrichment so the persisted meeting-data.json
-    // doesn't carry an empty enabled dict (which would re-trigger the bug
-    // on the next manual generate run).
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    vi.mocked(prisma.slideDefinition.findMany as any).mockResolvedValue([
-      { slideKey: "slide_01_welcome", isEnabled: true },
-      { slideKey: "slide_99_disabled", isEnabled: false },
-    ]);
-
-    const spy = installFetchSpy();
-    const req = makeJsonRequest(
-      "http://localhost/api/ppt?action=save",
-      { slides: {}, enabled: {} },
-    );
-
-    const res = await pptPOST(req);
-    expect(res.status).toBe(200);
-
-    const forwarded = spy.lastForwardedBody() as { enabled: Record<string, boolean> };
-    expect(forwarded.enabled.slide_99_disabled).toBe(false);
-    expect(forwarded.enabled.slide_01_welcome).toBe(true);
-  });
-
-  it("persists an empty Diamond payload as disabled", async () => {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    vi.mocked(prisma.slideDefinition.findMany as any).mockResolvedValue([
-      { slideKey: "slide_20b_four_diamonds_club", isEnabled: true, templateKey: "multi_person", config: {} },
-    ]);
-
-    const spy = installFetchSpy();
-    const request = makeJsonRequest(
-      "http://localhost/api/ppt?action=save",
-      { slides: { slide_20b_four_diamonds_club: { people: [] } }, enabled: {} },
-    );
-
-    const response = await pptPOST(request);
-    expect(response.status).toBe(200);
-    const forwarded = spy.lastForwardedBody() as { enabled: Record<string, boolean> };
-    expect(forwarded.enabled.slide_20b_four_diamonds_club).toBe(false);
   });
 });

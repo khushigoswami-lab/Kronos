@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import Link from "next/link";
+import { useParams } from "next/navigation";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -48,8 +49,7 @@ import { StatListEditor } from "@/components/ppt/StatListEditor";
 import { MultiPersonEditor } from "@/components/ppt/MultiPersonEditor";
 import { WeeklyPresentationCard } from "@/components/ppt/WeeklyPresentationCard";
 
-// ── Types ────────────────────────────────────────────────────────
-
+// Builder field schemas are read from the renderer's authenticated schema route.
 interface SlideField {
   key: string;
   label: string;
@@ -65,45 +65,19 @@ interface SlideField {
 
 interface SlideDef {
   id: string;
-  order: number;
+  order?: number;
   label: string;
   section: string;
-  template: string;
+  template: string | null;
   multi?: boolean;
+  recurring_group?: string | null;
   fields: SlideField[];
 }
 
 interface MeetingData {
   slides: Record<string, Record<string, unknown>>;
   enabled: Record<string, boolean>;
-  last_saved?: string;
 }
-
-// ── API helpers ──────────────────────────────────────────────────
-
-const api = {
-  get: async (action: string) => {
-    const res = await fetch(`/api/ppt?action=${action}`);
-    return res.json();
-  },
-  post: async (action: string, body: unknown) => {
-    const res = await fetch(`/api/ppt?action=${action}`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-    });
-    return res.json();
-  },
-  upload: async (file: File) => {
-    const fd = new FormData();
-    fd.append("file", file);
-    const res = await fetch(`/api/ppt?action=upload`, {
-      method: "POST",
-      body: fd,
-    });
-    return res.json();
-  },
-};
 
 // ── Progress helpers ─────────────────────────────────────────────
 // A phase and elapsed time keep the queued job visibly active without reading
@@ -118,11 +92,13 @@ function formatElapsed(ms: number): string {
 
 export default function PPTBuilderPage() {
   const { selectedChapterId } = useChapterContext();
-  const { data: membersData } = useMembers(selectedChapterId, { status: "ACTIVE", limit: 100 });
+  const { chapterSlug } = useParams<{ chapterSlug: string }>();
+  const { data: membersData, refetch: refetchMembers } = useMembers(selectedChapterId, { status: "ACTIVE", limit: 100 });
   const pptJob = usePptGenerationJob();
 
   const [meetingConfig, setMeetingConfig] = useState<SlideDef[]>([]);
   const [meetingData, setMeetingData] = useState<MeetingData>({ slides: {}, enabled: {} });
+  const [draftRevision, setDraftRevision] = useState(0);
   const [allNames, setAllNames] = useState<string[]>([]);
   const [membersList, setMembersList] = useState<any[]>([]);
 
@@ -136,17 +112,20 @@ export default function PPTBuilderPage() {
     return map;
   }, [membersList]);
 
-  /** Re-fetch member list from DB — call this after adding a new member */
+  useEffect(() => {
+    const members = membersData?.data ?? [];
+    setMembersList(members);
+    setAllNames(members.map((member) => `${member.firstName} ${member.lastName}`.trim()));
+  }, [membersData]);
+
+  /** Re-fetch the already chapter-scoped member query after a roster change. */
   const refreshMembers = useCallback(async () => {
     try {
-      const res = await fetch("/api/ppt/members");
-      const data = await res.json();
-      setAllNames(data.names || []);
-      setMembersList(data.members || []);
+      await refetchMembers();
     } catch {
       console.error("Failed to refresh member names");
     }
-  }, []);
+  }, [refetchMembers]);
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -166,10 +145,6 @@ export default function PPTBuilderPage() {
   });
   const [weeklySlideCount, setWeeklySlideCount] = useState(0);
   const [weeklyMembers, setWeeklyMembers] = useState<string[]>([]);
-  const [seatingInfo, setSeatingInfo] = useState<{ fileName?: string; uploadedAt?: string; totalSeats?: number } | null>(null);
-  const [unmatchedSeats, setUnmatchedSeats] = useState<string[]>([]);
-  const [uploadingSeating, setUploadingSeating] = useState(false);
-  const seatingInputRef = useRef<HTMLInputElement | null>(null);
 
   // Step state
   const [selectedName, setSelectedName] = useState("");
@@ -197,64 +172,73 @@ export default function PPTBuilderPage() {
 
   const selectedSlideDef = meetingConfig.find((s) => s.id === selectedSlideId);
 
-  // ── Init ──
+  // Load only authenticated schema data, then load the chapter-private draft
+  // when the administrative Builder is selected.
   useEffect(() => {
-    async function init() {
-      try {
-        const [configRes, dataRes] = await Promise.all([
-          api.get("meeting-config"),
-          api.get("meeting-data"),
-        ]);
-        setMeetingConfig(configRes.slides || []);
-        const data = dataRes || { slides: {}, enabled: {} };
-        if (!data.slides) data.slides = {};
-        if (!data.enabled) data.enabled = {};
-        setMeetingData(data);
-      } catch {
-        setError("Failed to connect to PPT service. Make sure the Python PPT service is running on port 5051.");
-      } finally {
-        setLoading(false);
-      }
+    if (!selectedChapterId) {
+      setLoading(false);
+      return;
     }
-
-    async function fetchMembers() {
+    const chapterId = selectedChapterId;
+    let cancelled = false;
+    async function load() {
       try {
-        const res = await fetch("/api/ppt/members");
-        const data = await res.json();
-        setAllNames(data.names || []);
-        setMembersList(data.members || []);
-      } catch {
-        console.error("Failed to fetch member names");
-      }
-    }
+        setLoading(true);
+        setError(null);
+        const schemasResponse = await fetch("/api/ppt/slide-schemas");
+        if (!schemasResponse.ok) throw new Error("schema");
+        const schemas = await schemasResponse.json() as { data?: SlideDef[] };
+        if (!cancelled) setMeetingConfig(schemas.data ?? []);
 
-    async function fetchAutoPreview() {
-      try {
-        const res = await fetch("/api/ppt/auto-generate");
-        const data = await res.json();
-        if (!data.error) {
-          setAutoPreview(data);
-          setUnmatchedSeats(data.unmatchedSeats || []);
+        const previewResponse = await fetch(`/api/ppt/auto-generate?chapterId=${encodeURIComponent(chapterId)}`);
+        if (previewResponse.ok) {
+          const preview = await previewResponse.json();
+          if (!cancelled && !preview.error) {
+            setAutoPreview(preview);
+          }
+        }
+
+        if (mode === "manual") {
+          const draftResponse = await fetch(`/api/chapters/${encodeURIComponent(chapterId)}/ppt-draft`);
+          if (!draftResponse.ok) {
+            toast.error("Manual Builder requires chapter administrator access.");
+            if (!cancelled) setMode("auto");
+            return;
+          }
+          const draft = await draftResponse.json() as { payload?: MeetingData; revision?: number };
+          const payload = draft.payload ?? { slides: {}, enabled: {} };
+          if (!cancelled) {
+            setMeetingData({ slides: payload.slides ?? {}, enabled: payload.enabled ?? {} });
+            setDraftRevision(draft.revision ?? 0);
+          }
         }
       } catch {
-        // Silent fail
+        if (!cancelled) setError("PPT Builder data could not be loaded.");
+      } finally {
+        if (!cancelled) setLoading(false);
       }
     }
+    void load();
+    return () => { cancelled = true; };
+  }, [mode, selectedChapterId]);
 
-    async function fetchSeatingInfo() {
-      try {
-        const res = await fetch("/api/ppt/seating-arrangement");
-        const data = await res.json();
-        if (data.uploadedAt) setSeatingInfo(data);
-      } catch { /* silent */ }
+  const persistDraft = useCallback(async (payload: MeetingData): Promise<MeetingData> => {
+    if (!selectedChapterId) throw new Error("Select a chapter first");
+    const chapterId = selectedChapterId;
+    const response = await fetch(`/api/chapters/${encodeURIComponent(chapterId)}/ppt-draft`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ revision: draftRevision, payload }),
+    });
+    const body = await response.json().catch(() => null) as { error?: string; payload?: MeetingData; revision?: number } | null;
+    if (!response.ok || !body?.payload || typeof body.revision !== "number") {
+      throw new Error(body?.error ?? "Unable to save PPT draft");
     }
-
-    init();
-    fetchMembers();
-    fetchAutoPreview();
-    fetchSeatingInfo();
-  }, []);
-
+    const saved = { slides: body.payload.slides ?? {}, enabled: body.payload.enabled ?? {} };
+    setMeetingData(saved);
+    setDraftRevision(body.revision);
+    return saved;
+  }, [draftRevision, selectedChapterId]);
   // ── Name selection ──
   // ── Auto Generate ──
   const handleAutoGenerate = async () => {
@@ -374,19 +358,33 @@ export default function PPTBuilderPage() {
     );
   };
 
-  // ── File upload ──
-  const handleFileUpload = async (index: number, key: string, file: File) => {
-    try {
-      const data = await api.upload(file);
-      if (data.path) {
-        updateCard(index, key, data.path);
-        toast.success("File uploaded");
-      } else if (data.error) {
-        toast.error(data.error);
-      }
-    } catch {
-      toast.error("Upload failed");
+  // Private layout assets are stored through the chapter-bound route and are
+  // never replaced with renderer/static URLs in draft data.
+  const uploadManagedLayoutAsset = useCallback(async (file: File): Promise<string | null> => {
+    if (!selectedChapterId) {
+      toast.error("Select a chapter first");
+      return null;
     }
+    const form = new FormData();
+    form.append("file", file);
+    const response = await fetch(`/api/uploads/layout-asset?chapterId=${encodeURIComponent(selectedChapterId)}`, {
+      method: "POST", body: form,
+    });
+    const body = await response.json().catch(() => null) as { asset?: { url?: string }; error?: string } | null;
+    if (!response.ok || !body?.asset?.url) {
+      toast.error(body?.error ?? "Upload failed");
+      return null;
+    }
+    return body.asset.url;
+  }, [selectedChapterId]);
+
+  const handleFileUpload = async (index: number, key: string, file: File): Promise<string | null> => {
+    const url = await uploadManagedLayoutAsset(file);
+    if (url) {
+      updateCard(index, key, url);
+      toast.success("File uploaded");
+    }
+    return url;
   };
 
   // ── Save cards ──
@@ -394,7 +392,7 @@ export default function PPTBuilderPage() {
     if (!selectedSlideId) return;
     setSaving(true);
 
-    const updated = { ...meetingData };
+    const updated = structuredClone(meetingData);
     if (!updated.slides[selectedSlideId]) {
       updated.slides[selectedSlideId] = {};
     }
@@ -430,10 +428,12 @@ export default function PPTBuilderPage() {
     setMeetingData(updated);
 
     try {
-      await api.post("save", updated);
+      const saved = await persistDraft(updated);
       toast.success(`${filledCards.length} card(s) saved to "${selectedSlideDef?.label}"`);
-    } catch {
-      toast.error("Save failed");
+      return saved;
+    } catch (saveError) {
+      toast.error(saveError instanceof Error ? saveError.message : "Save failed");
+      return null;
     } finally {
       setSaving(false);
     }
@@ -441,9 +441,12 @@ export default function PPTBuilderPage() {
 
   // ── Generate PPT ──
   const generatePPT = async () => {
-    // Save current cards first
+    let payloadForGeneration = meetingData;
+    // Save current cards first, and use the response rather than stale client state.
     if (selectedSlideId) {
-      await saveCards();
+      const saved = await saveCards();
+      if (!saved) return;
+      payloadForGeneration = saved;
     }
 
     if (!selectedChapterId) {
@@ -460,7 +463,7 @@ export default function PPTBuilderPage() {
     try {
       const result = await pptJob.submit({
         url: "/api/ppt/generate-bundle",
-        body: { ...meetingData, chapterId: selectedChapterId },
+        body: { ...payloadForGeneration, chapterId: selectedChapterId },
         storageKey: pointer.storageKey,
         chapterId: selectedChapterId,
         meetingDate,
@@ -678,110 +681,23 @@ export default function PPTBuilderPage() {
             </Card>
           )}
 
-          {/* Seating Arrangement Upload */}
           <Card>
-            <CardContent className="pt-5 pb-5">
-              <div className="flex flex-col sm:flex-row gap-3 items-start sm:items-center justify-between">
-                <div>
-                  <h2 className="text-sm font-semibold text-gray-900 dark:text-white">Seating Arrangement</h2>
-                  <p className="text-xs text-gray-500 mt-0.5">
-                    Upload the monthly seating arrangement Excel file to order weekly presentation slides by seat number.
-                  </p>
-                  {seatingInfo?.uploadedAt && (
-                    <p className="text-xs text-green-600 mt-1 flex items-center gap-1">
-                      <CheckCircle2 className="h-3 w-3" />
-                      {seatingInfo.fileName} — {seatingInfo.totalSeats} seats — uploaded {new Date(seatingInfo.uploadedAt).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}
-                    </p>
-                  )}
-                  {!seatingInfo?.uploadedAt && (
-                    <p className="text-xs text-amber-600 mt-1">No seating file uploaded — slides will use alphabetical order.</p>
-                  )}
-                  {unmatchedSeats.length > 0 && (
-                    <div className="mt-2 p-2 bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 rounded-md">
-                      <p className="text-xs font-medium text-amber-700 dark:text-amber-400">
-                        {unmatchedSeats.length} name{unmatchedSeats.length !== 1 ? "s" : ""} in seating file didn&apos;t match any active member:
-                      </p>
-                      <p className="text-xs text-amber-600 dark:text-amber-500 mt-0.5 leading-relaxed">
-                        {unmatchedSeats.join(" · ")}
-                      </p>
-                    </div>
-                  )}
-                </div>
-                <div className="flex gap-2">
-                  <input
-                    type="file"
-                    accept=".xlsx,.xls"
-                    ref={seatingInputRef}
-                    className="hidden"
-                    onChange={async (e) => {
-                      const file = e.target.files?.[0];
-                      if (!file) return;
-                      setUploadingSeating(true);
-                      try {
-                        const fd = new FormData();
-                        fd.append("file", file);
-                        const res = await fetch("/api/ppt/seating-arrangement", { method: "POST", body: fd });
-                        const data = await res.json();
-                        if (data.error) {
-                          toast.error(data.error);
-                        } else {
-                          setSeatingInfo(data);
-                          toast.success(`Seating arrangement loaded: ${data.totalSeats} seats from ${data.fileName}`);
-                          // Refresh auto preview to reflect new order + unmatched names
-                          const previewRes = await fetch("/api/ppt/auto-generate");
-                          const previewData = await previewRes.json();
-                          if (!previewData.error) {
-                            setAutoPreview(previewData);
-                            setUnmatchedSeats(previewData.unmatchedSeats || []);
-                          }
-                        }
-                      } catch {
-                        toast.error("Failed to upload seating file");
-                      } finally {
-                        setUploadingSeating(false);
-                        if (seatingInputRef.current) seatingInputRef.current.value = "";
-                      }
-                    }}
-                  />
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => seatingInputRef.current?.click()}
-                    disabled={uploadingSeating}
-                  >
-                    {uploadingSeating ? <Loader2 className="h-4 w-4 mr-1 animate-spin" /> : <Upload className="h-4 w-4 mr-1" />}
-                    {seatingInfo?.uploadedAt ? "Replace File" : "Upload Excel"}
-                  </Button>
-                  {seatingInfo?.uploadedAt && (
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      className="text-red-500 hover:text-red-600"
-                      onClick={async () => {
-                        await fetch("/api/ppt/seating-arrangement", { method: "DELETE" });
-                        setSeatingInfo(null);
-                        toast.success("Seating arrangement removed — using alphabetical order");
-                        const previewRes = await fetch("/api/ppt/auto-generate");
-                        const previewData = await previewRes.json();
-                        if (!previewData.error) setAutoPreview(previewData);
-                      }}
-                    >
-                      <Trash2 className="h-4 w-4 mr-1" /> Remove
-                    </Button>
-                  )}
-                </div>
+            <CardContent className="pt-5 pb-5 flex flex-col sm:flex-row gap-3 items-start sm:items-center justify-between">
+              <div>
+                <h2 className="text-sm font-semibold text-gray-900 dark:text-white">Seating Arrangement</h2>
+                <p className="text-xs text-gray-500 mt-0.5">Published seating is used for weekly presenter order.</p>
               </div>
+              <Button asChild size="sm" variant="outline">
+                <Link href={`/${chapterSlug}/seating`}>Manage seating</Link>
+              </Button>
             </CardContent>
           </Card>
-
           {/* Weekly Presentation Slides */}
           <Card>
             <CardContent className="pt-5">
               <h2 className="text-sm font-semibold text-gray-900 dark:text-white mb-1">Weekly Presentation Slides</h2>
               <p className="text-xs text-gray-500 mb-3">
-                {seatingInfo?.uploadedAt
-                  ? `${allNames.length} active members ordered by seating arrangement (${seatingInfo.totalSeats} seats).`
-                  : `All ${allNames.length} active members will get a presentation slide (name, company, category + 30s countdown).`}
+                All {allNames.length} active members will get a presentation slide (name, company, category + 30s countdown).
                 {" "}New members added to the system are <span className="font-medium text-green-600">automatically included</span> — just click Auto Generate PPT.
               </p>
               <div className="flex items-end gap-3 mb-4">
@@ -825,90 +741,17 @@ export default function PPTBuilderPage() {
       {mode === "manual" && (
       <>
 
-      {/* Seating Arrangement Upload (Manual Builder) */}
       <Card>
-        <CardContent className="pt-5 pb-5">
-          <div className="flex flex-col sm:flex-row gap-3 items-start sm:items-center justify-between">
-            <div>
-              <h2 className="text-sm font-semibold text-gray-900 dark:text-white">Seating Arrangement</h2>
-              <p className="text-xs text-gray-500 mt-0.5">
-                Upload the monthly seating arrangement Excel file to order weekly presentation slides by seat number.
-              </p>
-              {seatingInfo?.uploadedAt && (
-                <p className="text-xs text-green-600 mt-1 flex items-center gap-1">
-                  <CheckCircle2 className="h-3 w-3" />
-                  {seatingInfo.fileName} — {seatingInfo.totalSeats} seats — uploaded {new Date(seatingInfo.uploadedAt).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}
-                </p>
-              )}
-              {!seatingInfo?.uploadedAt && (
-                <p className="text-xs text-amber-600 mt-1">No seating file uploaded — slides will use alphabetical order.</p>
-              )}
-            </div>
-            <div className="flex gap-2">
-              <input
-                type="file"
-                accept=".xlsx,.xls"
-                className="hidden"
-                ref={seatingInputRef}
-                onChange={async (e) => {
-                  const file = e.target.files?.[0];
-                  if (!file) return;
-                  setUploadingSeating(true);
-                  try {
-                    const fd = new FormData();
-                    fd.append("file", file);
-                    const res = await fetch("/api/ppt/seating-arrangement", { method: "POST", body: fd });
-                    const data = await res.json();
-                    if (data.error) {
-                      toast.error(data.error);
-                    } else {
-                      setSeatingInfo(data);
-                      toast.success(`Seating arrangement loaded: ${data.totalSeats} seats from ${data.fileName}`);
-                      // Refresh member names to reflect new seating order
-                      const membersRes = await fetch("/api/ppt/members");
-                      const membersData = await membersRes.json();
-                      setAllNames(membersData.names || []);
-                    }
-                  } catch {
-                    toast.error("Failed to upload seating file");
-                  } finally {
-                    setUploadingSeating(false);
-                    if (seatingInputRef.current) seatingInputRef.current.value = "";
-                  }
-                }}
-              />
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => seatingInputRef.current?.click()}
-                disabled={uploadingSeating}
-              >
-                {uploadingSeating ? <Loader2 className="h-4 w-4 mr-1 animate-spin" /> : <Upload className="h-4 w-4 mr-1" />}
-                {seatingInfo?.uploadedAt ? "Replace File" : "Upload Excel"}
-              </Button>
-              {seatingInfo?.uploadedAt && (
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  className="text-red-500 hover:text-red-600"
-                  onClick={async () => {
-                    await fetch("/api/ppt/seating-arrangement", { method: "DELETE" });
-                    setSeatingInfo(null);
-                    toast.success("Seating arrangement removed — using alphabetical order");
-                    // Refresh member names to revert to alphabetical
-                    const membersRes = await fetch("/api/ppt/members");
-                    const membersData = await membersRes.json();
-                    setAllNames(membersData.names || []);
-                  }}
-                >
-                  <Trash2 className="h-4 w-4 mr-1" /> Remove
-                </Button>
-              )}
-            </div>
+        <CardContent className="pt-5 pb-5 flex flex-col sm:flex-row gap-3 items-start sm:items-center justify-between">
+          <div>
+            <h2 className="text-sm font-semibold text-gray-900 dark:text-white">Seating Arrangement</h2>
+            <p className="text-xs text-gray-500 mt-0.5">Manage and publish the chapter seating plan before generating a weekly deck.</p>
           </div>
+          <Button asChild size="sm" variant="outline">
+            <Link href={`/${chapterSlug}/seating`}>Manage seating</Link>
+          </Button>
         </CardContent>
       </Card>
-
       {/* Auto-fill from DB */}
       <Card>
         <CardContent className="pt-5 pb-5">
@@ -917,8 +760,7 @@ export default function PPTBuilderPage() {
               <div>
                 <h2 className="text-sm font-semibold text-gray-900 dark:text-white">Quick Fill from Database</h2>
                 <p className="text-xs text-gray-500 mt-0.5">
-                  {allNames.length} active members loaded
-                  {seatingInfo?.uploadedAt ? " (ordered by seating arrangement)" : ""}.
+                  {allNames.length} active members loaded.
                   {" "}New members added to the system will appear after refreshing.
                 </p>
               </div>
@@ -960,7 +802,7 @@ export default function PPTBuilderPage() {
                         toast.error("Weekly presentation slide not found in config");
                         return;
                       }
-                      const updated = { ...meetingData };
+                      const updated = structuredClone(meetingData);
                       for (const slide of weeklyTemplateSlides) {
                         const isRnT = slide.id.toLowerCase().includes("referral") || slide.id.toLowerCase().includes("testimonial");
                         const timer = isRnT ? "15" : "30";
@@ -988,7 +830,7 @@ export default function PPTBuilderPage() {
                         (updated.slides[slide.id] as Record<string, unknown>)._cards = allCards;
                       }
                       setMeetingData(updated);
-                      api.post("save", updated).then(() => {
+                      persistDraft(updated).then(() => {
                         toast.success(`${newMembers.length} new member(s) added to Weekly + R&T slides: ${newMembers.join(", ")}`);
                       }).catch(() => toast.error("Save failed"));
                     }}
@@ -1013,7 +855,7 @@ export default function PPTBuilderPage() {
                     toast.error("Weekly presentation slide not found in config");
                     return;
                   }
-                  const updated = { ...meetingData };
+                  const updated = structuredClone(meetingData);
                   let filledSlides = 0;
                   for (const slide of weeklySlides) {
                     const isRnT = slide.id.toLowerCase().includes("referral") || slide.id.toLowerCase().includes("testimonial");
@@ -1037,7 +879,7 @@ export default function PPTBuilderPage() {
                     filledSlides++;
                   }
                   setMeetingData(updated);
-                  api.post("save", updated).then(() => {
+                  persistDraft(updated).then(() => {
                     toast.success(`${allNames.length} members filled into ${filledSlides} slide section(s) — Weekly + R&T`);
                   }).catch(() => toast.error("Save failed"));
                 }}
@@ -1201,21 +1043,11 @@ export default function PPTBuilderPage() {
                   memberPhotoMap={memberPhotoMap}
                   onUpdate={(key, value) => updateCard(0, key, value)}
                   onFileUpload={async (file, personIndex, people, fieldKey) => {
-                    const fd = new FormData();
-                    fd.append("file", file);
-                    try {
-                      const res = await fetch("/api/ppt?action=upload", { method: "POST", body: fd });
-                      const data = await res.json();
-                      if (data.path) {
-                        const updated = [...people];
-                        updated[personIndex] = { ...updated[personIndex], photo: data.path };
-                        updateCard(0, fieldKey, JSON.stringify(updated));
-                      } else if (data.error) {
-                        toast.error(data.error);
-                      }
-                    } catch {
-                      toast.error("Upload failed");
-                    }
+                    const url = await uploadManagedLayoutAsset(file);
+                    if (!url) return;
+                    const updated = [...people];
+                    updated[personIndex] = { ...updated[personIndex], photo: url };
+                    updateCard(0, fieldKey, JSON.stringify(updated));
                   }}
                 />
               ) : (
@@ -1226,21 +1058,11 @@ export default function PPTBuilderPage() {
                   memberPhotoMap={memberPhotoMap}
                   onChange={(updated) => setCards(updated.length > 0 ? updated : [{}])}
                   onFileUpload={async (file, personIndex, fieldKey) => {
-                    const fd = new FormData();
-                    fd.append("file", file);
-                    try {
-                      const res = await fetch("/api/ppt?action=upload", { method: "POST", body: fd });
-                      const data = await res.json();
-                      if (data.path) {
-                        const updated = [...cards];
-                        updated[personIndex] = { ...updated[personIndex], [fieldKey]: data.path };
-                        setCards(updated);
-                      } else if (data.error) {
-                        toast.error(data.error);
-                      }
-                    } catch {
-                      toast.error("Upload failed");
-                    }
+                    const url = await uploadManagedLayoutAsset(file);
+                    if (!url) return;
+                    const updated = [...cards];
+                    updated[personIndex] = { ...updated[personIndex], [fieldKey]: url };
+                    setCards(updated);
                   }}
                 />
               )
@@ -1249,6 +1071,7 @@ export default function PPTBuilderPage() {
                 {cards.map((card, cardIndex) => (
                   <WeeklyPresentationCard
                     key={cardIndex}
+                    chapterId={selectedChapterId ?? ""}
                     index={cardIndex}
                     card={card}
                     allNames={allNames}
@@ -1376,7 +1199,7 @@ interface CardEntryProps {
   allNames: string[];
   onUpdate: (index: number, key: string, value: string) => void;
   onRemove: (index: number) => void;
-  onFileUpload: (index: number, key: string, file: File) => void;
+  onFileUpload: (index: number, key: string, file: File) => Promise<string | null>;
   canRemove: boolean;
   memberPhotoMap?: Record<string, string>;
 }
@@ -1556,21 +1379,11 @@ function CardEntry({
                     onUpdate(index, field.key, JSON.stringify(updated))
                   }
                   onFileUpload={async (file, personIndex) => {
-                    const fd = new FormData();
-                    fd.append("file", file);
-                    try {
-                      const res = await fetch("/api/ppt?action=upload", { method: "POST", body: fd });
-                      const data = await res.json();
-                      if (data.path) {
-                        const updated = [...people];
-                        updated[personIndex] = { ...updated[personIndex], photo: data.path };
-                        onUpdate(index, field.key, JSON.stringify(updated));
-                      } else if (data.error) {
-                        toast.error(data.error);
-                      }
-                    } catch {
-                      toast.error("Upload failed");
-                    }
+                    const url = await onFileUpload(index, field.key, file);
+                    if (!url) return;
+                    const updated = [...people];
+                    updated[personIndex] = { ...updated[personIndex], photo: url };
+                    onUpdate(index, field.key, JSON.stringify(updated));
                   }}
                 />
               </div>
@@ -1642,7 +1455,7 @@ interface CommitteeEditorProps {
   fields: SlideField[];
   allNames: string[];
   onUpdate: (key: string, value: string) => void;
-  onFileUpload: (file: File, personIndex: number, people: { name: string; role?: string; photo?: string }[], fieldKey: string) => void;
+  onFileUpload: (file: File, personIndex: number, people: { name: string; role?: string; photo?: string }[], fieldKey: string) => Promise<void>;
   memberPhotoMap?: Record<string, string>;
 }
 

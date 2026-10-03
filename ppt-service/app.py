@@ -9,6 +9,7 @@ import uuid
 import json
 import time
 import tempfile
+import subprocess
 import logging
 import atexit
 import hashlib

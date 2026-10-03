@@ -28,6 +28,11 @@ import {
   injectChapterLayouts,
 } from "@/lib/ppt/chapter-layout-injection";
 import { buildLayoutAssetDimensions } from "@/lib/ppt/layout-asset-lookup";
+import {
+  collectPrivateLayoutAssetIds,
+  ensurePrivateLayoutAssetCopy,
+  resolvePrivateLayoutAssetUrlsDeep,
+} from "@/lib/ppt/private-layout-assets";
 import type { MasterLayoutDocument } from "@/lib/ppt/master-layout";
 
 export const runtime = "nodejs";
@@ -165,8 +170,33 @@ export async function POST(request: NextRequest) {
       console.warn("[generate-bundle] enabled-dict enrichment skipped:", error);
     }
 
-    const externalMap = prepareExternalPptxPayload(payload);
-    const resolvedPayload = resolveAssetPathsDeep(payload) as Record<string, unknown>;
+    // A manually-entered private route is not a renderer input. Resolve its
+    // identity against the authorized chapter, materialize/hash-verify its
+    // managed bytes, then substitute the renderer-private filesystem path.
+    let payloadWithPrivateAssets: Record<string, unknown> = payload;
+    try {
+      const privateAssetIds = collectPrivateLayoutAssetIds(payload, chapterId);
+      if (privateAssetIds.length > 0) {
+        const privateAssets = await prisma.layoutAsset.findMany({
+          where: { chapterId, id: { in: privateAssetIds } },
+          select: { id: true, chapterId: true, filename: true, sha256: true },
+        });
+        if (privateAssets.length !== privateAssetIds.length) {
+          return errorResponse("Invalid chapter layout asset", 400);
+        }
+        await Promise.all(privateAssets.map((asset) => ensurePrivateLayoutAssetCopy(asset)));
+        payloadWithPrivateAssets = resolvePrivateLayoutAssetUrlsDeep(
+          payload,
+          chapterId,
+          privateAssets,
+        ) as Record<string, unknown>;
+      }
+    } catch {
+      return errorResponse("Invalid chapter layout asset", 400);
+    }
+
+    const externalMap = prepareExternalPptxPayload(payloadWithPrivateAssets);
+    const resolvedPayload = resolveAssetPathsDeep(payloadWithPrivateAssets) as Record<string, unknown>;
 
     const enabled = resolvedPayload.enabled;
     if (enabled && typeof enabled === "object" && !Array.isArray(enabled)) {

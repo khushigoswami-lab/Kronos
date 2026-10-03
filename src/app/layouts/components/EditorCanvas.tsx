@@ -468,6 +468,7 @@ export function EditorCanvas({
               <ElementShape
                 key={el.id}
                 element={el}
+                chapterId={chapterId}
                 xy={xy}
                 dim={dim}
                 zoom={zoom}
@@ -851,6 +852,7 @@ type DimFn = (n: number) => number;
 
 function ElementShape({
   element,
+  chapterId,
   xy,
   dim,
   zoom,
@@ -870,6 +872,7 @@ function ElementShape({
   onPlayVideo,
 }: {
   element: LayoutElement;
+  chapterId?: string | null;
   xy: XYFn;
   dim: DimFn;
   zoom: number;
@@ -999,8 +1002,14 @@ function ElementShape({
 
       const handlePptClick = async () => {
         const cleanName = element.text.replace(/^▶?\s*Click to open\s*/i, "").trim();
+        if (!chapterId) {
+          toast.error("Select a chapter before opening a PowerPoint presentation");
+          return;
+        }
         try {
-          const res = await fetch(`/api/uploads/layout-asset`);
+          const res = await fetch(
+            `/api/uploads/layout-asset?chapterId=${encodeURIComponent(chapterId)}`,
+          );
           if (res.ok) {
             const data = await res.json();
             const found = data.assets?.find(
