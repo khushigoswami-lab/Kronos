@@ -41,6 +41,14 @@ function pinLabel(settings: unknown): string {
   return "None";
 }
 
+function isRetainedPermissionAuditConstraint(error: unknown): boolean {
+  if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== "P2003") {
+    return false;
+  }
+  const fieldName = error.meta?.field_name;
+  return typeof fieldName === "string" && fieldName.startsWith("ChapterPermissionAudit_");
+}
+
 // GET /api/chapters/:chapterId - Get chapter details
 export async function GET(request: NextRequest, { params }: RouteParams) {
   try {
@@ -332,6 +340,12 @@ export async function DELETE(request: NextRequest, { params }: RouteParams) {
       data: { id: chapterId, slug: existingChapter.slug, hardDeleted: true },
     });
   } catch (error) {
+    if (isRetainedPermissionAuditConstraint(error)) {
+      return NextResponse.json(
+        { error: "Chapter cannot be permanently deleted while retained permission audit history exists" },
+        { status: 409 },
+      );
+    }
     console.error("Error deleting chapter:", error);
     return NextResponse.json(
       { error: "Internal server error" },
