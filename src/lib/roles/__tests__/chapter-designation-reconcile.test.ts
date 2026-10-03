@@ -69,6 +69,61 @@ describe("chapter designation reconciliation", () => {
     })).toThrow(/selected chapter/i);
   });
 
+  it("keeps an unchanged inactive-role holder readonly when a caller round-trips it", () => {
+    const inactiveRole = { id: "role-legacy", chapterId: "chapter-a", name: "Legacy officer", slug: "legacy-officer", isActive: false };
+    const inactiveRow = {
+      id: "designation-legacy", chapterId: "chapter-a", memberId: "member-retired", roleDefinitionId: inactiveRole.id,
+      title: "Historical", isPrimary: false, order: 8,
+    };
+
+    const plan = reconcileChapterDesignations({
+      scope: { kind: "CHAPTER", chapterId: "chapter-a" },
+      existing: [inactiveRow],
+      desired: [{ memberId: "member-retired", roleDefinitionId: inactiveRole.id, title: "Historical", isPrimary: false, order: 8 }],
+      ownedMemberIds: [],
+      roles: [inactiveRole],
+    });
+
+    expect(plan.unchanged).toEqual([inactiveRow]);
+    expect(plan.events).toEqual([]);
+  });
+
+  it("preserves an omitted inactive-role holder instead of treating omission as a removal", () => {
+    const inactiveRole = { id: "role-legacy", chapterId: "chapter-a", name: "Legacy officer", slug: "legacy-officer", isActive: false };
+    const inactiveRow = {
+      id: "designation-legacy", chapterId: "chapter-a", memberId: "member-retired", roleDefinitionId: inactiveRole.id,
+      title: "Historical", isPrimary: false, order: 8,
+    };
+
+    const plan = reconcileChapterDesignations({
+      scope: { kind: "CHAPTER", chapterId: "chapter-a" },
+      existing: [inactiveRow],
+      desired: [],
+      ownedMemberIds: [],
+      roles: [inactiveRole],
+    });
+
+    expect(plan.unchanged).toEqual([inactiveRow]);
+    expect(plan.removals).toEqual([]);
+    expect(plan.events).toEqual([]);
+  });
+
+  it("rejects creation or mutation of an inactive-role assignment", () => {
+    const inactiveRole = { id: "role-legacy", chapterId: "chapter-a", name: "Legacy officer", slug: "legacy-officer", isActive: false };
+    const inactiveRow = {
+      id: "designation-legacy", chapterId: "chapter-a", memberId: "member-retired", roleDefinitionId: inactiveRole.id,
+      title: "Historical", isPrimary: false, order: 8,
+    };
+
+    expect(() => reconcileChapterDesignations({
+      scope: { kind: "CHAPTER", chapterId: "chapter-a" },
+      existing: [inactiveRow],
+      desired: [{ memberId: "member-retired", roleDefinitionId: inactiveRole.id, title: "Changed", isPrimary: false, order: 8 }],
+      ownedMemberIds: ["member-retired"],
+      roles: [inactiveRole],
+    })).toThrow(/inactive role.*readonly/i);
+  });
+
   it("creates, updates and removes only selected chapter rows with role snapshots for append-only events", () => {
     const plan = reconcileChapterDesignations({
       scope: { kind: "CHAPTER", chapterId: "chapter-a" },

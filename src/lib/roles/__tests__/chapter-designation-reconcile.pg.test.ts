@@ -83,6 +83,29 @@ describe.skipIf(!testUrl).sequential("chapter designation reconciliation against
     expect(await db.roleAssignmentEvent.count({ where: { chapterId: data.chapter.id, requestId, eventType: "ADD" } })).toBe(1);
   });
 
+  it("keeps omitted inactive-role holders intact and writes no implicit removal history", async () => {
+    const data = await designationFixture("inactive-holder");
+    const inactiveRole = await db.roleDefinition.create({
+      data: { chapterId: data.chapter.id, name: "Former officer", slug: `former-officer-${randomUUID()}`, isActive: false },
+    });
+    const retained = await db.chapterDesignation.create({
+      data: { chapterId: data.chapter.id, memberId: data.memberA.id, roleDefinitionId: inactiveRole.id, title: "Historical", order: 4 },
+    });
+    const requestId = randomUUID();
+
+    const plan = await db.$transaction((tx) => applyChapterDesignationReconciliation(tx, {
+      scope: { kind: "CHAPTER", chapterId: data.chapter.id },
+      desired: [],
+      actorUserId: data.actor.id,
+      requestId,
+    }));
+
+    expect(plan.unchanged.map((row) => row.id)).toContain(retained.id);
+    expect(plan.removals).toEqual([]);
+    expect(await db.chapterDesignation.findUniqueOrThrow({ where: { id: retained.id } })).toMatchObject({ title: "Historical" });
+    expect(await db.roleAssignmentEvent.count({ where: { requestId, eventType: "REMOVE" } })).toBe(0);
+  });
+
   it("persists a bounded exact-role removal without rewriting unrelated legacy rows", async () => {
     const data = await designationFixture("remove");
     const keep = await db.chapterDesignation.create({ data: { chapterId: data.chapter.id, memberId: data.memberA.id, roleDefinitionId: data.president.id, title: "Legacy", isPrimary: false, order: 9 } });

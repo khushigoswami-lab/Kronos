@@ -132,18 +132,27 @@ export function reconcileChapterDesignations(input: Readonly<{
     if (!inScope(input.scope, candidate)) {
       throw new ChapterDesignationReconcileError("A member-scoped reconciliation may only change its selected member.");
     }
-    if (!ownedMembers.has(desired.memberId)) {
-      throw new ChapterDesignationReconcileError("Every assignment member must belong to the selected chapter.");
-    }
     const role = roles.get(desired.roleDefinitionId);
-    if (!role?.isActive || role.chapterId !== input.scope.chapterId) {
-      throw new ChapterDesignationReconcileError("Every assignment must reference an active role in the selected chapter.");
-    }
     const identity = assignmentIdentity(desired);
     if (desiredByIdentity.has(identity)) {
       throw new ChapterDesignationReconcileError("A desired assignment may appear only once for the same member and role.");
     }
-    desiredByIdentity.set(identity, { ...desired, title: normalizedTitle(desired.title) });
+    const normalized = { ...desired, title: normalizedTitle(desired.title) };
+    if (!role || role.chapterId !== input.scope.chapterId) {
+      throw new ChapterDesignationReconcileError("Every assignment must reference an active role in the selected chapter.");
+    }
+    const existing = currentByIdentity.get(identity);
+    if (!role.isActive) {
+      if (!existing || !sameAssignment(existing, normalized)) {
+        throw new ChapterDesignationReconcileError("Inactive role assignments are readonly; reactivate the role before changing holders.");
+      }
+      desiredByIdentity.set(identity, normalized);
+      continue;
+    }
+    if (!ownedMembers.has(desired.memberId)) {
+      throw new ChapterDesignationReconcileError("Every assignment member must belong to the selected chapter.");
+    }
+    desiredByIdentity.set(identity, normalized);
   }
 
   const unchanged: CurrentChapterDesignation[] = [];
@@ -188,6 +197,10 @@ export function reconcileChapterDesignations(input: Readonly<{
     const role = roles.get(existing.roleDefinitionId);
     if (!role) {
       throw new ChapterDesignationReconcileError("Role metadata is unavailable for an existing assignment; preserve it until metadata is repaired.");
+    }
+    if (!role.isActive) {
+      unchanged.push(existing);
+      continue;
     }
     removals.push(existing);
     events.push({

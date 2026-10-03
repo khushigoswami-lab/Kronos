@@ -84,6 +84,7 @@ async function verifyAndBindAuthority(
       WHERE "id" = ${authority.userId}
         AND "role" = 'SUPER_ADMIN'::"UserRole"
         AND "status" = 'ACTIVE'::"UserStatus"
+        AND "activationPending" = false
       FOR UPDATE`;
     if (actors.length !== 1) throw new ChapterProvisioningError("Active platform administrator authority is required.", 403);
     return { scope: request.scope, recipientUserId: authority.userId, onboardingAttemptExpiresAt: null };

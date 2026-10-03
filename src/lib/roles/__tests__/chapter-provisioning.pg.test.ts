@@ -77,6 +77,21 @@ describe.skipIf(!testUrl).sequential("chapter provisioning against isolated Post
     expect(await db.chapterProvisioningNotification.count({ where: { receipt: { scopeKind: "ADMIN_USER", scopeId: actor.id, requestId: command.creationRequestId } } })).toBe(1);
   });
 
+  it("rejects an activation-pending SUPER_ADMIN before it can create a receipt or chapter", async () => {
+    const actor = await db.user.create({
+      data: {
+        email: `o-pending-sa-${randomUUID()}@fixture.invalid`, passwordHash: "fixture-only", role: "SUPER_ADMIN",
+        firstName: "Pending", lastName: "SA", status: "ACTIVE", activationPending: true,
+      },
+    });
+    const command = directCommand(randomUUID());
+
+    await expect(provisionChapterOnce({ prisma: db, command, authority: { kind: "ADMIN_USER", userId: actor.id } }))
+      .rejects.toMatchObject({ status: 403 });
+    expect(await db.chapter.count({ where: { name: command.input.name } })).toBe(0);
+    expect(await db.chapterProvisioningReceipt.count({ where: { scopeKind: "ADMIN_USER", scopeId: actor.id, requestId: command.creationRequestId } })).toBe(0);
+  });
+
   it("locks and binds a verified onboarding attempt, then skips initializer and credential work on replay", async () => {
     const issued = createOnboardingAttemptCapability(new Date());
     await db.onboardingAttempt.create({ data: issued.record });
