@@ -918,6 +918,42 @@ describe("authorizeChapterAction", () => {
     },
   );
 
+  it.each(["page-plan-map.read", "page-plan-map.manage"] as const)(
+    "accepts a current active super admin without chapter context for %s",
+    async (capability) => {
+      mockPrisma.user.findUnique.mockResolvedValue({
+        ...activeAdmin,
+        role: "SUPER_ADMIN",
+        chapterId: null,
+      });
+
+      const result = await authorizePlatformAction(session("CHAPTER_ADMIN"), capability);
+
+      expect(result).toMatchObject({
+        ok: true,
+        actor: { userId: "actor-1", role: "SUPER_ADMIN", chapterId: null },
+      });
+    },
+  );
+
+  it.each(["page-plan-map.read", "page-plan-map.manage"] as const)(
+    "denies stale, inactive, revoked, and non-super-admin state for %s",
+    async (capability) => {
+      const deniedUsers = [
+        { ...activeAdmin, role: "CHAPTER_ADMIN" },
+        { ...activeAdmin, role: "SUPER_ADMIN", status: "INACTIVE" },
+        null,
+      ];
+
+      for (const user of deniedUsers) {
+        mockPrisma.user.findUnique.mockResolvedValue(user);
+        const result = await authorizePlatformAction(session("SUPER_ADMIN"), capability);
+        expect(result.ok).toBe(false);
+        if (!result.ok) expect(result.response.status).toBe(403);
+      }
+    },
+  );
+
   it("requires an identified session before analytics authority reads live state", async () => {
     const result = await authorizePlatformAction(null, "analytics.read");
 

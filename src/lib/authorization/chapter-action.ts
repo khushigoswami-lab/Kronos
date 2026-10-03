@@ -55,7 +55,9 @@ export type PlatformAction =
   | "chapters.read"
   | "chapters.create"
   | "users.read"
-  | "users.manage";
+  | "users.manage"
+  | "page-plan-map.read"
+  | "page-plan-map.manage";
 
 const SUPER_ADMIN_PLATFORM_ACTIONS: readonly PlatformAction[] = [
   "health.diagnostics",
@@ -66,6 +68,8 @@ const SUPER_ADMIN_PLATFORM_ACTIONS: readonly PlatformAction[] = [
   "users.read",
   "users.manage",
   "role-defaults.manage",
+  "page-plan-map.read",
+  "page-plan-map.manage",
 ];
 
 const SHOWRUNNER_CAPABILITIES: ChapterAction[] = [
