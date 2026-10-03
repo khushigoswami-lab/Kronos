@@ -3,21 +3,23 @@ import { NextRequest } from "next/server";
 
 // Mocks — vi.hoisted keeps the mock objects stable before vi.mock factories
 // run (vi.mock calls are hoisted by the transformer).
-const { mockPrisma, mockAuth, mockMayAccess } = vi.hoisted(() => {
+const { mockPrisma, mockAuth, mockMayAccess, mockAuthorize } = vi.hoisted(() => {
   const mockAuth = vi.fn();
   const mockMayAccess = vi.fn();
+  const mockAuthorize = vi.fn();
   const mockPrisma = {
     chapter: {
       findUnique: vi.fn(),
       update: vi.fn(),
     },
   };
-  return { mockPrisma, mockAuth, mockMayAccess };
+  return { mockPrisma, mockAuth, mockMayAccess, mockAuthorize };
 });
 
 vi.mock("@/lib/prisma", () => ({ prisma: mockPrisma }));
 vi.mock("@/lib/auth", () => ({ auth: mockAuth }));
 vi.mock("@/lib/chapter-api-access", () => ({ userMayAccessChapterRoute: mockMayAccess }));
+vi.mock("@/lib/authorization/chapter-action", () => ({ authorizeChapterAction: mockAuthorize }));
 
 import { GET, PATCH } from "../route";
 
@@ -50,6 +52,12 @@ describe("GET /api/chapters/[chapterId]/ppt-layout-option", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockMayAccess.mockResolvedValue(true);
+    // Domain fixture only; paid live authority is independently checked on real PG.
+    mockAuthorize.mockImplementation(async (session, chapterId) => {
+      if (!session?.user) return { ok: false, response: Response.json({ error: "Unauthorized" }, { status: 401 }) };
+      if (session.user.role !== "SUPER_ADMIN" && !(await mockMayAccess(session.user, chapterId))) return { ok: false, response: Response.json({ error: "Forbidden" }, { status: 403 }) };
+      return { ok: true, actor: { userId: session.user.id, chapterId } };
+    });
     mockPrisma.chapter.findUnique.mockResolvedValue({ pptLayoutOption: "EXECUTIVE_VIEW" });
   });
 
@@ -86,7 +94,8 @@ describe("GET /api/chapters/[chapterId]/ppt-layout-option", () => {
     expect(response.status).toBe(403);
   });
 
-  it("returns 403 without the ppt plan", async () => {
+  it("returns 403 when current live PPT entitlement is denied", async () => {
+    mockAuthorize.mockResolvedValueOnce({ ok: false, response: Response.json({ error: 'MODULE_REQUIRED' }, { status: 403 }) });
     mockSession(CHAPTER_ID, "CHAPTER_ADMIN", []);
     const response = await GET(makeGetRequest(CHAPTER_ID), makeParams(CHAPTER_ID));
     expect(response.status).toBe(403);
@@ -104,6 +113,12 @@ describe("PATCH /api/chapters/[chapterId]/ppt-layout-option", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockMayAccess.mockResolvedValue(true);
+    // Domain fixture only; paid live authority is independently checked on real PG.
+    mockAuthorize.mockImplementation(async (session, chapterId) => {
+      if (!session?.user) return { ok: false, response: Response.json({ error: "Unauthorized" }, { status: 401 }) };
+      if (session.user.role !== "SUPER_ADMIN" && !(await mockMayAccess(session.user, chapterId))) return { ok: false, response: Response.json({ error: "Forbidden" }, { status: 403 }) };
+      return { ok: true, actor: { userId: session.user.id, chapterId } };
+    });
     mockPrisma.chapter.update.mockResolvedValue({
       id: CHAPTER_ID,
       pptLayoutOption: "MEMBER_VIEW",
@@ -145,7 +160,8 @@ describe("PATCH /api/chapters/[chapterId]/ppt-layout-option", () => {
     expect(response.status).toBe(401);
   });
 
-  it("returns 403 without the ppt plan", async () => {
+  it("returns 403 when current live PPT entitlement is denied", async () => {
+    mockAuthorize.mockResolvedValueOnce({ ok: false, response: Response.json({ error: 'MODULE_REQUIRED' }, { status: 403 }) });
     mockSession(CHAPTER_ID, "CHAPTER_ADMIN", []);
     const response = await PATCH(
       makePatchRequest(CHAPTER_ID, { pptLayoutOption: "CUSTOM" }),
