@@ -276,3 +276,16 @@ def test_unselected_multi_modes_keep_every_native_package_part_identical(tmp_pat
     with zipfile.ZipFile(old) as a, zipfile.ZipFile(new) as b:
         assert a.namelist() == b.namelist()
         assert all(a.read(name) == b.read(name) for name in a.namelist())
+
+
+def test_selected_side_by_side_uses_exact_source_groups(tmp_path):
+    layout = document("side_by_side", slots=[{"name": "name", "kind": "body",
+        "bbox": {"x": 5, "y": 3, "w": 6, "h": 1}}])
+    prs = build_full_presentation([{"template": "side_by_side", "_origin_id": "origin",
+        "data": {"title": "Synthetic", "name": "Synthetic name", "subtitle": "Synthetic role"}}],
+        str(tmp_path / "side.pptx"), resolved_layouts={"origin": layout}, linked_layout_keys=["origin"])
+    groups = get_bindings(prs.slides[0])
+    assert set(groups) == {"title", "photo", "name", "role"}
+    assert groups["name"][0].left == Inches(5)
+    assert groups["name"][0].top == Inches(3)
+    assert len(Presentation(tmp_path / "side.pptx").slides) == 1

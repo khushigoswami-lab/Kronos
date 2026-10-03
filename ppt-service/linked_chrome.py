@@ -7,6 +7,7 @@ from master_layout import render_chrome
 # been tested. These names are a contract, not inference from shape text/order.
 BOUND_TEMPLATE_CAPABILITIES = {
     "single_person": frozenset({"title", "photo", "name", "role", "category", "company"}),
+    "side_by_side": frozenset({"title", "photo", "name", "role"}),
     "multi_person": frozenset({"title", "photos", "names"}),
     "presenter_card": frozenset({"title", "photo", "name", "company", "category"}),
     "sponsor_card": frozenset({"title", "photo", "subtitle", "name"}),
