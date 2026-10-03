@@ -30,6 +30,13 @@ describe.skipIf(!url).sequential("role consumers on fresh owned PostgreSQL15", (
     const f = await fixture(); const before = await snapshot(f.chapter.id); const render = vi.fn<(url: RequestInfo | URL, init?: RequestInit) => Promise<Response>>().mockResolvedValue(new Response(new ArrayBuffer(3), { status: 200 })); vi.stubGlobal("fetch", render);
     const result = await POST(request(f.chapter.id, f.slide), { params: Promise.resolve({ slideKey: f.slide.slideKey }) }); expect(result.status).toBe(200); const payload = JSON.parse(render.mock.calls[0][1]!.body as string); expect(payload.data).toEqual({}); expect(payload.customSlideDef.template).toBe("presenter_card"); expect(result.headers.get("X-Ppt-Preview-Content")).toBe("unassigned-template"); expect(await snapshot(f.chapter.id)).toEqual(before);
   });
+  it("previews unassigned sequence chrome through live guards while retaining the original key and zero writes", async () => {
+    const f = await fixture(); const before = await snapshot(f.chapter.id);
+    const payload = await request(f.chapter.id, f.slide).json(); payload.proposedNewRole.templateKey = "sponsor_video_sequence"; payload.proposedNewRole.mappings[0].templateKey = "sponsor_video_sequence";
+    const render = vi.fn<(url: RequestInfo | URL, init?: RequestInit) => Promise<Response>>().mockResolvedValue(new Response(new ArrayBuffer(3), { status: 200 })); vi.stubGlobal("fetch", render);
+    const result = await POST(new NextRequest("http://fixture/preview", { method: "POST", body: JSON.stringify(payload) }), { params: Promise.resolve({ slideKey: f.slide.slideKey }) });
+    expect(result.status).toBe(200); const rendered = JSON.parse(render.mock.calls[0][1]!.body as string); expect(rendered.data).toEqual({}); expect(rendered.customSlideDef.template).toBe("title_only"); expect(result.headers.get("X-Ppt-Preview-Template")).toBe("sponsor_video_sequence"); expect(await snapshot(f.chapter.id)).toEqual(before);
+  });
   it("a foreign owned slide ID and a competing local owner cannot render or mutate", async () => {
     const f = await fixture(); const foreign = await fixture(); const render = vi.fn(); vi.stubGlobal("fetch", render);
     expect((await POST(request(f.chapter.id, foreign.slide), { params: Promise.resolve({ slideKey: foreign.slide.slideKey }) })).status).toBe(404);

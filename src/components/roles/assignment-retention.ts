@@ -13,3 +13,15 @@ export function assignmentSaveRows<T extends AssignmentRow>(rows: T[], baseline:
   for (const original of baseline) if (original.id && inactiveRoleIds.has(original.roleDefinitionId) && !result.some((row) => row.id === original.id)) result.push({ id: original.id, roleDefinitionId: original.roleDefinitionId, memberId: original.memberId, title: original.title ?? null, isPrimary: original.isPrimary, order: original.order });
   return result;
 }
+export type AccountAssignmentRow = { id?: string; roleDefinitionId: string; title: string | null; isPrimary: boolean; order: number };
+/** Current account rows retain every exact ID/subrole. Role checkboxes affect active selections only. */
+export function accountAssignmentSaveRows(existing: (AccountAssignmentRow & { id: string })[], selectedRoleIds: string[], inactiveRoleIds: Set<string>): AccountAssignmentRow[] {
+  const selected = new Set(selectedRoleIds);
+  const rows: AccountAssignmentRow[] = existing.filter((row) => selected.has(row.roleDefinitionId) || inactiveRoleIds.has(row.roleDefinitionId)).map((row) => ({ id: row.id, roleDefinitionId: row.roleDefinitionId, title: row.title, isPrimary: row.isPrimary, order: row.order }));
+  let order = existing.reduce((maximum, row) => Math.max(maximum, row.order), -1) + 1;
+  for (const roleDefinitionId of selected) if (!existing.some((row) => row.roleDefinitionId === roleDefinitionId)) {
+    if (inactiveRoleIds.has(roleDefinitionId)) throw new Error("Inactive role assignments are read-only.");
+    rows.push({ roleDefinitionId, title: null, isPrimary: false, order: order++ });
+  }
+  return rows;
+}

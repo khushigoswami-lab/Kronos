@@ -69,6 +69,7 @@ import { cn } from "@/lib/utils";
 import { AVAILABLE_PAGES, ROLE_PAGE_PRESETS } from "@/components/roles/role-page-options";
 import { BulkSlideLinkDialog } from "@/components/roles/BulkSlideLinkDialog";
 import { actorCacheScope } from "@/lib/authorization/cache-scope";
+import { accountAssignmentSaveRows } from "@/components/roles/assignment-retention";
 import { ProfileReviewPermissionCard } from "@/components/roles/ProfileReviewPermissionCard";
 
 export default function RolesPage() {
@@ -338,7 +339,7 @@ function RolesPageInner() {
     setEditingUser(user);
     const currentRoles =
       user.member?.designations.map((d) => d.roleDefinitionId) || [];
-    setEditRoleIds(currentRoles);
+    setEditRoleIds([...new Set(currentRoles)]);
     setEditAllowedPages(user.allowedPages && user.allowedPages.length > 0 ? user.allowedPages : []);
   };
 
@@ -353,7 +354,7 @@ function RolesPageInner() {
       await updateLTUser.mutateAsync({
         userId: editingUser.id,
         input: {
-          roleDefinitionIds: editRoleIds,
+          assignments: accountAssignmentSaveRows(editingUser.member?.designations.map((row) => ({ id: row.id, roleDefinitionId: row.roleDefinitionId, title: row.title ?? null, isPrimary: row.isPrimary, order: row.order })) ?? [], editRoleIds, new Set(allRoleDefinitions.filter((role) => !role.isActive).map((role) => role.id))),
           allowedPages: editAllowedPages,
         },
       });
@@ -1239,11 +1240,11 @@ function RolesPageInner() {
             </DialogDescription>
           </DialogHeader>
 
-          <div className="space-y-4 py-2">
+          <fieldset disabled={updateLTUser.isPending} inert={updateLTUser.isPending} className="space-y-4 py-2 min-w-0">
             {/* Roles Selection */}
             <div className="space-y-2">
               <Label className="font-semibold text-sm">Assigned Role Designation(s)</Label>
-              {allRoleDefinitions.filter((role) => !role.isActive && editRoleIds.includes(role.id)).map((role) => <p key={role.id} className="text-sm text-muted-foreground">{role.name} — inactive assignment retained read-only</p>)}
+              {editingUser?.member && <div aria-label="Retained inactive account assignments">{editingUser.member.designations.filter((row) => allRoleDefinitions.some((role) => role.id === row.roleDefinitionId && !role.isActive)).map((row) => <p key={row.id} className="text-sm text-muted-foreground">{row.name}{row.title ? `: ${row.title}` : ""}{row.isPrimary ? " (primary)" : ""} — inactive assignment retained read-only (order {row.order})</p>)}</div>}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-40 overflow-y-auto p-1 border rounded-md">
                 {roleDefinitions.map((role) => {
                   const isChecked = editRoleIds.includes(role.id);
@@ -1397,7 +1398,7 @@ function RolesPageInner() {
                 })}
               </div>
             </div>
-          </div>
+          </fieldset>
 
           <DialogFooter className="pt-4 border-t">
             <Button variant="outline" onClick={() => setEditingUser(null)}>
