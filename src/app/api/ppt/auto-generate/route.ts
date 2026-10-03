@@ -55,6 +55,7 @@ const ROLE_MANAGED_KEYS = new Set([
   "rows",
   "company",
   "category",
+  "members",
 ]);
 
 // Fields the designation generator CONSUMES from SlideDefinition.config but
@@ -421,7 +422,7 @@ export async function POST(request: NextRequest) {
     //    Pass the R14 cutoff so RawActivityData reads filter to rows imported
     //    before the slip-cutoff anchor (or unfiltered when cutoff is undefined).
     markAutoGenerateStep("rules-start");
-    await buildRulesBasedSlides(
+    const generationWarnings = await buildRulesBasedSlides(
       slides,
       chapterId,
       members as MemberForSlide[],
@@ -680,6 +681,7 @@ export async function POST(request: NextRequest) {
       enabled: enabledDict,
       slide_order: slideOrder,
       custom_slide_defs: customSlideDefs,
+      warnings: generationWarnings,
     };
     markAutoGenerateStep("meeting-data-built", {
       slideKeys: Object.keys(slides).length,

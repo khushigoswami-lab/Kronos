@@ -66,6 +66,8 @@ export function countChampionPages({ categoryWinnerCounts = {}, maxPerSlide } = 
  * Produce the final champion source and physical-page plan shared by
  * generation, health, and numbering. A page cap informs a durable warning but
  * never removes a winner from the plan.
+ *
+ * @param {{ palmsGroups?: Array<{ category: string; members: Array<Record<string, unknown> & { value?: number }> }>; designationMembers?: Array<Record<string, unknown>>; maxPerSlide?: number; advisoryPageCap?: number|null; slideKey?: string; month?: string }} args
  */
 export function buildChampionPagePlan({
   palmsGroups = [],
