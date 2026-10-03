@@ -20,6 +20,8 @@ export type SettleCheckoutInput = {
   checkoutReferenceId: string;
   providerFacts?: VerifiedProviderFacts;
   verifiedZero?: boolean;
+  /** Runs under the snapshot lock before payment or entitlement side effects. */
+  validateQuote?: (quote: CheckoutQuote) => void;
   /** L installs the atomic provisioning transition; false means collected review. */
   fulfill?: (tx: Transaction, checkout: PendingCheckout & { quote: CheckoutQuote }) => Promise<boolean>;
 };
@@ -110,6 +112,10 @@ export async function settleCheckout(input: SettleCheckoutInput): Promise<Settle
     if (!checkout.quote || checkout.quote.status !== "ACCEPTED" || checkout.quote.acceptedCheckoutReferenceId !== checkout.referenceId) {
       throw new TypeError("checkout does not have an accepted immutable quote");
     }
+    await tx.$queryRaw`SELECT "id" FROM "CheckoutQuote" WHERE "id" = ${checkout.quote.id} FOR SHARE`;
+    checkout.quote = await tx.checkoutQuote.findUniqueOrThrow({ where: { id: checkout.quote.id } });
+    if (checkout.quote.status !== "ACCEPTED" || checkout.quote.acceptedCheckoutReferenceId !== checkout.referenceId) throw new TypeError("accepted quote binding changed");
+    input.validateQuote?.(checkout.quote);
 
     const facts = input.providerFacts;
     if (facts && !matchingFacts(facts, { ...checkout, paymentId: null }, checkout.quote.totalPaise)) {

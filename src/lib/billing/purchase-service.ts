@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { Prisma, type PrismaClient } from "@prisma/client";
+import { Prisma, type PrismaClient, type CheckoutQuote as StoredQuote } from "@prisma/client";
 import { z } from "zod";
 import { buildCheckoutQuote, type CheckoutQuote, type CheckoutQuoteLine, type QuoteVoucher } from "./checkout-quote";
 import { memberBandIdSchema, memberBandUpperBound } from "../validations/member-bands";
@@ -15,7 +15,14 @@ type PurchaseRequest = z.infer<typeof requestSchema>;
 type Tx = Prisma.TransactionClient;
 type PurchaseLine = CheckoutQuoteLine & { moduleId: string; requiresModuleKey: string | null; effectiveStart: string | null; benefitEnd: string | null; previousSubscription: string | null };
 type PurchaseSnapshot = Omit<CheckoutQuote, "createdAt" | "expiresAt" | "lines"> & { createdAt: string; expiresAt: string; lines: PurchaseLine[]; request: PurchaseRequest; seatCeiling: number; previousSeatCeiling: number; voucherId?: string; voucherVersionId?: string };
-export function commerceHash(value: unknown): string { return createHash("sha256").update(JSON.stringify(value)).digest("hex"); }
+export function commerceHash(value: unknown): string {
+  const sorted = (input: unknown): unknown => Array.isArray(input) ? input.map(sorted) : input && typeof input === "object" ? Object.fromEntries(Object.entries(input).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([key, item]) => [key, sorted(item)])) : input;
+  return createHash("sha256").update(JSON.stringify(sorted(JSON.parse(JSON.stringify(value))))).digest("hex");
+}
+function verifyPurchaseQuote(quote: StoredQuote) {
+  const snapshot = quote.immutablePayload as unknown as PurchaseSnapshot;
+  if (!snapshot || !Array.isArray(snapshot.lines) || snapshot.immutablePayloadHash !== quote.immutablePayloadHash || commerceHash({ ...snapshot, immutablePayloadHash: undefined }) !== quote.immutablePayloadHash || snapshot.chapterId !== quote.chapterId || snapshot.currency !== quote.currency || !Number.isSafeInteger(snapshot.totalPaise) || BigInt(snapshot.totalPaise) !== quote.totalPaise) throw new PurchaseError(409, "Quote integrity verification failed; reconciliation required");
+}
 const json = (value: unknown) => JSON.parse(JSON.stringify(value)) as Prisma.InputJsonValue;
 const paise = (value: Prisma.Decimal | string | number) => {
   const result = new Prisma.Decimal(value).mul(100).toDecimalPlaces(0, Prisma.Decimal.ROUND_HALF_UP).toNumber();
@@ -139,9 +146,11 @@ export async function acceptPurchaseQuote(db: PrismaClient, actor: PurchaseActor
   const parsed = z.object({ quoteId: z.string().min(1), idempotencyKey: z.string().min(16).max(128) }).strict().safeParse(input);
   if (!parsed.success) throw new PurchaseError(400, "quoteId and idempotencyKey are required");
   return db.$transaction(async tx => {
+    await tx.$queryRaw`SELECT "id" FROM "CheckoutQuote" WHERE "id" = ${parsed.data.quoteId} FOR UPDATE`;
     await tx.$queryRaw`SELECT "id" FROM "Chapter" WHERE "id" = ${actor.chapterId} FOR UPDATE`;
     const quote = await tx.checkoutQuote.findUnique({ where: { id: parsed.data.quoteId } });
     if (!quote || quote.chapterId !== actor.chapterId || quote.actorUserId !== (actor.actorUserId ?? null) || quote.pendingOnboardingId !== (actor.pendingOnboardingId ?? null) || quote.customerEmail !== actor.customerEmail || quote.onboardingCapabilityHash !== (actor.capabilityHash ?? null)) throw new PurchaseError(404, "Quote not found");
+    verifyPurchaseQuote(quote);
     const referenceId = `ORD-${commerceHash([actor.chapterId, actor.actorUserId ?? actor.pendingOnboardingId, parsed.data.idempotencyKey]).slice(0, 32).toUpperCase()}`;
     if (quote.acceptedCheckoutReferenceId) {
       if (quote.acceptedCheckoutReferenceId !== referenceId) throw new PurchaseError(409, "Quote already accepted");
@@ -175,7 +184,7 @@ export async function acceptPurchaseQuote(db: PrismaClient, actor: PurchaseActor
 }
 
 export async function settlePurchase(db: PrismaClient, referenceId: string, facts?: VerifiedProviderFacts, now = new Date()) {
-  return settleCheckout({ prisma: db, checkoutReferenceId: referenceId, providerFacts: facts, verifiedZero: !facts, fulfill: async (tx, order) => {
+  return settleCheckout({ prisma: db, checkoutReferenceId: referenceId, providerFacts: facts, verifiedZero: !facts, validateQuote: verifyPurchaseQuote, fulfill: async (tx, order) => {
     await tx.$queryRaw`SELECT "id" FROM "Chapter" WHERE "id" = ${order.chapterId} FOR UPDATE`;
     const snapshot = order.quote.immutablePayload as unknown as PurchaseSnapshot;
     if (!Array.isArray(snapshot.lines) || !snapshot.request) return false;

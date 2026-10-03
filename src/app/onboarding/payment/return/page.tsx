@@ -22,7 +22,7 @@ function PaymentReturnContent() {
     fetch("/api/public/signup/verify", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ reference_id: reference }), signal: controller.signal }).then(async response => {
       const result = await response.json();
       if (!response.ok) throw new Error(result.error ?? "Payment requires review");
-      setState(result.success ? "Purchase confirmed. Sign in or return to Billing to use your modules." : "Payment is pending. You can check this order again; no new charge is needed.");
+      setState(result.success ? "Purchase confirmed. Sign in or return to Billing to use your modules." : result.data?.state === "SESSION_REVIEW" ? "The payment session needs operator reconciliation. Share this order reference with support; do not start another payment." : "Payment is pending. You can check this order again; no new charge is needed.");
       if (result.success) { await cache.invalidateQueries(); await update({}); }
     }).catch(error => { if (!controller.signal.aborted) setState(error.message); }).finally(() => { if (!controller.signal.aborted) setBusy(false); });
     return () => controller.abort();

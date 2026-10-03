@@ -37,4 +37,16 @@ describe("server-quoted purchase UI", () => {
     expect(Object.keys(JSON.parse(call![1]!.body as string)).sort()).toEqual(["idempotencyKey", "quoteId"]);
     expect(screen.queryByText("Purchase confirmed")).not.toBeInTheDocument();
   });
+  it("shows actionable session review and checks the same order without creating another charge", async () => {
+    const ordinary = vi.mocked(fetch).getMockImplementation()!;
+    vi.mocked(fetch).mockImplementation(async (url, init) => String(url).endsWith("verify") ? response({ success: false, data: { state: "SESSION_REVIEW" } }) : ordinary(url, init));
+    render(<QueryClientProvider client={new QueryClient()}><PurchaseStub /></QueryClientProvider>);
+    const button = await screen.findByRole("button", { name: "Continue to payment" });
+    await waitFor(() => expect(button).not.toBeDisabled()); fireEvent.click(button);
+    await screen.findByText(/payment session needs operator reconciliation/);
+    fireEvent.click(screen.getByRole("button", { name: "Check existing payment" }));
+    await waitFor(() => expect(vi.mocked(fetch).mock.calls.filter(([url]) => String(url).endsWith("verify"))).toHaveLength(2));
+    expect(vi.mocked(fetch).mock.calls.filter(([url]) => String(url).endsWith("create-order"))).toHaveLength(1);
+    expect(screen.queryByText("Purchase confirmed")).not.toBeInTheDocument();
+  });
 });

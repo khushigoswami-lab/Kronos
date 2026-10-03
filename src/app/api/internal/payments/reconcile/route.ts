@@ -1,13 +1,23 @@
 import { timingSafeEqual } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { inspectAndSettle } from "@/lib/billing/zoho-settlement";
+import { inspectAndSettle, recoverProviderSession } from "@/lib/billing/zoho-settlement";
+import { z } from "zod";
+import { PurchaseError } from "@/lib/billing/purchase-service";
 export const maxDuration = 240;
 export async function POST(request: NextRequest) {
   const expected = process.env.PAYMENTS_RECONCILE_SECRET;
   const supplied = request.headers.get("authorization")?.replace(/^Bearer /, "");
   if (!expected || !supplied || Buffer.byteLength(expected) !== Buffer.byteLength(supplied) || !timingSafeEqual(Buffer.from(expected), Buffer.from(supplied))) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  const orders = await prisma.pendingCheckout.findMany({ where: { status: { in: ["pending", "processing", "paid_review"] }, quoteId: { not: null } }, orderBy: { updatedAt: "asc" }, take: 100 });
+  const rawInput = await request.text();
+  if (rawInput.trim()) {
+    try {
+      const input = z.object({ referenceId: z.string().min(1), providerSessionId: z.string().min(1).max(200) }).strict().parse(JSON.parse(rawInput));
+      await recoverProviderSession(prisma, input.referenceId, input.providerSessionId);
+      return NextResponse.json({ referenceId: input.referenceId, ...(await inspectAndSettle(prisma, input.referenceId)) });
+    } catch (error) { return NextResponse.json({ error: "Session recovery could not establish an authoritative binding" }, { status: error instanceof PurchaseError ? error.status : error instanceof z.ZodError || error instanceof SyntaxError ? 400 : 503 }); }
+  }
+  const orders = await prisma.pendingCheckout.findMany({ where: { status: { in: ["pending", "processing", "paid_review", "creating_session", "session_review"] }, quoteId: { not: null } }, orderBy: { updatedAt: "asc" }, take: 100 });
   const results = [];
   const deadline = Date.now() + 180_000;
   for (const order of orders) {

@@ -1,9 +1,13 @@
 import { NextRequest } from "next/server";
-import { describe, expect, it, vi } from "vitest";
-const fetchOrders = vi.hoisted(() => vi.fn());
-vi.mock("@/lib/prisma", () => ({ prisma: { pendingCheckout: { findMany: fetchOrders } } }));
-vi.mock("@/lib/billing/zoho-settlement", () => ({ inspectAndSettle: vi.fn() }));
+import { beforeEach, describe, expect, it, vi } from "vitest";
+const m = vi.hoisted(() => ({ fetchOrders: vi.fn(), recover: vi.fn(), inspect: vi.fn(), inbox: vi.fn() }));
+vi.mock("@/lib/prisma", () => ({ prisma: { pendingCheckout: { findMany: m.fetchOrders }, paymentWebhookEvent: { findMany: m.inbox } } }));
+vi.mock("@/lib/billing/zoho-settlement", () => ({ inspectAndSettle: m.inspect, recoverProviderSession: m.recover }));
 import { POST } from "../route";
 describe("reconciliation authentication", () => {
- it("rejects missing or wrong secrets before reading orders", async () => { vi.stubEnv("PAYMENTS_RECONCILE_SECRET", "fixture-secret"); for(const authorization of ["", "Bearer wrong"]) { const response=await POST(new NextRequest("https://app.test/api/internal/payments/reconcile", {method:"POST",headers:{authorization}})); expect(response.status).toBe(401); } expect(fetchOrders).not.toHaveBeenCalled(); });
+ beforeEach(() => { vi.clearAllMocks(); vi.stubEnv("PAYMENTS_RECONCILE_SECRET", "fixture-secret"); m.fetchOrders.mockResolvedValue([]); m.inbox.mockResolvedValue([]); m.recover.mockResolvedValue(undefined); m.inspect.mockResolvedValue({ state: "PENDING" }); });
+ it("rejects missing or wrong secrets before reading orders", async () => { for(const authorization of ["", "Bearer wrong"]) { const response=await POST(new NextRequest("https://app.test/api/internal/payments/reconcile", {method:"POST",headers:{authorization},body:JSON.stringify({referenceId:"order",providerSessionId:"session"})})); expect(response.status).toBe(401); } expect(m.fetchOrders).not.toHaveBeenCalled(); expect(m.recover).not.toHaveBeenCalled(); });
+ it("includes interrupted and uncertain session creation in the scheduled sweep", async () => { expect((await POST(new NextRequest("https://app.test/api/internal/payments/reconcile", { method: "POST", headers: { authorization: "Bearer fixture-secret" } }))).status).toBe(200); expect(m.fetchOrders.mock.calls[0][0].where.status.in).toEqual(expect.arrayContaining(["creating_session", "session_review"])); });
+ it("binds an operator-supplied session through the verifier before settlement", async () => { const response = await POST(new NextRequest("https://app.test/api/internal/payments/reconcile", { method: "POST", headers: { authorization: "Bearer fixture-secret" }, body: JSON.stringify({ referenceId: "order", providerSessionId: "session" }) })); expect(response.status).toBe(200); expect(m.recover).toHaveBeenCalledWith(expect.anything(), "order", "session"); expect(m.recover.mock.invocationCallOrder[0]).toBeLessThan(m.inspect.mock.invocationCallOrder[0]); expect(m.fetchOrders).not.toHaveBeenCalled(); });
+ it("rejects arbitrary recovery fields without calling the provider", async () => { expect((await POST(new NextRequest("https://app.test/api/internal/payments/reconcile", { method: "POST", headers: { authorization: "Bearer fixture-secret" }, body: JSON.stringify({ referenceId: "order", providerSessionId: "session", paid: true }) }))).status).toBe(400); expect(m.recover).not.toHaveBeenCalled(); });
 });

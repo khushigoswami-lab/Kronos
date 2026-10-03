@@ -45,7 +45,7 @@ async function fixture(label: string) {
   return { db, chapter, recurring, setup, voucher, rule };
 }
 
-async function checkout(label: string, data: Awaited<ReturnType<typeof fixture>>) {
+async function checkout(label: string, data: Awaited<ReturnType<typeof fixture>>, payload?: Prisma.InputJsonValue) {
   const referenceId = `${suffix}-${label}`;
   const quote = await data.db.checkoutQuote.create({
     data: {
@@ -56,7 +56,7 @@ async function checkout(label: string, data: Awaited<ReturnType<typeof fixture>>
       acceptedAt: new Date("2026-10-03T00:00:00.000Z"),
       acceptedCheckoutReferenceId: referenceId,
       tenurePolicy: "FIXED_HALF_YEAR_ACTUAL_DAYS",
-      immutablePayload: { lines: [{ key: data.recurring.key, payablePaise: 100 }] },
+      immutablePayload: payload ?? { lines: [{ key: data.recurring.key, payablePaise: 100 }] },
       immutablePayloadHash: `${label}-hash`,
       catalogVersion: "catalog-v1",
       ruleVersion: "rules-v1",
@@ -190,12 +190,11 @@ describePostgres("dormant commerce foundation on disposable PostgreSQL", () => {
 
   it("allows one paid one-time service record and sends a second collection to review", async () => {
     const data = await fixture("service");
-    const first = await checkout("service-a", data);
-    const second = await checkout("service-b", data);
+    const first = await checkout("service-a", data, { lines: [{ key: data.setup.key, kind: "SETUP", payablePaise: 500_000 }] });
+    const second = await checkout("service-b", data, { lines: [{ key: data.setup.key, kind: "SETUP", payablePaise: 500_000 }] });
     await data.db.pendingCheckout.updateMany({ where: { referenceId: { in: [first.pending.referenceId, second.pending.referenceId] } }, data: { status: "completed" } });
     for (const [index, paid] of [first, second].entries()) {
       await data.db.pendingCheckout.update({ where: { referenceId: paid.pending.referenceId }, data: { paymentId: `${suffix}-payment-service-${index + 1}` } });
-      await data.db.checkoutQuote.update({ where: { id: paid.quote.id }, data: { immutablePayload: { lines: [{ key: data.setup.key, kind: "SETUP", payablePaise: 500_000 }] } } });
     }
     const initial = await recordChapterServicePurchase({
       prisma: data.db,

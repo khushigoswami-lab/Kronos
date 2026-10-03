@@ -13,6 +13,8 @@ export async function POST(request: NextRequest) {
   try { payload = JSON.parse(raw.toString("utf8")); } catch { return NextResponse.json({ error: "Invalid payload" }, { status: 400 }); }
   const environment = configuredProvider().environment;
   const rawBodySha256 = createHash("sha256").update(raw).digest("hex");
-  await prisma.paymentWebhookEvent.upsert({ where: { provider_environment_rawBodySha256: { provider: "zoho", environment, rawBodySha256 } }, create: { provider: "zoho", environment, rawBodySha256, rawBody: raw, sanitizedProviderFacts: typeof payload.event_id === "string" ? { providerEventId: payload.event_id } : {} }, update: {} });
+  const providerEventId = typeof payload?.event_id === "string" && payload.event_id.trim() ? payload.event_id : null;
+  // Either unique key is an idempotency boundary. Preserve the first signed raw delivery.
+  await prisma.paymentWebhookEvent.createMany({ data: [{ provider: "zoho", environment, providerEventId, rawBodySha256, rawBody: raw }], skipDuplicates: true });
   return NextResponse.json({ accepted: true }, { status: 202 });
 }

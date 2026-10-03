@@ -66,7 +66,7 @@ export function PurchaseStub({ purchaseContext = "signup", chapterIdOverride = n
     const data = await response.json();
     if (!response.ok) throw new Error(data.error ?? "Payment requires review");
     if (data.success) { setComplete(true); await queryClient.invalidateQueries(); await update({}); }
-    else setError("Payment is pending. Check this order again; no new charge is needed.");
+    else setError(data.data?.state === "SESSION_REVIEW" ? "The payment session needs operator reconciliation. Share this order reference with support; do not start another payment." : "Payment is pending. Check this order again; no new charge is needed.");
   }
   async function purchase() {
     if (!quote) return;
