@@ -57,10 +57,9 @@ describe.skipIf(!testUrl).sequential("chapter provisioning notification processo
     let release: (() => void) | undefined;
     const releaseDelivery = new Promise<void>((resolve) => { release = resolve; });
     const deliveryStarted = Promise.withResolvers<void>();
-    const deliver = vi.fn(async (input: { deliveryKey: string; recipientEmail: string; recipientName: string; chapterName: string }) => {
+    const deliver = vi.fn(async () => {
       deliveryStarted.resolve();
       await releaseDelivery;
-      return input;
     });
 
     const first = processPendingChapterProvisioningNotifications({ prisma: db, deliver, limit: 1, leaseMs: 60_000 });

@@ -1,17 +1,18 @@
 import { NextRequest, NextResponse } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { mockAuth, mockAuthorizePlatformAction, mockPrisma, mockTx, mockSeedDefaultRoles, mockSeedDefaultSlides, mockSeedActiveModules, mockReserveSlug } = vi.hoisted(() => {
-  const tx = { chapter: { create: vi.fn() } };
+const { mockAuth, mockAuthorizePlatformAction, mockPrisma, mockTx, mockSeedDefaultRoles, mockSeedDefaultSlides, mockSeedActiveModules, mockReserveSlug, mockProvision } = vi.hoisted(() => {
+  const tx = { chapter: { create: vi.fn() } }; const mockProvision = vi.fn();
   return {
     mockAuth: vi.fn(),
     mockAuthorizePlatformAction: vi.fn(),
-    mockPrisma: { chapter: { findMany: vi.fn(), count: vi.fn() }, $transaction: vi.fn() },
+    mockPrisma: { chapter: { findMany: vi.fn(), findUnique: vi.fn(), count: vi.fn() }, $transaction: vi.fn() },
     mockTx: tx,
     mockSeedDefaultRoles: vi.fn(),
     mockSeedDefaultSlides: vi.fn(),
     mockSeedActiveModules: vi.fn(),
     mockReserveSlug: vi.fn(),
+    mockProvision,
   };
 });
 
@@ -21,6 +22,7 @@ vi.mock("@/lib/authorization/chapter-action", () => ({ authorizePlatformAction: 
 vi.mock("@/lib/seedRoleDefaults", () => ({ seedDefaultRoles: mockSeedDefaultRoles, seedDefaultSlides: mockSeedDefaultSlides }));
 vi.mock("@/lib/seed-active-modules", () => ({ seedActiveModuleSubscriptions: mockSeedActiveModules }));
 vi.mock("@/lib/chapter-access", () => ({ reserveChapterSlugForCreate: mockReserveSlug }));
+vi.mock("@/lib/roles/chapter-provisioning", () => ({ ChapterProvisioningError: class ChapterProvisioningError extends Error { constructor(message: string, public status: number) { super(message); } }, provisionChapterOnce: mockProvision }));
 
 import { GET, POST } from "../route";
 
@@ -40,6 +42,8 @@ describe("/api/chapters platform authorization", () => {
     mockSeedDefaultRoles.mockResolvedValue(undefined);
     mockSeedDefaultSlides.mockResolvedValue(undefined);
     mockSeedActiveModules.mockResolvedValue(undefined);
+    mockProvision.mockResolvedValue({ state: "CREATED", result: { chapterId: "chapter-1" } });
+    mockPrisma.chapter.findUnique.mockResolvedValue({ id: "chapter-1", settings: { chapterLabel: "approved", requireProfileOtp: true }, _count: { members: 0, users: 0 } });
   });
 
   it("returns the live guard denial without listing chapter metadata", async () => {

@@ -50,6 +50,8 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
                 id: true,
                 roleDefinitionId: true,
                 title: true,
+                isPrimary: true,
+                order: true,
                 roleDefinition: {
                   select: {
                     id: true,
@@ -90,6 +92,8 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
               name: d.roleDefinition.name,
               slug: d.roleDefinition.slug,
               title: d.title,
+              isPrimary: d.isPrimary,
+              order: d.order,
             })),
           }
         : null,

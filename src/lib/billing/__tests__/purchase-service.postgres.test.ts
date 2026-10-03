@@ -4,6 +4,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { createPurchaseQuote, acceptPurchaseQuote, settlePurchase } from "../purchase-service";
 import { saveVoucherRule } from "../voucher-rule-snapshot";
 import { createOnboardingCapability } from "../onboarding-capability";
+import { createOnboardingAccessGrant } from "../onboarding-access-grant";
 
 const url = process.env.K_COMMERCE_TEST_DATABASE_URL;
 const db = new PrismaClient({ datasources: { db: { url } } });
@@ -75,6 +76,22 @@ suite("atomic purchase service", () => {
     expect(await settlePurchase(db, order.referenceId, { provider: "fixture", environment: "sandbox", providerPaymentId: randomUUID(), providerSessionId: null, status: "succeeded", amountPaise: q.totalPaise, currency: "INR", chapterId: f.chapter.id, customerEmail: f.user.email, processedAt: now }, now)).toEqual({ state: "PAID_REVIEW" });
     expect((await db.user.findUniqueOrThrow({ where: { id: f.user.id } })).status).toBe("INACTIVE");
     expect(await db.chapterModuleSubscription.count({ where: { chapterId: f.chapter.id } })).toBe(0);
+  });
+  it("locks a paired alternate grant before quoting and revokes it as completed with the initial purchase", async () => {
+    const f = await fixture();
+    const at = new Date();
+    await db.user.update({ where: { id: f.user.id }, data: { status: "INACTIVE", activationPending: true } });
+    const capability = createOnboardingCapability({ id: randomUUID(), chapterId: f.chapter.id, customerEmail: f.user.email, acceptedPlanHash: "b".repeat(64), purpose: "INITIAL_PURCHASE", now: at });
+    const pending = await db.pendingOnboarding.create({ data: { ...capability.record, adminUserId: f.user.id } });
+    const issued = createOnboardingAccessGrant({ pendingOnboardingId: pending.id, userId: f.user.id, pendingExpiresAt: pending.expiresAt, now: at });
+    const grant = await db.onboardingAccessGrant.create({ data: issued.record });
+    const actor = { chapterId: f.chapter.id, customerEmail: f.user.email, pendingOnboardingId: pending.id, capabilityHash: pending.capabilityHash, onboardingAccessGrantId: grant.id, onboardingAccessGrantHash: grant.capabilityHash };
+    await expect(createPurchaseQuote(db, { ...actor, onboardingAccessGrantHash: "0".repeat(64) }, { moduleKeys: [f.module.key], purchaseContext: "signup" }, at)).rejects.toMatchObject({ status: 403 });
+    const quote = await createPurchaseQuote(db, actor, { moduleKeys: [f.module.key], purchaseContext: "signup" }, at);
+    const order = await acceptPurchaseQuote(db, actor, { quoteId: quote.id, idempotencyKey: randomUUID() }, at);
+    const settledAt = new Date();
+    expect(await settlePurchase(db, order.referenceId, { provider: "fixture", environment: "sandbox", providerPaymentId: randomUUID(), providerSessionId: null, status: "succeeded", amountPaise: quote.totalPaise, currency: "INR", chapterId: f.chapter.id, customerEmail: f.user.email, processedAt: settledAt }, settledAt)).toEqual({ state: "COMPLETED" });
+    expect(await db.onboardingAccessGrant.findUniqueOrThrow({ where: { id: grant.id } })).toMatchObject({ revokedAt: settledAt, revocationReason: "COMPLETED" });
   });
   it("quotes actual days, reserves nothing and rejects stale/foreign/client overrides", async () => {
     const f = await fixture();

@@ -8,7 +8,7 @@ import { settleCheckout, type VerifiedProviderFacts } from "./settle-checkout";
 export class PurchaseError extends Error {
   constructor(public status: number, message: string) { super(message); }
 }
-export type PurchaseActor = { chapterId: string; customerEmail: string; actorUserId?: string; pendingOnboardingId?: string; capabilityHash?: string };
+export type PurchaseActor = { chapterId: string; customerEmail: string; actorUserId?: string; pendingOnboardingId?: string; capabilityHash?: string; onboardingAccessGrantId?: string; onboardingAccessGrantHash?: string };
 export type ProviderBinding = { provider: "zoho"; environment: string; accountId: string; apiBase: string };
 const requestSchema = z.object({ moduleKeys: z.array(z.string().min(1)).min(1).max(30), purchaseContext: z.enum(["signup", "addon", "renewal", "seat_upgrade"]), voucherCode: z.string().trim().max(30).optional(), upgradeMemberBandId: memberBandIdSchema.optional() }).strict();
 type PurchaseRequest = z.infer<typeof requestSchema>;
@@ -43,8 +43,15 @@ async function assemble(tx: Tx, actor: PurchaseActor, request: PurchaseRequest, 
     const user = await tx.user.findUnique({ where: { id: actor.actorUserId }, include: { chapterAccesses: true } });
     if (!user || user.status !== "ACTIVE" || !["CHAPTER_ADMIN", "SUPER_ADMIN"].includes(user.role) || user.email.toLowerCase() !== actor.customerEmail || (user.role !== "SUPER_ADMIN" && user.chapterId !== actor.chapterId && !user.chapterAccesses.some(a => a.chapterId === actor.chapterId))) throw new PurchaseError(403, "Billing access denied");
   } else if (actor.pendingOnboardingId) {
+    if (!!actor.onboardingAccessGrantId !== !!actor.onboardingAccessGrantHash) throw new PurchaseError(403, "Onboarding access grant is invalid");
+    await tx.$queryRaw`SELECT "id" FROM "PendingOnboarding" WHERE "id" = ${actor.pendingOnboardingId} FOR UPDATE`;
     const pending = await tx.pendingOnboarding.findUnique({ where: { id: actor.pendingOnboardingId }, include: { adminUser: true } });
     if (!pending || pending.chapterId !== actor.chapterId || pending.customerEmail !== actor.customerEmail || pending.capabilityHash !== actor.capabilityHash || pending.status !== "PENDING" || pending.expiresAt <= now || !pending.adminUser.activationPending || pending.adminUser.status !== "INACTIVE") throw new PurchaseError(403, "Onboarding is unavailable");
+    if (actor.onboardingAccessGrantId && actor.onboardingAccessGrantHash) {
+      await tx.$queryRaw`SELECT "id" FROM "OnboardingAccessGrant" WHERE "id" = ${actor.onboardingAccessGrantId} FOR UPDATE`;
+      const grant = await tx.onboardingAccessGrant.findUnique({ where: { id: actor.onboardingAccessGrantId } });
+      if (!grant || grant.pendingOnboardingId !== pending.id || grant.userId !== pending.adminUserId || grant.capabilityHash !== actor.onboardingAccessGrantHash || grant.expiresAt <= now || grant.revokedAt !== null || grant.revocationReason !== null) throw new PurchaseError(403, "Onboarding access grant is invalid");
+    }
   } else throw new PurchaseError(401, "Purchase identity required");
   const chapter = await tx.chapter.findUnique({ where: { id: actor.chapterId }, include: { moduleSubscriptions: { include: { module: true } }, servicePurchases: true } });
   if (!chapter) throw new PurchaseError(404, "Chapter not found");
@@ -219,6 +226,7 @@ export async function settlePurchase(db: PrismaClient, referenceId: string, fact
     if (onboarding) {
       await tx.user.update({ where: { id: onboarding.adminUserId }, data: { status: "ACTIVE", activationPending: false } });
       await tx.pendingOnboarding.update({ where: { id: onboarding.id }, data: { status: "COMPLETED" } });
+      await tx.onboardingAccessGrant.updateMany({ where: { pendingOnboardingId: onboarding.id, revokedAt: null, revocationReason: null }, data: { revokedAt: now, revocationReason: "COMPLETED" } });
     }
     const next = await tx.chapterModuleSubscription.aggregate({ where: { chapterId: order.chapterId, status: "ACTIVE", currentPeriodEnd: { gt: now }, module: { billingModel: "PER_MEMBER_PER_TENURE" } }, _min: { currentPeriodEnd: true } });
     await tx.chapter.update({ where: { id: order.chapterId }, data: { subscriptionRenewalDate: chapter.isReferenceChapter ? null : next._min.currentPeriodEnd, ...(snapshot.request.purchaseContext === "seat_upgrade" ? { seatCeiling: snapshot.seatCeiling } : {}) } });

@@ -3,6 +3,7 @@ import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { isChapterOperator } from "@/lib/authorization";
 import { updateLtUserSchema } from "@/lib/validations/lt-user";
+import { applyChapterDesignationReconciliation, ChapterDesignationReconcileError } from "@/lib/roles/chapter-designation-reconcile";
 
 type RouteParams = { params: Promise<{ chapterId: string; userId: string }> };
 
@@ -59,6 +60,9 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
           roleDefinitionId: d.roleDefinitionId,
           name: d.roleDefinition.name,
           slug: d.roleDefinition.slug,
+          title: d.title,
+          isPrimary: d.isPrimary,
+          order: d.order,
         })) ?? [],
       },
     });
@@ -105,7 +109,8 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
       );
     }
 
-    const { email, phone, status, roleDefinitionIds, allowedPages } = parsed.data;
+    const { email, phone, status, roleDefinitionIds, assignments, allowedPages } = parsed.data;
+    const selectedRoleIds = assignments ? [...new Set(assignments.map((assignment) => assignment.roleDefinitionId))] : roleDefinitionIds;
 
     // Check email collision if email is being updated
     if (email && email.toLowerCase() !== targetUser.email.toLowerCase()) {
@@ -121,14 +126,14 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
     }
 
     // Validate roleDefinitionIds if provided
-    if (roleDefinitionIds && roleDefinitionIds.length > 0) {
+    if (selectedRoleIds && selectedRoleIds.length > 0) {
       const validRoles = await prisma.roleDefinition.findMany({
         where: {
-          id: { in: roleDefinitionIds },
+          id: { in: selectedRoleIds },
           chapterId,
         },
       });
-      if (validRoles.length !== roleDefinitionIds.length) {
+      if (validRoles.length !== selectedRoleIds.length) {
         return NextResponse.json(
           { error: "One or more selected roles are invalid for this chapter" },
           { status: 400 },
@@ -176,7 +181,14 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
 
       // 3. Add only missing designations. This account endpoint must not erase
       // an existing member's designation history.
-      if (targetUser.memberId && roleDefinitionIds !== undefined) {
+      if (targetUser.memberId && assignments !== undefined) {
+        await applyChapterDesignationReconciliation(tx, {
+          scope: { kind: "MEMBER", chapterId, memberId: targetUser.memberId },
+          desired: assignments.map((assignment) => ({ ...assignment, memberId: targetUser.memberId! })),
+          actorUserId: session.user.id,
+          requestId: request.headers.get("x-request-id"),
+        });
+      } else if (targetUser.memberId && roleDefinitionIds !== undefined) {
         const existingRoleIds = new Set(designationRemovalRequested.map((designation) => designation.roleDefinitionId));
         const missingRoleIds = roleDefinitionIds.filter((roleId) => !existingRoleIds.has(roleId));
         for (let i = 0; i < missingRoleIds.length; i++) {
@@ -205,6 +217,7 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
       message: "LT user updated successfully",
     });
   } catch (error) {
+    if (error instanceof ChapterDesignationReconcileError) return NextResponse.json({ error: error.message }, { status: 409 });
     console.error("Error updating LT user:", error);
     return NextResponse.json({ error: "Internal server error" }, { status: 500 });
   }
