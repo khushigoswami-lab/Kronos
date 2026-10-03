@@ -1,10 +1,10 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { NextRequest } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 
-const { mockPrisma, mockAuth } = vi.hoisted(() => {
+const { mockPrisma, mockAuth, mockAuthorize } = vi.hoisted(() => {
   const mockAuth = vi.fn();
+  const mockAuthorize = vi.fn();
   const mockPrisma = {
-    user: { findUnique: vi.fn() },
     presidentTodo: {
       findMany: vi.fn(),
       findFirst: vi.fn(),
@@ -13,11 +13,14 @@ const { mockPrisma, mockAuth } = vi.hoisted(() => {
       delete: vi.fn(),
     },
   };
-  return { mockPrisma, mockAuth };
+  return { mockPrisma, mockAuth, mockAuthorize };
 });
 
 vi.mock("@/lib/prisma", () => ({ prisma: mockPrisma }));
 vi.mock("@/lib/auth", () => ({ auth: mockAuth }));
+vi.mock("@/lib/authorization/chapter-action", () => ({
+  authorizeChapterAction: mockAuthorize,
+}));
 
 import { GET, POST } from "../route";
 import { PATCH, DELETE } from "../[todoId]/route";
@@ -43,16 +46,41 @@ function mockManagerSession() {
   mockAuth.mockResolvedValue({
     user: { id: "u1", role: "CHAPTER_ADMIN", chapterId: CHAPTER_ID },
   });
-  mockPrisma.user.findUnique.mockResolvedValue({ memberId: null, member: null });
+  mockAuthorize.mockResolvedValue({
+    ok: true,
+    actor: {
+      userId: "u1",
+      role: "CHAPTER_ADMIN",
+      chapterId: CHAPTER_ID,
+      memberId: null,
+      capabilities: ["president.todo.read", "president.todo.manage"],
+      permissionRevision: "test",
+    },
+  });
 }
 
 function mockPlainMemberSession() {
   mockAuth.mockResolvedValue({
-    user: { id: "u2", role: "CHAPTER_ADMIN", chapterId: CHAPTER_ID },
+    user: { id: "u2", role: "LT_MEMBER", chapterId: CHAPTER_ID },
   });
-  mockPrisma.user.findUnique.mockResolvedValue({
-    memberId: "m1",
-    member: { designations: [] },
+  mockAuthorize.mockImplementation(async (_session, _chapterId, capability) => {
+    if (capability === "president.todo.read") {
+      return {
+        ok: true,
+        actor: {
+          userId: "u2",
+          role: "LT_MEMBER",
+          chapterId: CHAPTER_ID,
+          memberId: "m1",
+          capabilities: ["president.todo.read"],
+          permissionRevision: "test",
+        },
+      };
+    }
+    return {
+      ok: false,
+      response: NextResponse.json({ error: "Forbidden" }, { status: 403 }),
+    };
   });
 }
 
@@ -101,12 +129,26 @@ describe("president-todos routes", () => {
   });
 
   it("GET returns 403 for users of other chapters", async () => {
-    mockAuth.mockResolvedValue({
-      user: { id: "u3", role: "CHAPTER_ADMIN", chapterId: "other-chapter" },
+    mockAuthorize.mockResolvedValue({
+      ok: false,
+      response: NextResponse.json({ error: "Forbidden" }, { status: 403 }),
     });
-    mockPrisma.user.findUnique.mockResolvedValue({ memberId: null, member: null });
     const res = await GET(makeRequest(`http://x/api/chapters/${CHAPTER_ID}/president-todos`), makeParams());
     expect(res.status).toBe(403);
+    expect(mockPrisma.presidentTodo.findMany).not.toHaveBeenCalled();
+  });
+
+  it("GET returns the central 401 before a todo query without a session", async () => {
+    mockAuth.mockResolvedValue(null);
+    mockAuthorize.mockResolvedValue({
+      ok: false,
+      response: NextResponse.json({ error: "Unauthorized" }, { status: 401 }),
+    });
+
+    const res = await GET(makeRequest(`http://x/api/chapters/${CHAPTER_ID}/president-todos`), makeParams());
+
+    expect(res.status).toBe(401);
+    expect(mockPrisma.presidentTodo.findMany).not.toHaveBeenCalled();
   });
 
   it("POST creates a to-do at the end of the list", async () => {
@@ -145,6 +187,8 @@ describe("president-todos routes", () => {
       makeParams(),
     );
     expect(res.status).toBe(403);
+    expect(mockPrisma.presidentTodo.findFirst).not.toHaveBeenCalled();
+    expect(mockPrisma.presidentTodo.create).not.toHaveBeenCalled();
   });
 
   it("PATCH toggling completion stamps completedAt + completedBy", async () => {
@@ -194,6 +238,8 @@ describe("president-todos routes", () => {
       makeParams(),
     );
     expect(res.status).toBe(403);
+    expect(mockPrisma.presidentTodo.findFirst).not.toHaveBeenCalled();
+    expect(mockPrisma.presidentTodo.update).not.toHaveBeenCalled();
   });
 
   it("DELETE removes the to-do", async () => {
@@ -208,5 +254,60 @@ describe("president-todos routes", () => {
     );
     expect(res.status).toBe(200);
     expect(mockPrisma.presidentTodo.delete).toHaveBeenCalledWith({ where: { id: TODO_ID } });
+  });
+
+  it("DELETE returns central denial before a nested todo lookup", async () => {
+    mockPlainMemberSession();
+
+    const res = await DELETE(
+      makeRequest(`http://x/api/chapters/${CHAPTER_ID}/president-todos/${TODO_ID}`, "DELETE"),
+      makeParams(),
+    );
+
+    expect(res.status).toBe(403);
+    expect(mockPrisma.presidentTodo.findFirst).not.toHaveBeenCalled();
+    expect(mockPrisma.presidentTodo.delete).not.toHaveBeenCalled();
+  });
+
+  it("PATCH returns 404 before updating a foreign todo id", async () => {
+    mockPrisma.presidentTodo.findFirst.mockResolvedValue(null);
+
+    const res = await PATCH(
+      makeRequest(
+        `http://x/api/chapters/${CHAPTER_ID}/president-todos/${TODO_ID}`,
+        "PATCH",
+        { title: "Foreign" },
+      ),
+      makeParams(),
+    );
+
+    expect(res.status).toBe(404);
+    expect(mockPrisma.presidentTodo.update).not.toHaveBeenCalled();
+  });
+
+  it("DELETE returns 404 before deleting a foreign todo id", async () => {
+    mockPrisma.presidentTodo.findFirst.mockResolvedValue(null);
+
+    const res = await DELETE(
+      makeRequest(`http://x/api/chapters/${CHAPTER_ID}/president-todos/${TODO_ID}`, "DELETE"),
+      makeParams(),
+    );
+
+    expect(res.status).toBe(404);
+    expect(mockPrisma.presidentTodo.delete).not.toHaveBeenCalled();
+  });
+
+  it("uses the read action for a plain member's visibility-filtered list", async () => {
+    mockPlainMemberSession();
+    mockPrisma.presidentTodo.findMany.mockResolvedValue([]);
+
+    const res = await GET(makeRequest(`http://x/api/chapters/${CHAPTER_ID}/president-todos`), makeParams());
+
+    expect(res.status).toBe(200);
+    expect(mockAuthorize).toHaveBeenCalledWith(
+      expect.anything(),
+      CHAPTER_ID,
+      "president.todo.read",
+    );
   });
 });

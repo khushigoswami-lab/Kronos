@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
+import { authorizeChapterAction } from "@/lib/authorization/chapter-action";
 import { prisma } from "@/lib/prisma";
-import { resolvePresidentAccess } from "@/lib/president/authorization";
 import { createPresidentTodoSchema } from "@/lib/validations/president-dashboard";
 
 type RouteParams = { params: Promise<{ chapterId: string }> };
@@ -13,17 +13,16 @@ type RouteParams = { params: Promise<{ chapterId: string }> };
 // POST — create a to-do (manager only).
 export async function GET(_request: NextRequest, { params }: RouteParams) {
   try {
-    const session = await auth();
     const { chapterId } = await params;
-    if (!session?.user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-    const access = await resolvePresidentAccess(chapterId, session.user);
-    if (!access.canView) {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    }
+    const authorization = await authorizeChapterAction(
+      await auth(),
+      chapterId,
+      "president.todo.read",
+    );
+    if (!authorization.ok) return authorization.response;
 
-    const where = access.canViewRoleHolders
+    const canManage = authorization.actor.capabilities.includes("president.todo.manage");
+    const where = canManage
       ? { chapterId }
       : { chapterId, visibility: "ALL_MEMBERS" as const };
 
@@ -44,7 +43,7 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
       },
     });
 
-    return NextResponse.json({ data: todos, canManage: access.canManage });
+    return NextResponse.json({ data: todos, canManage });
   } catch (error) {
     console.error("Error fetching president todos:", error);
     return NextResponse.json({ error: "Internal server error" }, { status: 500 });
@@ -53,15 +52,13 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
 
 export async function POST(request: NextRequest, { params }: RouteParams) {
   try {
-    const session = await auth();
     const { chapterId } = await params;
-    if (!session?.user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-    const access = await resolvePresidentAccess(chapterId, session.user);
-    if (!access.canManage) {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    }
+    const authorization = await authorizeChapterAction(
+      await auth(),
+      chapterId,
+      "president.todo.manage",
+    );
+    if (!authorization.ok) return authorization.response;
 
     const body = await request.json().catch(() => null);
     const parsed = createPresidentTodoSchema.safeParse(body);

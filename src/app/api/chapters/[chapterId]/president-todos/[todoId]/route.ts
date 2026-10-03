@@ -1,21 +1,19 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
+import { authorizeChapterAction } from "@/lib/authorization/chapter-action";
 import { prisma } from "@/lib/prisma";
-import { resolvePresidentAccess } from "@/lib/president/authorization";
 import { updatePresidentTodoSchema } from "@/lib/validations/president-dashboard";
 
 type RouteParams = { params: Promise<{ chapterId: string; todoId: string }> };
 
 async function guard(chapterId: string) {
-  const session = await auth();
-  if (!session?.user) {
-    return { error: NextResponse.json({ error: "Unauthorized" }, { status: 401 }) };
-  }
-  const access = await resolvePresidentAccess(chapterId, session.user);
-  if (!access.canManage) {
-    return { error: NextResponse.json({ error: "Forbidden" }, { status: 403 }) };
-  }
-  return { userId: session.user.id };
+  const authorization = await authorizeChapterAction(
+    await auth(),
+    chapterId,
+    "president.todo.manage",
+  );
+  if (!authorization.ok) return { error: authorization.response };
+  return { userId: authorization.actor.userId };
 }
 
 // PATCH /api/chapters/:chapterId/president-todos/:todoId

@@ -10,6 +10,8 @@ export const CHAPTER_ACTIONS = [
   "meeting.build.read",
   "meeting.build.edit",
   "meeting.script.manage",
+  "president.todo.read",
+  "president.todo.manage",
   "ppt.read",
   "ppt.edit",
   "ppt.generate",
@@ -78,6 +80,11 @@ const MEETING_BUILD_CAPABILITIES: ChapterAction[] = [
 ];
 
 const MEETING_SCRIPT_CAPABILITIES: ChapterAction[] = ["meeting.script.manage"];
+
+const PRESIDENT_TODO_CAPABILITIES: ChapterAction[] = [
+  "president.todo.read",
+  "president.todo.manage",
+];
 
 const ADMIN_CAPABILITIES = [...CHAPTER_ACTIONS];
 
@@ -303,6 +310,75 @@ export async function authorizeChapterAction(
       capabilities = designations.some((designation) => designation.roleDefinition.isActive)
         ? [...MEETING_SCRIPT_CAPABILITIES]
         : [];
+    }
+
+    if (!capabilities.includes(capability)) return denied("Forbidden", 403);
+    return {
+      ok: true,
+      actor: {
+        userId: user.id,
+        role: user.role,
+        chapterId: targetChapterId,
+        memberId,
+        capabilities,
+        permissionRevision: [
+          revisionPart(user.updatedAt),
+          revisionPart(chapter.updatedAt),
+          "none",
+          designationRevision || "none",
+        ].join(":"),
+      },
+    };
+  }
+
+  // President To-dos are primary-chapter only. Every active LT account may
+  // retain the established ALL_MEMBERS read after a linked identity is proven
+  // active in this chapter; only an unlinked operator or active role holder may
+  // also manage the ROLE_HOLDERS view and mutations.
+  if (PRESIDENT_TODO_CAPABILITIES.includes(capability)) {
+    if (user.role !== "SUPER_ADMIN" && user.chapterId !== targetChapterId) {
+      return denied("Forbidden", 403);
+    }
+
+    let designationRevision = "none";
+    let capabilities: ChapterAction[];
+
+    if (user.role === "SUPER_ADMIN" || user.role === "CHAPTER_ADMIN") {
+      capabilities = [...PRESIDENT_TODO_CAPABILITIES];
+    } else if (user.role !== "LT_MEMBER") {
+      return denied("Forbidden", 403);
+    } else if (!memberId) {
+      capabilities = [...PRESIDENT_TODO_CAPABILITIES];
+    } else {
+      const member = await prisma.member.findFirst({
+        where: { id: memberId, chapterId: targetChapterId, status: "ACTIVE" },
+        select: { id: true, chapterId: true, status: true },
+      });
+      if (!member) return denied("Forbidden", 403);
+
+      const designations = await prisma.chapterDesignation.findMany({
+        where: {
+          chapterId: targetChapterId,
+          memberId,
+          roleDefinition: { isActive: true },
+        },
+        select: {
+          updatedAt: true,
+          roleDefinition: { select: { slug: true, isActive: true, updatedAt: true } },
+        },
+      });
+      designationRevision = designations
+        .map((designation) =>
+          `${revisionPart(designation.updatedAt)}:${revisionPart(designation.roleDefinition.updatedAt)}`,
+        )
+        .sort()
+        .join(",");
+      capabilities = [
+        "president.todo.read",
+        ...(designations.some((designation) => designation.roleDefinition.isActive)
+          ? (["president.todo.manage"] as ChapterAction[])
+          : []),
+      ];
     }
 
     if (!capabilities.includes(capability)) return denied("Forbidden", 403);

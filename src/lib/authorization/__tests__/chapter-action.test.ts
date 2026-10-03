@@ -989,4 +989,198 @@ describe("authorizeChapterAction", () => {
     expect(result.ok).toBe(false);
     if (!result.ok) expect(result.response.status).toBe(403);
   });
+
+  it("allows an active same-primary linked LT member to read only all-member President todos", async () => {
+    mockPrisma.user.findUnique.mockResolvedValue({
+      ...activeAdmin,
+      role: "LT_MEMBER",
+      memberId: "member-a",
+    });
+    mockPrisma.member.findFirst.mockResolvedValue({
+      id: "member-a",
+      chapterId: CHAPTER_A,
+      status: "ACTIVE",
+    });
+
+    const result = await authorizeChapterAction(
+      session("LT_MEMBER"),
+      CHAPTER_A,
+      "president.todo.read",
+    );
+
+    expect(result).toMatchObject({
+      ok: true,
+      actor: { capabilities: ["president.todo.read"] },
+    });
+  });
+
+  it("allows an active same-primary unlinked LT operator to read and manage President todos", async () => {
+    mockPrisma.user.findUnique.mockResolvedValue({
+      ...activeAdmin,
+      role: "LT_MEMBER",
+      memberId: null,
+    });
+
+    const result = await authorizeChapterAction(
+      session("LT_MEMBER"),
+      CHAPTER_A,
+      "president.todo.manage",
+    );
+
+    expect(result).toMatchObject({
+      ok: true,
+      actor: {
+        capabilities: expect.arrayContaining(["president.todo.read", "president.todo.manage"]),
+      },
+    });
+  });
+
+  it("allows an active same-primary LT designation holder to manage President todos", async () => {
+    mockPrisma.user.findUnique.mockResolvedValue({
+      ...activeAdmin,
+      role: "LT_MEMBER",
+      memberId: "member-a",
+    });
+    mockPrisma.member.findFirst.mockResolvedValue({
+      id: "member-a",
+      chapterId: CHAPTER_A,
+      status: "ACTIVE",
+    });
+    mockPrisma.chapterDesignation.findMany.mockResolvedValue([
+      {
+        updatedAt: new Date("2026-10-03T00:01:00.000Z"),
+        roleDefinition: {
+          slug: "president",
+          isActive: true,
+          updatedAt: new Date("2026-10-03T00:01:00.000Z"),
+        },
+      },
+    ]);
+
+    const result = await authorizeChapterAction(
+      session("LT_MEMBER"),
+      CHAPTER_A,
+      "president.todo.manage",
+    );
+
+    expect(result).toMatchObject({
+      ok: true,
+      actor: {
+        capabilities: expect.arrayContaining(["president.todo.read", "president.todo.manage"]),
+      },
+    });
+    expect(mockPrisma.chapterDesignation.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          chapterId: CHAPTER_A,
+          memberId: "member-a",
+          roleDefinition: { isActive: true },
+        }),
+      }),
+    );
+  });
+
+  it("keeps an active same-primary chapter admin as a President-todo manager", async () => {
+    const result = await authorizeChapterAction(session(), CHAPTER_A, "president.todo.manage");
+
+    expect(result).toMatchObject({
+      ok: true,
+      actor: {
+        capabilities: expect.arrayContaining(["president.todo.read", "president.todo.manage"]),
+      },
+    });
+    expect(mockPrisma.member.findFirst).not.toHaveBeenCalled();
+  });
+
+  it("does not turn a supporting grant into President-todo authority", async () => {
+    mockPrisma.user.findUnique.mockResolvedValue({
+      ...activeAdmin,
+      role: "LT_MEMBER",
+      memberId: null,
+    });
+    mockPrisma.chapter.findUnique.mockResolvedValue({ id: CHAPTER_B, status: "ACTIVE" });
+    mockPrisma.userChapterAccess.findUnique.mockResolvedValue({
+      updatedAt: new Date("2026-10-03T00:02:00.000Z"),
+    });
+
+    const result = await authorizeChapterAction(
+      session("LT_MEMBER"),
+      CHAPTER_B,
+      "president.todo.read",
+    );
+
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.response.status).toBe(403);
+    expect(mockPrisma.userChapterAccess.findUnique).not.toHaveBeenCalled();
+  });
+
+  it.each(["foreign", "inactive"])(
+    "denies a linked %s LT identity before President-todo reads",
+    async () => {
+      mockPrisma.user.findUnique.mockResolvedValue({
+        ...activeAdmin,
+        role: "LT_MEMBER",
+        memberId: "member-a",
+      });
+      mockPrisma.member.findFirst.mockResolvedValue(null);
+
+      const result = await authorizeChapterAction(
+        session("LT_MEMBER"),
+        CHAPTER_A,
+        "president.todo.read",
+      );
+
+      expect(result.ok).toBe(false);
+      if (!result.ok) expect(result.response.status).toBe(403);
+      expect(mockPrisma.chapterDesignation.findMany).not.toHaveBeenCalled();
+    },
+  );
+
+  it("does not let an inactive role definition grant President-todo management", async () => {
+    mockPrisma.user.findUnique.mockResolvedValue({
+      ...activeAdmin,
+      role: "LT_MEMBER",
+      memberId: "member-a",
+    });
+    mockPrisma.member.findFirst.mockResolvedValue({
+      id: "member-a",
+      chapterId: CHAPTER_A,
+      status: "ACTIVE",
+    });
+    mockPrisma.chapterDesignation.findMany.mockResolvedValue([
+      {
+        updatedAt: new Date("2026-10-03T00:01:00.000Z"),
+        roleDefinition: {
+          slug: "president",
+          isActive: false,
+          updatedAt: new Date("2026-10-03T00:01:00.000Z"),
+        },
+      },
+    ]);
+
+    const result = await authorizeChapterAction(
+      session("LT_MEMBER"),
+      CHAPTER_A,
+      "president.todo.manage",
+    );
+
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.response.status).toBe(403);
+  });
+
+  it("denies an unknown current role from President-todo reads", async () => {
+    mockPrisma.user.findUnique.mockResolvedValue({
+      ...activeAdmin,
+      role: "SYSTEM_OPERATOR",
+    });
+
+    const result = await authorizeChapterAction(
+      session("SYSTEM_OPERATOR"),
+      CHAPTER_A,
+      "president.todo.read",
+    );
+
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.response.status).toBe(403);
+  });
 });
