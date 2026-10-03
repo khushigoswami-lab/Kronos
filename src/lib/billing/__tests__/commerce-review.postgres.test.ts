@@ -7,7 +7,8 @@ vi.mock("@/lib/zoho", () => ({ zohoClient: provider }));
 import { acceptPurchaseQuote, createPurchaseQuote, settlePurchase } from "../purchase-service";
 import { configuredProvider, inspectAndSettle, issueProviderSession, recoverProviderSession } from "../zoho-settlement";
 import { POST as webhook } from "@/app/api/webhooks/zoho/route";
-const db = new PrismaClient({ datasources: { db: { url: process.env.K_COMMERCE_TEST_DATABASE_URL } } });
+const fixtureUrl = process.env.K_COMMERCE_TEST_DATABASE_URL;
+const db = new PrismaClient(fixtureUrl ? { datasources: { db: { url: fixtureUrl } } } : undefined);
 const now = new Date();
 afterAll(() => db.$disconnect());
 async function fixture(zero = false) {

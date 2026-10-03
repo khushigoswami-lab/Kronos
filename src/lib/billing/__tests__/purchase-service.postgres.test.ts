@@ -7,7 +7,7 @@ import { createOnboardingCapability } from "../onboarding-capability";
 import { createOnboardingAccessGrant } from "../onboarding-access-grant";
 
 const url = process.env.K_COMMERCE_TEST_DATABASE_URL;
-const db = new PrismaClient({ datasources: { db: { url } } });
+const db = new PrismaClient(url ? { datasources: { db: { url } } } : undefined);
 const suite = url ? describe : describe.skip;
 const now = new Date("2026-11-01T06:00:00Z");
 afterAll(() => db.$disconnect());
