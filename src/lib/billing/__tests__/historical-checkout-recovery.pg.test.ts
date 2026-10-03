@@ -1,8 +1,9 @@
 // @vitest-environment node
 import { randomUUID } from "node:crypto";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { mkdtempSync, readFileSync, writeFileSync, realpathSync, rmSync, existsSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
+import { tmpdir } from "node:os";
 import { PrismaClient } from "@prisma/client";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { HISTORICAL_REFERENCES, historicalRecoveryHash as hash, readHistoricalRecoveryState, recoverHistoricalCheckouts, type HistoricalRecoveryManifest } from "../historical-checkout-recovery";
@@ -157,7 +158,9 @@ describe.skipIf(!url).sequential("audited historical recovery on owned PostgreSQ
         expect(await counts()).toEqual(before);
     });
     it("executes the operator CLI with redacted output and exclusive protected snapshot creation", () => {
-        const directory = mkdtempSync(join(process.cwd(), ".tmp-historical-cli-"));
+        const fixtureParent = realpathSync(tmpdir());
+        const directory = realpathSync(mkdtempSync(join(fixtureParent, "bni-historical-cli-")));
+        try {
         const manifestPath = join(directory, "synthetic-manifest.json");
         const snapshotPath = join(directory, "synthetic-snapshot.json");
         writeFileSync(manifestPath, JSON.stringify(manifest));
@@ -176,5 +179,12 @@ describe.skipIf(!url).sequential("audited historical recovery on owned PostgreSQ
         expect(JSON.parse(snapshot).states).toHaveLength(2);
         expect(run("--snapshot-out", snapshotPath).status).toBe(1);
         expect(readFileSync(snapshotPath, "utf8")).toBe(snapshot);
+        } finally {
+            // Delete only this invocation's captured mkdtemp directory, after verifying its final target.
+            const cleanupTarget = realpathSync(directory);
+            if (cleanupTarget !== directory || dirname(cleanupTarget) !== fixtureParent || !basename(cleanupTarget).startsWith("bni-historical-cli-")) throw new Error("CLI fixture cleanup ownership mismatch");
+            rmSync(cleanupTarget, { recursive: true });
+        }
+        expect(existsSync(directory)).toBe(false);
     }, 30000);
 });
