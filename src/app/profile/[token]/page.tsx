@@ -1,6 +1,7 @@
 import { notFound, redirect } from "next/navigation";
 import { resolveChapterByToken } from "@/lib/public-token";
 import { resolveChapterProfileLogoUrl } from "@/lib/chapter-public-logo";
+import { resolvePublicProfileChapterAlias } from "@/lib/profile-chapter-alias";
 import { prisma } from "@/lib/prisma";
 import { MemberSelector } from "./MemberSelector";
 
@@ -16,6 +17,11 @@ export default async function ProfileTokenPage({
 
   const chapter = await resolveChapterByToken(token);
   if (!chapter) notFound();
+
+  const aliasDecision = await resolvePublicProfileChapterAlias(chapter.id, prisma);
+  if (aliasDecision.kind === "CANONICAL_REDIRECT") {
+    redirect(aliasDecision.canonicalUrl);
+  }
 
   if (chapter.matchedBy === "token") {
     redirect(`/profile/${chapter.slug}`);
