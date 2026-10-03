@@ -1,10 +1,10 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { NextRequest } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 
-const { mockPrisma, mockAuth } = vi.hoisted(() => {
+const { mockPrisma, mockAuth, mockAuthorize } = vi.hoisted(() => {
   const mockAuth = vi.fn();
+  const mockAuthorize = vi.fn();
   const mockPrisma = {
-    user: { findUnique: vi.fn() },
     meetingScript: {
       findMany: vi.fn(),
       findFirst: vi.fn(),
@@ -13,11 +13,14 @@ const { mockPrisma, mockAuth } = vi.hoisted(() => {
       delete: vi.fn(),
     },
   };
-  return { mockPrisma, mockAuth };
+  return { mockPrisma, mockAuth, mockAuthorize };
 });
 
 vi.mock("@/lib/prisma", () => ({ prisma: mockPrisma }));
 vi.mock("@/lib/auth", () => ({ auth: mockAuth }));
+vi.mock("@/lib/authorization/chapter-action", () => ({
+  authorizeChapterAction: mockAuthorize,
+}));
 
 import { GET, POST } from "../route";
 import { PATCH, DELETE } from "../[scriptId]/route";
@@ -44,16 +47,26 @@ function mockManagerSession() {
   mockAuth.mockResolvedValue({
     user: { id: "u1", role: "CHAPTER_ADMIN", chapterId: CHAPTER_ID },
   });
-  mockPrisma.user.findUnique.mockResolvedValue({ memberId: null, member: null });
+  mockAuthorize.mockResolvedValue({
+    ok: true,
+    actor: {
+      userId: "u1",
+      role: "CHAPTER_ADMIN",
+      chapterId: CHAPTER_ID,
+      memberId: null,
+      capabilities: ["meeting.script.manage"],
+      permissionRevision: "test",
+    },
+  });
 }
 
 function mockPlainMemberSession() {
   mockAuth.mockResolvedValue({
     user: { id: "u2", role: "CHAPTER_ADMIN", chapterId: CHAPTER_ID },
   });
-  mockPrisma.user.findUnique.mockResolvedValue({
-    memberId: "m1",
-    member: { designations: [] },
+  mockAuthorize.mockResolvedValue({
+    ok: false,
+    response: NextResponse.json({ error: "Forbidden" }, { status: 403 }),
   });
 }
 
@@ -84,6 +97,11 @@ describe("meeting-scripts routes", () => {
       orderBy: { updatedAt: "desc" },
       select: expect.any(Object),
     });
+    expect(mockAuthorize).toHaveBeenCalledWith(
+      expect.anything(),
+      CHAPTER_ID,
+      "meeting.script.manage",
+    );
   });
 
   it("GET returns 403 for plain member logins", async () => {
@@ -94,6 +112,10 @@ describe("meeting-scripts routes", () => {
 
   it("GET returns 401 without a session", async () => {
     mockAuth.mockResolvedValue(null);
+    mockAuthorize.mockResolvedValue({
+      ok: false,
+      response: NextResponse.json({ error: "Unauthorized" }, { status: 401 }),
+    });
     const res = await GET(makeRequest(`http://x/api/chapters/${CHAPTER_ID}/meeting-scripts`), makeParams());
     expect(res.status).toBe(401);
   });
@@ -119,6 +141,11 @@ describe("meeting-scripts routes", () => {
       },
       select: expect.any(Object),
     });
+    expect(mockAuthorize).toHaveBeenCalledWith(
+      expect.anything(),
+      CHAPTER_ID,
+      "meeting.script.manage",
+    );
   });
 
   it("POST rejects an empty title with 400", async () => {
@@ -130,6 +157,21 @@ describe("meeting-scripts routes", () => {
       makeParams(),
     );
     expect(res.status).toBe(400);
+    expect(mockPrisma.meetingScript.create).not.toHaveBeenCalled();
+  });
+
+  it("POST returns central denial before parsing or creating", async () => {
+    mockPlainMemberSession();
+
+    const res = await POST(
+      makeRequest(`http://x/api/chapters/${CHAPTER_ID}/meeting-scripts`, "POST", {
+        title: "Opening",
+        content: "Welcome everyone",
+      }),
+      makeParams(),
+    );
+
+    expect(res.status).toBe(403);
     expect(mockPrisma.meetingScript.create).not.toHaveBeenCalled();
   });
 
@@ -163,6 +205,24 @@ describe("meeting-scripts routes", () => {
       makeParams(),
     );
     expect(res.status).toBe(404);
+    expect(mockPrisma.meetingScript.update).not.toHaveBeenCalled();
+  });
+
+  it("PATCH returns central denial before a nested script lookup", async () => {
+    mockPlainMemberSession();
+
+    const res = await PATCH(
+      makeRequest(
+        `http://x/api/chapters/${CHAPTER_ID}/meeting-scripts/${SCRIPT_ID}`,
+        "PATCH",
+        { title: "X" },
+      ),
+      makeParams(),
+    );
+
+    expect(res.status).toBe(403);
+    expect(mockPrisma.meetingScript.findFirst).not.toHaveBeenCalled();
+    expect(mockPrisma.meetingScript.update).not.toHaveBeenCalled();
   });
 
   it("DELETE removes the script", async () => {
@@ -177,5 +237,39 @@ describe("meeting-scripts routes", () => {
     );
     expect(res.status).toBe(200);
     expect(mockPrisma.meetingScript.delete).toHaveBeenCalledWith({ where: { id: SCRIPT_ID } });
+  });
+
+  it("DELETE returns 404 before deleting a foreign script id", async () => {
+    mockPrisma.meetingScript.findFirst.mockResolvedValue(null);
+
+    const res = await DELETE(
+      makeRequest(`http://x/api/chapters/${CHAPTER_ID}/meeting-scripts/${SCRIPT_ID}`, "DELETE"),
+      makeParams(),
+    );
+
+    expect(res.status).toBe(404);
+    expect(mockPrisma.meetingScript.delete).not.toHaveBeenCalled();
+  });
+
+  it("DELETE returns central denial before a nested script lookup", async () => {
+    mockPlainMemberSession();
+
+    const res = await DELETE(
+      makeRequest(`http://x/api/chapters/${CHAPTER_ID}/meeting-scripts/${SCRIPT_ID}`, "DELETE"),
+      makeParams(),
+    );
+
+    expect(res.status).toBe(403);
+    expect(mockPrisma.meetingScript.findFirst).not.toHaveBeenCalled();
+    expect(mockPrisma.meetingScript.delete).not.toHaveBeenCalled();
+  });
+
+  it("returns central denial before a script query", async () => {
+    mockPlainMemberSession();
+
+    const res = await GET(makeRequest(`http://x/api/chapters/${CHAPTER_ID}/meeting-scripts`), makeParams());
+
+    expect(res.status).toBe(403);
+    expect(mockPrisma.meetingScript.findMany).not.toHaveBeenCalled();
   });
 });
