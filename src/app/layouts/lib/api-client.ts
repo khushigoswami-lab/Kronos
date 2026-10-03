@@ -33,6 +33,8 @@ export type ApiError = {
   details?: unknown;
 };
 
+type ReadOptions = { signal?: AbortSignal };
+
 async function parseError(res: Response): Promise<ApiError> {
   let body: { error?: string; current?: LayoutFull; details?: unknown } = {};
   try {
@@ -54,26 +56,23 @@ async function parseError(res: Response): Promise<ApiError> {
   };
 }
 
-export async function listLayouts(chapterId?: string | null): Promise<ListResponse> {
-  const url = chapterId
-    ? `/api/master-layout?chapterId=${encodeURIComponent(chapterId)}`
-    : "/api/master-layout";
+export async function listLayouts(chapterId: string, options?: ReadOptions): Promise<ListResponse> {
+  const url = `/api/master-layout?chapterId=${encodeURIComponent(chapterId)}`;
   const res = await fetch(url, {
     credentials: "same-origin",
     headers: { Accept: "application/json" },
+    signal: options?.signal,
   });
   if (!res.ok) throw await parseError(res);
   return (await res.json()) as ListResponse;
 }
 
-export async function bootstrapLayouts(chapterId?: string | null): Promise<{
+export async function bootstrapLayouts(chapterId: string): Promise<{
   created: number;
   skipped: number;
   layouts: LayoutListEntry[];
 }> {
-  const url = chapterId
-    ? `/api/master-layout/bootstrap?chapterId=${encodeURIComponent(chapterId)}`
-    : "/api/master-layout/bootstrap";
+  const url = `/api/master-layout/bootstrap?chapterId=${encodeURIComponent(chapterId)}`;
   const res = await fetch(url, {
     method: "POST",
     credentials: "same-origin",
@@ -88,10 +87,11 @@ export async function bootstrapLayouts(chapterId?: string | null): Promise<{
   };
 }
 
-export async function getLayout(id: string): Promise<LayoutFull> {
-  const res = await fetch(`/api/master-layout/${id}`, {
+export async function getLayout(id: string, chapterId: string, options?: ReadOptions): Promise<LayoutFull> {
+  const res = await fetch(`/api/master-layout/${id}?chapterId=${encodeURIComponent(chapterId)}`, {
     credentials: "same-origin",
     headers: { Accept: "application/json" },
+    signal: options?.signal,
   });
   if (!res.ok) throw await parseError(res);
   const body = (await res.json()) as { layout: LayoutFull };
@@ -105,11 +105,9 @@ export async function createLayout(
     templateKey?: TemplateKey;
     document?: MasterLayoutDocument;
   },
-  chapterId?: string | null,
+  chapterId: string,
 ): Promise<LayoutFull> {
-  const url = chapterId
-    ? `/api/master-layout?chapterId=${encodeURIComponent(chapterId)}`
-    : "/api/master-layout";
+  const url = `/api/master-layout?chapterId=${encodeURIComponent(chapterId)}`;
   const res = await fetch(url, {
     method: "POST",
     credentials: "same-origin",
@@ -130,8 +128,9 @@ export async function patchLayout(
     isArchived?: boolean;
     expectedUpdatedAt?: string;
   },
+  chapterId: string,
 ): Promise<LayoutFull> {
-  const res = await fetch(`/api/master-layout/${id}`, {
+  const res = await fetch(`/api/master-layout/${id}?chapterId=${encodeURIComponent(chapterId)}`, {
     method: "PATCH",
     credentials: "same-origin",
     headers: { "Content-Type": "application/json", Accept: "application/json" },
@@ -163,8 +162,8 @@ export async function createLayoutFromStarterTheme(
   return body.layout;
 }
 
-export async function deleteLayout(id: string): Promise<LayoutFull> {
-  const res = await fetch(`/api/master-layout/${id}`, {
+export async function deleteLayout(id: string, chapterId: string): Promise<LayoutFull> {
+  const res = await fetch(`/api/master-layout/${id}?chapterId=${encodeURIComponent(chapterId)}`, {
     method: "DELETE",
     credentials: "same-origin",
     headers: { Accept: "application/json" },

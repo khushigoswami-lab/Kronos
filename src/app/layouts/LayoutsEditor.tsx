@@ -25,6 +25,7 @@ import { nextDuplicateLayoutName } from "./lib/duplicate-layout-name";
 import { parseTemplateKeyFromName } from "./lib/template-key-parse";
 import { openDraftPreviewWindow } from "./open-draft-preview-window";
 import { useChapterContext } from "@/contexts/ChapterContext";
+import { actorCacheScope } from "@/lib/authorization/cache-scope";
 import { useSlideDefinitions } from "@/hooks/useSlideDefinitions";
 import { usePptLayoutOption } from "@/hooks/usePptLayoutOption";
 import { getPptLayoutOptionMeta } from "@/lib/ppt/layout-options";
@@ -54,7 +55,13 @@ function activeLayoutStorageKey(chapterId: string | null | undefined): string {
 }
 type EditorTheme = "dark" | "light";
 
-type CurrentUser = { id: string; role: string; chapterId: string | null; designations?: string[] };
+type CurrentUser = {
+  id: string;
+  role: string;
+  chapterId: string | null;
+  permissionRevision?: string | null;
+  designations?: string[];
+};
 
 export type LibraryItem = LayoutListEntry & {
   templateKey: TemplateKey | null;
@@ -137,7 +144,7 @@ export function LayoutsEditor({
   const publishedLayoutId =
     optimisticActiveLayoutId ?? selectedChapter?.activeMasterLayoutId ?? null;
 
-  const library = useLayoutLibrary(chapterId);
+  const library = useLayoutLibrary(chapterId, actorCacheScope(currentUser, chapterId));
   const presentation = usePresentation(chapterId);
 
   // When launched from Slide Manager, force Presentation Deck mode
@@ -479,7 +486,7 @@ export function LayoutsEditor({
             handleSelectLayout(created.id);
           }}
           onThemeCloned={(cloned) => {
-            library.addExisting(cloned);
+            if (!library.addExisting(cloned)) return;
             handleSelectLayout(cloned.id);
           }}
         />

@@ -30,6 +30,7 @@ export default async function LayoutsPage({
         id: session.user.id ?? "",
         role: session.user.role ?? "CHAPTER_ADMIN",
         chapterId: session.user.chapterId ?? null,
+        permissionRevision: session.user.permissionRevision ?? "unknown",
         designations: session.user.designations ?? [],
       }}
       initialLayoutId={sp?.layoutId}

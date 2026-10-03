@@ -63,17 +63,17 @@ describe("useLayoutLibrary duplicate naming", () => {
     vi.mocked(getLayout).mockResolvedValue(source);
     vi.mocked(createLayout).mockResolvedValue(secondCopy);
 
-    const { result } = renderHook(() => useLayoutLibrary());
+    const { result } = renderHook(() => useLayoutLibrary("chapter-1", "user:chapter-1:rev-1"));
 
     await waitFor(() => expect(result.current.status.kind).toBe("ready"));
     await act(async () => {
       await result.current.duplicate("layout-1", "Weekly Presentation (Copy)");
     });
 
-    expect(createLayout).toHaveBeenCalledWith({
-      name: "Weekly Presentation (Copy 2)",
-      document,
-    });
+    expect(createLayout).toHaveBeenCalledWith(
+      { name: "Weekly Presentation (Copy 2)", document },
+      "chapter-1",
+    );
   });
 
   it("retries once with the next duplicate name after a server-side 409", async () => {
@@ -93,20 +93,22 @@ describe("useLayoutLibrary duplicate naming", () => {
       })
       .mockResolvedValueOnce(retryCopy);
 
-    const { result } = renderHook(() => useLayoutLibrary());
+    const { result } = renderHook(() => useLayoutLibrary("chapter-1", "user:chapter-1:rev-1"));
 
     await waitFor(() => expect(result.current.status.kind).toBe("ready"));
     await act(async () => {
       await result.current.duplicate("layout-1", "Weekly Presentation (Copy)");
     });
 
-    expect(createLayout).toHaveBeenNthCalledWith(1, {
-      name: "Weekly Presentation (Copy)",
-      document,
-    });
-    expect(createLayout).toHaveBeenNthCalledWith(2, {
-      name: "Weekly Presentation (Copy 2)",
-      document,
-    });
+    expect(createLayout).toHaveBeenNthCalledWith(
+      1,
+      { name: "Weekly Presentation (Copy)", document },
+      "chapter-1",
+    );
+    expect(createLayout).toHaveBeenNthCalledWith(
+      2,
+      { name: "Weekly Presentation (Copy 2)", document },
+      "chapter-1",
+    );
   });
 });

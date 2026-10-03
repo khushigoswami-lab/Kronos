@@ -1,11 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
 import { auth } from "@/lib/auth";
+import { authorizeChapterAction } from "@/lib/authorization/chapter-action";
 import { prisma } from "@/lib/prisma";
 import { createMasterLayoutSchema } from "@/lib/validations/master-layout";
 import { defaultLayoutDocument, defaultLayoutName } from "@/lib/ppt/layout-defaults";
 import { TEMPLATE_KEYS } from "@/lib/ppt/template-slots";
-import { resolveChapterContext } from "./_chapter";
 
 // GET /api/master-layout — list MasterLayouts for the current user's chapter.
 // SUPER_ADMIN can pass `?chapterId=...` to read another chapter's library.
@@ -13,26 +13,14 @@ import { resolveChapterContext } from "./_chapter";
 // flag the editor uses to invite the admin to seed the 26 factory defaults.
 export async function GET(request: NextRequest) {
   try {
-    const session = await auth();
-    if (!session?.user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-
     const { searchParams } = new URL(request.url);
     const requestedChapterId = searchParams.get("chapterId");
     const includeArchived = searchParams.get("includeArchived") === "true";
-
-    const ctx = await resolveChapterContext(session, requestedChapterId);
-    if (!ctx.ok) {
-      return NextResponse.json({ error: ctx.error }, { status: ctx.status });
-    }
-    const chapterId = ctx.chapterId;
-
-    if (session.user.role !== "SUPER_ADMIN" && !(session.user.planKeys ?? []).includes("ppt")) {
-      return NextResponse.json(
-        { error: "This chapter does not have the ppt plan." },
-        { status: 403 }
-      );
+    const authorization = await authorizeChapterAction(await auth(), requestedChapterId, "ppt.read");
+    if (!authorization.ok) return authorization.response;
+    const chapterId = authorization.actor.chapterId;
+    if (!chapterId) {
+      return NextResponse.json({ error: "An explicit chapter context is required" }, { status: 400 });
     }
 
     let layouts = await prisma.masterLayout.findMany({
@@ -65,8 +53,8 @@ export async function GET(request: NextRequest) {
               name,
               description: `Default layout for ${templateKey}`,
               document: defaultLayoutDocument(templateKey),
-              createdBy: session.user.id,
-              updatedBy: session.user.id,
+              createdBy: authorization.actor.userId,
+              updatedBy: authorization.actor.userId,
             },
           });
         } catch {
@@ -111,35 +99,13 @@ export async function GET(request: NextRequest) {
 // (chapterId, name) collides. Document is Zod-validated before insert.
 export async function POST(request: NextRequest) {
   try {
-    const session = await auth();
-    if (!session?.user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-
-    if (
-      session.user.role !== "SUPER_ADMIN" &&
-      session.user.role !== "CHAPTER_ADMIN"
-    ) {
-      return NextResponse.json(
-        { error: "Forbidden — admin role required to create layouts" },
-        { status: 403 },
-      );
-    }
-
     const { searchParams } = new URL(request.url);
     const requestedChapterId = searchParams.get("chapterId");
-
-    const ctx = await resolveChapterContext(session, requestedChapterId);
-    if (!ctx.ok) {
-      return NextResponse.json({ error: ctx.error }, { status: ctx.status });
-    }
-    const chapterId = ctx.chapterId;
-
-    if (session.user.role !== "SUPER_ADMIN" && !(session.user.planKeys ?? []).includes("ppt")) {
-      return NextResponse.json(
-        { error: "This chapter does not have the ppt plan." },
-        { status: 403 }
-      );
+    const authorization = await authorizeChapterAction(await auth(), requestedChapterId, "ppt.edit");
+    if (!authorization.ok) return authorization.response;
+    const chapterId = authorization.actor.chapterId;
+    if (!chapterId) {
+      return NextResponse.json({ error: "An explicit chapter context is required" }, { status: 400 });
     }
 
     const body = await request.json().catch(() => null);
@@ -164,8 +130,8 @@ export async function POST(request: NextRequest) {
           name: input.name,
           description: input.description ?? null,
           document,
-          createdBy: session.user.id,
-          updatedBy: session.user.id,
+          createdBy: authorization.actor.userId,
+          updatedBy: authorization.actor.userId,
         },
       });
       return NextResponse.json({ layout }, { status: 201 });

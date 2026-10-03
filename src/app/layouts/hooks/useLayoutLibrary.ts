@@ -60,7 +60,7 @@ export type LayoutLibrary = {
   // Folds a layout created via a different endpoint (e.g. the starter-theme
   // clone route) into the local list/cache — same local-update shape as
   // createNew, without issuing its own POST.
-  addExisting: (layout: LayoutFull) => void;
+  addExisting: (layout: LayoutFull) => boolean;
   rename: (id: string, name: string) => Promise<void>;
   archive: (id: string) => Promise<void>;
   duplicate: (id: string, newName: string) => Promise<LayoutFull>;
@@ -85,24 +85,56 @@ function toListEntry(layout: LayoutFull): LayoutListEntry {
   };
 }
 
-export function useLayoutLibrary(chapterId?: string | null): LayoutLibrary {
+function contextChangedError(): Error {
+  const error = new Error("The selected chapter changed while this request was running");
+  error.name = "AbortError";
+  return error;
+}
+
+export function useLayoutLibrary(chapterId?: string | null, actorScope?: string): LayoutLibrary {
   const [status, setStatus] = useState<LibraryStatus>({ kind: "loading" });
   const [layouts, setLayouts] = useState<LayoutListEntry[]>([]);
   const [docCache, setDocCache] = useState<Record<string, LayoutFull>>({});
   const [saveStatus, setSaveStatus] = useState<SaveStatus>({ kind: "idle" });
   const inFlightRef = useRef<Map<string, Promise<LayoutFull>>>(new Map());
+  const readAbortControllersRef = useRef<Set<AbortController>>(new Set());
+  const currentScope = actorScope ?? `chapter:${chapterId ?? "none"}`;
+  const activeScopeRef = useRef(currentScope);
+  activeScopeRef.current = currentScope;
+
+  useEffect(() => {
+    for (const controller of readAbortControllersRef.current) controller.abort();
+    readAbortControllersRef.current.clear();
+    inFlightRef.current.clear();
+    setLayouts([]);
+    setDocCache({});
+    setSaveStatus({ kind: "idle" });
+  }, [currentScope]);
 
   const refresh = useCallback(async () => {
+    if (!chapterId) {
+      setLayouts([]);
+      setStatus({ kind: "error", message: "Select a chapter to manage layouts" });
+      return;
+    }
+    const requestScope = currentScope;
     setStatus({ kind: "loading" });
+    const controller = new AbortController();
+    readAbortControllersRef.current.add(controller);
     try {
-      const list = await listLayouts(chapterId);
+      const list = await listLayouts(chapterId, { signal: controller.signal });
+      if (activeScopeRef.current !== requestScope) return;
       setLayouts(list.layouts);
       setStatus({ kind: "ready" });
     } catch (err) {
+      if (activeScopeRef.current !== requestScope) return;
+      if ((err as Error)?.name === "AbortError") return;
       const msg = (err as ApiError)?.message ?? "Failed to load layouts";
       setStatus({ kind: "error", message: msg });
+    } finally {
+      readAbortControllersRef.current.delete(controller);
     }
-  }, [chapterId]);
+  }, [chapterId, currentScope]);
 
   useEffect(() => {
     refresh();
@@ -115,24 +147,33 @@ export function useLayoutLibrary(chapterId?: string | null): LayoutLibrary {
 
   const ensureLoaded = useCallback(
     async (id: string): Promise<LayoutFull> => {
+      if (!chapterId) throw new Error("Select a chapter to manage layouts");
       const cached = docCache[id];
       if (cached) return cached;
-      if (inFlightRef.current.has(id)) {
-        return inFlightRef.current.get(id)!;
+      const requestScope = currentScope;
+      const inFlightKey = `${requestScope}:${id}`;
+      if (inFlightRef.current.has(inFlightKey)) {
+        return inFlightRef.current.get(inFlightKey)!;
       }
       const promise = (async () => {
+        const controller = new AbortController();
+        readAbortControllersRef.current.add(controller);
         try {
-          const full = await getLayout(id);
-          setDocCache((prev) => ({ ...prev, [id]: full }));
-          return full;
+          const full = await getLayout(id, chapterId, { signal: controller.signal });
+          if (activeScopeRef.current === requestScope) {
+            setDocCache((prev) => ({ ...prev, [id]: full }));
+            return full;
+          }
+          throw contextChangedError();
         } finally {
-          inFlightRef.current.delete(id);
+          readAbortControllersRef.current.delete(controller);
+          inFlightRef.current.delete(inFlightKey);
         }
       })();
-      inFlightRef.current.set(id, promise);
+      inFlightRef.current.set(inFlightKey, promise);
       return promise;
     },
-    [docCache],
+    [chapterId, currentScope, docCache],
   );
 
   const updateListEntry = useCallback((updated: LayoutFull) => {
@@ -140,23 +181,31 @@ export function useLayoutLibrary(chapterId?: string | null): LayoutLibrary {
     setDocCache((prev) => ({ ...prev, [updated.id]: updated }));
   }, []);
 
-  const addExisting = useCallback((layout: LayoutFull) => {
+  const addExisting = useCallback((layout: LayoutFull): boolean => {
+    if (activeScopeRef.current !== currentScope || !chapterId || layout.chapterId !== chapterId) {
+      return false;
+    }
     setLayouts((prev) => [toListEntry(layout), ...prev]);
     setDocCache((prev) => ({ ...prev, [layout.id]: layout }));
-  }, []);
+    return true;
+  }, [chapterId, currentScope]);
 
   const saveDocument = useCallback(
     async (id: string, doc: MasterLayoutDocument) => {
+      if (!chapterId) throw new Error("Select a chapter to manage layouts");
+      const requestScope = currentScope;
       setSaveStatus({ kind: "saving" });
       const cached = docCache[id];
       try {
         const updated = await patchLayout(id, {
           document: doc,
           expectedUpdatedAt: cached?.updatedAt,
-        });
+        }, chapterId);
+        if (activeScopeRef.current !== requestScope) return;
         updateListEntry(updated);
         setSaveStatus({ kind: "saved" });
       } catch (err) {
+        if (activeScopeRef.current !== requestScope) return;
         const e = err as ApiError;
         if (e?.code === "STALE" && e.current) {
           updateListEntry(e.current);
@@ -164,11 +213,13 @@ export function useLayoutLibrary(chapterId?: string | null): LayoutLibrary {
             const retried = await patchLayout(id, {
               document: doc,
               expectedUpdatedAt: e.current.updatedAt,
-            });
+            }, chapterId);
+            if (activeScopeRef.current !== requestScope) return;
             updateListEntry(retried);
             setSaveStatus({ kind: "saved" });
             return;
           } catch {
+            if (activeScopeRef.current !== requestScope) return;
             setSaveStatus({ kind: "stale", current: e.current });
           }
         } else {
@@ -179,7 +230,7 @@ export function useLayoutLibrary(chapterId?: string | null): LayoutLibrary {
         }
       }
     },
-    [docCache, updateListEntry],
+    [chapterId, currentScope, docCache, updateListEntry],
   );
 
   const resetSaveStatus = useCallback(() => {
@@ -207,28 +258,35 @@ export function useLayoutLibrary(chapterId?: string | null): LayoutLibrary {
       } else {
         document = defaultLayoutDocument(input.templateKey);
       }
-      const created = chapterId
-        ? await createLayout({ ...input, document }, chapterId)
-        : await createLayout({ ...input, document });
+      if (!chapterId) throw new Error("Select a chapter to manage layouts");
+      const requestScope = currentScope;
+      const created = await createLayout({ ...input, document }, chapterId);
+      if (activeScopeRef.current !== requestScope) throw contextChangedError();
       // Prepend the new entry so it shows at the top of the list.
       setLayouts((prev) => [toListEntry(created), ...prev]);
       setDocCache((prev) => ({ ...prev, [created.id]: created }));
       return created;
     },
-    [chapterId],
+    [chapterId, currentScope],
   );
 
   const rename = useCallback(
     async (id: string, name: string) => {
-      const updated = await patchLayout(id, { name });
+      if (!chapterId) throw new Error("Select a chapter to manage layouts");
+      const requestScope = currentScope;
+      const updated = await patchLayout(id, { name }, chapterId);
+      if (activeScopeRef.current !== requestScope) throw contextChangedError();
       updateListEntry(updated);
     },
-    [updateListEntry],
+    [chapterId, currentScope, updateListEntry],
   );
 
   const archive = useCallback(
     async (id: string) => {
-      const updated = await deleteLayout(id);
+      if (!chapterId) throw new Error("Select a chapter to manage layouts");
+      const requestScope = currentScope;
+      const updated = await deleteLayout(id, chapterId);
+      if (activeScopeRef.current !== requestScope) throw contextChangedError();
       // Remove from active list (it's archived).
       setLayouts((prev) => prev.filter((l) => l.id !== id));
       setDocCache((prev) => {
@@ -238,7 +296,7 @@ export function useLayoutLibrary(chapterId?: string | null): LayoutLibrary {
       });
       void updated;
     },
-    [],
+    [chapterId, currentScope],
   );
 
   const duplicate = useCallback(
@@ -272,21 +330,26 @@ export function useLayoutLibrary(chapterId?: string | null): LayoutLibrary {
   // Counts how many were archived; any errors are silent skips. The
   // local list shrinks to empty on success.
   const clearAllLayouts = useCallback(async () => {
+    if (!chapterId) throw new Error("Select a chapter to manage layouts");
+    const requestScope = currentScope;
     let archived = 0;
     let skipped = 0;
     const snapshot = [...layouts];
     for (const entry of snapshot) {
       try {
-        await deleteLayout(entry.id);
+        if (activeScopeRef.current !== requestScope) throw contextChangedError();
+        await deleteLayout(entry.id, chapterId);
+        if (activeScopeRef.current !== requestScope) throw contextChangedError();
         archived += 1;
       } catch {
         skipped += 1;
       }
     }
+    if (activeScopeRef.current !== requestScope) throw contextChangedError();
     setLayouts([]);
     setDocCache({});
     return { archived, skipped };
-  }, [layouts]);
+  }, [chapterId, currentScope, layouts]);
 
   // Reset a layout's document to the factory default for its templateKey.
   // Used when the factory itself has been improved (e.g. MR !110 fixed
@@ -296,6 +359,8 @@ export function useLayoutLibrary(chapterId?: string | null): LayoutLibrary {
   // factories), then falls back to parsing the layout's name.
   const resetToFactory = useCallback(
     async (id: string) => {
+      if (!chapterId) throw new Error("Select a chapter to manage layouts");
+      const requestScope = currentScope;
       const cached = docCache[id] ?? (await ensureLoaded(id));
       const tkFromDoc = cached.document.templateKey;
       const tkFromName = parseTemplateKeyFromName(cached.name);
@@ -312,11 +377,12 @@ export function useLayoutLibrary(chapterId?: string | null): LayoutLibrary {
       const updated = await patchLayout(id, {
         document: fresh,
         expectedUpdatedAt: cached.updatedAt,
-      });
+      }, chapterId);
+      if (activeScopeRef.current !== requestScope) throw contextChangedError();
       updateListEntry(updated);
       return updated;
     },
-    [docCache, ensureLoaded, updateListEntry],
+    [chapterId, currentScope, docCache, ensureLoaded, updateListEntry],
   );
 
   return useMemo(

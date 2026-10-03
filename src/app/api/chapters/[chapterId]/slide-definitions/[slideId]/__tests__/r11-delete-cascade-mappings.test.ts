@@ -15,7 +15,7 @@ import type { Session } from "next-auth";
 vi.mock("@/lib/prisma", () => ({
   prisma: {
     slideDefinition: {
-      findUnique: vi.fn(),
+      findFirst: vi.fn(),
       findMany: vi.fn(),
       delete: vi.fn(),
       update: vi.fn(),
@@ -28,6 +28,12 @@ vi.mock("@/lib/prisma", () => ({
 
 vi.mock("@/lib/auth", () => ({
   auth: vi.fn(),
+}));
+vi.mock("@/lib/authorization/chapter-action", () => ({
+  authorizeChapterAction: vi.fn(async (session, chapterId, capability) => ({
+    ok: true,
+    actor: { userId: session.user.id, chapterId, capabilities: [capability] },
+  })),
 }));
 vi.mock("@/lib/auth/get-session-user", () => ({
   getSessionUser: vi.fn().mockResolvedValue({ id: "user-1" }),
@@ -103,7 +109,7 @@ beforeEach(() => {
 
 describe("R11 M33 — DELETE cascades RoleSlideMapping rows", () => {
   it("deletes RoleSlideMapping rows for the slide's slideKey BEFORE deleting the SlideDefinition", async () => {
-    vi.mocked(prisma.slideDefinition.findUnique).mockResolvedValue(
+    vi.mocked(prisma.slideDefinition.findFirst).mockResolvedValue(
       customSlide() as never,
     );
     vi.mocked(prisma.roleSlideMapping.deleteMany).mockResolvedValue({
@@ -148,7 +154,7 @@ describe("R11 M33 — DELETE cascades RoleSlideMapping rows", () => {
   });
 
   it("still deletes the SlideDefinition when there are zero mappings to cascade", async () => {
-    vi.mocked(prisma.slideDefinition.findUnique).mockResolvedValue(
+    vi.mocked(prisma.slideDefinition.findFirst).mockResolvedValue(
       customSlide() as never,
     );
     vi.mocked(prisma.roleSlideMapping.deleteMany).mockResolvedValue({
@@ -164,7 +170,7 @@ describe("R11 M33 — DELETE cascades RoleSlideMapping rows", () => {
   });
 
   it("archives catalog slides instead of cascading a hard delete", async () => {
-    vi.mocked(prisma.slideDefinition.findUnique).mockResolvedValue(
+    vi.mocked(prisma.slideDefinition.findFirst).mockResolvedValue(
       customSlide({ isCustom: false }) as never,
     );
     vi.mocked(prisma.slideDefinition.update).mockResolvedValue({

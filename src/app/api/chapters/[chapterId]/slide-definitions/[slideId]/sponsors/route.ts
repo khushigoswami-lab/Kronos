@@ -11,7 +11,7 @@
  */
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
-import { userMayAccessChapterRoute } from "@/lib/chapter-api-access";
+import { authorizeChapterAction } from "@/lib/authorization/chapter-action";
 import { prisma } from "@/lib/prisma";
 
 interface RouteParams {
@@ -20,30 +20,14 @@ interface RouteParams {
 
 export async function GET(request: NextRequest, { params }: RouteParams) {
   try {
-    const session = await auth();
-    if (!session?.user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
     const { chapterId, slideId } = await params;
-
-    if (
-      session.user.role === "CHAPTER_ADMIN" &&
-      !(await userMayAccessChapterRoute(session.user, chapterId))
-    ) {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    }
-
-    if (session.user.role !== "SUPER_ADMIN" && !(session.user.planKeys ?? []).includes("ppt")) {
-      return NextResponse.json(
-        { error: "This chapter does not have the ppt plan." },
-        { status: 403 }
-      );
-    }
+    const authorization = await authorizeChapterAction(await auth(), chapterId, "ppt.read");
+    if (!authorization.ok) return authorization.response;
 
     // 1. Find the role mapped to this slide (if any). RoleSlideMapping is
     //    unique per (chapterId, slideId), so at most one row exists per chapter.
     const mapping = await prisma.roleSlideMapping.findFirst({
-      where: { slideId, chapterId },
+      where: { slideId, chapterId, roleDefinition: { chapterId } },
       select: {
         roleDefinitionId: true,
         roleDefinition: { select: { id: true, name: true } },
@@ -64,6 +48,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
         member: {
           select: {
             id: true,
+            chapterId: true,
             firstName: true,
             lastName: true,
             company: true,
@@ -73,6 +58,10 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
         },
       },
     });
+
+    if (designations.some((d) => d.member.chapterId !== chapterId)) {
+      return NextResponse.json({ error: "Sponsor assignments require an ownership integrity review" }, { status: 503 });
+    }
 
     const members = designations.map((d) => {
       const company = (d.member.profile?.companyName || d.member.company || "").trim();

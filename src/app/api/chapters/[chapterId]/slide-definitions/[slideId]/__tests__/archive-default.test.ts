@@ -5,13 +5,19 @@ import type { Session } from "next-auth";
 vi.mock("@/lib/prisma", () => ({
   prisma: {
     slideDefinition: {
-      findUnique: vi.fn(),
+      findFirst: vi.fn(),
       update: vi.fn(),
     },
   },
 }));
 
 vi.mock("@/lib/auth", () => ({ auth: vi.fn() }));
+vi.mock("@/lib/authorization/chapter-action", () => ({
+  authorizeChapterAction: vi.fn(async (session, chapterId, capability) => ({
+    ok: true,
+    actor: { userId: session.user.id, chapterId, capabilities: [capability] },
+  })),
+}));
 vi.mock("@/lib/auth/get-session-user", () => ({
   getSessionUser: vi.fn().mockResolvedValue({ id: "user-1" }),
 }));
@@ -43,7 +49,7 @@ describe("DELETE default slide archives instead of hard-delete", () => {
   });
 
   it("sets isArchived on catalog slides and does not delete the row", async () => {
-    vi.mocked(prisma.slideDefinition.findUnique).mockResolvedValue({
+    vi.mocked(prisma.slideDefinition.findFirst).mockResolvedValue({
       id: SLIDE_ID,
       chapterId: CHAPTER_ID,
       slideKey: "slide_01_welcome",

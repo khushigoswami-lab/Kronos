@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
 import { auth } from "@/lib/auth";
-import { userMayAccessChapterRoute } from "@/lib/chapter-api-access";
+import { authorizeChapterAction } from "@/lib/authorization/chapter-action";
 import { prisma } from "@/lib/prisma";
 import { z } from "zod";
 import { STARTER_THEMES } from "@/lib/ppt/starter-themes";
@@ -16,17 +16,9 @@ type RouteParams = { params: Promise<{ chapterId: string }> };
 // explicit admin click, unlike the old (reverted) bootstrap-seed approach.
 export async function POST(request: NextRequest, { params }: RouteParams) {
   try {
-    const session = await auth();
-    if (!session?.user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
     const { chapterId } = await params;
-    if (session.user.role !== "SUPER_ADMIN" && !(await userMayAccessChapterRoute(session.user, chapterId))) {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    }
-    if (session.user.role !== "SUPER_ADMIN" && !(session.user.planKeys ?? []).includes("ppt")) {
-      return NextResponse.json({ error: "This chapter does not have the ppt plan." }, { status: 403 });
-    }
+    const authorization = await authorizeChapterAction(await auth(), chapterId, "ppt.edit");
+    if (!authorization.ok) return authorization.response;
 
     const body = await request.json().catch(() => null);
     const parsed = bodySchema.safeParse(body);
@@ -57,8 +49,8 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
             description: `Started from the "${theme.name}" starter theme.`,
             document: theme.document as object,
             thumbnailUrl: theme.thumbnailUrl,
-            createdBy: session.user.id,
-            updatedBy: session.user.id,
+            createdBy: authorization.actor.userId,
+            updatedBy: authorization.actor.userId,
           },
         });
         break;

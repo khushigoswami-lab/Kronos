@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
-import { userMayAccessChapterRoute } from "@/lib/chapter-api-access";
-import { getSessionUser } from "@/lib/auth/get-session-user";
+import { authorizeChapterAction } from "@/lib/authorization/chapter-action";
 import { prisma } from "@/lib/prisma";
 import {
   collectAssetPaths,
@@ -31,30 +30,13 @@ const updateSlideSchema = z.object({
 // GET /api/chapters/:chapterId/slide-definitions/:slideId
 export async function GET(request: NextRequest, { params }: RouteParams) {
   try {
-    const session = await auth();
     const { chapterId, slideId } = await params;
+    const authorization = await authorizeChapterAction(await auth(), chapterId, "ppt.read");
+    if (!authorization.ok) return authorization.response;
 
-    if (!session?.user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
+    const slide = await prisma.slideDefinition.findFirst({ where: { id: slideId, chapterId } });
 
-    if (session.user.role !== "SUPER_ADMIN" && !(session.user.planKeys ?? []).includes("ppt")) {
-      return NextResponse.json(
-        { error: "This chapter does not have the ppt plan." },
-        { status: 403 }
-      );
-    }
-
-    if (
-      session.user.role === "CHAPTER_ADMIN" &&
-      !(await userMayAccessChapterRoute(session.user, chapterId))
-    ) {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    }
-
-    const slide = await prisma.slideDefinition.findUnique({ where: { id: slideId } });
-
-    if (!slide || slide.chapterId !== chapterId) {
+    if (!slide) {
       return NextResponse.json({ error: "Slide definition not found" }, { status: 404 });
     }
 
@@ -68,45 +50,34 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
 // PUT /api/chapters/:chapterId/slide-definitions/:slideId
 export async function PUT(request: NextRequest, { params }: RouteParams) {
   try {
-    const session = await auth();
     const { chapterId, slideId } = await params;
+    const authorization = await authorizeChapterAction(await auth(), chapterId, "ppt.edit");
+    if (!authorization.ok) return authorization.response;
 
-    if (!session?.user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-
-    if (session.user.role !== "SUPER_ADMIN" && !(session.user.planKeys ?? []).includes("ppt")) {
-      return NextResponse.json(
-        { error: "This chapter does not have the ppt plan." },
-        { status: 403 }
-      );
-    }
-
-    if (
-      session.user.role === "CHAPTER_ADMIN" &&
-      !(await userMayAccessChapterRoute(session.user, chapterId))
-    ) {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    }
-
-    const existing = await prisma.slideDefinition.findUnique({ where: { id: slideId } });
-    if (!existing || existing.chapterId !== chapterId) {
+    const existing = await prisma.slideDefinition.findFirst({ where: { id: slideId, chapterId } });
+    if (!existing) {
       return NextResponse.json({ error: "Slide definition not found" }, { status: 404 });
     }
 
     const body = await request.json();
     const validated = updateSlideSchema.parse(body);
 
+    if (validated.masterLayoutId) {
+      const layout = await prisma.masterLayout.findFirst({
+        where: { id: validated.masterLayoutId, chapterId, isArchived: false },
+        select: { id: true },
+      });
+      if (!layout) return NextResponse.json({ error: "Master layout not found" }, { status: 404 });
+    }
+
     const oldConfig = existing.config;
 
     // R11 / M34 — record who made the edit. Falls back to null when the
     // mutation is reached without a session (defensive; this route is
     // session-gated above, so in practice actor is non-null here).
-    const actor = await getSessionUser();
-
     const slide = await prisma.slideDefinition.update({
       where: { id: slideId },
-      data: { ...validated, updatedBy: actor?.id ?? null },
+      data: { ...validated, updatedBy: authorization.actor.userId },
     });
 
     // Fire-and-forget: delete any asset files that were replaced or removed
@@ -153,37 +124,19 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
 // DELETE /api/chapters/:chapterId/slide-definitions/:slideId — only custom slides
 export async function DELETE(request: NextRequest, { params }: RouteParams) {
   try {
-    const session = await auth();
     const { chapterId, slideId } = await params;
+    const authorization = await authorizeChapterAction(await auth(), chapterId, "ppt.edit");
+    if (!authorization.ok) return authorization.response;
 
-    if (!session?.user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-
-    if (session.user.role !== "SUPER_ADMIN" && !(session.user.planKeys ?? []).includes("ppt")) {
-      return NextResponse.json(
-        { error: "This chapter does not have the ppt plan." },
-        { status: 403 }
-      );
-    }
-
-    if (
-      session.user.role === "CHAPTER_ADMIN" &&
-      !(await userMayAccessChapterRoute(session.user, chapterId))
-    ) {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    }
-
-    const existing = await prisma.slideDefinition.findUnique({ where: { id: slideId } });
-    if (!existing || existing.chapterId !== chapterId) {
+    const existing = await prisma.slideDefinition.findFirst({ where: { id: slideId, chapterId } });
+    if (!existing) {
       return NextResponse.json({ error: "Slide definition not found" }, { status: 404 });
     }
 
     if (!existing.isCustom) {
-      const actor = await getSessionUser();
       const archived = await prisma.slideDefinition.update({
         where: { id: slideId },
-        data: { isArchived: true, isEnabled: false, updatedBy: actor?.id ?? null },
+        data: { isArchived: true, isEnabled: false, updatedBy: authorization.actor.userId },
       });
       return NextResponse.json({ data: archived, archived: true });
     }

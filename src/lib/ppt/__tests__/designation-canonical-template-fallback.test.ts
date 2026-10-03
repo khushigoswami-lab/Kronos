@@ -15,6 +15,7 @@ vi.mock("@/lib/prisma", () => ({
 }));
 
 import { buildDesignationSlides } from "../generators/designation";
+import type { SlideData } from "../types";
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -44,7 +45,7 @@ beforeEach(() => {
 
 describe("designation canonical template fallback", () => {
   it("keeps a nullable historical designation mapping renderable through its canonical template", async () => {
-    const slides = {};
+    const slides: Record<string, SlideData> = {};
 
     await buildDesignationSlides(slides, "chapter-a");
 
