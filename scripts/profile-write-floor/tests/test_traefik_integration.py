@@ -16,6 +16,7 @@ from urllib.request import Request, urlopen
 ROOT = Path(__file__).resolve().parents[1]
 SELF_PATH = Path(__file__).resolve()
 WINDOWS_GIT_BASH = Path(r"C:\Program Files\Git\bin\bash.exe")
+LIVE_TRAEFIK_IMAGE = "traefik@sha256:c925e2d50595aeef7e09379ac9479f124335dde280406509921bffd015bdb3b9"
 
 
 class _UpstreamState:
@@ -108,6 +109,7 @@ class IsolatedTraefikFloorTests(unittest.TestCase):
         cls.gate = f"mr-h-floor-gate-{os.getpid()}"
         cls.web_port = free_port()
         cls.metrics_port = free_port()
+        cls.traefik_image = os.environ.get("TEST_TRAEFIK_IMAGE", LIVE_TRAEFIK_IMAGE)
         _UpstreamState.old_started.clear()
         _UpstreamState.release_old.clear()
 
@@ -122,7 +124,7 @@ class IsolatedTraefikFloorTests(unittest.TestCase):
                 "--mount", "type=bind,src=/var/run/docker.sock,dst=/var/run/docker.sock,readonly",
                 "--env", "GOMAXPROCS=2",
                 "--label", f"profile-write-floor.owner={cls.owner}",
-                "traefik:v2.11.10",
+                cls.traefik_image,
                 "--providers.docker=true",
                 "--providers.docker.exposedbydefault=false",
                 f"--providers.docker.network={cls.network}",
@@ -131,6 +133,8 @@ class IsolatedTraefikFloorTests(unittest.TestCase):
                 "--metrics.prometheus=true",
                 "--metrics.prometheus.entryPoint=metrics",
             ).stdout.strip()
+            cls.traefik_image_identity = docker("image", "inspect", "--format", "{{json .RepoDigests}}", cls.traefik_image).stdout.strip()
+            print(f"fixture Traefik image={cls.traefik_image} digests={cls.traefik_image_identity}")
             cls.upstream_id = docker(
                 "run", "--detach", "--name", cls.upstream,
                 "--network", cls.network,
@@ -231,10 +235,29 @@ class IsolatedTraefikFloorTests(unittest.TestCase):
                 text=True,
             )
             self.wait_for(
-                lambda: http("POST", f"http://127.0.0.1:{self.web_port}/api/profile", body=b"new")[0] == 503,
-                "high-priority retry gate discovery before drain",
+                lambda: docker("inspect", self.gate, check=False).returncode == 0 or start.poll() is not None,
+                "gate container creation",
             )
+            if start.poll() is not None:
+                stdout, stderr = start.communicate(timeout=2)
+                self.fail(f"gate activation exited before creation: {stdout}{stderr}")
             self.gate_id = docker("inspect", "--format", "{{.Id}}", self.gate).stdout.strip()
+            try:
+                self.wait_for(
+                    lambda: http("POST", f"http://127.0.0.1:{self.web_port}/api/profile", body=b"new")[0] == 503,
+                    "high-priority retry gate discovery before drain",
+                )
+            except AssertionError as error:
+                gate_state = docker("inspect", "--format", "{{json .State}}", self.gate, check=False).stdout
+                gate_logs = docker("logs", self.gate, check=False)
+                if start.poll() is not None:
+                    start_stdout, start_stderr = start.communicate(timeout=2)
+                else:
+                    start_stdout, start_stderr = "", "activation still waiting for drain"
+                raise AssertionError(
+                    f"{error}; gateState={gate_state}; gateStdout={gate_logs.stdout}; gateStderr={gate_logs.stderr}; "
+                    f"activationStdout={start_stdout}; activationStderr={start_stderr}"
+                ) from error
             get_status, _headers, get_body = http("GET", f"http://127.0.0.1:{self.web_port}/api/profile")
             self.assertEqual((get_status, get_body), (200, b"upstream-get"))
 
