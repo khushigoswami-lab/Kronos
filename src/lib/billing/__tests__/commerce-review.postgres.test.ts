@@ -10,19 +10,49 @@ import { POST as webhook } from "@/app/api/webhooks/zoho/route";
 const db = new PrismaClient({ datasources: { db: { url: process.env.K_COMMERCE_TEST_DATABASE_URL } } });
 const now = new Date();
 afterAll(() => db.$disconnect());
-async function fixture() {
+async function fixture(zero = false) {
   const id = randomUUID();
   const chapter = await db.chapter.create({ data: { name: "Review fixture", slug: `review-${id}`, seatCeiling: 1 } });
   const user = await db.user.create({ data: { email: `${id}@example.test`, passwordHash: "fixture", firstName: "Review", lastName: "Fixture", chapterId: chapter.id, role: "CHAPTER_ADMIN" } });
   const product = await db.module.create({ data: { key: `review-${id}`, name: "Review module", pricePerMemberPerTenure: 100 } });
   const actor = { chapterId: chapter.id, actorUserId: user.id, customerEmail: user.email };
-  const voucher = await db.voucher.create({ data: { code: `REVIEW${id.replace(/-/g, "").slice(0, 20)}`.toUpperCase(), discountType: "FIXED_TOTAL", discountValue: 1, maxUses: 1 } });
+  const voucher = await db.voucher.create({ data: { code: `REVIEW${id.replace(/-/g, "").slice(0, 20)}`.toUpperCase(), discountType: "FIXED_TOTAL", discountValue: zero ? 0 : 1, maxUses: 1 } });
   const quote = await createPurchaseQuote(db, actor, { moduleKeys: [product.key], purchaseContext: "addon", voucherCode: voucher.code }, now);
   const order = await acceptPurchaseQuote(db, actor, { quoteId: quote.id, idempotencyKey: randomUUID() }, now, configuredProvider());
   return { chapter, user, product, actor, quote, order };
 }
 describe.skipIf(!process.env.K_COMMERCE_TEST_DATABASE_URL)("independent commerce review regressions", () => {
   beforeEach(() => { vi.clearAllMocks(); vi.stubEnv("ZOHO_ACCOUNT_ID", "fixture-merchant"); vi.stubEnv("ZOHO_ENVIRONMENT", "sandbox"); vi.stubEnv("ZOHO_API_BASE", "https://payments.zoho.in/api/v1"); vi.stubEnv("ZOHO_WEBHOOK_SIGNING_KEY", "review-fixture-key"); });
+  it.each([false, true])("keeps collected review sticky under matching replay/concurrency (zero=%s)", async zero => {
+    const f = await fixture(zero);
+    const facts = { provider: "fixture", environment: "sandbox", providerPaymentId: randomUUID(), providerSessionId: null, status: "succeeded" as const, amountPaise: f.quote.totalPaise, currency: "INR", chapterId: f.chapter.id, customerEmail: f.user.email, processedAt: now };
+    expect(await settlePurchase(db, f.order.referenceId, { ...facts, amountPaise: f.quote.totalPaise + 1 }, now)).toEqual({ state: "PAID_REVIEW" });
+    const later = { ...facts, providerPaymentId: randomUUID() };
+    const results = await Promise.all([settlePurchase(db, f.order.referenceId, later, now), settlePurchase(db, f.order.referenceId, later, now), settlePurchase(db, f.order.referenceId, zero ? undefined : { ...later, providerPaymentId: randomUUID() }, now)]);
+    expect(results.every(result => result.state === "PAID_REVIEW")).toBe(true);
+    expect((await db.pendingCheckout.findUniqueOrThrow({ where: { referenceId: f.order.referenceId } })).status).toBe("paid_review");
+    expect(await db.chapterModuleSubscription.count({ where: { chapterId: f.chapter.id } })).toBe(0);
+    expect(await db.chapterServicePurchase.count({ where: { chapterId: f.chapter.id } })).toBe(0);
+    expect(await db.paymentAttempt.count({ where: { checkoutReferenceId: f.order.referenceId, status: "succeeded" } })).toBe(0);
+    expect(await db.checkoutEvent.count({ where: { checkoutReferenceId: f.order.referenceId, type: "SETTLED" } })).toBe(0);
+    expect(await db.checkoutEvent.count({ where: { checkoutReferenceId: f.order.referenceId, type: "PAID_REVIEW", details: { path: ["providerPaymentId"], equals: facts.providerPaymentId } } })).toBe(1);
+    const reservation = await db.voucherReservation.findUniqueOrThrow({ where: { pendingCheckoutReferenceId: f.order.referenceId } });
+    expect(reservation.status).toBe("RESERVED"); expect((await db.voucher.findUniqueOrThrow({ where: { id: reservation.voucherId } })).usedCount).toBe(0);
+  });
+  it("session-ID recovery cannot release a collected conflict and later failed observations retain collected evidence", async () => {
+    const f = await fixture(); const sessionId = `session-${randomUUID()}`; const paymentId = `payment-${randomUUID()}`;
+    await db.pendingCheckout.update({ where: { referenceId: f.order.referenceId }, data: { paymentsSessionId: sessionId } });
+    expect(await settlePurchase(db, f.order.referenceId, { provider: "zoho", environment: "sandbox", providerPaymentId: randomUUID(), providerSessionId: sessionId, status: "succeeded", amountPaise: f.quote.totalPaise + 1, currency: "INR", chapterId: f.chapter.id, customerEmail: f.user.email, processedAt: now }, now)).toEqual({ state: "PAID_REVIEW" });
+    provider.getPaymentSession.mockResolvedValue({ payments_session_id: sessionId, reference_number: f.order.referenceId, amount: f.order.totalAmount.toString(), currency: "INR", configurations: { hosted_checkout_parameters: { udf2: f.chapter.id, email: f.user.email } }, payments: [{ payment_id: paymentId }] });
+    await expect(recoverProviderSession(db, f.order.referenceId, sessionId)).rejects.toMatchObject({ status: 409 }); expect(provider.getPaymentSession).not.toHaveBeenCalled();
+    provider.getPayment.mockResolvedValue({ payment_id: paymentId, amount: f.order.totalAmount.toString(), currency: "INR", status: "succeeded", date: now.getTime() });
+    expect((await inspectAndSettle(db, f.order.referenceId)).state).toBe("PAID_REVIEW");
+    provider.getPayment.mockResolvedValue({ payment_id: paymentId, amount: f.order.totalAmount.toString(), currency: "INR", status: "failed", date: now.getTime() });
+    expect((await inspectAndSettle(db, f.order.referenceId)).state).toBe("PAID_REVIEW");
+    const attempt = await db.paymentAttempt.findUniqueOrThrow({ where: { provider_environment_providerPaymentId: { provider: "zoho", environment: "sandbox", providerPaymentId: paymentId } } });
+    expect(attempt.status).toBe("PAID_REVIEW"); expect(attempt.sanitizedProviderFacts).toHaveProperty("status", "succeeded");
+    expect(await db.chapterModuleSubscription.count({ where: { chapterId: f.chapter.id } })).toBe(0);
+  });
   it("persists an actionable uncertain-session state and never creates a second session on retry", async () => {
     const f = await fixture(); provider.createPaymentSession.mockRejectedValue(new Error("ambiguous timeout"));
     await issueProviderSession(db, f.order.referenceId, "https://app.test").catch(() => undefined);

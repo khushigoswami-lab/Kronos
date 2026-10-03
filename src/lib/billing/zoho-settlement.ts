@@ -34,6 +34,7 @@ function assertSessionBinding(order: PendingCheckout, session: Awaited<ReturnTyp
 /** Operator supplies a provider-observed ID; authoritative retrieval, never the input alone, establishes the binding. */
 export async function recoverProviderSession(db: PrismaClient, referenceId: string, providerSessionId: string) {
   const order = await db.pendingCheckout.findUniqueOrThrow({ where: { referenceId } });
+  if (order.status === "paid_review") throw new PurchaseError(409, "Collected conflict requires separately audited operator resolution");
   const binding = checkBinding(order);
   if (!providerSessionId.trim() || (order.paymentsSessionId && order.paymentsSessionId !== providerSessionId)) throw new PurchaseError(409, "Order already bound to another provider session");
   if (!order.paymentsSessionId && !["creating_session", "session_review"].includes(order.status)) throw new PurchaseError(409, "Order is not awaiting session recovery");
@@ -42,6 +43,7 @@ export async function recoverProviderSession(db: PrismaClient, referenceId: stri
   await db.$transaction(async tx => {
     await tx.$queryRaw`SELECT "referenceId" FROM "PendingCheckout" WHERE "referenceId" = ${referenceId} FOR UPDATE`;
     const current = await tx.pendingCheckout.findUniqueOrThrow({ where: { referenceId } });
+    if (current.status === "paid_review") throw new PurchaseError(409, "Collected conflict requires separately audited operator resolution");
     if (current.paymentsSessionId === providerSessionId) return;
     if (current.paymentsSessionId || !["creating_session", "session_review"].includes(current.status)) throw new PurchaseError(409, "Session recovery state changed");
     const payload = current.payload as unknown as Payload;

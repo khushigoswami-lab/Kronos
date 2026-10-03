@@ -70,7 +70,8 @@ async function recordAttempt(tx: Transaction, checkoutReferenceId: string, facts
   const existing = await tx.paymentAttempt.findUnique({ where: { provider_environment_providerPaymentId: { provider: facts.provider, environment: facts.environment, providerPaymentId: facts.providerPaymentId } } });
   if (existing && existing.checkoutReferenceId !== checkoutReferenceId) return false;
   // A late failed delivery cannot erase the verified collection evidence.
-  if (existing?.status === "succeeded") return true;
+  const previousFacts = existing?.sanitizedProviderFacts;
+  if (existing?.status === "succeeded" || (existing?.status === "PAID_REVIEW" && previousFacts && typeof previousFacts === "object" && !Array.isArray(previousFacts) && previousFacts.status === "succeeded")) return true;
   await tx.paymentAttempt.upsert({
     where: {
       provider_environment_providerPaymentId: {
@@ -118,6 +119,14 @@ export async function settleCheckout(input: SettleCheckoutInput): Promise<Settle
     input.validateQuote?.(checkout.quote);
 
     const facts = input.providerFacts;
+    // Automatic observations can add evidence, never release a collected-conflict hold.
+    // A future operator resolution requires its own reviewed, audited transition.
+    if (checkout.status === "paid_review") {
+      const attemptRecorded = facts && matchingFacts(facts, { ...checkout, paymentId: null }, checkout.quote.totalPaise)
+        ? await recordAttempt(tx, checkout.referenceId, facts, "PAID_REVIEW") : false;
+      await tx.checkoutEvent.create({ data: { checkoutReferenceId: checkout.referenceId, type: "PAID_REVIEW", details: { reason: "operator_resolution_required", ...(facts ? { ...safeFacts(facts), attemptRecorded } : { verifiedZeroAttempt: input.verifiedZero === true }) } } });
+      return { state: "PAID_REVIEW" };
+    }
     if (facts && !matchingFacts(facts, { ...checkout, paymentId: null }, checkout.quote.totalPaise)) {
       await tx.checkoutEvent.create({ data: { checkoutReferenceId: checkout.referenceId, type: "PAID_REVIEW", details: { reason: "unbound_provider_observation", ...safeFacts(facts) } } });
       if (checkout.status !== "completed") await tx.pendingCheckout.update({ where: { referenceId: checkout.referenceId }, data: { status: "paid_review" } });
