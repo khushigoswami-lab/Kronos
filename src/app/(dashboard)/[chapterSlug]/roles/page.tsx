@@ -68,6 +68,7 @@ import {
 import { toast } from "sonner";
 import Link from "next/link";
 import { cn } from "@/lib/utils";
+import { ProfileReviewPermissionCard } from "@/components/roles/ProfileReviewPermissionCard";
 
 export interface AvailablePage {
   id: string;
@@ -703,6 +704,8 @@ export default function RolesPage() {
           </CardContent>
         </Card>
       </div>
+
+      <ProfileReviewPermissionCard />
 
       {/* Explainer / Guide banner */}
       <div className="bg-muted/40 border rounded-lg p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs text-muted-foreground">

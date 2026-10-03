@@ -3,6 +3,8 @@ import { auth } from "@/lib/auth";
 import { userMayAccessChapterRoute } from "@/lib/chapter-api-access";
 import { prisma } from "@/lib/prisma";
 import { mergeChapterSettingsWithRetry } from "@/lib/chapter-settings-merge";
+import { authorizeChapterAction } from "@/lib/authorization/chapter-action";
+import { updateProfileReviewApprovalPolicy } from "@/lib/chapter-profile-review-policy";
 import { z } from "zod";
 
 type RouteParams = { params: Promise<{ chapterId: string }> };
@@ -11,6 +13,10 @@ const patchSettingsSchema = z.object({
   maxPerSlide: z.number().int().min(1).max(50).optional(),
   championsMaxSlidePages: z.number().int().min(1).max(20).nullable().optional(),
   requireProfileOtp: z.boolean().optional(),
+  profileReviewApprovalRoles: z
+    .array(z.enum(["vp", "vice-president", "showrunner"]))
+    .max(2)
+    .optional(),
   settingsTabVisibility: z
     .object({
       chapter: z.boolean().optional(),
@@ -65,6 +71,40 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
+    const body = await request.json();
+    const parsed = patchSettingsSchema.parse(body);
+
+    if (parsed.profileReviewApprovalRoles !== undefined) {
+      const policyOnly =
+        body !== null &&
+        typeof body === "object" &&
+        !Array.isArray(body) &&
+        Object.keys(body).every((key) => key === "profileReviewApprovalRoles");
+      if (!policyOnly) {
+        return NextResponse.json(
+          { error: "Profile-review approval roles must be updated in a dedicated request" },
+          { status: 400 },
+        );
+      }
+
+      const authorization = await authorizeChapterAction(
+        session,
+        chapterId,
+        "settings.manage",
+      );
+      if (!authorization.ok) return authorization.response;
+
+      const settings = await updateProfileReviewApprovalPolicy({
+        chapterId,
+        actorUserId: authorization.actor.userId,
+        profileReviewApprovalRoles: parsed.profileReviewApprovalRoles,
+      });
+      if (!settings) {
+        return NextResponse.json({ error: "Chapter not found" }, { status: 404 });
+      }
+      return NextResponse.json({ data: settings });
+    }
+
     if (session.user.role !== "SUPER_ADMIN" && session.user.role !== "CHAPTER_ADMIN") {
       return NextResponse.json({ error: "Only chapter administrators can update settings" }, { status: 403 });
     }
@@ -73,9 +113,6 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
     ) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
-
-    const body = await request.json();
-    const parsed = patchSettingsSchema.parse(body);
 
     // Only Super Admin may change which Settings tabs chapter users can see.
     if (parsed.settingsTabVisibility !== undefined && session.user.role !== "SUPER_ADMIN") {

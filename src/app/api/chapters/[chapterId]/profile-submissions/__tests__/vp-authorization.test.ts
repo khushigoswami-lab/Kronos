@@ -1,28 +1,31 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
-const { mockPrisma, mockAuth } = vi.hoisted(() => ({
+const { mockPrisma, mockAuth, mockAuthorize, mockIsChapterOperator } = vi.hoisted(() => ({
   mockPrisma: {
-    profileSubmission: {
-      findFirst: vi.fn(),
-      update: vi.fn(),
-      updateMany: vi.fn(),
-    },
-    memberProfile: {
-      update: vi.fn(),
-    },
-    chapterDesignation: {
-      count: vi.fn(),
-    },
+    profileSubmission: { findFirst: vi.fn(), update: vi.fn(), updateMany: vi.fn() },
+    memberProfile: { update: vi.fn() },
     $transaction: vi.fn(),
   },
   mockAuth: vi.fn(),
+  mockAuthorize: vi.fn(),
+  mockIsChapterOperator: vi.fn(),
 }));
 
 vi.mock("@/lib/prisma", () => ({ prisma: mockPrisma }));
 vi.mock("@/lib/auth", () => ({ auth: mockAuth }));
-vi.mock("@/lib/profile-snapshot", () => ({
-  snapshotMemberProfile: vi.fn().mockResolvedValue(undefined),
+vi.mock("@/lib/chapter-api-access", () => ({ userMayAccessChapterRoute: vi.fn().mockResolvedValue(true) }));
+vi.mock("@/lib/authorization", () => ({
+  isChapterOperator: mockIsChapterOperator,
+  hasDesignation: vi.fn().mockResolvedValue(false),
+  ROLE_SLUGS: { VP: "vp" },
+}));
+vi.mock("@/lib/authorization/chapter-action", () => ({ authorizeChapterAction: mockAuthorize }));
+vi.mock("@/lib/profile-snapshot", () => ({ snapshotMemberProfile: vi.fn().mockResolvedValue(undefined) }));
+vi.mock("@/lib/profile-preservation", () => ({
+  acquireProfileMemberLock: vi.fn().mockResolvedValue(undefined),
+  appendProfileRevision: vi.fn().mockResolvedValue({ snapshotId: "preserved" }),
+  buildPreservationEnvelope: vi.fn((input) => input),
 }));
 
 import { PUT as updateSubmission } from "../[id]/route";
@@ -34,108 +37,87 @@ function makeParams() {
   return { params: Promise.resolve({ chapterId: CHAPTER_ID, id: SUBMISSION_ID }) };
 }
 
-describe("PUT /api/chapters/[chapterId]/profile-submissions/[id] - VP Authorization", () => {
+function request() {
+  return new NextRequest(
+    `http://localhost/api/chapters/${CHAPTER_ID}/profile-submissions/${SUBMISSION_ID}`,
+    { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "approve" }) },
+  );
+}
+
+function allowProfileReview(userId = "live-reviewer") {
+  mockAuthorize.mockResolvedValue({
+    ok: true,
+    actor: { userId, capabilities: ["profile.review.approve"] },
+  });
+}
+
+function pendingSubmission() {
+  return {
+    id: SUBMISSION_ID,
+    status: "PENDING",
+    revision: 4,
+    submittedData: { displayFirstName: "John", displayLastName: "Doe" },
+    memberProfile: { memberId: "member-target", id: "profile-target" },
+  };
+}
+
+describe("PUT /api/chapters/[chapterId]/profile-submissions/[id] review authorization", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockAuth.mockResolvedValue({
+      user: { id: "cached-showrunner", role: "LT_MEMBER", chapterId: CHAPTER_ID, memberId: "member-reviewer" },
+    });
+    mockIsChapterOperator.mockResolvedValue(true);
+    mockPrisma.$transaction.mockImplementation(async (callback: (tx: unknown) => unknown) => callback({
+      memberProfile: {
+        findUnique: vi.fn().mockResolvedValue({ id: "profile-target", displayFirstName: "Before" }),
+        update: vi.fn().mockResolvedValue({ id: "profile-target", displayFirstName: "After" }),
+      },
+      profileSubmission: { update: vi.fn(), updateMany: vi.fn() },
+    }));
   });
 
-  it("returns 403 when user is an LT_MEMBER without VP designation (e.g. Secretary or Showrunner)", async () => {
-    mockAuth.mockResolvedValue({
-      user: {
-        id: "u-sec",
-        role: "LT_MEMBER",
-        chapterId: CHAPTER_ID,
-        memberId: "m-sec",
-        designations: ["secretary-treasurer"],
-      },
+  it("rejects a Showrunner whose current policy grant has been revoked before it reads a submission", async () => {
+    mockIsChapterOperator.mockResolvedValue(false);
+    mockAuthorize.mockResolvedValue({
+      ok: false,
+      response: new Response(JSON.stringify({ error: "Forbidden" }), { status: 403 }),
     });
 
-    const req = new NextRequest(
-      `http://localhost/api/chapters/chapter-1/profile-submissions/${SUBMISSION_ID}`,
-      {
-        method: "PUT",
-        body: JSON.stringify({ action: "approve" }),
-      },
-    );
+    const response = await updateSubmission(request(), makeParams());
 
-    const res = await updateSubmission(req, makeParams());
-    expect(res.status).toBe(403);
-    const body = await res.json();
-    expect(body.error).toContain("Vice President or Chapter Admin access required");
+    expect(response.status).toBe(403);
+    expect(mockPrisma.profileSubmission.findFirst).not.toHaveBeenCalled();
+    expect(mockAuthorize).toHaveBeenCalledWith(
+      expect.objectContaining({ user: expect.objectContaining({ id: "cached-showrunner" }) }),
+      CHAPTER_ID,
+      "profile.review.approve",
+    );
   });
 
-  it("allows a user with vice-president designation to approve submissions", async () => {
-    mockAuth.mockResolvedValue({
-      user: {
-        id: "u-vp",
-        role: "LT_MEMBER",
-        chapterId: CHAPTER_ID,
-        memberId: "m-vp",
-        designations: ["vice-president"],
-      },
-    });
+  it("accepts the current role-policy grant regardless of cached allowed pages", async () => {
+    allowProfileReview("live-showrunner");
+    mockPrisma.profileSubmission.findFirst.mockResolvedValue(pendingSubmission());
 
-    mockPrisma.profileSubmission.findFirst.mockResolvedValue({
-      id: SUBMISSION_ID,
-      status: "PENDING",
-      submittedData: { displayFirstName: "John", displayLastName: "Doe" },
-      memberProfile: { memberId: "m-target" },
-    });
+    const response = await updateSubmission(request(), makeParams());
 
-    mockPrisma.$transaction.mockImplementation(async (callback) => {
-      return callback({
-        memberProfile: { update: vi.fn() },
-        profileSubmission: { update: vi.fn(), updateMany: vi.fn() },
-      });
-    });
-
-    const req = new NextRequest(
-      `http://localhost/api/chapters/chapter-1/profile-submissions/${SUBMISSION_ID}`,
-      {
-        method: "PUT",
-        body: JSON.stringify({ action: "approve" }),
-      },
-    );
-
-    const res = await updateSubmission(req, makeParams());
-    expect(res.status).toBe(200);
-    const body = await res.json();
-    expect(body.data.status).toBe("APPROVED");
+    expect(response.status).toBe(200);
+    expect(mockAuthorize).toHaveBeenCalledWith(expect.anything(), CHAPTER_ID, "profile.review.approve");
   });
 
-  it("allows Chapter Admin operator to approve submissions", async () => {
-    mockAuth.mockResolvedValue({
-      user: {
-        id: "u-admin",
-        role: "CHAPTER_ADMIN",
-        chapterId: CHAPTER_ID,
-        memberId: null,
-      },
-    });
+  it("scopes the pending submission lookup to the requested chapter", async () => {
+    allowProfileReview();
+    mockPrisma.profileSubmission.findFirst.mockResolvedValue(null);
 
-    mockPrisma.profileSubmission.findFirst.mockResolvedValue({
-      id: SUBMISSION_ID,
-      status: "PENDING",
-      submittedData: { displayFirstName: "John" },
-      memberProfile: { memberId: "m-target" },
-    });
+    const response = await updateSubmission(request(), makeParams());
 
-    mockPrisma.$transaction.mockImplementation(async (callback) => {
-      return callback({
-        memberProfile: { update: vi.fn() },
-        profileSubmission: { update: vi.fn(), updateMany: vi.fn() },
-      });
-    });
-
-    const req = new NextRequest(
-      `http://localhost/api/chapters/chapter-1/profile-submissions/${SUBMISSION_ID}`,
-      {
-        method: "PUT",
-        body: JSON.stringify({ action: "approve" }),
-      },
-    );
-
-    const res = await updateSubmission(req, makeParams());
-    expect(res.status).toBe(200);
+    expect(response.status).toBe(404);
+    expect(mockPrisma.profileSubmission.findFirst).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({
+        id: SUBMISSION_ID,
+        status: "PENDING",
+        memberProfile: { is: { member: { is: { chapterId: CHAPTER_ID } } } },
+      }),
+    }));
   });
 });

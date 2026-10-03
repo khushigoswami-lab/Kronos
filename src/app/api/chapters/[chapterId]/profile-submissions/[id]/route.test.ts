@@ -21,6 +21,7 @@ vi.mock("@/lib/prisma", () => ({
       updateMany: vi.fn().mockResolvedValue({ count: 0 }),
     },
     memberProfile: {
+      findUnique: vi.fn(),
       update: vi.fn(),
     },
     profileSnapshot: {
@@ -38,8 +39,24 @@ vi.mock("@/lib/auth", () => ({
   auth: vi.fn(),
 }));
 
+vi.mock("@/lib/chapter-api-access", () => ({
+  userMayAccessChapterRoute: vi.fn().mockResolvedValue(true),
+}));
+
+vi.mock("@/lib/authorization/chapter-action", () => ({
+  authorizeChapterAction: vi.fn(),
+}));
+
+vi.mock("@/lib/profile-preservation", () => ({
+  acquireProfileMemberLock: vi.fn().mockResolvedValue(undefined),
+  appendProfileRevision: vi.fn().mockResolvedValue({ snapshotId: "preserved" }),
+  buildPreservationEnvelope: vi.fn((input) => input),
+}));
+
 import { prisma } from "@/lib/prisma";
 import { auth } from "@/lib/auth";
+import { authorizeChapterAction } from "@/lib/authorization/chapter-action";
+import { appendProfileRevision, buildPreservationEnvelope } from "@/lib/profile-preservation";
 import { GET, PUT } from "./route";
 
 const CHAPTER_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
@@ -107,6 +124,20 @@ describe("GET submission detail — currentProfile source by status", () => {
     vi.clearAllMocks();
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     vi.mocked(auth as any).mockResolvedValue(adminSession());
+    vi.mocked(authorizeChapterAction).mockResolvedValue({
+      ok: true,
+      actor: { userId: "live-admin", capabilities: ["profile.review.approve"] },
+    } as never);
+    vi.mocked(prisma.memberProfile.findUnique).mockResolvedValue({
+      id: "profile-target",
+      memberId: MEMBER_ID,
+      displayFirstName: "Before",
+    } as never);
+    vi.mocked(prisma.memberProfile.update).mockResolvedValue({
+      id: "profile-target",
+      memberId: MEMBER_ID,
+      displayFirstName: "After",
+    } as never);
   });
 
   it("APPROVED submission returns pre_approval snapshot snapshotJson as currentProfile", async () => {
@@ -304,5 +335,39 @@ describe("PUT approve — allowedFields whitelist coverage", () => {
         }),
       }),
     );
+  });
+
+  it("preserves immutable before and after envelopes around the established approval write", async () => {
+    vi.mocked(prisma.profileSubmission.findFirst).mockResolvedValue({
+      id: SUBMISSION_ID,
+      revision: 7,
+      memberProfile: { memberId: MEMBER_ID },
+      submittedData: { displayFirstName: "After" },
+    } as never);
+
+    const res = await PUT(makePutRequest({ action: "approve" }), { params });
+
+    expect(res.status).toBe(200);
+    expect(buildPreservationEnvelope).toHaveBeenCalledWith(expect.objectContaining({
+      entityKind: "PROFILE",
+      entityId: "profile-target",
+      revision: 7,
+      requestId: `profile-review:${SUBMISSION_ID}:before`,
+      payload: expect.objectContaining({ displayFirstName: "Before" }),
+    }));
+    expect(buildPreservationEnvelope).toHaveBeenCalledWith(expect.objectContaining({
+      entityKind: "PROFILE",
+      entityId: "profile-target",
+      revision: 7,
+      requestId: `profile-review:${SUBMISSION_ID}:after`,
+      payload: expect.objectContaining({ displayFirstName: "After" }),
+    }));
+    expect(appendProfileRevision).toHaveBeenCalledTimes(2);
+    expect(appendProfileRevision).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+      chapterId: CHAPTER_ID,
+      memberId: MEMBER_ID,
+      submissionId: SUBMISSION_ID,
+      triggeredBy: "live-admin",
+    }));
   });
 });

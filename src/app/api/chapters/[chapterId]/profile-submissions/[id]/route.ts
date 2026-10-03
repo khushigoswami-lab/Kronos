@@ -4,7 +4,12 @@ import { userMayAccessChapterRoute } from "@/lib/chapter-api-access";
 import { prisma } from "@/lib/prisma";
 import { titleCaseName } from "@/lib/utils";
 import { snapshotMemberProfile } from "@/lib/profile-snapshot";
-import { hasDesignation, isChapterOperator, ROLE_SLUGS } from "@/lib/authorization";
+import { authorizeChapterAction } from "@/lib/authorization/chapter-action";
+import {
+  acquireProfileMemberLock,
+  appendProfileRevision,
+  buildPreservationEnvelope,
+} from "@/lib/profile-preservation";
 
 type RouteParams = { params: Promise<{ chapterId: string; id: string }> };
 
@@ -69,19 +74,9 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  if (session.user.role !== "SUPER_ADMIN" && !(await userMayAccessChapterRoute(session.user, chapterId))) {
-    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-  }
-
-  const isOperator = await isChapterOperator(session.user, chapterId);
-  const isVp = await hasDesignation(session.user, chapterId, ROLE_SLUGS.VP);
-  const canReview = isOperator || isVp;
-  if (!canReview) {
-    return NextResponse.json(
-      { error: "Forbidden: Vice President or Chapter Admin access required" },
-      { status: 403 },
-    );
-  }
+  const authorization = await authorizeChapterAction(session, chapterId, "profile.review.approve");
+  if (!authorization.ok) return authorization.response;
+  const actor = authorization.actor;
 
   const body = await request.json();
   const { action, rejectReason } = body;
@@ -91,7 +86,11 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
   }
 
   const submission = await prisma.profileSubmission.findFirst({
-    where: { id, status: "PENDING" },
+    where: {
+      id,
+      status: "PENDING",
+      memberProfile: { is: { member: { is: { chapterId } } } },
+    },
     include: {
       memberProfile: { select: { memberId: true } },
     },
@@ -106,7 +105,7 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
       where: { id },
       data: {
         status: "REJECTED",
-        reviewedBy: session.user.id,
+        reviewedBy: actor.userId,
         reviewedAt: new Date(),
         rejectReason: rejectReason || null,
       },
@@ -163,13 +162,31 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
   }
 
   await prisma.$transaction(async (tx) => {
+    await acquireProfileMemberLock(tx, chapterId, memberId);
+    const beforeProfile = await tx.memberProfile.findUnique({ where: { memberId } });
     await snapshotMemberProfile(tx, {
       memberId,
       submissionId: submission.id,
-      triggeredBy: session.user.id,
+      triggeredBy: actor.userId,
       source: "pre_approval",
     });
-    await tx.memberProfile.update({
+    if (beforeProfile) {
+      await appendProfileRevision(tx, {
+        chapterId,
+        memberId,
+        submissionId: submission.id,
+        triggeredBy: actor.userId,
+        sourceEvent: "submission.review.before",
+        envelope: buildPreservationEnvelope({
+          entityKind: "PROFILE",
+          entityId: beforeProfile.id,
+          revision: submission.revision,
+          requestId: `profile-review:${submission.id}:before`,
+          payload: beforeProfile,
+        }),
+      });
+    }
+    const updatedProfile = await tx.memberProfile.update({
       where: { memberId },
       data: profileUpdate,
     });
@@ -177,7 +194,7 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
       where: { id },
       data: {
         status: "APPROVED",
-        reviewedBy: session.user.id,
+        reviewedBy: actor.userId,
         reviewedAt: new Date(),
       },
     });
@@ -192,10 +209,24 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
       },
       data: {
         status: "REJECTED",
-        reviewedBy: session.user.id,
+        reviewedBy: actor.userId,
         reviewedAt: new Date(),
         rejectReason: "Superseded by approved submission",
       },
+    });
+    await appendProfileRevision(tx, {
+      chapterId,
+      memberId,
+      submissionId: submission.id,
+      triggeredBy: actor.userId,
+      sourceEvent: "submission.review.after",
+      envelope: buildPreservationEnvelope({
+        entityKind: "PROFILE",
+        entityId: updatedProfile.id,
+        revision: submission.revision,
+        requestId: `profile-review:${submission.id}:after`,
+        payload: updatedProfile,
+      }),
     });
   });
 
