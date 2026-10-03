@@ -97,7 +97,8 @@ release_previous_tag() {
 # The absent-file path intentionally preserves legacy release behavior.
 release_assert_preservation_floor() {
     local candidate_ref="$1"
-    local floor_file="${PRESERVATION_RELEASE_FLOOR_FILE:-$PROJECT_DIR/.preservation-release-floor}"
+    # Host policy has one canonical location; caller environment cannot bypass it.
+    local floor_file="$PROJECT_DIR/.preservation-release-floor"
     local floor_line_count
     local floor_mode
     local -a floor_lines=()
