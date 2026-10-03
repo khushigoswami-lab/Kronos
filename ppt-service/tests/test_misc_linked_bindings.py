@@ -1,5 +1,4 @@
 """Exact source-field bindings; producer XML/content/styles stay unchanged."""
-import copy
 import io
 from pathlib import Path
 import subprocess
@@ -9,6 +8,9 @@ import zipfile
 
 from PIL import Image
 from pptx import Presentation
+from pptx.parts.slide import SlideLayoutPart
+from pptx.opc.packuri import PackURI
+from pptx.opc.constants import CONTENT_TYPE as CT, RELATIONSHIP_TYPE as RT
 import pytest
 
 SERVICE = Path(__file__).resolve().parents[1]
@@ -27,11 +29,14 @@ def baseline():
 
 def presentation():
     prs = Presentation()
-    # Owned synthetic layout11 alias to the standard blank layout. No old deck.
-    layout_ids = prs.slide_master._element.xpath("./p:sldLayoutIdLst")[0]
-    extra = copy.deepcopy(layout_ids[6])
-    extra.set("id", str(max(int(item.get("id")) for item in layout_ids) + 1))
-    layout_ids.append(extra)
+    # Owned blank layout12 is a distinct OPC part, valid in native PowerPoint.
+    layout_ids = prs.slide_master._element.sldLayoutIdLst
+    blank = SlideLayoutPart.load(PackURI("/ppt/slideLayouts/slideLayout12.xml"),
+        CT.PML_SLIDE_LAYOUT, prs.part.package, prs.slide_layouts[6].part.blob)
+    blank.relate_to(prs.slide_master.part, RT.SLIDE_MASTER)
+    relationship_id = prs.slide_master.part.relate_to(blank, RT.SLIDE_LAYOUT)
+    layout_ids._add_sldLayoutId(
+        id=str(max(int(item.get("id")) for item in layout_ids) + 1), rId=relationship_id)
     prs.slide_width = current.SLIDE_W
     prs.slide_height = current.SLIDE_H
     return prs
@@ -150,3 +155,14 @@ def test_static_i_have_never_invents_input_binding():
 ])
 def test_registration_changes_no_serialized_xml_content_geometry_style_or_other_parts(baseline,symbol,data):
     assert package_parts(build(symbol,data)) == package_parts(build(symbol,data,module=baseline))
+
+
+def test_owned_fixture_has_distinct_serialized_blank_layout_part():
+    prs = presentation()
+    assert len(prs.slide_layouts) == 12
+    assert len({str(layout.part.partname) for layout in prs.slide_layouts}) == 12
+    assert prs.slide_layouts[11].part is not prs.slide_layouts[6].part
+    prs.slides.add_slide(prs.slide_layouts[11])
+    parts = package_parts(prs)
+    assert "ppt/slideLayouts/slideLayout12.xml" in parts
+    assert b'slideLayout12.xml' in parts["ppt/slideMasters/_rels/slideMaster1.xml.rels"]
