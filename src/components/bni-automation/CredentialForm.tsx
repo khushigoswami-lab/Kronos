@@ -25,6 +25,16 @@ export function CredentialForm({
   initialStatus,
   onSaved,
 }: CredentialFormProps) {
+  const validationKeysRef = useRef(new Map<string, string>());
+  return <ChapterCredentialForm key={chapterId} chapterId={chapterId} initialStatus={initialStatus} onSaved={onSaved} validationKeysRef={validationKeysRef} />;
+}
+
+function ChapterCredentialForm({
+  chapterId,
+  initialStatus,
+  onSaved,
+  validationKeysRef,
+}: CredentialFormProps & { validationKeysRef: { current: Map<string, string> } }) {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [bniConnectChapterName, setBniConnectChapterName] = useState(
@@ -37,7 +47,12 @@ export function CredentialForm({
   const [validationStatus, setValidationStatus] = useState<string | null>(null);
   const [isPolling, setIsPolling] = useState(false);
   const pollIntervalRef = useRef<NodeJS.Timeout | null>(null);
-  const validationKeysRef = useRef(new Map<string, string>());
+  const activeRef = useRef(true);
+
+  useEffect(() => {
+    activeRef.current = true;
+    return () => { activeRef.current = false; };
+  }, []);
 
   useEffect(() => {
     setBniConnectChapterName(initialStatus?.bniConnectChapterName ?? "");
@@ -51,6 +66,7 @@ export function CredentialForm({
           const response = await fetch(`/api/chapters/${chapterId}/bni-credentials/status`);
           if (response.ok) {
             const data = await response.json();
+            if (!activeRef.current) return;
             setValidationStatus(data.validationStatus);
 
             if (data.validationStatus === "COMPLETED" || data.validationStatus === "FAILED") {
@@ -127,6 +143,7 @@ export function CredentialForm({
         throw new Error(data.error || "Failed to save credentials");
       }
       validationKeysRef.current.delete(chapterId);
+      if (!activeRef.current) return;
 
       if (hasCredsInput) {
         setPassword("");
@@ -154,9 +171,9 @@ export function CredentialForm({
 
       onSaved?.();
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Failed to save credentials");
+      if (activeRef.current) toast.error(error instanceof Error ? error.message : "Failed to save credentials");
     } finally {
-      setIsSaving(false);
+      if (activeRef.current) setIsSaving(false);
     }
   };
 
@@ -179,6 +196,7 @@ export function CredentialForm({
         throw new Error(data.error || "Failed to request credential validation");
       }
       validationKeysRef.current.delete(chapterId);
+      if (!activeRef.current) return;
 
       setStatus((previous) =>
         previous
@@ -190,9 +208,9 @@ export function CredentialForm({
       toast.success("Credential validation requested");
       onSaved?.();
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Failed to request credential validation");
+      if (activeRef.current) toast.error(error instanceof Error ? error.message : "Failed to request credential validation");
     } finally {
-      setIsValidating(false);
+      if (activeRef.current) setIsValidating(false);
     }
   };
 
@@ -213,6 +231,7 @@ export function CredentialForm({
         throw new Error(data.error || "Failed to remove credentials");
       }
 
+      if (!activeRef.current) return;
       toast.success("Credentials removed");
       setUsername("");
       setPassword("");
@@ -221,9 +240,9 @@ export function CredentialForm({
       setValidationStatus(null);
       setIsPolling(false);
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Failed to remove credentials");
+      if (activeRef.current) toast.error(error instanceof Error ? error.message : "Failed to remove credentials");
     } finally {
-      setIsSaving(false);
+      if (activeRef.current) setIsSaving(false);
     }
   };
 

@@ -58,29 +58,45 @@ const REPORT_TYPE_LABELS: Record<ReportType, string> = {
 };
 
 export function FetchStatusCard({ chapterId, refreshTrigger }: FetchStatusCardProps) {
+  const commandKeysRef = useRef(new Map<string, string>());
+  return <ChapterFetchStatusCard key={chapterId} chapterId={chapterId} refreshTrigger={refreshTrigger} commandKeysRef={commandKeysRef} />;
+}
+
+function ChapterFetchStatusCard({ chapterId, refreshTrigger, commandKeysRef }: FetchStatusCardProps & {
+  commandKeysRef: { current: Map<string, string> };
+}) {
   const [status, setStatus] = useState<FetchStatus | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [commandError, setCommandError] = useState<string | null>(null);
   const [pendingCommand, setPendingCommand] = useState<AutomationAction | null>(null);
   const hadActiveJobRef = useRef(false);
-  const commandKeysRef = useRef(new Map<string, string>());
+  const activeRef = useRef(true);
+  const fetchVersionRef = useRef(0);
   const { update } = useSession();
   const router = useRouter();
 
+  useEffect(() => {
+    activeRef.current = true;
+    return () => { activeRef.current = false; };
+  }, []);
+
   const fetchStatus = useCallback(async () => {
+    const version = ++fetchVersionRef.current;
     try {
       const response = await fetch(`/api/chapters/${chapterId}/bni-fetch/status`);
       if (!response.ok) {
         throw new Error("Failed to fetch status");
       }
       const data = await response.json();
+      if (!activeRef.current || version !== fetchVersionRef.current) return;
       setStatus(data);
       setError(null);
     } catch (err) {
+      if (!activeRef.current || version !== fetchVersionRef.current) return;
       setError(err instanceof Error ? err.message : "Failed to load status");
     } finally {
-      setIsLoading(false);
+      if (activeRef.current && version === fetchVersionRef.current) setIsLoading(false);
     }
   }, [chapterId]);
 
@@ -105,7 +121,7 @@ export function FetchStatusCard({ chapterId, refreshTrigger }: FetchStatusCardPr
 
     void (async () => {
       await update({});
-      router.refresh();
+      if (activeRef.current) router.refresh();
     })();
   }, [status?.activeJob, update, router]);
 
@@ -126,13 +142,14 @@ export function FetchStatusCard({ chapterId, refreshTrigger }: FetchStatusCardPr
         throw new Error(data.error || "Automation command failed");
       }
       commandKeysRef.current.delete(commandScope);
-      await fetchStatus();
+      if (activeRef.current) await fetchStatus();
     } catch (commandFailure) {
+      if (!activeRef.current) return;
       setCommandError(
         commandFailure instanceof Error ? commandFailure.message : "Automation command failed",
       );
     } finally {
-      setPendingCommand(null);
+      if (activeRef.current) setPendingCommand(null);
     }
   };
 

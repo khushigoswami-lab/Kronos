@@ -71,4 +71,14 @@ describe("CredentialForm automation commands", () => {
     const keys = vi.mocked(fetch).mock.calls.filter(([url]) => String(url).endsWith("/commands")).map(([,init]) => JSON.parse(String(init?.body)).idempotencyKey);
     expect(keys).toEqual(["first-validation-key", "first-validation-key"]);
   });
+
+  it("clears unsaved credentials and chapter-specific state on a chapter switch", async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(<CredentialForm chapterId="chapter-a" initialStatus={initialStatus} />);
+    await user.type(screen.getByLabelText("Email / Username"), "a@example.com");
+    await user.type(screen.getByLabelText("Password"), "chapter-a-secret");
+    rerender(<CredentialForm chapterId="chapter-b" initialStatus={initialStatus} />);
+    expect(screen.getByLabelText("Email / Username")).toHaveValue("");
+    expect(screen.getByLabelText("Password")).toHaveValue("");
+  });
 });

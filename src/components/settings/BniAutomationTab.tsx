@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useChapterContext } from "@/contexts/ChapterContext";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { CredentialForm, FetchStatusCard, FetchButton } from "@/components/bni-automation";
@@ -16,9 +16,19 @@ interface CredentialStatus {
 
 export function BniAutomationTab() {
   const { selectedChapterId } = useChapterContext();
+  return <ChapterAutomationTab key={selectedChapterId ?? "none"} selectedChapterId={selectedChapterId} />;
+}
+
+function ChapterAutomationTab({ selectedChapterId }: { selectedChapterId: string | null }) {
   const [credentialStatus, setCredentialStatus] = useState<CredentialStatus | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [refreshTrigger, setRefreshTrigger] = useState(0);
+  const activeRef = useRef(true);
+
+  useEffect(() => {
+    activeRef.current = true;
+    return () => { activeRef.current = false; };
+  }, []);
 
   useEffect(() => {
     if (!selectedChapterId) {
@@ -31,6 +41,7 @@ export function BniAutomationTab() {
         const response = await fetch(`/api/chapters/${selectedChapterId}/bni-credentials`);
         if (response.ok) {
           const data = await response.json();
+          if (!activeRef.current) return;
           setCredentialStatus({
             hasCredentials: data.hasCredentials,
             isValidated: data.isValidated || false,
@@ -42,7 +53,7 @@ export function BniAutomationTab() {
       } catch (error) {
         console.error("Failed to fetch credential status:", error);
       } finally {
-        setIsLoading(false);
+        if (activeRef.current) setIsLoading(false);
       }
     }
 
@@ -51,10 +62,11 @@ export function BniAutomationTab() {
 
   const handleCredentialsSaved = () => {
     // Refresh credential status after save
-    if (selectedChapterId) {
+    if (selectedChapterId && activeRef.current) {
       fetch(`/api/chapters/${selectedChapterId}/bni-credentials`)
         .then((res) => res.json())
         .then((data) => {
+          if (!activeRef.current) return;
           setCredentialStatus({
             hasCredentials: data.hasCredentials,
             isValidated: data.isValidated || false,
@@ -144,7 +156,7 @@ export function BniAutomationTab() {
         </CardHeader>
         <CardContent className="text-sm text-muted-foreground space-y-2">
           <p>
-            Once you&apos;ve added your BNI Connect credentials, the system will automatically:
+            Save your BNI Connect credentials, validate them, then enable scheduled fetches when ready. Enabled schedules:
           </p>
           <ul className="list-disc list-inside space-y-1 ml-2">
             <li>Fetch PALMS, Sponsor, and Slips Audit reports on a schedule</li>

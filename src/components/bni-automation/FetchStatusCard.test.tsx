@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 const { refresh, update } = vi.hoisted(() => ({ refresh: vi.fn(), update: vi.fn() }));
@@ -63,5 +63,28 @@ describe("FetchStatusCard automation controls", () => {
     await waitFor(() => expect(commands).toBe(2));
     const bodies = vi.mocked(fetch).mock.calls.filter(([url]) => String(url).endsWith("/commands")).map(([,init]) => JSON.parse(String(init?.body)));
     expect(bodies.map(b => b.idempotencyKey)).toEqual(["first-command-key", "first-command-key"]);
+  });
+
+  it("discards an earlier chapter response after switching A to B to A", async () => {
+    let finishFirstA!: (response: Response) => void;
+    let callsA = 0;
+    vi.mocked(fetch).mockImplementation(async (url) => {
+      if (String(url).includes("/chapter-a/") && ++callsA === 1) {
+        return new Promise<Response>((resolve) => { finishFirstA = resolve; });
+      }
+      return { ok: true, json: async () => automationStatus } as Response;
+    });
+    const { rerender } = render(<FetchStatusCard chapterId="chapter-a" />);
+    rerender(<FetchStatusCard chapterId="chapter-b" />);
+    await screen.findByRole("button", { name: "Enable scheduled fetches" });
+    rerender(<FetchStatusCard chapterId="chapter-a" />);
+    await screen.findByRole("button", { name: "Enable scheduled fetches" });
+    await act(async () => {
+      finishFirstA({ ok: true, json: async () => ({ ...automationStatus,
+        automation: { scheduleState: "ENABLED", credentialState: "VALIDATED" },
+      }) } as Response);
+    });
+    expect(screen.queryByRole("button", { name: "Disable scheduled fetches" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Enable scheduled fetches" })).toBeInTheDocument();
   });
 });

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { FetchButton } from "./FetchButton";
@@ -19,8 +19,18 @@ interface CredentialStatus {
 }
 
 export function BniAutomationSection({ chapterId, userRole }: BniAutomationSectionProps) {
+  return <ChapterAutomationSection key={chapterId} chapterId={chapterId} userRole={userRole} />;
+}
+
+function ChapterAutomationSection({ chapterId }: BniAutomationSectionProps) {
   const [credentialStatus, setCredentialStatus] = useState<CredentialStatus | null>(null);
   const [refreshTrigger, setRefreshTrigger] = useState(0);
+  const activeRef = useRef(true);
+
+  useEffect(() => {
+    activeRef.current = true;
+    return () => { activeRef.current = false; };
+  }, []);
 
   useEffect(() => {
     async function fetchCredentialStatus() {
@@ -28,6 +38,7 @@ export function BniAutomationSection({ chapterId, userRole }: BniAutomationSecti
         const response = await fetch(`/api/chapters/${chapterId}/bni-credentials`);
         if (response.ok) {
           const data = await response.json();
+          if (!activeRef.current) return;
           setCredentialStatus({
             hasCredentials: data.hasCredentials,
             isValidated: data.isValidated || false,
