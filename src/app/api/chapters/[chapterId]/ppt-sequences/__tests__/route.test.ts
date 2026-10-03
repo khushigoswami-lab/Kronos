@@ -1,8 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { NextRequest } from "next/server";
 
-const { mockAuth, mockPrisma } = vi.hoisted(() => ({
+const { mockAuth, mockPrisma, mockMayAccess } = vi.hoisted(() => ({
   mockAuth: vi.fn(),
+  mockMayAccess: vi.fn(),
   mockPrisma: {
     pptSequence: {
       findMany: vi.fn(),
@@ -13,6 +14,7 @@ const { mockAuth, mockPrisma } = vi.hoisted(() => ({
 
 vi.mock("@/lib/auth", () => ({ auth: mockAuth }));
 vi.mock("@/lib/prisma", () => ({ prisma: mockPrisma }));
+vi.mock("@/lib/chapter-api-access", () => ({ userMayAccessChapterRoute: mockMayAccess }));
 
 import { GET, POST } from "../route";
 
@@ -21,6 +23,7 @@ const CHAPTER_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 describe("ppt-sequences", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockMayAccess.mockResolvedValue(true);
   });
 
   it("returns 401 without a session", async () => {

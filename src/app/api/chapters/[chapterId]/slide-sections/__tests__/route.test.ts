@@ -1,7 +1,9 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
 vi.mock("@/lib/auth", () => ({ auth: vi.fn() }));
+const { mockMayAccess } = vi.hoisted(() => ({ mockMayAccess: vi.fn() }));
+vi.mock("@/lib/chapter-api-access", () => ({ userMayAccessChapterRoute: mockMayAccess }));
 vi.mock("@/lib/prisma", () => ({
   prisma: {
     chapter: {
@@ -33,6 +35,10 @@ function params(chapterId = "ch-1") {
 }
 
 describe("API /api/chapters/[chapterId]/slide-sections", () => {
+  beforeEach(() => {
+    mockMayAccess.mockResolvedValue(true);
+  });
+
   afterEach(() => {
     vi.resetAllMocks();
   });

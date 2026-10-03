@@ -3,6 +3,7 @@ import { NextRequest } from "next/server";
 
 const mocks = vi.hoisted(() => ({
   auth: vi.fn(),
+  authorizePptChapterAction: vi.fn(),
   submitPptJob: vi.fn(),
   privateCopy: vi.fn(),
   layoutFindMany: vi.fn(),
@@ -10,6 +11,9 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("@/lib/auth", () => ({ auth: mocks.auth }));
+vi.mock("@/lib/ppt/jobs/authorization", () => ({
+  authorizePptChapterAction: mocks.authorizePptChapterAction,
+}));
 vi.mock("@/lib/ppt/jobs/client", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/ppt/jobs/client")>()),
   submitPptJob: mocks.submitPptJob,
@@ -44,6 +48,11 @@ function request(value: string) {
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.auth.mockResolvedValue({ user: { id: "admin-a", role: "CHAPTER_ADMIN", chapterId: chapterA } });
+  mocks.authorizePptChapterAction.mockImplementation(async (_session, requestedChapterId) =>
+    requestedChapterId === chapterA
+      ? { ok: true, chapterId: chapterA, actor: { chapterId: chapterA } }
+      : { ok: false, status: 403, error: "Forbidden" },
+  );
   mocks.slideFindMany.mockResolvedValue([]);
   mocks.layoutFindMany.mockImplementation(async (args: { select?: Record<string, boolean> }) => {
     if (args.select?.sha256) return [{ id: assetId, chapterId: chapterA, filename: "digest.mp4", sha256: "a".repeat(64) }];

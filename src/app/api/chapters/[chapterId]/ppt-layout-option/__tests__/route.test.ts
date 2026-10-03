@@ -3,19 +3,21 @@ import { NextRequest } from "next/server";
 
 // Mocks — vi.hoisted keeps the mock objects stable before vi.mock factories
 // run (vi.mock calls are hoisted by the transformer).
-const { mockPrisma, mockAuth } = vi.hoisted(() => {
+const { mockPrisma, mockAuth, mockMayAccess } = vi.hoisted(() => {
   const mockAuth = vi.fn();
+  const mockMayAccess = vi.fn();
   const mockPrisma = {
     chapter: {
       findUnique: vi.fn(),
       update: vi.fn(),
     },
   };
-  return { mockPrisma, mockAuth };
+  return { mockPrisma, mockAuth, mockMayAccess };
 });
 
 vi.mock("@/lib/prisma", () => ({ prisma: mockPrisma }));
 vi.mock("@/lib/auth", () => ({ auth: mockAuth }));
+vi.mock("@/lib/chapter-api-access", () => ({ userMayAccessChapterRoute: mockMayAccess }));
 
 import { GET, PATCH } from "../route";
 
@@ -47,6 +49,7 @@ function mockSession(chapterId: string = CHAPTER_ID, role = "CHAPTER_ADMIN", pla
 describe("GET /api/chapters/[chapterId]/ppt-layout-option", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockMayAccess.mockResolvedValue(true);
     mockPrisma.chapter.findUnique.mockResolvedValue({ pptLayoutOption: "EXECUTIVE_VIEW" });
   });
 
@@ -78,6 +81,7 @@ describe("GET /api/chapters/[chapterId]/ppt-layout-option", () => {
 
   it("returns 403 for a CHAPTER_ADMIN of a different chapter", async () => {
     mockSession(OTHER_CHAPTER_ID);
+    mockMayAccess.mockResolvedValue(false);
     const response = await GET(makeGetRequest(CHAPTER_ID), makeParams(CHAPTER_ID));
     expect(response.status).toBe(403);
   });
@@ -99,6 +103,7 @@ describe("GET /api/chapters/[chapterId]/ppt-layout-option", () => {
 describe("PATCH /api/chapters/[chapterId]/ppt-layout-option", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockMayAccess.mockResolvedValue(true);
     mockPrisma.chapter.update.mockResolvedValue({
       id: CHAPTER_ID,
       pptLayoutOption: "MEMBER_VIEW",

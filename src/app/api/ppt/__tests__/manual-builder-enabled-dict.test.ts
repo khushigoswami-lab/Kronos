@@ -39,10 +39,14 @@ vi.mock("@/lib/prisma", () => ({
 
 const jobMocks = vi.hoisted(() => ({
   auth: vi.fn(),
+  authorizePptChapterAction: vi.fn(),
   submitPptJob: vi.fn(),
 }));
 
 vi.mock("@/lib/auth", () => ({ auth: jobMocks.auth }));
+vi.mock("@/lib/ppt/jobs/authorization", () => ({
+  authorizePptChapterAction: jobMocks.authorizePptChapterAction,
+}));
 vi.mock("@/lib/ppt/jobs/client", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/ppt/jobs/client")>()),
   submitPptJob: jobMocks.submitPptJob,
@@ -61,6 +65,11 @@ function submittedBundlePayload(): { enabled: Record<string, boolean> } {
 }
 
 beforeEach(() => {
+  jobMocks.authorizePptChapterAction.mockResolvedValue({
+    ok: true,
+    chapterId: CHAPTER_ID,
+    actor: { chapterId: CHAPTER_ID },
+  });
   jobMocks.auth.mockResolvedValue({
     user: {
       id: "admin-1",
@@ -165,6 +174,7 @@ describe("POST /api/ppt/generate-bundle — enabled-dict enrichment", () => {
 
     installFetchSpy();
     const req = makeJsonRequest("http://localhost/api/ppt/generate-bundle", {
+      chapterId: CHAPTER_ID,
       slides: {},
       enabled: {}, // The bug-shape: stale meeting-data.json with empty toggles
     });
@@ -193,6 +203,7 @@ describe("POST /api/ppt/generate-bundle — enabled-dict enrichment", () => {
 
     installFetchSpy();
     const req = makeJsonRequest("http://localhost/api/ppt/generate-bundle", {
+      chapterId: CHAPTER_ID,
       slides: {},
       enabled: { slide_02_agenda: false }, // STALE: from older meeting_data.json
     });
@@ -216,6 +227,7 @@ describe("POST /api/ppt/generate-bundle — enabled-dict enrichment", () => {
 
     installFetchSpy();
     const req = makeJsonRequest("http://localhost/api/ppt/generate-bundle", {
+      chapterId: CHAPTER_ID,
       slides: {},
       enabled: { custom_slide_xyz: true }, // not in the catalog
     });
@@ -237,6 +249,7 @@ describe("POST /api/ppt/generate-bundle — enabled-dict enrichment", () => {
 
     installFetchSpy();
     const req = makeJsonRequest("http://localhost/api/ppt/generate-bundle", {
+      chapterId: CHAPTER_ID,
       slides: {},
       // no `enabled` field
     });
@@ -259,6 +272,7 @@ describe("POST /api/ppt/generate-bundle — enabled-dict enrichment", () => {
 
     installFetchSpy();
     const request = makeJsonRequest("http://localhost/api/ppt/generate-bundle", {
+      chapterId: CHAPTER_ID,
       slides: {
         slide_20a_triple_diamond_club: { title: "Triple Diamond Club", people: [] },
         slide_20b_four_diamonds_club: { title: "Four Diamonds Club", people: [{ name: "Manual member" }] },

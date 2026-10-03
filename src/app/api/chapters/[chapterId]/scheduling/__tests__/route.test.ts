@@ -6,19 +6,21 @@ import { NextRequest } from "next/server";
 // run (vi.mock is hoisted to the top of the file by the transformer).
 // ---------------------------------------------------------------------------
 
-const { mockPrisma, mockAuth } = vi.hoisted(() => {
+const { mockPrisma, mockAuth, mockMayAccess } = vi.hoisted(() => {
   const mockAuth = vi.fn();
+  const mockMayAccess = vi.fn();
   const mockPrisma = {
     chapter: {
       findUnique: vi.fn(),
       update: vi.fn(),
     },
   };
-  return { mockPrisma, mockAuth };
+  return { mockPrisma, mockAuth, mockMayAccess };
 });
 
 vi.mock("@/lib/prisma", () => ({ prisma: mockPrisma }));
 vi.mock("@/lib/auth", () => ({ auth: mockAuth }));
+vi.mock("@/lib/chapter-api-access", () => ({ userMayAccessChapterRoute: mockMayAccess }));
 
 // ---------------------------------------------------------------------------
 // Import the route handlers under test (after mocks are registered)
@@ -72,6 +74,7 @@ function mockSession(chapterId: string = CHAPTER_ID, role = "CHAPTER_ADMIN") {
 describe("GET /api/chapters/:chapterId/scheduling", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockMayAccess.mockResolvedValue(true);
     mockSession();
   });
 
@@ -100,6 +103,7 @@ describe("GET /api/chapters/:chapterId/scheduling", () => {
 
   it("returns 403 when a chapter admin accesses another chapter", async () => {
     mockSession(OTHER_CHAPTER_ID);
+    mockMayAccess.mockResolvedValue(false);
 
     const res = await GET(makeGetRequest(CHAPTER_ID), makeParams(CHAPTER_ID));
     expect(res.status).toBe(403);
@@ -127,6 +131,7 @@ describe("GET /api/chapters/:chapterId/scheduling", () => {
 describe("PATCH /api/chapters/:chapterId/scheduling", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockMayAccess.mockResolvedValue(true);
     mockSession();
   });
 
@@ -324,6 +329,7 @@ describe("PATCH /api/chapters/:chapterId/scheduling", () => {
 
   it("returns 403 when a chapter admin patches another chapter", async () => {
     mockSession(OTHER_CHAPTER_ID);
+    mockMayAccess.mockResolvedValue(false);
 
     const res = await PATCH(
       makePatchRequest(CHAPTER_ID, { slipCutoffDayOffset: -1 }),

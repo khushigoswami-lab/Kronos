@@ -35,6 +35,7 @@ describe("createChapterSchema meetingDay", () => {
     membershipFee: 0,
     currency: "INR" as const,
     timezone: "Asia/Kolkata",
+    memberBandId: "51-60",
   };
 
   it("accepts Wednesday", () => {
@@ -51,10 +52,19 @@ describe("createChapterSchema meetingDay", () => {
 });
 
 describe("updateChapterSchema meetingDay", () => {
-  it("rejects weekend days", () => {
-    expect(updateChapterSchema.safeParse({ meetingDay: "SUNDAY" }).success).toBe(false);
-    expect(updateChapterSchema.safeParse({ meetingDay: "MONDAY" }).success).toBe(false);
-    expect(updateChapterSchema.safeParse({ meetingDay: "SATURDAY" }).success).toBe(false);
+  it("preserves all weekdays for existing chapter updates", () => {
+    for (const meetingDay of [
+      "SUNDAY",
+      "MONDAY",
+      "TUESDAY",
+      "WEDNESDAY",
+      "THURSDAY",
+      "FRIDAY",
+      "SATURDAY",
+    ]) {
+      expect(updateChapterSchema.safeParse({ meetingDay }).success).toBe(true);
+    }
+    expect(updateChapterSchema.safeParse({ meetingDay: "NOT_A_DAY" }).success).toBe(false);
   });
 
   it("accepts Thursday", () => {

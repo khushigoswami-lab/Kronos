@@ -1,16 +1,13 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { NextRequest } from "next/server";
 import {
-  isChapterOperator,
   hasDesignation,
-  resolveChapterUserPermissions,
   ROLE_SLUGS,
 } from "../authorization";
 import { DASHBOARD_NAV } from "@/constants/routes";
-import { hashPassword, verifyPassword } from "@/lib/auth-utils";
 
 // Hoist mocks
-const { mockPrisma, mockAuth } = vi.hoisted(() => ({
+const { mockPrisma, mockAuth, mockAuthorizeChapterAction } = vi.hoisted(() => ({
   mockPrisma: {
     user: {
       findMany: vi.fn(),
@@ -19,6 +16,9 @@ const { mockPrisma, mockAuth } = vi.hoisted(() => ({
       create: vi.fn(),
       update: vi.fn(),
       delete: vi.fn(),
+    },
+    userChapterAccess: {
+      findUnique: vi.fn(),
     },
     member: {
       findFirst: vi.fn(),
@@ -52,12 +52,21 @@ const { mockPrisma, mockAuth } = vi.hoisted(() => ({
     $transaction: vi.fn(),
   },
   mockAuth: vi.fn(),
+  mockAuthorizeChapterAction: vi.fn(),
 }));
 
 vi.mock("@/lib/prisma", () => ({ prisma: mockPrisma }));
 vi.mock("@/lib/auth", () => ({ auth: mockAuth }));
+vi.mock("@/lib/authorization/chapter-action", () => ({
+  authorizeChapterAction: mockAuthorizeChapterAction,
+}));
 vi.mock("@/lib/profile-snapshot", () => ({
   snapshotMemberProfile: vi.fn().mockResolvedValue(undefined),
+}));
+vi.mock("@/lib/profile-preservation", () => ({
+  acquireProfileMemberLock: vi.fn().mockResolvedValue(undefined),
+  appendProfileRevision: vi.fn().mockResolvedValue(undefined),
+  buildPreservationEnvelope: vi.fn((value) => value),
 }));
 vi.mock("@/lib/reports/distribute-post-meeting", () => ({
   distributePostMeetingReport: vi.fn().mockResolvedValue({
@@ -67,9 +76,7 @@ vi.mock("@/lib/reports/distribute-post-meeting", () => ({
 
 import { GET as listLtUsers, POST as createLtUser } from "@/app/api/chapters/[chapterId]/lt-users/route";
 import {
-  GET as getLtUser,
   PATCH as updateLtUser,
-  DELETE as deleteLtUser,
 } from "@/app/api/chapters/[chapterId]/lt-users/[userId]/route";
 import { POST as resetLtPassword } from "@/app/api/chapters/[chapterId]/lt-users/[userId]/reset-password/route";
 import { PUT as updateProfileSubmission } from "@/app/api/chapters/[chapterId]/profile-submissions/[id]/route";
@@ -98,6 +105,27 @@ function makeParams<T extends Record<string, string>>(paramsObj: T) {
 describe("E2E Manual Browser QA: Full Leadership Team User Flow", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockPrisma.userChapterAccess.findUnique.mockResolvedValue(null);
+    mockAuthorizeChapterAction.mockImplementation(async (session, chapterId, action) => {
+      const user = session?.user;
+      const designations = Array.isArray(user?.designations) ? user.designations : [];
+      const operator = user?.role === "SUPER_ADMIN" || (user?.role === "CHAPTER_ADMIN" && user.chapterId === chapterId);
+      const granted = operator || (
+        user?.chapterId === chapterId && (
+          (action === "profile.review.approve" && designations.some((slug: string) => ["vice-president", "vp"].includes(slug))) ||
+          (action === "attendance.edit" && designations.some((slug: string) => ["vice-president", "vp", "attendance", "attendance-coordinator"].includes(slug)))
+        )
+      );
+      if (!granted) {
+        return {
+          ok: false,
+          status: 403,
+          error: "Forbidden",
+          response: new Response(JSON.stringify({ error: "Forbidden" }), { status: 403 }),
+        };
+      }
+      return { ok: true, actor: { userId: user.id, chapterId, permissionRevision: 1 } };
+    });
   });
 
   // ==========================================================================
@@ -109,7 +137,7 @@ describe("E2E Manual Browser QA: Full Leadership Team User Flow", () => {
         id: "admin-user-id",
         role: "CHAPTER_ADMIN",
         chapterId: CHAPTER_ID,
-        email: "admin@kronos.local",
+        email: "admin@kronos.example.test",
       },
     };
 
@@ -120,6 +148,7 @@ describe("E2E Manual Browser QA: Full Leadership Team User Flow", () => {
         firstName: "Arthur",
         lastName: "Dent",
         chapterId: CHAPTER_ID,
+        status: "ACTIVE",
       });
       mockPrisma.user.findFirst.mockResolvedValue(null);
       mockPrisma.user.findUnique.mockResolvedValue(null);
@@ -132,7 +161,7 @@ describe("E2E Manual Browser QA: Full Leadership Team User Flow", () => {
           user: {
             create: vi.fn().mockResolvedValue({
               id: "user-pres-1",
-              email: "president@kronos.local",
+              email: "president@kronos.example.test",
               role: "LT_MEMBER",
               status: "ACTIVE",
               memberId: MEMBER_PRESIDENT,
@@ -141,7 +170,7 @@ describe("E2E Manual Browser QA: Full Leadership Team User Flow", () => {
             }),
           },
           member: { update: vi.fn() },
-          chapterDesignation: { deleteMany: vi.fn(), create: vi.fn() },
+          chapterDesignation: { findMany: vi.fn().mockResolvedValue([]), create: vi.fn() },
         });
       });
 
@@ -149,7 +178,7 @@ describe("E2E Manual Browser QA: Full Leadership Team User Flow", () => {
         method: "POST",
         body: JSON.stringify({
           memberId: MEMBER_PRESIDENT,
-          email: "president@kronos.local",
+          email: "president@kronos.example.test",
           roleDefinitionIds: [ROLE_ID_PRES],
         }),
       });
@@ -157,7 +186,7 @@ describe("E2E Manual Browser QA: Full Leadership Team User Flow", () => {
       const res = await createLtUser(req, makeParams({ chapterId: CHAPTER_ID }));
       expect(res.status).toBe(201);
       const json = await res.json();
-      expect(json.data.email).toBe("president@kronos.local");
+      expect(json.data.email).toBe("president@kronos.example.test");
       expect(json.tempPassword).toBeDefined();
       expect(json.tempPassword.length).toBeGreaterThanOrEqual(8);
     });
@@ -169,6 +198,7 @@ describe("E2E Manual Browser QA: Full Leadership Team User Flow", () => {
         firstName: "Ford",
         lastName: "Prefect",
         chapterId: CHAPTER_ID,
+        status: "ACTIVE",
       });
       mockPrisma.user.findFirst.mockResolvedValue(null);
       mockPrisma.user.findUnique.mockResolvedValue(null);
@@ -181,14 +211,14 @@ describe("E2E Manual Browser QA: Full Leadership Team User Flow", () => {
           user: {
             create: vi.fn().mockResolvedValue({
               id: "user-vp-1",
-              email: "vp@kronos.local",
+              email: "vp@kronos.example.test",
               role: "LT_MEMBER",
               status: "ACTIVE",
               memberId: MEMBER_VP,
             }),
           },
           member: { update: vi.fn() },
-          chapterDesignation: { deleteMany: vi.fn(), create: vi.fn() },
+          chapterDesignation: { findMany: vi.fn().mockResolvedValue([]), create: vi.fn() },
         });
       });
 
@@ -196,7 +226,7 @@ describe("E2E Manual Browser QA: Full Leadership Team User Flow", () => {
         method: "POST",
         body: JSON.stringify({
           memberId: MEMBER_VP,
-          email: "vp@kronos.local",
+          email: "vp@kronos.example.test",
           password: "SecureVpPassword123!",
           roleDefinitionIds: [ROLE_ID_VP],
         }),
@@ -205,7 +235,7 @@ describe("E2E Manual Browser QA: Full Leadership Team User Flow", () => {
       const res = await createLtUser(req, makeParams({ chapterId: CHAPTER_ID }));
       expect(res.status).toBe(201);
       const json = await res.json();
-      expect(json.data.email).toBe("vp@kronos.local");
+      expect(json.data.email).toBe("vp@kronos.example.test");
       expect(json.tempPassword).toBe("SecureVpPassword123!");
     });
 
@@ -216,6 +246,7 @@ describe("E2E Manual Browser QA: Full Leadership Team User Flow", () => {
         firstName: "Trillian",
         lastName: "Astra",
         chapterId: CHAPTER_ID,
+        status: "ACTIVE",
       });
       mockPrisma.user.findFirst.mockResolvedValue(null);
       mockPrisma.user.findUnique.mockResolvedValue(null);
@@ -228,14 +259,14 @@ describe("E2E Manual Browser QA: Full Leadership Team User Flow", () => {
           user: {
             create: vi.fn().mockResolvedValue({
               id: "user-sr-1",
-              email: "showrunner@kronos.local",
+              email: "showrunner@kronos.example.test",
               role: "LT_MEMBER",
               status: "ACTIVE",
               memberId: MEMBER_SHOWRUNNER,
             }),
           },
           member: { update: vi.fn() },
-          chapterDesignation: { deleteMany: vi.fn(), create: vi.fn() },
+          chapterDesignation: { findMany: vi.fn().mockResolvedValue([]), create: vi.fn() },
         });
       });
 
@@ -243,7 +274,7 @@ describe("E2E Manual Browser QA: Full Leadership Team User Flow", () => {
         method: "POST",
         body: JSON.stringify({
           memberId: MEMBER_SHOWRUNNER,
-          email: "showrunner@kronos.local",
+          email: "showrunner@kronos.example.test",
           roleDefinitionIds: [ROLE_ID_SR],
         }),
       });
@@ -259,6 +290,7 @@ describe("E2E Manual Browser QA: Full Leadership Team User Flow", () => {
         firstName: "Zaphod",
         lastName: "Beeblebrox",
         chapterId: CHAPTER_ID,
+        status: "ACTIVE",
       });
       mockPrisma.user.findFirst.mockResolvedValue(null);
       mockPrisma.user.findUnique.mockResolvedValue(null);
@@ -271,14 +303,14 @@ describe("E2E Manual Browser QA: Full Leadership Team User Flow", () => {
           user: {
             create: vi.fn().mockResolvedValue({
               id: "user-sec-1",
-              email: "secretary@kronos.local",
+              email: "secretary@kronos.example.test",
               role: "LT_MEMBER",
               status: "ACTIVE",
               memberId: MEMBER_SECRETARY,
             }),
           },
           member: { update: vi.fn() },
-          chapterDesignation: { deleteMany: vi.fn(), create: vi.fn() },
+          chapterDesignation: { findMany: vi.fn().mockResolvedValue([]), create: vi.fn() },
         });
       });
 
@@ -286,7 +318,7 @@ describe("E2E Manual Browser QA: Full Leadership Team User Flow", () => {
         method: "POST",
         body: JSON.stringify({
           memberId: MEMBER_SECRETARY,
-          email: "secretary@kronos.local",
+          email: "secretary@kronos.example.test",
           roleDefinitionIds: [ROLE_ID_SEC],
         }),
       });
@@ -300,7 +332,7 @@ describe("E2E Manual Browser QA: Full Leadership Team User Flow", () => {
       mockPrisma.user.findMany.mockResolvedValue([
         {
           id: "user-pres-1",
-          email: "president@kronos.local",
+          email: "president@kronos.example.test",
           firstName: "Arthur",
           lastName: "Dent",
           role: "LT_MEMBER",
@@ -362,7 +394,7 @@ describe("E2E Manual Browser QA: Full Leadership Team User Flow", () => {
         id: "user-pres-1",
         chapterId: CHAPTER_ID,
         role: "LT_MEMBER",
-        email: "president@kronos.local",
+        email: "president@kronos.example.test",
       });
 
       mockPrisma.$transaction.mockImplementation(async (cb) => {
@@ -471,7 +503,7 @@ describe("E2E Manual Browser QA: Full Leadership Team User Flow", () => {
       const res = await updateProfileSubmission(req, makeParams({ chapterId: CHAPTER_ID, id: "sub-1" }));
       expect(res.status).toBe(403);
       const json = await res.json();
-      expect(json.error).toContain("Vice President or Chapter Admin access required");
+      expect(json.error).toBe("Forbidden");
     });
 
     // ---------------- VP Checks ----------------
@@ -485,7 +517,7 @@ describe("E2E Manual Browser QA: Full Leadership Team User Flow", () => {
       });
       mockPrisma.$transaction.mockImplementation(async (cb) => {
         return cb({
-          memberProfile: { update: vi.fn() },
+          memberProfile: { findUnique: vi.fn().mockResolvedValue(null), update: vi.fn().mockResolvedValue({ id: "profile-pres-1" }) },
           profileSubmission: { update: vi.fn(), updateMany: vi.fn() },
         });
       });
@@ -599,7 +631,7 @@ describe("E2E Manual Browser QA: Full Leadership Team User Flow", () => {
       });
       mockPrisma.$transaction.mockImplementation(async (cb) => {
         return cb({
-          memberProfile: { update: vi.fn() },
+          memberProfile: { findUnique: vi.fn().mockResolvedValue(null), update: vi.fn().mockResolvedValue({ id: "profile-multi-1" }) },
           profileSubmission: { update: vi.fn(), updateMany: vi.fn() },
         });
       });
@@ -635,20 +667,20 @@ describe("E2E Manual Browser QA: Full Leadership Team User Flow", () => {
       mockAuth.mockResolvedValue({
         user: { id: "admin-user", role: "CHAPTER_ADMIN", chapterId: CHAPTER_ID },
       });
-      mockPrisma.member.findFirst.mockResolvedValue({ id: MEMBER_MULTI });
+      mockPrisma.member.findFirst.mockResolvedValue({ id: MEMBER_MULTI, status: "ACTIVE" });
       mockPrisma.user.findFirst.mockResolvedValue({ id: "user-multi-1" }); // already exists!
 
       const req = new NextRequest(`http://localhost:3000/api/chapters/${CHAPTER_ID}/lt-users`, {
         method: "POST",
         body: JSON.stringify({
           memberId: MEMBER_MULTI,
-          email: "another-email@kronos.local",
+          email: "another-email@kronos.example.test",
           roleDefinitionIds: [ROLE_ID_VP],
         }),
       });
 
       const res = await createLtUser(req, makeParams({ chapterId: CHAPTER_ID }));
-      expect(res.status).toBe(400);
+      expect(res.status).toBe(409);
       const json = await res.json();
       expect(json.error).toContain("already has a login account");
     });
@@ -679,7 +711,7 @@ describe("E2E Manual Browser QA: Full Leadership Team User Flow", () => {
         method: "POST",
         body: JSON.stringify({
           memberId: MEMBER_PRESIDENT,
-          email: "hacked@kronos.local",
+          email: "hacked@kronos.example.test",
           roleDefinitionIds: [ROLE_ID_PRES],
         }),
       });
