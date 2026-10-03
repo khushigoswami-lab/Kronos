@@ -12,6 +12,8 @@ export const CHAPTER_ACTIONS = [
   "meeting.script.manage",
   "president.todo.read",
   "president.todo.manage",
+  "notification.read",
+  "notification.acknowledge",
   "ppt.read",
   "ppt.edit",
   "ppt.generate",
@@ -84,6 +86,11 @@ const MEETING_SCRIPT_CAPABILITIES: ChapterAction[] = ["meeting.script.manage"];
 const PRESIDENT_TODO_CAPABILITIES: ChapterAction[] = [
   "president.todo.read",
   "president.todo.manage",
+];
+
+const NOTIFICATION_CAPABILITIES: ChapterAction[] = [
+  "notification.read",
+  "notification.acknowledge",
 ];
 
 const ADMIN_CAPABILITIES = [...CHAPTER_ACTIONS];
@@ -395,6 +402,35 @@ export async function authorizeChapterAction(
           revisionPart(chapter.updatedAt),
           "none",
           designationRevision || "none",
+        ].join(":"),
+      },
+    };
+  }
+
+  // Notification delivery is primary-chapter only. A current recipient may
+  // list and acknowledge only direct or broadcast notifications in this path
+  // chapter; supporting grants and page claims never become notification scope.
+  if (NOTIFICATION_CAPABILITIES.includes(capability)) {
+    if (
+      !["SUPER_ADMIN", "CHAPTER_ADMIN", "LT_MEMBER"].includes(user.role) ||
+      (user.role !== "SUPER_ADMIN" && user.chapterId !== targetChapterId)
+    ) {
+      return denied("Forbidden", 403);
+    }
+
+    return {
+      ok: true,
+      actor: {
+        userId: user.id,
+        role: user.role,
+        chapterId: targetChapterId,
+        memberId,
+        capabilities: [...NOTIFICATION_CAPABILITIES],
+        permissionRevision: [
+          revisionPart(user.updatedAt),
+          revisionPart(chapter.updatedAt),
+          "none",
+          "none",
         ].join(":"),
       },
     };

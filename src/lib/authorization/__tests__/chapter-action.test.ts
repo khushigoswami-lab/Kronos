@@ -1276,4 +1276,92 @@ describe("authorizeChapterAction", () => {
       });
     },
   );
+
+  it.each(["CHAPTER_ADMIN", "LT_MEMBER"])(
+    "allows an active current primary %s to read and acknowledge notifications",
+    async (role) => {
+      mockPrisma.user.findUnique.mockResolvedValue({
+        ...activeAdmin,
+        role,
+        memberId: null,
+      });
+
+      const read = await authorizeChapterAction(session(role), CHAPTER_A, "notification.read");
+      const acknowledge = await authorizeChapterAction(
+        session(role),
+        CHAPTER_A,
+        "notification.acknowledge",
+      );
+
+      expect(read).toMatchObject({
+        ok: true,
+        actor: { capabilities: expect.arrayContaining(["notification.read"]) },
+      });
+      expect(acknowledge).toMatchObject({
+        ok: true,
+        actor: { capabilities: expect.arrayContaining(["notification.acknowledge"]) },
+      });
+    },
+  );
+
+  it("allows an active super admin to acknowledge notifications with an explicit path chapter", async () => {
+    mockPrisma.user.findUnique.mockResolvedValue({
+      ...activeAdmin,
+      role: "SUPER_ADMIN",
+      chapterId: null,
+    });
+
+    const result = await authorizeChapterAction(
+      session("SUPER_ADMIN"),
+      CHAPTER_A,
+      "notification.acknowledge",
+    );
+
+    expect(result).toMatchObject({
+      ok: true,
+      actor: { chapterId: CHAPTER_A, capabilities: expect.arrayContaining(["notification.acknowledge"]) },
+    });
+  });
+
+  it("denies a supporting grant before notification authority", async () => {
+    mockPrisma.user.findUnique.mockResolvedValue({
+      ...activeAdmin,
+      role: "LT_MEMBER",
+      memberId: null,
+    });
+    mockPrisma.chapter.findUnique.mockResolvedValue({ id: CHAPTER_B, status: "ACTIVE" });
+    mockPrisma.userChapterAccess.findUnique.mockResolvedValue({
+      updatedAt: new Date("2026-10-03T00:02:00.000Z"),
+    });
+
+    const result = await authorizeChapterAction(
+      session("LT_MEMBER"),
+      CHAPTER_B,
+      "notification.read",
+    );
+
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.response.status).toBe(403);
+    expect(mockPrisma.userChapterAccess.findUnique).not.toHaveBeenCalled();
+  });
+
+  it("denies an inactive old cookie and an unknown current role from notification actions", async () => {
+    mockPrisma.user.findUnique.mockResolvedValue({ ...activeAdmin, status: "INACTIVE" });
+
+    const inactive = await authorizeChapterAction(session(), CHAPTER_A, "notification.read");
+
+    expect(inactive.ok).toBe(false);
+    if (!inactive.ok) expect(inactive.response.status).toBe(403);
+    expect(mockPrisma.chapter.findUnique).not.toHaveBeenCalled();
+
+    mockPrisma.user.findUnique.mockResolvedValue({ ...activeAdmin, role: "SYSTEM_OPERATOR" });
+    const unknown = await authorizeChapterAction(
+      session("SYSTEM_OPERATOR"),
+      CHAPTER_A,
+      "notification.acknowledge",
+    );
+
+    expect(unknown.ok).toBe(false);
+    if (!unknown.ok) expect(unknown.response.status).toBe(403);
+  });
 });
