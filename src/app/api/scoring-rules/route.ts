@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
+import { authorizePlatformAction } from "@/lib/authorization/chapter-action";
 import { prisma } from "@/lib/prisma";
 import {
   updateScoringRulesSchema,
@@ -14,9 +15,8 @@ export async function GET() {
   try {
     const session = await auth();
 
-    if (!session?.user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
+    const authorization = await authorizePlatformAction(session, "scoring-rules.read");
+    if (!authorization.ok) return authorization.response;
 
     // Fetch global rules (chapterId = null)
     const rules = await prisma.scoringRule.findMany({
@@ -68,13 +68,8 @@ export async function PUT(request: NextRequest) {
   try {
     const session = await auth();
 
-    if (!session?.user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-
-    if (session.user.role !== "SUPER_ADMIN") {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    }
+    const authorization = await authorizePlatformAction(session, "scoring-rules.manage");
+    if (!authorization.ok) return authorization.response;
 
     const body = await request.json();
     const data = updateScoringRulesSchema.parse(body);
