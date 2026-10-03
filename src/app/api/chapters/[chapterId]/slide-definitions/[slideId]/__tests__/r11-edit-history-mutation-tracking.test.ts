@@ -33,9 +33,13 @@ vi.mock("@/lib/prisma", () => ({
     },
     chapterDesignation: {
       findFirst: vi.fn(),
+      findMany: vi.fn(),
+      findUniqueOrThrow: vi.fn(),
       create: vi.fn(),
       update: vi.fn(),
     },
+    roleAssignmentEvent: { createMany: vi.fn() },
+    $queryRaw: vi.fn(),
     $transaction: vi.fn(),
   },
 }));
@@ -212,10 +216,26 @@ describe("R11 M34 — designation single POST writes updatedBy", () => {
   it("stamps updatedBy on a fresh chapterDesignation create", async () => {
     vi.mocked(getSessionUser).mockResolvedValue({ id: ACTOR_ID, name: "Sasha" });
     vi.mocked(prisma.chapterDesignation.findFirst).mockResolvedValue(null);
-    vi.mocked(prisma.chapterDesignation.create).mockResolvedValue({} as never);
+    const memberId = "ddddd111-1111-4111-8111-dddddddddddd";
+    const designationId = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
+    // Exercise the canonical writer with an active actor and exact owned rows.
+    vi.mocked(prisma.$transaction).mockImplementation(async (callback) =>
+      (callback as (tx: typeof prisma) => Promise<unknown>)(prisma) as never);
+    vi.mocked(prisma.$queryRaw).mockImplementation(async (query) => {
+      const sql = Array.isArray(query) ? query.join("") : (query as { strings: string[] }).strings.join("");
+      if (sql.includes('FROM "ChapterDesignation"')) return [] as never;
+      if (sql.includes('FROM "Chapter"')) return [{ id: CHAPTER_ID }] as never;
+      if (sql.includes('FROM "User"')) return [{ id: ACTOR_ID }] as never;
+      if (sql.includes('FROM "Member"')) return [{ id: memberId }] as never;
+      if (sql.includes('FROM "RoleDefinition"')) return [{ id: ROLE_ID, chapterId: CHAPTER_ID, name: "President", slug: "president", isActive: true }] as never;
+      throw new Error("Unexpected reconciliation fixture query");
+    });
+    vi.mocked(prisma.chapterDesignation.create).mockResolvedValue({ id: designationId } as never);
+    vi.mocked(prisma.chapterDesignation.findMany).mockResolvedValue([{ id: designationId }] as never);
+    vi.mocked(prisma.chapterDesignation.findUniqueOrThrow).mockResolvedValue({ id: designationId } as never);
+    vi.mocked(prisma.roleAssignmentEvent.createMany).mockResolvedValue({ count: 1 });
 
     const { POST } = await import("../../../designations/route");
-    const memberId = "ddddd111-1111-4111-8111-dddddddddddd";
     const req = new NextRequest(
       `http://localhost/api/chapters/${CHAPTER_ID}/designations`,
       {
@@ -240,6 +260,9 @@ describe("R11 M34 — designation single POST writes updatedBy", () => {
       memberId,
       roleDefinitionId: ROLE_ID,
       updatedBy: ACTOR_ID,
+    });
+    expect(prisma.roleAssignmentEvent.createMany).toHaveBeenCalledWith({
+      data: [expect.objectContaining({ actorUserId: ACTOR_ID, designationId, eventType: "ADD" })],
     });
   });
 

@@ -41,7 +41,13 @@ stages:
 # Native PostgreSQL and deployed-flow receipts remain separate release gates.
 unit-tests:
   extends: .node-setup
+  # Native Node tests import TypeScript modules; keep other build jobs unchanged.
+  image: node:24-alpine
   stage: validate
+  before_script:
+    - apk add --no-cache openssl bash curl
+    - npm ci --cache .npm --prefer-offline --no-audit --no-fund
+    - npx prisma generate
   script:
     - mkdir -p .ci
     - npm run test:unit -- --reporter=json --outputFile=.ci/unit-tests.json
@@ -311,7 +317,7 @@ deploy-next:
     - docker
   resource_group: bni-release
   rules:
-    - if: $CI_COMMIT_BRANCH == "next"
+    - if: $CI_COMMIT_BRANCH == "next" && $CI_PIPELINE_SOURCE != "schedule"
   environment:
     name: staging
     url: https://bni.letsdoitsmartly.com
