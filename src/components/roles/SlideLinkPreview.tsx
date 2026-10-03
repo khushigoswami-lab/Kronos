@@ -33,7 +33,7 @@ export function SlideLinkPreview({ chapterId, slideKey, slideId, label, page = 1
   return <section className="min-w-0 rounded-lg border p-4 space-y-3" aria-label={`${mode} slide preview`}>
     <h3 className="text-sm font-semibold">{mode === "Current applied" ? "Current applied slide" : `${mode} preview`}: {label}</h3>
     {mode === "Current applied" && <p className="text-sm text-muted-foreground">Shows the current applied links and template. The reviewed link changes are listed below.</p>}
-    {proposedNewRole && <p className="text-sm text-muted-foreground">Unassigned role: shows the owned template with empty data. A final designation slide is generated only after holders are assigned.</p>}
+    {proposedNewRole && <p className="text-sm text-muted-foreground">Unassigned role: shows the owned template with empty data. A final designation slide is generated only after holders are assigned.{proposedNewRole.templateKey === "sponsor_video_sequence" && " Unassigned template chrome: the sponsor sequence needs holders before it produces slides."}</p>}
     {proposedRoleMapping && <p className="text-sm text-muted-foreground">Shows the reviewed links with the currently saved role details and holders.</p>}
     {loading && <p role="status" className="text-sm">Rendering preview…</p>}{error && <p role="alert" className="text-sm text-destructive">{error}</p>}
     {image && <img src={image} alt={`${mode} preview of ${label}`} className="h-auto w-full max-w-full rounded-md" onError={() => { setImage(null); setError("Preview unavailable: the rendered image could not be displayed."); }} />}

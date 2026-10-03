@@ -76,6 +76,15 @@ describe("POST /api/ppt/preview-slide/[slideKey]", () => {
     expect(response.headers.get("X-Ppt-Preview-Content")).toBe("unassigned-template");
     expect(mocks.findNamedLayout).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ chapterId: "chapter-a", OR: expect.arrayContaining([{ name: "single_person" }]) }) }));
   });
+  it("renders sponsor sequence empty chrome without changing its selected mapping or inventing a unit", async () => {
+    mocks.findSlide.mockResolvedValue({ slideKey: "welcome", slideType: "DESIGNATION", isArchived: false, isCustom: true, templateKey: "single_person", label: "Owned sequence", config: {} });
+    mocks.findSlides.mockResolvedValue([{ slideKey: "welcome", slideType: "DESIGNATION", isArchived: false }]); mocks.findMappings.mockResolvedValue([]); mocks.findNamedLayout.mockResolvedValue({ document });
+    const render = vi.fn<(url: RequestInfo | URL, init?: RequestInit) => Promise<Response>>().mockResolvedValue(new Response(new ArrayBuffer(3), { status: 200 })); vi.stubGlobal("fetch", render);
+    const response = await POST(request({ chapterId: "chapter-a", slideId: "slide-owned", previewMode: "draft", proposedNewRole: { metadata: { name: "Sponsor", allowMultiple: true, frequency: "WEEKLY" }, mappings: [{ slideId: "welcome", templateKey: "sponsor_video_sequence", displayOrder: 0, displayMode: "COMPANY_INFO" }], slideKey: "welcome", templateKey: "sponsor_video_sequence" } }), { params: Promise.resolve({ slideKey: "welcome" }) });
+    expect(response.status).toBe(200); const payload = JSON.parse(render.mock.calls[0][1]!.body as string);
+    expect(payload.customSlideDef.template).toBe("title_only"); expect(payload.data).toEqual({}); expect(payload.resolved_layouts.welcome.templateKey).toBe("sponsor_video_sequence");
+    expect(response.headers.get("X-Ppt-Preview-Template")).toBe("sponsor_video_sequence"); expect(mocks.buildChapterGeneratedSlides).not.toHaveBeenCalled(); expect(mocks.buildReviewedDraftRoleMappingSlides).not.toHaveBeenCalled();
+  });
   it.each(["foreign", "archived", "static", "owned"])("rejects a %s mapping anywhere in a new role's complete set before rendering", async (failure) => {
     mocks.findSlide.mockResolvedValue({ slideKey: "welcome", slideType: "DESIGNATION", isArchived: false, isCustom: true, templateKey: "single_person", label: "Owned", config: {} });
     const selected = { slideKey: "welcome", slideType: "DESIGNATION", isArchived: false };

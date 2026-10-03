@@ -531,7 +531,9 @@ export async function POST(
   if (newRole?.success) {
     // A role without holders produces no final designation slide. Render only
     // its owned effective template, with no member data or temporary role.
-    customSlideDef = { template: slideTemplateKey, label: slide.label, fields: [] };
+    // The sequence emits no slide without real holder units; preview only its
+    // saved chrome on an empty frame, retaining the selected mapping key.
+    customSlideDef = { template: slideTemplateKey === "sponsor_video_sequence" ? "title_only" : slideTemplateKey, label: slide.label, fields: [] };
   } else if (proposedRoleMapping !== undefined) {
     try {
       const generated = {
@@ -628,7 +630,7 @@ export async function POST(
       "Content-Type": "image/png",
       "Cache-Control": "no-store",
       "X-Ppt-Preview-Mode": "draft",
-      ...(newRole ? { "X-Ppt-Preview-Content": "unassigned-template" } : {}),
+      ...(newRole ? { "X-Ppt-Preview-Content": "unassigned-template", "X-Ppt-Preview-Template": slideTemplateKey } : {}),
     },
   });
 }
