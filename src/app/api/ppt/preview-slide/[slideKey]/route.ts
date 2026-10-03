@@ -48,23 +48,12 @@ export async function GET(
   }
 
   const searchParams = request.nextUrl.searchParams;
-  const chapterIdParam = searchParams.get("chapterId");
+  const chapterId = searchParams.get("chapterId")?.trim();
+  if (!chapterId) {
+    return NextResponse.json({ error: "Explicit chapterId is required" }, { status: 400 });
+  }
   const pageParam = searchParams.get("page");
   const page = pageParam ? Math.max(1, parseInt(pageParam, 10)) : 1;
-
-  let chapterId: string;
-  if (chapterIdParam) {
-    chapterId = chapterIdParam;
-  } else {
-    const chapter = await prisma.chapter.findFirst({
-      where: { status: "ACTIVE" },
-      select: { id: true },
-    });
-    if (!chapter) {
-      return NextResponse.json({ error: "No active chapter" }, { status: 404 });
-    }
-    chapterId = chapter.id;
-  }
 
   if (session.user.role !== "SUPER_ADMIN" && !(await userMayAccessChapterRoute(session.user, chapterId))) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });

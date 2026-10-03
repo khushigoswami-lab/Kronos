@@ -5,6 +5,7 @@ const mocks = vi.hoisted(() => ({
   auth: vi.fn(),
   findSlide: vi.fn(),
   findChapter: vi.fn(),
+  findFirstChapter: vi.fn(),
   findTheme: vi.fn(),
   findAssets: vi.fn(),
   findMasterLayout: vi.fn(),
@@ -21,7 +22,7 @@ vi.mock("@/lib/ppt/build-chapter-generated-slides", () => ({
 vi.mock("@/lib/prisma", () => ({
   prisma: {
     slideDefinition: { findFirst: mocks.findSlide },
-    chapter: { findUnique: mocks.findChapter },
+    chapter: { findUnique: mocks.findChapter, findFirst: mocks.findFirstChapter },
     chapterTheme: { findUnique: mocks.findTheme },
     layoutAsset: { findMany: mocks.findAssets },
     masterLayout: { findUnique: mocks.findMasterLayout, findFirst: mocks.findNamedLayout },
@@ -66,6 +67,7 @@ describe("POST /api/ppt/preview-slide/[slideKey]", () => {
       meetingDay: "WEDNESDAY",
     });
     mocks.findTheme.mockResolvedValue(null);
+    mocks.findFirstChapter.mockResolvedValue({ id: "chapter-a" });
     mocks.findAssets.mockResolvedValue([]);
     mocks.findMasterLayout.mockResolvedValue(null);
     mocks.findNamedLayout.mockResolvedValue(null);
@@ -74,6 +76,25 @@ describe("POST /api/ppt/preview-slide/[slideKey]", () => {
       warnings: [],
     });
   });
+
+  it.each(["", "?chapterId=%20%20"])(
+    "rejects a normal preview without explicit chapter context before any lookup or rendering (%s)",
+    async (query) => {
+      const render = vi.fn(async () => new Response(new ArrayBuffer(3), { status: 200 }));
+      vi.stubGlobal("fetch", render);
+      const response = await GET(
+        new NextRequest(`http://x/api/ppt/preview-slide/welcome${query}`),
+        { params: Promise.resolve({ slideKey: "welcome" }) },
+      );
+      expect(response.status).toBe(400);
+      expect(mocks.findFirstChapter).not.toHaveBeenCalled();
+      expect(mocks.findChapter).not.toHaveBeenCalled();
+      expect(mocks.findSlide).not.toHaveBeenCalled();
+      expect(mocks.findTheme).not.toHaveBeenCalled();
+      expect(mocks.findAssets).not.toHaveBeenCalled();
+      expect(render).not.toHaveBeenCalled();
+    },
+  );
 
   it("renders a validated draft in memory and makes no persistence request", async () => {
     let payload: Record<string, unknown> | null = null;
