@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { authorizeChapterAction } from "@/lib/authorization/chapter-action";
-import { userMayAccessChapterRoute } from "@/lib/chapter-api-access";
 import { prisma } from "@/lib/prisma";
 import { createMemberSchema, memberQuerySchema } from "@/lib/validations/member";
 
@@ -88,16 +87,8 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     const session = await auth();
     const { chapterId } = await params;
 
-    if (!session?.user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-
-    // Chapter admin can only add to their own chapter
-    if (
-      session.user.role !== "SUPER_ADMIN" && !(await userMayAccessChapterRoute(session.user, chapterId))
-    ) {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    }
+    const authorization = await authorizeChapterAction(session, chapterId, "chapter.manage");
+    if (!authorization.ok) return authorization.response;
 
     // Verify chapter exists
     const chapter = await prisma.chapter.findUnique({

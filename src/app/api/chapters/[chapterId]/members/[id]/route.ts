@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { authorizeChapterAction } from "@/lib/authorization/chapter-action";
-import { userMayAccessChapterRoute } from "@/lib/chapter-api-access";
 import { prisma } from "@/lib/prisma";
 import { updateMemberSchema } from "@/lib/validations/member";
 import { resolveDroppedAtTransition, droppedAtForSoftDelete } from "@/lib/members/drop-tracking";
@@ -85,16 +84,8 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
     const session = await auth();
     const { chapterId, id } = await params;
 
-    if (!session?.user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-
-    // Chapter admin can only update their own chapter's members
-    if (
-      session.user.role !== "SUPER_ADMIN" && !(await userMayAccessChapterRoute(session.user, chapterId))
-    ) {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    }
+    const authorization = await authorizeChapterAction(session, chapterId, "chapter.manage");
+    if (!authorization.ok) return authorization.response;
 
     const existingMember = await prisma.member.findFirst({
       where: {
@@ -197,16 +188,8 @@ export async function DELETE(request: NextRequest, { params }: RouteParams) {
     const session = await auth();
     const { chapterId, id } = await params;
 
-    if (!session?.user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-
-    // Chapter admin can only delete their own chapter's members
-    if (
-      session.user.role !== "SUPER_ADMIN" && !(await userMayAccessChapterRoute(session.user, chapterId))
-    ) {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    }
+    const authorization = await authorizeChapterAction(session, chapterId, "chapter.manage");
+    if (!authorization.ok) return authorization.response;
 
     const existingMember = await prisma.member.findFirst({
       where: {
@@ -217,6 +200,20 @@ export async function DELETE(request: NextRequest, { params }: RouteParams) {
 
     if (!existingMember) {
       return NextResponse.json({ error: "Member not found" }, { status: 404 });
+    }
+
+    const chapter = await prisma.chapter.findUnique({
+      where: { id: chapterId },
+      select: { profilePreservationRequired: true },
+    });
+    if (!chapter) {
+      return NextResponse.json({ error: "Chapter not found" }, { status: 404 });
+    }
+    if (chapter.profilePreservationRequired) {
+      return NextResponse.json(
+        { error: "Protected member profile records cannot be deleted" },
+        { status: 409 },
+      );
     }
 
     // Soft delete - set status to INACTIVE and stamp drop-off date.
