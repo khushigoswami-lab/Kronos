@@ -220,7 +220,7 @@ export async function authorizeChapterAction(
         where: {
           chapterId: targetChapterId,
           memberId,
-          roleDefinition: { isActive: true },
+          roleDefinition: { chapterId: targetChapterId, isActive: true },
         },
         select: {
           updatedAt: true,
@@ -294,7 +294,7 @@ export async function authorizeChapterAction(
         where: {
           chapterId: targetChapterId,
           memberId,
-          roleDefinition: { isActive: true },
+          roleDefinition: { chapterId: targetChapterId, isActive: true },
         },
         select: {
           updatedAt: true,
@@ -360,7 +360,7 @@ export async function authorizeChapterAction(
         where: {
           chapterId: targetChapterId,
           memberId,
-          roleDefinition: { isActive: true },
+          roleDefinition: { chapterId: targetChapterId, isActive: true },
         },
         select: {
           updatedAt: true,
@@ -435,7 +435,7 @@ export async function authorizeChapterAction(
           where: {
             chapterId: targetChapterId,
             memberId,
-            roleDefinition: { isActive: true },
+            roleDefinition: { chapterId: targetChapterId, isActive: true },
           },
           select: {
             updatedAt: true,

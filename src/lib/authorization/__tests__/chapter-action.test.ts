@@ -313,7 +313,7 @@ describe("authorizeChapterAction", () => {
         where: expect.objectContaining({
           chapterId: CHAPTER_A,
           memberId: "member-a",
-          roleDefinition: { isActive: true },
+          roleDefinition: { chapterId: CHAPTER_A, isActive: true },
         }),
       }),
     );
@@ -566,7 +566,7 @@ describe("authorizeChapterAction", () => {
         where: expect.objectContaining({
           chapterId: CHAPTER_A,
           memberId: "member-a",
-          roleDefinition: { isActive: true },
+          roleDefinition: { chapterId: CHAPTER_A, isActive: true },
         }),
       }),
     );
@@ -1074,7 +1074,7 @@ describe("authorizeChapterAction", () => {
         where: expect.objectContaining({
           chapterId: CHAPTER_A,
           memberId: "member-a",
-          roleDefinition: { isActive: true },
+          roleDefinition: { chapterId: CHAPTER_A, isActive: true },
         }),
       }),
     );
@@ -1183,4 +1183,97 @@ describe("authorizeChapterAction", () => {
     expect(result.ok).toBe(false);
     if (!result.ok) expect(result.response.status).toBe(403);
   });
+
+  it.each([
+    ["meeting build", "meeting.build.edit", "showrunner"],
+    ["meeting script", "meeting.script.manage", "president"],
+    ["President Todo", "president.todo.manage", "president"],
+    ["Showrunner", "seating.edit", "showrunner"],
+    ["attendance", "attendance.edit", "vp"],
+    ["profile approval", "profile.review.approve", "vp"],
+  ] as const)(
+    "does not let a foreign role definition grant %s authority",
+    async (_policy, capability, slug) => {
+      mockPrisma.user.findUnique.mockResolvedValue({
+        ...activeAdmin,
+        role: "LT_MEMBER",
+        memberId: "member-a",
+      });
+      mockPrisma.member.findFirst.mockResolvedValue({
+        id: "member-a",
+        chapterId: CHAPTER_A,
+        status: "ACTIVE",
+      });
+      mockPrisma.chapterDesignation.findMany.mockImplementation(async ({ where }) => {
+        if (where.roleDefinition?.chapterId === CHAPTER_A) return [];
+        return [
+          {
+            updatedAt: new Date("2026-10-03T00:01:00.000Z"),
+            roleDefinition: {
+              slug,
+              isActive: true,
+              updatedAt: new Date("2026-10-03T00:01:00.000Z"),
+            },
+          },
+        ];
+      });
+
+      const result = await authorizeChapterAction(session("LT_MEMBER"), CHAPTER_A, capability);
+
+      expect(result.ok).toBe(false);
+      if (!result.ok) expect(result.response.status).toBe(403);
+      expect(mockPrisma.chapterDesignation.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            chapterId: CHAPTER_A,
+            memberId: "member-a",
+            roleDefinition: { isActive: true, chapterId: CHAPTER_A },
+          }),
+        }),
+      );
+    },
+  );
+
+  it.each([
+    ["meeting build", "meeting.build.edit", "showrunner"],
+    ["meeting script", "meeting.script.manage", "president"],
+    ["President Todo", "president.todo.manage", "president"],
+    ["Showrunner", "seating.edit", "showrunner"],
+    ["attendance", "attendance.edit", "vp"],
+    ["profile approval", "profile.review.approve", "vp"],
+  ] as const)(
+    "keeps an active own-chapter role definition positive for %s authority",
+    async (_policy, capability, slug) => {
+      mockPrisma.user.findUnique.mockResolvedValue({
+        ...activeAdmin,
+        role: "LT_MEMBER",
+        memberId: "member-a",
+      });
+      mockPrisma.member.findFirst.mockResolvedValue({
+        id: "member-a",
+        chapterId: CHAPTER_A,
+        status: "ACTIVE",
+      });
+      mockPrisma.chapterDesignation.findMany.mockImplementation(async ({ where }) => {
+        if (where.roleDefinition?.chapterId !== CHAPTER_A) return [];
+        return [
+          {
+            updatedAt: new Date("2026-10-03T00:01:00.000Z"),
+            roleDefinition: {
+              slug,
+              isActive: true,
+              updatedAt: new Date("2026-10-03T00:01:00.000Z"),
+            },
+          },
+        ];
+      });
+
+      const result = await authorizeChapterAction(session("LT_MEMBER"), CHAPTER_A, capability);
+
+      expect(result).toMatchObject({
+        ok: true,
+        actor: { capabilities: expect.arrayContaining([capability]) },
+      });
+    },
+  );
 });
