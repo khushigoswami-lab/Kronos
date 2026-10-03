@@ -1,4 +1,4 @@
-import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 
 export type OnboardingAttemptRecord = {
   id: string;
@@ -51,4 +51,20 @@ export function bindOnboardingAttemptRequest(record: OnboardingAttemptRecord, se
   if ((record.creationRequestId === null) !== (record.acceptedRequestHash === null)) throw new OnboardingAttemptError(409, "Persisted request binding is incomplete");
   if (record.creationRequestId !== null && (record.creationRequestId !== input.creationRequestId || record.acceptedRequestHash !== input.requestHash)) throw new OnboardingAttemptError(409, "Accepted creation request changed");
   return { creationRequestId: input.creationRequestId, acceptedRequestHash: input.requestHash };
+}
+
+/**
+ * Deterministic cookie material only, not an authorization decision. Caller must
+ * revalidate the locked attempt and exact receipt-owned pending record, including
+ * original expiry and status, before delivery. Never persist this returned value.
+ */
+export function derivePendingOnboardingSecret(authority: OnboardingAttemptAuthority, pendingOnboardingId: string): string {
+  const canonicalId = (value: string) => UUID.test(value) && value === value.toLowerCase();
+  const secret = authority.capabilitySecret;
+  if (authority.kind !== "ONBOARDING_ATTEMPT" || !canonicalId(authority.attemptId) || !canonicalId(pendingOnboardingId) || !/^[A-Za-z\d_-]{43}$/.test(secret) || Buffer.from(secret, "base64url").toString("base64url") !== secret) {
+    throw new OnboardingAttemptError(400, "Invalid capability derivation input");
+  }
+  return createHmac("sha256", Buffer.from(secret, "base64url"))
+    .update(JSON.stringify(["bni:onboarding:initial-purchase:v1", authority.attemptId, pendingOnboardingId]))
+    .digest("base64url");
 }
