@@ -237,7 +237,8 @@ async function resolveChapterActionAuthority(
     where: { id: targetChapterId },
     select: { id: true, status: true, settings: true, updatedAt: true },
   });
-  if (!chapter || chapter.status !== "ACTIVE") {
+  const mayManageInactiveChapter = user.role === "SUPER_ADMIN" && capability === "chapter.manage";
+  if (!chapter || (chapter.status !== "ACTIVE" && !mayManageInactiveChapter)) {
     return denied("Chapter not found", 404);
   }
 

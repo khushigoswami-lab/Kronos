@@ -91,6 +91,18 @@ describe("authorizeChapterAction", () => {
     });
   });
 
+  it("retains Super Admin management of an inactive chapter without granting ordinary access", async () => {
+    mockPrisma.chapter.findUnique.mockResolvedValue({ ...activeChapter, status: "INACTIVE" });
+    mockPrisma.user.findUnique.mockResolvedValue({ ...activeAdmin, role: "SUPER_ADMIN" });
+    expect((await authorizeChapterAction(session("SUPER_ADMIN"), CHAPTER_A, "chapter.manage")).ok).toBe(true);
+    expect((await authorizeChapterAction(session("SUPER_ADMIN"), CHAPTER_A, "member.read")).ok).toBe(false);
+    mockPrisma.user.findUnique.mockResolvedValue(activeAdmin);
+    expect((await authorizeChapterAction(session(), CHAPTER_A, "chapter.manage")).ok).toBe(false);
+    mockPrisma.user.findUnique.mockResolvedValue({ ...activeAdmin, role: "SUPER_ADMIN" });
+    mockPrisma.chapter.findUnique.mockResolvedValue(null);
+    expect((await authorizeChapterAction(session("SUPER_ADMIN"), CHAPTER_A, "chapter.manage")).ok).toBe(false);
+  });
+
   it("exposes distinct traffic-light read and edit authority to a current admin", async () => {
     for (const action of ["traffic-lights.read", "traffic-lights.edit"] as const) {
       const result = await authorizeChapterAction(session(), CHAPTER_A, action as never);
