@@ -29,7 +29,7 @@ const adminCards = [
     title: "Global Settings",
     description: "Configure global scoring rules",
     icon: Settings,
-    href: "/admin/settings",
+    href: "/admin/global-settings",
     color: "text-status-info-text",
     bgColor: "bg-status-info",
   },
