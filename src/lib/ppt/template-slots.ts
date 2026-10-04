@@ -26,7 +26,10 @@ export type TemplateSlotSchema = Readonly<{
 
 export const TEMPLATE_SLOT_SCHEMA = {
   // Photo + name templates
-  multi_person: { required: ["photo_grid", "names"], optional: ["title", "logo"] },
+  // `member_card_grid` is an atomic alternative to the legacy photo_grid +
+  // names pair. isLayoutCompatible recognises that alternative explicitly so
+  // existing masters continue to use the legacy requirements unchanged.
+  multi_person: { required: ["photo_grid", "names"], optional: ["title", "logo", "member_card_grid"] },
   single_person: { required: ["photo_grid", "names"], optional: ["title", "logo"] },
   side_by_side: { required: ["photo_grid", "names"], optional: ["title", "logo"] },
   presenter_card: { required: ["photo_grid", "names"], optional: ["title", "body", "logo"] },
@@ -85,6 +88,9 @@ export const TIER_C_TEMPLATES: ReadonlyArray<TemplateKey> = [
   "sponsor_video_sequence",
 ];
 
+/** Renderer families that can resolve an atomic member-card region. */
+export const MEMBER_CARD_GRID_TEMPLATE_KEYS = ["multi_person"] as const satisfies ReadonlyArray<TemplateKey>;
+
 /** Counts a slot kind's occurrences in a required-slot list. */
 function countKind(arr: ReadonlyArray<SlotKind>, kind: SlotKind): number {
   let n = 0;
@@ -117,6 +123,16 @@ export function isLayoutCompatible(
     // position keep the source builder's native geometry and rich formatting.
     // This also supports captured photo-only cards and native text groups.
     return masterLayoutDocumentSchema.safeParse(doc).success;
+  }
+  // New atomic card masters are a deliberate alternative to the legacy
+  // photo_grid + names pair. The schema checks that they are not mixed, so
+  // compatibility cannot select a renderer that would split a card's text
+  // from its portrait. Existing no-template documents take the legacy path.
+  if (doc.slots.some((slot) => slot.kind === "member_card_grid")) {
+    return (
+      (MEMBER_CARD_GRID_TEMPLATE_KEYS as ReadonlyArray<TemplateKey>).includes(templateKey) &&
+      masterLayoutDocumentSchema.safeParse(doc).success
+    );
   }
   const schema = TEMPLATE_SLOT_SCHEMA[templateKey];
   const docKindCounts: Record<string, number> = {};
@@ -155,7 +171,7 @@ export function missingRequiredSlots(
   doc: MasterLayoutDocument,
   templateKey: TemplateKey,
 ): SlotKind[] {
-  if (doc.templateKey && isLayoutCompatible(doc, templateKey)) return [];
+  if (isLayoutCompatible(doc, templateKey)) return [];
   const schema = TEMPLATE_SLOT_SCHEMA[templateKey];
   const docKindCounts: Record<string, number> = {};
   for (const slot of doc.slots) {

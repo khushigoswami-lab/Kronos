@@ -37,6 +37,7 @@ export const TEMPLATE_FIELDS: Readonly<Record<TemplateKey, ReadonlyArray<FieldSp
   // ── Photo + name templates ────────────────────────────────────────────────
 
   multi_person: [
+    { name: "member_cards", kind: "member_card_grid", required: false, label: "Member cards", hint: "Keeps each member portrait, name, and selected detail together in one responsive card." },
     { name: "names", kind: "body", required: true, label: "Names and roles", hint: "Member grids keep each name and role together with their original formatting." },
     { name: "photos", kind: "photo_grid", required: true, label: "Photos" },
     { name: "roles", kind: "body", required: false, label: "Single-card role", hint: "Available only when a single-member card has a separate role box. Member grids use Names and roles." },
@@ -233,7 +234,7 @@ export const TEMPLATE_FIELDS: Readonly<Record<TemplateKey, ReadonlyArray<FieldSp
 
 /** Text groups keep their captured run styles across editor text slot kinds. */
 export function isFieldSlotKindCompatible(expected: SlotKind, actual: SlotKind): boolean {
-  if (expected === "photo_grid" || expected === "logo") return actual === expected;
+  if (expected === "photo_grid" || expected === "member_card_grid" || expected === "logo") return actual === expected;
   return actual === "title" || actual === "subtitle" || actual === "names" || actual === "body";
 }
 

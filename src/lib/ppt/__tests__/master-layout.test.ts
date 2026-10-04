@@ -25,6 +25,60 @@ const minimalDoc = (slots: MasterLayoutDocument["slots"] = []): MasterLayoutDocu
   slots,
 });
 
+const memberCardFramePolicy = (
+  detailMode: "assignment" | "company" | "category" | "name_only" = "assignment",
+  capacity = 4,
+) => ({
+  version: "member_card_grid.v1" as const,
+  coordinateSpace: "card_fraction" as const,
+  detailMode,
+  capacity,
+  portrait: {
+    frame: { x: 0.05, y: 0.1, w: 0.3, h: 0.4 },
+    crop: "cover" as const,
+  },
+  name: {
+    field: "name" as const,
+    frame: { x: 0.4, y: 0.1, w: 0.55, h: 0.15 },
+    fit: {
+      maxLines: 2,
+      preferredFontSizePt: 14,
+      minFontSizePt: 10,
+      overflow: "shrink_then_clamp" as const,
+      horizontalAlign: "left" as const,
+      verticalAlign: "middle" as const,
+    },
+  },
+  ...(detailMode === "name_only" ? {} : {
+    primaryDetail: {
+      field: detailMode === "assignment" ? "assignment" as const : detailMode,
+      frame: { x: 0.4, y: 0.3, w: 0.55, h: 0.15 },
+      fit: {
+        maxLines: 2,
+        preferredFontSizePt: 12,
+        minFontSizePt: 9,
+        overflow: "shrink_then_clamp" as const,
+        horizontalAlign: "left" as const,
+        verticalAlign: "top" as const,
+      },
+    },
+  }),
+  ...(detailMode === "assignment" ? {
+    secondaryDetail: {
+      field: "company" as const,
+      frame: { x: 0.4, y: 0.5, w: 0.55, h: 0.15 },
+      fit: {
+        maxLines: 2,
+        preferredFontSizePt: 11,
+        minFontSizePt: 8,
+        overflow: "shrink_then_clamp" as const,
+        horizontalAlign: "left" as const,
+        verticalAlign: "top" as const,
+      },
+    },
+  } : {}),
+});
+
 describe("masterLayoutDocumentSchema", () => {
   it("accepts a minimal valid document", () => {
     const result = masterLayoutDocumentSchema.safeParse(minimalDoc());
@@ -99,6 +153,301 @@ describe("masterLayoutDocumentSchema", () => {
       },
     ]);
     expect(masterLayoutDocumentSchema.safeParse(doc).success).toBe(true);
+  });
+
+  it("accepts an atomic member-card grid with semantic details and capacity", () => {
+    const doc = {
+      ...minimalDoc(),
+      templateKey: "multi_person",
+      slots: [
+        {
+          id: "member-cards",
+          name: "member_cards",
+          kind: "member_card_grid",
+          bbox: { x: 0.75, y: 1.4, w: 11.833, h: 5.1 },
+          photoShape: "rounded_rect",
+          detailMode: "company",
+          capacity: 6,
+          framePolicy: memberCardFramePolicy("company", 6),
+          nameFont: { family: "Calibri", size: 18, weight: 700, color: "#0F172A" },
+          detailFont: { family: "Calibri", size: 12, weight: 400, color: "#334155" },
+          align: "center",
+        },
+      ],
+    };
+
+    expect(masterLayoutDocumentSchema.safeParse(doc).success).toBe(true);
+  });
+
+  it.each([
+    ["assignment", 4],
+    ["company", 6],
+    ["category", 1],
+    ["name_only", 8],
+  ] as const)("accepts the %s card detail mode at capacity %i", (detailMode, capacity) => {
+    const doc = {
+      ...minimalDoc(),
+      templateKey: "multi_person",
+      slots: [
+        {
+          id: "member-cards",
+          name: "member_cards",
+          kind: "member_card_grid",
+          bbox: { x: 0.75, y: 1.4, w: 11.833, h: 5.1 },
+          photoShape: "rounded_rect",
+          detailMode,
+          capacity,
+          framePolicy: memberCardFramePolicy(detailMode, capacity),
+        },
+      ],
+    };
+
+    expect(masterLayoutDocumentSchema.safeParse(doc).success).toBe(true);
+  });
+
+  it.each([0, 9])("rejects member-card capacities outside the supported range: %i", (capacity) => {
+    const doc = {
+      ...minimalDoc(),
+      templateKey: "multi_person",
+      slots: [
+        {
+          id: "member-cards",
+          name: "member_cards",
+          kind: "member_card_grid",
+          bbox: { x: 0.75, y: 1.4, w: 11.833, h: 5.1 },
+          photoShape: "rounded_rect",
+          detailMode: "name_only",
+          capacity,
+          framePolicy: memberCardFramePolicy("name_only", capacity),
+        },
+      ],
+    };
+
+    expect(masterLayoutDocumentSchema.safeParse(doc).success).toBe(false);
+  });
+
+  it.each([
+    ["assignment", 5],
+    ["company", 7],
+    ["category", 7],
+  ] as const)("rejects %s cards above their design capacity: %i", (detailMode, capacity) => {
+    const doc = {
+      ...minimalDoc(),
+      templateKey: "multi_person",
+      slots: [
+        {
+          id: "member-cards",
+          name: "member_cards",
+          kind: "member_card_grid",
+          bbox: { x: 0.75, y: 1.4, w: 11.833, h: 5.1 },
+          photoShape: "rounded_rect",
+          detailMode,
+          capacity,
+          framePolicy: memberCardFramePolicy(detailMode, capacity),
+        },
+      ],
+    };
+
+    expect(masterLayoutDocumentSchema.safeParse(doc).success).toBe(false);
+  });
+
+  it("rejects a member-card grid mixed with legacy independently-positioned photos", () => {
+    const doc = {
+      ...minimalDoc(),
+      templateKey: "multi_person",
+      slots: [
+        {
+          id: "member-cards",
+          name: "member_cards",
+          kind: "member_card_grid",
+          bbox: { x: 0.75, y: 1.4, w: 11.833, h: 5.1 },
+          photoShape: "rounded_rect",
+          detailMode: "assignment",
+          capacity: 4,
+          framePolicy: memberCardFramePolicy("assignment", 4),
+        },
+        {
+          id: "legacy-photos",
+          name: "photos",
+          kind: "photo_grid",
+          bbox: { x: 0.75, y: 1.4, w: 11.833, h: 5.1 },
+          photoShape: "rounded_rect",
+        },
+      ],
+    };
+
+    expect(masterLayoutDocumentSchema.safeParse(doc).success).toBe(false);
+  });
+
+  it("preserves the legacy multi-person photo and text-slot master", () => {
+    const doc = {
+      ...minimalDoc(),
+      templateKey: "multi_person",
+      slots: [
+        {
+          id: "legacy-photos",
+          name: "photos",
+          kind: "photo_grid",
+          bbox: { x: 0.75, y: 1.4, w: 11.833, h: 4.2 },
+          photoShape: "rounded_rect",
+        },
+        {
+          id: "legacy-names",
+          name: "names",
+          kind: "body",
+          bbox: { x: 0.75, y: 5.7, w: 11.833, h: 0.8 },
+        },
+      ],
+    };
+
+    expect(masterLayoutDocumentSchema.safeParse(doc).success).toBe(true);
+  });
+
+  it("requires and retains the serialized member-card frame policy", () => {
+    const framePolicy = memberCardFramePolicy("assignment", 4);
+    const doc = {
+      ...minimalDoc(),
+      templateKey: "multi_person",
+      slots: [{
+        id: "member-cards",
+        name: "member_cards",
+        kind: "member_card_grid",
+        bbox: { x: 0.75, y: 1.4, w: 11.833, h: 5.1 },
+        photoShape: "rounded_rect",
+        detailMode: "assignment",
+        capacity: 4,
+        framePolicy,
+      }],
+    };
+
+    const result = masterLayoutDocumentSchema.safeParse(doc);
+    expect(result.success).toBe(true);
+    if (!result.success) throw new Error("Expected a valid frame-policy document");
+    expect(result.data.slots[0]).toMatchObject({ framePolicy });
+  });
+
+  it.each([
+    ["a frame outside the card", (policy: ReturnType<typeof memberCardFramePolicy>) => ({
+      ...policy,
+      portrait: { ...policy.portrait, frame: { ...policy.portrait.frame, x: -0.01 } },
+    })],
+    ["overlapping child frames", (policy: ReturnType<typeof memberCardFramePolicy>) => ({
+      ...policy,
+      name: { ...policy.name, frame: { ...policy.portrait.frame } },
+    })],
+    ["an invalid text fit", (policy: ReturnType<typeof memberCardFramePolicy>) => ({
+      ...policy,
+      name: { ...policy.name, fit: { ...policy.name.fit, maxLines: 0 } },
+    })],
+    ["a slot/policy mode mismatch", (policy: ReturnType<typeof memberCardFramePolicy>) => ({
+      ...policy,
+      detailMode: "company" as const,
+    })],
+    ["a slot/policy capacity mismatch", (policy: ReturnType<typeof memberCardFramePolicy>) => ({
+      ...policy,
+      capacity: 3,
+    })],
+  ])("rejects a member-card grid with %s", (_reason, changePolicy) => {
+    const doc = {
+      ...minimalDoc(),
+      templateKey: "multi_person",
+      slots: [{
+        id: "member-cards",
+        name: "member_cards",
+        kind: "member_card_grid",
+        bbox: { x: 0.75, y: 1.4, w: 11.833, h: 5.1 },
+        photoShape: "rounded_rect",
+        detailMode: "assignment",
+        capacity: 4,
+        framePolicy: changePolicy(memberCardFramePolicy("assignment", 4)),
+      }],
+    };
+
+    expect(masterLayoutDocumentSchema.safeParse(doc).success).toBe(false);
+  });
+
+  it.each([
+    ["assignment without its company secondary detail", "assignment", 4, () => {
+      const policy = memberCardFramePolicy("assignment", 4);
+      return { ...policy, secondaryDetail: undefined };
+    }],
+    ["assignment with a non-assignment primary detail", "assignment", 4, () => {
+      const policy = memberCardFramePolicy("assignment", 4);
+      return { ...policy, primaryDetail: { ...policy.primaryDetail!, field: "company" as const } };
+    }],
+    ["assignment with a non-company secondary detail", "assignment", 4, () => {
+      const policy = memberCardFramePolicy("assignment", 4);
+      return { ...policy, secondaryDetail: { ...policy.secondaryDetail!, field: "category" as const } };
+    }],
+    ["company without its company primary detail", "company", 6, () => {
+      const policy = memberCardFramePolicy("company", 6);
+      return { ...policy, primaryDetail: undefined };
+    }],
+    ["company with a secondary detail", "company", 6, () => {
+      const policy = memberCardFramePolicy("company", 6);
+      return { ...policy, secondaryDetail: memberCardFramePolicy("assignment", 4).secondaryDetail };
+    }],
+    ["category with a company primary detail", "category", 6, () => {
+      const policy = memberCardFramePolicy("category", 6);
+      return { ...policy, primaryDetail: { ...policy.primaryDetail!, field: "company" as const } };
+    }],
+    ["category with a secondary detail", "category", 6, () => {
+      const policy = memberCardFramePolicy("category", 6);
+      return { ...policy, secondaryDetail: memberCardFramePolicy("assignment", 4).secondaryDetail };
+    }],
+    ["name-only cards with a detail frame", "name_only", 8, () => {
+      const policy = memberCardFramePolicy("name_only", 8);
+      return { ...policy, primaryDetail: memberCardFramePolicy("company", 6).primaryDetail };
+    }],
+    ["name-only cards with a secondary detail frame", "name_only", 8, () => {
+      const policy = memberCardFramePolicy("name_only", 8);
+      return { ...policy, secondaryDetail: memberCardFramePolicy("assignment", 4).secondaryDetail };
+    }],
+  ])("rejects %s", (_reason, detailMode, capacity, buildPolicy) => {
+    const doc = {
+      ...minimalDoc(),
+      templateKey: "multi_person",
+      slots: [{
+        id: "member-cards",
+        name: "member_cards",
+        kind: "member_card_grid",
+        bbox: { x: 0.75, y: 1.4, w: 11.833, h: 5.1 },
+        photoShape: "rounded_rect",
+        detailMode,
+        capacity,
+        framePolicy: buildPolicy(),
+      }],
+    };
+
+    expect(masterLayoutDocumentSchema.safeParse(doc).success).toBe(false);
+  });
+
+  it.each([
+    ["right horizontal alignment", (policy: ReturnType<typeof memberCardFramePolicy>) => ({
+      ...policy,
+      name: { ...policy.name, fit: { ...policy.name.fit, horizontalAlign: "right" as const } },
+    })],
+    ["bottom vertical alignment", (policy: ReturnType<typeof memberCardFramePolicy>) => ({
+      ...policy,
+      name: { ...policy.name, fit: { ...policy.name.fit, verticalAlign: "bottom" as const } },
+    })],
+  ])("rejects the renderer-unsupported %s", (_reason, changePolicy) => {
+    const doc = {
+      ...minimalDoc(),
+      templateKey: "multi_person",
+      slots: [{
+        id: "member-cards",
+        name: "member_cards",
+        kind: "member_card_grid",
+        bbox: { x: 0.75, y: 1.4, w: 11.833, h: 5.1 },
+        photoShape: "rounded_rect",
+        detailMode: "assignment",
+        capacity: 4,
+        framePolicy: changePolicy(memberCardFramePolicy("assignment", 4)),
+      }],
+    };
+
+    expect(masterLayoutDocumentSchema.safeParse(doc).success).toBe(false);
   });
 
   it("rejects unknown photoShape values", () => {
@@ -254,6 +603,27 @@ describe("template-slots compatibility", () => {
     ]);
     expect(isLayoutCompatible(doc, "multi_person")).toBe(true);
     expect(isLayoutCompatible(doc, "single_person")).toBe(true);
+  });
+
+  it("isLayoutCompatible: accepts the atomic member-card alternative for multi-person grids", () => {
+    const doc = {
+      ...minimalDoc(),
+      slots: [
+        {
+          id: "member-cards",
+          name: "member_cards",
+          kind: "member_card_grid",
+          bbox: { x: 0.75, y: 1.4, w: 11.833, h: 5.1 },
+          photoShape: "rounded_rect",
+          detailMode: "assignment",
+          capacity: 4,
+          framePolicy: memberCardFramePolicy("assignment", 4),
+        },
+      ],
+    } as unknown as MasterLayoutDocument;
+
+    expect(isLayoutCompatible(doc, "multi_person")).toBe(true);
+    expect(missingRequiredSlots(doc, "multi_person")).toEqual([]);
   });
 
   it("isLayoutCompatible: fails when required slot missing", () => {

@@ -72,6 +72,14 @@ describe("missingRequiredFieldNames", () => {
 });
 
 describe("TEMPLATE_FIELDS coverage", () => {
+  it("registers the atomic member-card grid for multi-person masters", () => {
+    expect(findFieldSpec("multi_person", "member_cards")).toMatchObject({
+      name: "member_cards",
+      kind: "member_card_grid",
+      required: false,
+    });
+  });
+
   it("has an entry for every templateKey", () => {
     for (const key of TEMPLATE_KEYS) {
       expect(TEMPLATE_FIELDS[key]).toBeTruthy();
