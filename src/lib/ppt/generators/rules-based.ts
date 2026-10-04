@@ -228,6 +228,7 @@ export async function buildRulesBasedSlides(
         productServiceVideo: approvedVideo,
         productPhotos: approvedPhotos,
         timer: "15",
+        show_timer: true,
         next_presenter: nextMemberName,
         referrals: slips ? String(slips.referralsGiven) : "\u2014",
         one_to_ones: slips ? String(slips.oneToOnes) : "\u2014",
