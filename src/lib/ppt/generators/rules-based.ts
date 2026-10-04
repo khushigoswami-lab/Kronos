@@ -1,6 +1,6 @@
 import { prisma } from "@/lib/prisma";
-import { SlideData, MemberForSlide, resolvePhotoPath, resolveUploadPath, fullName, normalizeName } from "../types";
-import { loadPublishedSeatingMembers } from "../seating-members";
+import { SlideData, MemberForSlide, resolvePhotoPath, resolveUploadPath, fullName } from "../types";
+import { loadPublishedSeatingMembers, resolveMemberCardRoster } from "../seating-members";
 import { resolveCategorySubtitle } from "../resolve-category-subtitle";
 import { filterConsecutiveGreenMembers } from "../rules/consecutive-green-members";
 import { previousCalendarMonth } from "../rules/previous-calendar-month";
@@ -60,7 +60,11 @@ export async function buildRulesBasedSlides(
   const resolvedSeatingMembers = seatingMembers !== undefined
     ? seatingMembers
     : await loadPublishedSeatingMembers(chapterId);
-  const weeklyMembers = resolveWeeklyMembers(members, body, resolvedSeatingMembers ?? undefined);
+  const weeklyMembers = resolveMemberCardRoster(
+    members,
+    { weeklyMembers: body.weeklyMembers },
+    resolvedSeatingMembers ?? undefined,
+  ).members;
 
   if (weeklyMembers.length > 0) {
     // Build a memberId → photo_ring_color hex lookup for the PREVIOUS-month
@@ -656,39 +660,4 @@ async function buildConsecutiveGreenSlide(
       photo: resolvePhotoPath(q.member.profile?.memberPhotoUrl),
     })),
   };
-}
-
-function resolveWeeklyMembers(
-  activeMembers: MemberForSlide[],
-  body: { weeklyMembers?: string[] },
-  seatingMembers: MemberForSlide[] | undefined
-): MemberForSlide[] {
-  // Manual override: name-based (from ppt-builder UI input), match against active members
-  if (body.weeklyMembers && body.weeklyMembers.length > 0) {
-    const membersByNorm = new Map(activeMembers.map((m) => [normalizeName(fullName(m)), m]));
-    const ordered: MemberForSlide[] = [];
-    const matched = new Set<string>();
-    for (const name of body.weeklyMembers) {
-      const m = membersByNorm.get(normalizeName(name));
-      if (m && m.id && !matched.has(m.id)) {
-        ordered.push(m);
-        matched.add(m.id);
-      }
-    }
-    for (const m of activeMembers) {
-      if (m.id && !matched.has(m.id)) ordered.push(m);
-    }
-    return ordered;
-  }
-  // Published seating: already in seat order. ACTIVE members without a
-  // SeatingAssignment are intentionally excluded from Weekly + R&T per user
-  // preference (2026-06-22) — if you want a member in these sections, give them
-  // a seat in the next seating push. They still appear in designation /
-  // rules-based / scoring slides because those don't depend on seating.
-  if (seatingMembers && seatingMembers.length > 0) {
-    return seatingMembers;
-  }
-  // No published seating yet: fall back to alphabetical active members so the
-  // deck still renders for chapters that haven't published a SeatingOrder.
-  return activeMembers;
 }
