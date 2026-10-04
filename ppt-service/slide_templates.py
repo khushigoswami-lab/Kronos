@@ -138,8 +138,25 @@ def build_full_presentation(slides_config, output_path=None, chapter_id=None,
     for slide_cfg in slides_config:
         template_name = slide_cfg.get('template', 'welcome')
         data = slide_cfg.get('data', {})
-        data['_is_kronos_chapter'] = is_kronos_chapter
         origin_id = slide_cfg.get('_origin_id')
+
+        # The R&T Power Slot is an optional person-list insertion.  Its
+        # generic multi-person builder deliberately creates a titled slide
+        # for an empty list, which is useful for some configured slides but
+        # wrong for an enabled Power Slot with no actual presenters.  Do not
+        # manufacture a title-only placeholder; populated Power Slots retain
+        # the normal multi-person path below.
+        if origin_id == 'slide_66b_power_slot' and template_name == 'multi_person':
+            people = data.get('people')
+            has_presenter = isinstance(people, list) and any(
+                isinstance(person, dict)
+                and (person.get('name') or person.get('photo') or person.get('role'))
+                for person in people
+            )
+            if not has_presenter:
+                continue
+
+        data['_is_kronos_chapter'] = is_kronos_chapter
 
         # Title-case name fields
         for key in NAME_KEYS:
