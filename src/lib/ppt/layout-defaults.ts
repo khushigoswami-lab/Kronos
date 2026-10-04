@@ -187,6 +187,51 @@ export function defaultLayoutDocument(templateKey?: TemplateKey): MasterLayoutDo
 }
 
 /** Default human-friendly name for a per-template default layout. */
+const STARTER_LAYOUT_NAMES = {
+  multi_person: "Sponsors & teams grid",
+  single_person: "Single person",
+  side_by_side: "Side-by-side people",
+  presenter_card: "Presenter card",
+  champion: "Chapter champion",
+  sponsor: "Title sponsor",
+  sponsor_card: "Sponsor card",
+  champions_auto: "Champions grid",
+  visitor_welcome: "Welcome visitors",
+  mentor_card: "Mentor card",
+  stats: "Chapter statistics",
+  member_stats: "Member statistics",
+  person_stats: "Person statistics",
+  big_value: "Key metric",
+  welcome: "Welcome",
+  text_content: "Text content",
+  quote: "Quote",
+  title_only: "Title slide",
+  i_have: "I Have",
+  ethics: "Code of ethics",
+  core_values: "Core values",
+  speaker_rotation: "Speaker rotation",
+  image_slide: "Image slide",
+  renewal_columns: "Renewal columns",
+  investment_card: "Annual investment",
+  weekly_presentation: "Weekly presentation",
+  referrals_testimonials: "Referrals & testimonials",
+  external_pptx: "Imported PowerPoint",
+  video: "Video",
+  sponsor_video_sequence: "Sponsor video sequence",
+} as const satisfies Record<TemplateKey, string>;
+
+export function starterLayoutDisplayName(templateKey: TemplateKey): string {
+  return STARTER_LAYOUT_NAMES[templateKey];
+}
+
 export function defaultLayoutName(templateKey: TemplateKey): string {
-  return `Default — ${templateKey}`;
+  return `Starter: ${starterLayoutDisplayName(templateKey)}`;
+}
+
+/**
+ * Exact persisted factory names emitted before friendly starter names.
+ * Keep these only for migration/idempotence checks; new rows use defaultLayoutName.
+ */
+export function legacyDefaultLayoutNames(templateKey: TemplateKey): readonly string[] {
+  return [`Default — ${templateKey}`, `Default - ${templateKey}`];
 }

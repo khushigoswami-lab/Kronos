@@ -558,6 +558,56 @@ describe("POST /api/master-layout/bootstrap", () => {
     expect(prisma.masterLayout.create).not.toHaveBeenCalled();
   });
 
+  it("does not duplicate a renamed starter when its template metadata already exists", async () => {
+    vi.mocked(auth as any).mockResolvedValue(adminSession());
+    const renamedStarters = TEMPLATE_KEYS.map((key) => ({
+      ...mockLayoutRow,
+      id: `layout-${key}`,
+      name: `Renamed ${key}`,
+      document: defaultLayoutDocument(key),
+    }));
+    vi.mocked(prisma.masterLayout.findMany).mockResolvedValueOnce(renamedStarters);
+    vi.mocked(prisma.masterLayout.findMany).mockResolvedValueOnce(renamedStarters);
+
+    const res = await bootstrapPOST(
+      makeRequest("POST", "http://x/api/master-layout/bootstrap"),
+    );
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({
+      created: 0,
+      skipped: TEMPLATE_KEYS.length,
+    });
+    expect(prisma.masterLayout.create).not.toHaveBeenCalled();
+  });
+
+  it("does not duplicate a legacy default whose document predates template metadata", async () => {
+    vi.mocked(auth as any).mockResolvedValue(adminSession());
+    const keylessLegacyDefaults = TEMPLATE_KEYS.map((key) => {
+      const documentWithoutTemplateKey = defaultLayoutDocument(key);
+      delete documentWithoutTemplateKey.templateKey;
+      return {
+        ...mockLayoutRow,
+        id: `legacy-${key}`,
+        name: `Default — ${key}`,
+        document: documentWithoutTemplateKey,
+      };
+    });
+    vi.mocked(prisma.masterLayout.findMany).mockResolvedValueOnce(keylessLegacyDefaults);
+    vi.mocked(prisma.masterLayout.findMany).mockResolvedValueOnce(keylessLegacyDefaults);
+
+    const res = await bootstrapPOST(
+      makeRequest("POST", "http://x/api/master-layout/bootstrap"),
+    );
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({
+      created: 0,
+      skipped: TEMPLATE_KEYS.length,
+    });
+    expect(prisma.masterLayout.create).not.toHaveBeenCalled();
+  });
+
   it("rejects non-admin callers with 403", async () => {
     vi.mocked(auth as any).mockResolvedValue(memberSession());
     const res = await bootstrapPOST(
