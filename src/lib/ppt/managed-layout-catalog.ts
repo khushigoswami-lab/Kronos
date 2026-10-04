@@ -4,6 +4,7 @@ import {
   MEMBER_CARD_SAFE_CONTENT_BOUNDS,
   resolveMemberCardFramePolicy,
   resolveSingleMemberPresentationGeometry,
+  type MemberCardFramePolicy,
 } from "./member-card-layouts";
 import type { TemplateKey } from "./template-slots";
 
@@ -106,13 +107,14 @@ function memberCardPreset(choice: ManagedLayoutCatalogEntry): MemberCardPreset |
 }
 
 function roleAssignmentTeamFramePolicy(
-  framePolicy: Extract<LayoutSlot, { kind: "member_card_grid" }>["framePolicy"],
-): Extract<LayoutSlot, { kind: "member_card_grid" }>["framePolicy"] {
+  framePolicy: MemberCardFramePolicy,
+): MemberCardFramePolicy {
   const { contentProfile, ...assignmentPolicy } = framePolicy;
   if (contentProfile !== "member_identity") throw new Error("Role and assignment team requires a member identity source policy");
   if (!assignmentPolicy.primaryDetail) throw new Error("Role and assignment team requires a primary detail frame");
   return {
     ...assignmentPolicy,
+    name: { ...assignmentPolicy.name, field: "name" },
     primaryDetail: { ...assignmentPolicy.primaryDetail, field: "assignment" },
   };
 }

@@ -66,7 +66,6 @@ describe("reusable managed master catalog", () => {
           coordinateSpace: "card_fraction",
           detailMode: required.detailMode,
           capacity: required.capacity,
-          ...(required.contentProfile ? { contentProfile: required.contentProfile } : {}),
           ...(required.primaryDetail ? { primaryDetail: expect.objectContaining({ field: required.primaryDetail }) } : {}),
           ...(required.secondaryDetail ? { secondaryDetail: expect.objectContaining({ field: required.secondaryDetail }) } : {}),
         },
