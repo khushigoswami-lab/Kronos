@@ -1,9 +1,9 @@
 """Regression tests: /preview-slide must be chapter-aware.
 
 Background: /generate-bundle (the real deck download) was made chapter-aware
-in the chapter-branding-layouts plan (MR-E), but /preview-slide - the
+in the chapter-branding-layouts plan (MR-E), but /preview-slide — the
 separate endpoint /slide-manager uses to show a quick per-slide PNG
-thumbnail - was never touched by that plan. It always called
+thumbnail — was never touched by that plan. It always called
 build_full_presentation() with no chapter_id/kronos_chapter_id/
 resolved_layouts, so every chapter's preview thumbnail fell back to
 Kronos's baked theme regardless of the chapter's own applied layout (or
@@ -93,7 +93,7 @@ def test_preview_slide_cache_key_differs_by_chapter():
             'chapter_id': 'chapter-b', 'resolved_layouts': {'slide_01_welcome': None},
         })
 
-        # build_full_presentation must run twice - a shared cache hit on the
+        # build_full_presentation must run twice — a shared cache hit on the
         # second call would mean chapter-b silently got chapter-a's PNG.
         assert mock_build.call_count == 2
 
