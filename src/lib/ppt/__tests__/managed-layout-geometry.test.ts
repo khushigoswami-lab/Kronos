@@ -9,6 +9,8 @@ import {
   resolveManagedLayoutGeometry,
   type ManagedLayoutThemeGeometry,
 } from "../managed-layout-geometry";
+import { createManagedLayoutDocument } from "../managed-layout-catalog";
+import { MEMBER_CARD_SAFE_CONTENT_BOUNDS } from "../member-card-layouts";
 
 const managed = (overrides: Partial<NonNullable<MasterLayoutDocument["meta"]>["managedLayout"]> = {}) => ({
   catalogId: "bni-video",
@@ -47,6 +49,14 @@ function document(overrides: Partial<MasterLayoutDocument> = {}): MasterLayoutDo
     ],
     ...overrides,
   };
+}
+
+const recognitionGrid = () => createManagedLayoutDocument("bni-multi-person-recognition-grid");
+
+function memberCards(document: MasterLayoutDocument) {
+  const slot = document.slots.find((candidate): candidate is Extract<MasterLayoutDocument["slots"][number], { kind: "member_card_grid" }> => candidate.kind === "member_card_grid");
+  if (!slot) throw new Error("recognition fixture requires member_card_grid");
+  return slot;
 }
 
 describe("resolveManagedLayoutGeometry", () => {
@@ -100,6 +110,39 @@ describe("resolveManagedLayoutGeometry", () => {
     expect(title.type === "text" ? title.bbox : null).toEqual({ x: 0, y: 1, w: SLIDE_W_INCHES, h: 1.2 });
     expect(media.bbox).toEqual({ x: 1.3333, y: 2.2, w: 10.6664, h: 3.6 });
     expect(title.type === "text" ? title.font.size : null).toBe(32);
+  });
+
+  it("keeps a recognition card grid at its audited bounds when default ChapterTheme bands leave it clear", () => {
+    const resolved = resolveManagedLayoutGeometry(recognitionGrid(), {
+      headerEnabled: true,
+      headerHeightIn: null,
+      footerEnabled: true,
+      footerHeightIn: null,
+    });
+
+    expect(resolved.contentBounds).toEqual(MEMBER_CARD_SAFE_CONTENT_BOUNDS);
+    expect(memberCards(resolved.document).bbox).toEqual(MEMBER_CARD_SAFE_CONTENT_BOUNDS);
+  });
+
+  it("clips a recognition card grid to a restrictive but usable chapter reservation", () => {
+    const resolved = resolveManagedLayoutGeometry(recognitionGrid(), {
+      headerEnabled: true,
+      headerHeightIn: 1.8,
+      footerEnabled: true,
+      footerHeightIn: 0.4,
+    });
+    const expected = { x: 0.66665, y: 1.8, w: 11.9997, h: 4.5 };
+
+    expect(resolved.contentBounds).toEqual(expected);
+    expect(memberCards(resolved.document).bbox).toEqual(expected);
+  });
+
+  it.each([
+    [{ headerEnabled: true, headerHeightIn: 6.3, footerEnabled: true, footerHeightIn: 0.4 }, /no positive content/i],
+    [{ headerEnabled: true, headerHeightIn: 5.1, footerEnabled: true, footerHeightIn: 0.4 }, /member-card grid.*fit|does not fit/i],
+    [{ headerEnabled: true, headerHeightIn: 4, footerEnabled: true, footerHeightIn: 1.220001 }, /member-card grid.*fit|does not fit/i],
+  ])("rejects unusable recognition-card content after chapter reservations", (theme, expected) => {
+    expect(() => resolveManagedLayoutGeometry(recognitionGrid(), theme)).toThrow(expected);
   });
 
   it("reserves a header text box moved directly below its normal header band", () => {

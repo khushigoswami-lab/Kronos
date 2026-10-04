@@ -3,6 +3,7 @@ import {
   SLIDE_W_INCHES,
   type LayoutBBox,
   type LayoutElement,
+  type MemberCardGridSlot,
   type MasterLayoutDocument,
 } from "./master-layout";
 
@@ -292,6 +293,57 @@ function fitBounds(bounds: LayoutBBox, source: LayoutBBox, target: LayoutBBox): 
   };
 }
 
+function intersectBounds(a: LayoutBBox, b: LayoutBBox): LayoutBBox | null {
+  const x = Math.max(a.x, b.x);
+  const y = Math.max(a.y, b.y);
+  const right = Math.min(a.x + a.w, b.x + b.w);
+  const bottom = Math.min(a.y + a.h, b.y + b.h);
+  if (right - x <= EPSILON || bottom - y <= EPSILON) return null;
+  const roundInches = (value: number) => Number(value.toFixed(6));
+  return {
+    x: roundInches(x),
+    y: roundInches(y),
+    w: roundInches(right - x),
+    h: roundInches(bottom - y),
+  };
+}
+
+function memberCardGridSlot(document: MasterLayoutDocument): MemberCardGridSlot | undefined {
+  return document.slots.find((slot): slot is MemberCardGridSlot => slot.kind === "member_card_grid");
+}
+
+function assertMemberCardGridFits(slot: MemberCardGridSlot, bounds: LayoutBBox): void {
+  const gap = slot.gap ?? 0.18;
+  if (!Number.isFinite(gap) || gap < 0) {
+    throw new Error("Managed layout member-card grid has an invalid gap");
+  }
+  const columns = slot.detailMode === "assignment" ? 2 : slot.detailMode === "name_only" ? 4 : 3;
+  const minimumWidth = 0.75 * columns + gap * (columns - 1);
+  const minimumHeight = 1.05 * 2 + gap;
+  if (bounds.w < minimumWidth || bounds.h < minimumHeight) {
+    throw new Error("Managed layout member-card grid does not fit available content area");
+  }
+}
+
+function resolveManagedContentBounds(
+  document: MasterLayoutDocument,
+  sourceBounds: LayoutBBox,
+  chromeReservedBounds: LayoutBBox,
+): LayoutBBox {
+  const cardGrid = memberCardGridSlot(document);
+  if (!cardGrid) return chromeReservedBounds;
+
+  const cardContentBounds = intersectBounds(sourceBounds, chromeReservedBounds);
+  if (!cardContentBounds) {
+    throw new Error("Managed layout member-card grid has no positive content area after chapter reservations");
+  }
+  const resolvedCardBounds = isSameBounds(sourceBounds, cardContentBounds)
+    ? cardGrid.bbox
+    : fitBounds(cardGrid.bbox, sourceBounds, cardContentBounds);
+  assertMemberCardGridFits(cardGrid, resolvedCardBounds);
+  return cardContentBounds;
+}
+
 function fitElement(element: LayoutElement, source: LayoutBBox, target: LayoutBBox): LayoutElement {
   if ("bbox" in element) return { ...element, bbox: fitBounds(element.bbox, source, target) };
   const scaleX = target.w / source.w;
@@ -367,12 +419,13 @@ export function resolveManagedLayoutGeometry(
     theme,
     textReservedBounds,
   );
-  const contentBounds = reserveForegroundLogoBounds(
+  const chromeReservedBounds = reserveForegroundLogoBounds(
     theme.logos ?? [],
     theme.assetDimensions ?? {},
     timerReservedBounds,
   );
   assertContentFitsBaseBounds(document, sourceBounds);
+  const contentBounds = resolveManagedContentBounds(document, sourceBounds, chromeReservedBounds);
   if (isSameBounds(sourceBounds, contentBounds)) {
     return { document, contentBounds, suppressChapterChrome: false };
   }
