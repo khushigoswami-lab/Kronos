@@ -7,9 +7,16 @@ import tempfile
 
 import imageio_ffmpeg
 from PIL import Image
+from pptx.dml.color import RGBColor
+from pptx.enum.shapes import MSO_SHAPE
+from pptx.enum.text import MSO_ANCHOR, MSO_AUTO_SIZE, PP_ALIGN
 from pptx.util import Inches
 
+from linked_bindings import register_shape, register_shapes
+from linked_chrome import validate_bound_layout
 from master_layout import (
+    _hex_to_rgb,
+    _apply_text_frame,
     _render_text,
     is_chapter_theme_element,
     is_managed_full_slide_video_document,
@@ -17,10 +24,19 @@ from master_layout import (
     render_elements,
     suppress_managed_full_slide_chrome,
 )
-from theme import _set_video_autoplay
+from theme import _add_rounded_photo, _set_video_autoplay
 
 
-SUPPORTED_TEMPLATES = frozenset({"video", "image_slide", "title_only"})
+SUPPORTED_TEMPLATES = frozenset({
+    "video", "image_slide", "title_only", "multi_person",
+    "weekly_presentation", "referrals_testimonials",
+})
+
+_MEMBER_CARD_COLUMNS = {"assignment": 2, "company": 3, "category": 3, "name_only": 4}
+# The all-chapter masters retain the reference deck's header at 1.21" and
+# footer starting at 6.41". A small gap on both sides is part of the card
+# contract, not a visual suggestion, so a saved grid cannot consume chrome.
+_MEMBER_CARD_SAFE_AREA = {"x": 0.66665, "y": 1.35, "w": 11.9997, "h": 4.95}
 
 
 def _slot(doc, name, kind=None):
@@ -65,6 +81,235 @@ def _contain(box, width, height):
 
 def _coords(box):
     return [Inches(box[k]) for k in ("x", "y", "w", "h")]
+
+
+def _member_card_grid_slot(doc):
+    """Return the one typed card-grid slot, or ``None`` for a legacy master.
+
+    ``multi_person`` has two deliberately different contracts. Existing
+    ``photos`` plus ``names`` documents retain their source-binding path. A
+    selected document opts into atomic cards only by adding this exact slot;
+    no geometry, shape order, or text label is inferred as a card grid.
+    """
+    matches = [slot for slot in doc.get("slots", []) if slot.get("kind") == "member_card_grid"]
+    if not matches:
+        return None
+    if len(matches) != 1:
+        raise ValueError("duplicate member-card grid slot")
+    slot = matches[0]
+    if slot.get("name") != "member_cards":
+        raise ValueError("member-card grid slot must be named member_cards")
+    checked = _slot(doc, "member_cards")
+    box = checked["bbox"]
+    epsilon = 0.000001
+    if (
+        box["x"] < _MEMBER_CARD_SAFE_AREA["x"] - epsilon
+        or box["y"] < _MEMBER_CARD_SAFE_AREA["y"] - epsilon
+        or box["x"] + box["w"] > _MEMBER_CARD_SAFE_AREA["x"] + _MEMBER_CARD_SAFE_AREA["w"] + epsilon
+        or box["y"] + box["h"] > _MEMBER_CARD_SAFE_AREA["y"] + _MEMBER_CARD_SAFE_AREA["h"] + epsilon
+    ):
+        raise ValueError("member-card grid must stay inside the safe content area")
+    validate_bound_layout("multi_person", doc)
+    return slot
+
+
+def _relative_card_box(card_box, relative_frame):
+    """Resolve a validated card-fraction frame without inferring placement."""
+    return {
+        "x": card_box["x"] + card_box["w"] * relative_frame["x"],
+        "y": card_box["y"] + card_box["h"] * relative_frame["y"],
+        "w": card_box["w"] * relative_frame["w"],
+        "h": card_box["h"] * relative_frame["h"],
+    }
+
+
+def _fitted_card_text(value, box, fit):
+    """Apply the persisted shrink-then-clamp policy inside a fixed frame.
+
+    python-pptx has no reliable measurement API for a PowerPoint font.  The
+    conservative capacity model chooses the policy's minimum font only when
+    needed, then clamps the source label before rendering.  The text box is
+    fixed-height, so captions cannot grow into adjacent cards or chrome.
+    """
+    text = " ".join(str(value or "").split())
+    max_lines = fit["maxLines"]
+    preferred = fit["preferredFontSizePt"]
+    minimum = fit["minFontSizePt"]
+
+    def capacity_for(size):
+        # A deliberately conservative Calibri-like width estimate.  It is a
+        # clamp threshold, not a substitute for the serialized frame.
+        return max(1, int(box["w"] * 12 * (12 / size)) * max_lines)
+
+    preferred_capacity = capacity_for(preferred)
+    if len(text) <= preferred_capacity:
+        return text, preferred
+    minimum_capacity = capacity_for(minimum)
+    if len(text) <= minimum_capacity:
+        return text, minimum
+    return text[:max(1, minimum_capacity - 1)].rstrip() + "…", minimum
+
+
+def _card_textbox(slide, text, box, *, font_size, color, bold=False, family="Calibri",
+                  align="center", vertical_align="middle", text_frame=None):
+    """Add one fixed-height, no-grow text box inside a member-card rectangle."""
+    shape = slide.shapes.add_textbox(*_coords(box))
+    frame = shape.text_frame
+    frame.word_wrap = True
+    frame.auto_size = MSO_AUTO_SIZE.NONE
+    frame.vertical_anchor = MSO_ANCHOR.MIDDLE
+    frame.margin_left = 0
+    frame.margin_right = 0
+    frame.margin_top = 0
+    frame.margin_bottom = 0
+    if text_frame is not None:
+        _apply_text_frame(frame, text_frame)
+    frame.vertical_anchor = {
+        "top": MSO_ANCHOR.TOP,
+        "middle": MSO_ANCHOR.MIDDLE,
+        "bottom": MSO_ANCHOR.BOTTOM,
+    }.get(vertical_align, MSO_ANCHOR.MIDDLE)
+    paragraph = frame.paragraphs[0]
+    paragraph.text = text
+    paragraph.alignment = {
+        "left": PP_ALIGN.LEFT,
+        "center": PP_ALIGN.CENTER,
+        "right": PP_ALIGN.RIGHT,
+    }.get(align, PP_ALIGN.CENTER)
+    paragraph.font.name = family
+    from pptx.util import Pt
+    paragraph.font.size = Pt(font_size)
+    paragraph.font.color.rgb = color
+    paragraph.font.bold = bold
+    return shape
+
+
+def _member_card_background(slide, box):
+    card = slide.shapes.add_shape(MSO_SHAPE.ROUNDED_RECTANGLE, *_coords(box))
+    card.adjustments[0] = 0.08
+    card.fill.solid()
+    card.fill.fore_color.rgb = RGBColor(0xFF, 0xFF, 0xFF)
+    card.line.color.rgb = RGBColor(0xDE, 0xDE, 0xDE)
+    from pptx.util import Pt
+    card.line.width = Pt(0.75)
+    return card
+
+
+def _render_member_card_grid(prs, data, document, asset_lookup, slot):
+    """Render independently paginated portrait-and-caption cards.
+
+    The card background, portrait, name, and selected detail are registered as
+    one shape group.  This prevents any later selected-master transform from
+    moving captions separately from their associated portrait.
+    """
+    people = data.get("people", [])
+    if not isinstance(people, list):
+        raise ValueError("member-card grid requires a people list")
+    people = [person for person in people if isinstance(person, dict) and any(
+        person.get(field) for field in ("name", "photo", "assignment", "company", "category")
+    )]
+    box = slot["bbox"]
+    capacity = slot["capacity"]
+    columns = _MEMBER_CARD_COLUMNS[slot["detailMode"]]
+    policy = slot["framePolicy"]
+    # Outer grid spacing remains a master-level choice; all inner geometry is
+    # resolved solely from framePolicy's card-fraction frames.
+    gap = slot.get("gap", 0.18)
+    if isinstance(gap, bool) or not isinstance(gap, (int, float)) or not math.isfinite(gap) or gap < 0:
+        raise ValueError("invalid member-card grid gap")
+    rows = 2
+    card_width = (box["w"] - gap * (columns - 1)) / columns
+    card_height = (box["h"] - gap * (rows - 1)) / rows
+    if card_width < 0.75 or card_height < 1.05:
+        raise ValueError("member-card grid does not fit selected slot")
+
+    title_slot = _slot(document, "title", "title")
+    title_fallback = {"bbox": {"x": 0.5, "y": 0.15, "w": 12.333, "h": 0.9}}
+    # Keep a title-only empty state equivalent to the old multi_person
+    # builder. Paged records use exact capacity chunks: 5 -> 4 + 1, etc.
+    chunks = [people[index:index + capacity] for index in range(0, len(people), capacity)] or [[]]
+    for chunk in chunks:
+        slide = prs.slides.add_slide(prs.slide_layouts[11])
+        render_chrome(slide, document, asset_lookup=asset_lookup)
+        title_value = data.get("title")
+        if title_value:
+            config = title_slot or title_fallback
+            title_font = config.get("defaultFont") or {}
+            title_shape = _card_textbox(
+                slide,
+                _fitted_card_text(title_value, config["bbox"], {
+                    "maxLines": 1, "preferredFontSizePt": title_font.get("size", 36),
+                    "minFontSizePt": min(12, title_font.get("size", 36)),
+                })[0],
+                config["bbox"],
+                font_size=title_font.get("size", 36),
+                color=_hex_to_rgb(title_font.get("color", "#C8102E")),
+                bold=title_font.get("weight", 700) >= 600,
+                family=title_font.get("family", "Calibri"),
+                align=config.get("align", "center"),
+                vertical_align=config.get("verticalAlign", "middle"),
+                text_frame=config.get("textFrame"),
+            )
+            register_shape(slide, "title", title_shape)
+
+        for offset, person in enumerate(chunk):
+            row, column = divmod(offset, columns)
+            # A partial last row stays centered inside the selected grid.
+            row_count = min(columns, len(chunk) - row * columns)
+            row_start = box["x"] + (box["w"] - (row_count * card_width + (row_count - 1) * gap)) / 2
+            card_box = {
+                "x": row_start + column * (card_width + gap),
+                "y": box["y"] + row * (card_height + gap),
+                "w": card_width,
+                "h": card_height,
+            }
+            first_shape = len(slide.shapes)
+            _member_card_background(slide, card_box)
+            photo_box = _relative_card_box(card_box, policy["portrait"]["frame"])
+            _add_rounded_photo(
+                slide,
+                _path(person.get("photo"), asset_lookup),
+                *_coords(photo_box),
+                crop_x=person.get("photo_crop_x"),
+                crop_y=person.get("photo_crop_y"),
+                crop_zoom=person.get("photo_crop_zoom"),
+            )
+            name_policy = policy["name"]
+            name_box = _relative_card_box(card_box, name_policy["frame"])
+            name_text, name_size = _fitted_card_text(person.get(name_policy["field"]), name_box, name_policy["fit"])
+            name_font = slot.get("nameFont") or {}
+            _card_textbox(
+                slide, name_text, name_box,
+                font_size=name_size,
+                color=_hex_to_rgb(name_font.get("color", "#C8102E")),
+                bold=name_font.get("weight", 700) >= 600,
+                family=name_font.get("family", "Calibri"),
+                align=name_policy["fit"]["horizontalAlign"],
+                vertical_align=name_policy["fit"]["verticalAlign"],
+            )
+            detail_font = slot.get("detailFont") or {}
+            for detail_key in ("primaryDetail", "secondaryDetail"):
+                detail_policy = policy.get(detail_key)
+                if detail_policy is None:
+                    continue
+                detail_box = _relative_card_box(card_box, detail_policy["frame"])
+                detail_text, detail_size = _fitted_card_text(
+                    person.get(detail_policy["field"]), detail_box, detail_policy["fit"]
+                )
+                _card_textbox(
+                    slide,
+                    detail_text,
+                    detail_box,
+                    font_size=detail_size,
+                    color=_hex_to_rgb(detail_font.get("color", "#555555")),
+                    bold=detail_font.get("weight", 400) >= 600,
+                    family=detail_font.get("family", "Calibri"),
+                    align=detail_policy["fit"]["horizontalAlign"],
+                    vertical_align=detail_policy["fit"]["verticalAlign"],
+                )
+            # Every direct descendant created for this card is exclusive to it.
+            register_shapes(slide, f"member_card_{offset + 1}", list(slide.shapes)[first_shape:])
+    return True
 
 
 def _missing(slide, box, label, empty_state=None):
@@ -146,6 +391,30 @@ def render_linked_template(prs, template_key, data, *, resolved_layout, asset_lo
         return False
     if resolved_layout.get("templateKey") != template_key:
         raise ValueError("linked layout template does not match runtime template")
+    if template_key in ("weekly_presentation", "referrals_testimonials"):
+        # Direct one-member masters are deliberately opt-in.  A recovered
+        # partial document returns False before it mutates the presentation,
+        # allowing the dispatcher to retain the established source renderer.
+        from linked_chrome import validate_bound_layout
+        from templates_weekly import _selected_member_master_slots, render_selected_member_master
+        # Check the dedicated master contract before generic bound-layout
+        # validation. Recovered documents can retain obsolete named slots;
+        # when they are incomplete for this renderer they must take the
+        # source fallback instead of failing validation and blanking a run.
+        if _selected_member_master_slots(template_key, resolved_layout) is None:
+            return False
+        validate_bound_layout(template_key, resolved_layout, defer_source_mode=True)
+        return render_selected_member_master(
+            prs, template_key, data, resolved_layout, asset_lookup=asset_lookup
+        )
+    if template_key == "multi_person":
+        member_cards = _member_card_grid_slot(resolved_layout)
+        if member_cards is None:
+            # Retain aggregate photos/names masters on the legacy builder and
+            # selected-source binding path. They must never be reinterpreted
+            # as card geometry merely because this renderer now supports it.
+            return False
+        return _render_member_card_grid(prs, data, resolved_layout, asset_lookup, member_cards)
     title = _slot(resolved_layout, "title", "title")
     subtitle = _slot(resolved_layout, "subtitle", "subtitle")
     media = _slot(resolved_layout, "video_path") if template_key == "video" else None

@@ -17,7 +17,7 @@ from theme import (
     fit_font_size,
 )
 from member_intro_media import prepare_intro_media, prepare_intro_poster
-from master_layout import _hex_to_rgb, _render_missing_asset_placeholder, _render_text, render_chrome
+from master_layout import _hex_to_rgb, _render_text, render_chrome
 from linked_bindings import bind_new_shapes, register_shape
 
 log = logging.getLogger(__name__)
@@ -118,6 +118,150 @@ def _weekly_media_bbox(doc, slots):
     return {"x": x, "y": top, "w": right - x, "h": min(2.4, bottom - top)}, "contain"
 
 
+_DIRECT_MEMBER_SLOT_KINDS = {
+    "title": "title",
+    "photo": "photo_grid",
+    "name": "names",
+    "business_type": "body",
+    "company": "body",
+    "next_presenter": "body",
+    "timer": "body",
+    "referrals": "body",
+    "one_to_ones": "body",
+    "ceus": "body",
+    "member_intro_media": "photo_grid",
+    "video_path": "photo_grid",
+    "company_logo": "photo_grid",
+}
+
+
+def _direct_member_slot(document, name):
+    """Return only an explicit named slot; never infer a one-member master."""
+    expected_kind = _DIRECT_MEMBER_SLOT_KINDS[name]
+    matches = [slot for slot in document.get("slots", [])
+               if slot.get("name") == name and slot.get("kind") == expected_kind]
+    if len(matches) > 1:
+        raise ValueError("duplicate selected member-master slot")
+    return matches[0] if matches else None
+
+
+def _selected_member_master_slots(template_key, document):
+    """Return a complete direct-master contract, or ``None`` for legacy.
+
+    A partial recovered layout is not allowed to silently suppress member
+    fields.  The caller then uses the source renderer unchanged until an
+    administrator attaches a complete dedicated master.
+    """
+    if template_key not in ("weekly_presentation", "referrals_testimonials"):
+        return None
+    names = ["title", "photo", "name", "business_type", "company", "next_presenter", "timer"]
+    if template_key == "referrals_testimonials":
+        names.extend(["referrals", "one_to_ones", "ceus"])
+    slots = {name: _direct_member_slot(document, name) for name in _DIRECT_MEMBER_SLOT_KINDS}
+    if any(slots[name] is None for name in names):
+        return None
+    return slots
+
+
+def _render_direct_member_text(slide, binding_name, value, slot, fallback_font, *, prefix=""):
+    if value is None or value == "":
+        return
+    start = len(slide.shapes)
+    payload = {
+        "bbox": slot["bbox"],
+        "text": prefix + str(value),
+        "font": slot.get("defaultFont", fallback_font),
+        "align": slot.get("align", "left"),
+        "verticalAlign": slot.get("verticalAlign", "middle"),
+    }
+    if "textFrame" in slot:
+        payload["textFrame"] = slot["textFrame"]
+    _render_text(slide, payload)
+    bind_new_shapes(slide, binding_name, start)
+
+
+def render_selected_member_master(prs, template_key, data, document, asset_lookup=None):
+    """Render a complete named Weekly/R&T master without source geometry.
+
+    Returns ``False`` before creating a slide when the selected document is
+    partial or lacks a required media slot.  This is the guarded hand-off to
+    the exact legacy source renderer for recovered and incomplete masters.
+    """
+    asset_lookup = asset_lookup or {}
+    slots = _selected_member_master_slots(template_key, document)
+    if slots is None:
+        return False
+    is_fff = template_key == "referrals_testimonials" and data.get("__unit") == "fff"
+    has_requested_media = bool(data.get("productServiceVideo") or data.get("productPhotos") or data.get("video_path"))
+    media_slot = slots["member_intro_media"] or slots["video_path"]
+    if has_requested_media and not is_fff and media_slot is None:
+        return False
+
+    slide = prs.slides.add_slide(prs.slide_layouts[11])
+    render_chrome(slide, document, asset_lookup)
+    title_default = "Weekly Presentation" if template_key == "weekly_presentation" else "Referrals & Testimonials"
+    text_font = {"family": "Calibri", "size": 24, "weight": 400, "color": "#222222"}
+    _render_direct_member_text(slide, "title", data.get("title", title_default), slots["title"],
+                               {"family": "Calibri", "size": 30, "weight": 700, "color": "#C8102E"})
+
+    photo = slots["photo"]
+    photo_box = photo["bbox"]
+    photo_start = len(slide.shapes)
+    picture = _add_rounded_photo(
+        slide, data.get("photo", ""), Inches(photo_box["x"]), Inches(photo_box["y"]),
+        Inches(photo_box["w"]), Inches(photo_box["h"]), ring_color_hex=data.get("photo_ring_color"), ring_pt=6,
+        crop_x=data.get("photo_crop_x"), crop_y=data.get("photo_crop_y"), crop_zoom=data.get("photo_crop_zoom"),
+    )
+    if picture and photo.get("borderColor"):
+        picture.line.color.rgb = _hex_to_rgb(photo["borderColor"])
+    if picture and photo.get("borderWidth") is not None:
+        picture.line.width = Pt(photo["borderWidth"])
+    bind_new_shapes(slide, "photo", photo_start)
+
+    _render_direct_member_text(slide, "name", data.get("name", ""), slots["name"],
+                               {"family": "Calibri", "size": 32, "weight": 700, "color": "#C8102E"})
+    if not is_fff:
+        category = data.get("business_type", "")
+        if ">" in category:
+            category = category.split(">")[-1].strip()
+        _render_direct_member_text(slide, "business_type", category, slots["business_type"], text_font)
+        _render_direct_member_text(slide, "company", data.get("company", ""), slots["company"], text_font)
+    if data.get("next_presenter"):
+        _render_direct_member_text(slide, "next_presenter", data["next_presenter"], slots["next_presenter"], text_font,
+                                   prefix="Next Presenter \u2013 ")
+
+    if template_key == "referrals_testimonials" and not is_fff:
+        for field, label in (("referrals", "Referrals"), ("one_to_ones", "1-2-1s"), ("ceus", "CEUs")):
+            value = data.get(field, "\u2014")
+            _render_direct_member_text(slide, field, f"{value}\n{label}", slots[field], text_font)
+
+    if media_slot and has_requested_media and not is_fff:
+        media_box = media_slot["bbox"]
+        timer = int(data.get("timer", 30 if template_key == "weekly_presentation" else 15))
+        prepared = _resolve_intro(data, timer, media_box, media_slot.get("mediaFit", "contain"))
+        video_path = prepared or data.get("video_path", "")
+        media_start = len(slide.shapes)
+        if video_path and os.path.isfile(video_path):
+            _add_slot_movie(slide, video_path, media_box, prepare_intro_poster(video_path, _INTRO_CACHE_DIR))
+            bind_new_shapes(slide, "member_intro_media" if prepared else "video_path", media_start)
+        # Product media is optional. A stale upload reference must not add an
+        # ``Image not found`` card beside an otherwise valid member slide.
+        # The member portrait's intentional No Photo fallback is independent.
+
+    if (data.get("show_timer") or data.get("showTimer")) and not is_fff:
+        timer = int(data.get("timer", 30 if template_key == "weekly_presentation" else 15))
+        timer_box = slots["timer"]["bbox"]
+        timer_start = len(slide.shapes)
+        _add_countdown_badge(
+            slide, timer, Inches(timer_box["x"]), Inches(timer_box["y"]),
+            Inches(timer_box["w"]), Inches(timer_box["h"]),
+            audio_mode="trailing" if template_key == "weekly_presentation" else "silent",
+            audio_file=data.get("audio_file"),
+        )
+        bind_new_shapes(slide, "timer", timer_start)
+    return True
+
+
 def _add_slot_movie(slide, path, bbox, poster_path):
     """Draw a movie and its black letterbox background at one saved slot."""
     black = slide.shapes.add_shape(
@@ -193,11 +337,11 @@ def _render_linked_weekly_slide(prs, data, document, asset_lookup):
     media_bbox, fit = _weekly_media_bbox(document, slots)
     intro_path = _resolve_intro(data, timer, media_bbox, fit) if media_bbox else None
     video_path = str(intro_path) if intro_path else data.get("video_path", "")
-    requested_media = bool(data.get("productServiceVideo") or data.get("productPhotos") or video_path)
     if media_bbox and video_path and os.path.isfile(video_path):
         _add_slot_movie(slide, video_path, media_bbox, prepare_intro_poster(video_path, _INTRO_CACHE_DIR))
-    elif media_bbox and requested_media:
-        _render_missing_asset_placeholder(slide, media_bbox)
+    # Product media is optional. Do not make a stale upload reference look
+    # like a broken member card; the explicit portrait No Photo fallback stays
+    # visible through _add_rounded_photo.
 
     if data.get("show_timer") or data.get("showTimer"):
         _add_countdown_badge(
