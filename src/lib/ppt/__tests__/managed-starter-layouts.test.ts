@@ -7,12 +7,16 @@ describe("chapter starter master plan", () => {
   it("groups slides by real renderer family and gives each a ready private-free base design", () => {
     const planned = planManagedStarterLayouts({slides: [
       {slideKey: "a",templateKey: "video"}, {slideKey: "b",templateKey: "video"},
-      {slideKey: "c",templateKey: "welcome"}, {slideKey: "unsupported",templateKey: "external_pptx"},
+      {slideKey: "c",templateKey: "welcome"}, {slideKey: "embedded",templateKey: "external_pptx"},
     ],roleMappings: []});
-    expect(planned).toHaveLength(2);
+    expect(planned).toHaveLength(3);
     const video = planned.find(row => row.document.templateKey === "video")!;
     expect(video.slideKeys).toEqual(["a","b"]);
     expect(video.catalogId).toBe("bni-video-centred");
+    const embedded = planned.find(row => row.document.templateKey === "external_pptx")!;
+    expect(embedded.catalogId).toBe("bni-external-pptx-standard");
+    expect(embedded.slideKeys).toEqual(["embedded"]);
+    expect(embedded.document).toMatchObject({ slots: [], meta: { sourceStaticMode: "overlay" } });
     for (const row of planned) {
       expect(row.name).toMatch(/^BNI — /);
       expect(masterLayoutDocumentSchema.safeParse(row.document).success).toBe(true);
