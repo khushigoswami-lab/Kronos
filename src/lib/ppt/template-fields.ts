@@ -37,7 +37,7 @@ export const TEMPLATE_FIELDS: Readonly<Record<TemplateKey, ReadonlyArray<FieldSp
   // ── Photo + name templates ────────────────────────────────────────────────
 
   multi_person: [
-    { name: "member_cards", kind: "member_card_grid", required: false, label: "Member cards", hint: "Keeps each member portrait, name, and selected detail together in one responsive card." },
+    { name: "member_cards", kind: "member_card_grid", required: false, label: "Member cards", hint: "Keeps each member portrait, name, category, and company together in one responsive card; six-card masters select one detail and eight-card masters show names only." },
     { name: "names", kind: "body", required: true, label: "Names and roles", hint: "Member grids keep each name and role together with their original formatting." },
     { name: "photos", kind: "photo_grid", required: true, label: "Photos" },
     { name: "roles", kind: "body", required: false, label: "Single-card role", hint: "Available only when a single-member card has a separate role box. Member grids use Names and roles." },

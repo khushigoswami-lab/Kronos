@@ -33,6 +33,7 @@ const memberCardFramePolicy = (
   coordinateSpace: "card_fraction" as const,
   detailMode,
   capacity,
+  ...(detailMode === "assignment" ? { contentProfile: "member_identity" as const } : {}),
   portrait: {
     frame: { x: 0.05, y: 0.1, w: 0.3, h: 0.4 },
     crop: "cover" as const,
@@ -51,7 +52,7 @@ const memberCardFramePolicy = (
   },
   ...(detailMode === "name_only" ? {} : {
     primaryDetail: {
-      field: detailMode === "assignment" ? "assignment" as const : detailMode,
+      field: detailMode === "assignment" ? "category" as const : detailMode,
       frame: { x: 0.4, y: 0.3, w: 0.55, h: 0.15 },
       fit: {
         maxLines: 2,
@@ -177,6 +178,64 @@ describe("masterLayoutDocumentSchema", () => {
     };
 
     expect(masterLayoutDocumentSchema.safeParse(doc).success).toBe(true);
+  });
+
+  it("requires category and company inside every four-card assignment master", () => {
+    const profilePolicy = memberCardFramePolicy("assignment", 4);
+    profilePolicy.primaryDetail = { ...profilePolicy.primaryDetail!, field: "category" };
+    const valid = {
+      ...minimalDoc(),
+      templateKey: "multi_person",
+      slots: [{
+        id: "member-cards",
+        name: "member_cards",
+        kind: "member_card_grid",
+        bbox: { x: 0.75, y: 1.4, w: 11.833, h: 5.1 },
+        photoShape: "rounded_rect",
+        detailMode: "assignment",
+        capacity: 4,
+        framePolicy: profilePolicy,
+      }],
+    };
+
+    expect(masterLayoutDocumentSchema.safeParse(valid).success).toBe(true);
+
+    const oldAssignmentField = {
+      ...valid,
+      slots: valid.slots.map((slot) => ({
+        ...slot,
+        framePolicy: {
+          ...slot.framePolicy,
+          primaryDetail: { ...slot.framePolicy.primaryDetail, field: "assignment" as const },
+        },
+      })),
+    };
+    expect(masterLayoutDocumentSchema.safeParse(oldAssignmentField).success).toBe(false);
+  });
+
+  it("keeps existing four-card assignment masters valid without a data rewrite", () => {
+    const memberIdentityPolicy = memberCardFramePolicy("assignment", 4);
+    const { contentProfile: _memberIdentityProfile, ...legacyFields } = memberIdentityPolicy;
+    const legacyPolicy = {
+      ...legacyFields,
+      primaryDetail: { ...memberIdentityPolicy.primaryDetail!, field: "assignment" as const },
+    };
+    const legacyDocument = {
+      ...minimalDoc(),
+      templateKey: "multi_person",
+      slots: [{
+        id: "member-cards",
+        name: "member_cards",
+        kind: "member_card_grid",
+        bbox: { x: 0.75, y: 1.4, w: 11.833, h: 5.1 },
+        photoShape: "rounded_rect",
+        detailMode: "assignment",
+        capacity: 4,
+        framePolicy: legacyPolicy,
+      }],
+    };
+
+    expect(masterLayoutDocumentSchema.safeParse(legacyDocument).success).toBe(true);
   });
 
   it.each([
@@ -371,9 +430,9 @@ describe("masterLayoutDocumentSchema", () => {
       const policy = memberCardFramePolicy("assignment", 4);
       return { ...policy, secondaryDetail: undefined };
     }],
-    ["assignment with a non-assignment primary detail", "assignment", 4, () => {
+    ["assignment with a non-category primary detail", "assignment", 4, () => {
       const policy = memberCardFramePolicy("assignment", 4);
-      return { ...policy, primaryDetail: { ...policy.primaryDetail!, field: "company" as const } };
+      return { ...policy, primaryDetail: { ...policy.primaryDetail!, field: "assignment" as const } };
     }],
     ["assignment with a non-company secondary detail", "assignment", 4, () => {
       const policy = memberCardFramePolicy("assignment", 4);

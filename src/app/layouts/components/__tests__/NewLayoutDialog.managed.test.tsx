@@ -7,6 +7,17 @@ import type { MasterLayoutDocument } from "@/lib/ppt/master-layout";
 afterEach(cleanup);
 
 describe("categorized chapter slide masters", () => {
+  it("explains the selected category master before an admin creates it", () => {
+    render(<NewLayoutDialog onSubmit={async () => {}} onClose={() => {}} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Members & presenters" }));
+
+    expect(screen.getByRole("button", { name: "Assignment grid" })).toHaveAccessibleDescription(
+      "Up to four member cards with assignment and optional company.",
+    );
+    expect(screen.getByText("Up to four member cards with assignment and optional company.")).toBeTruthy();
+  });
+
   it("lets an admin select full-slide video and creates real video fields with a default name", async () => {
     const onSubmit = vi.fn(async (input: {name:string;document?:MasterLayoutDocument}) => { void input; });
     const onClose = vi.fn();
@@ -28,6 +39,30 @@ describe("categorized chapter slide masters", () => {
     expect(screen.getByRole("button", {name:/^Title & centred video/}).getAttribute("aria-pressed")).toBe("true");
     expect(screen.getByRole("button", {name:/^Video & text/})).toBeTruthy();
     expect(screen.queryByRole("button", {name:/^Meeting welcome/})).toBeNull();
+  });
+
+  it("lets an admin select the six-card recognition detail they need", async () => {
+    const onSubmit = vi.fn(async (input: {name:string;document?:MasterLayoutDocument}) => { void input; });
+    render(<NewLayoutDialog templateKey="multi_person" onSubmit={onSubmit} onClose={() => {}} />);
+
+    expect(screen.getByRole("button", {name:"Recognition grid — category"})).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", {name:"Recognition grid — company"}));
+    fireEvent.click(screen.getByRole("button", {name:"Create Layout"}));
+
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+    expect(onSubmit.mock.calls[0][0]).toMatchObject({
+      name: "Recognition grid — company",
+      document: {
+        templateKey: "multi_person",
+        slots: [expect.objectContaining({
+          name: "member_cards",
+          kind: "member_card_grid",
+          detailMode: "company",
+          capacity: 6,
+          framePolicy: expect.objectContaining({ primaryDetail: expect.objectContaining({ field: "company" }) }),
+        })],
+      },
+    });
   });
 
   it("requires a real choice for an unsupported renderer and keeps blank creation explicit", async () => {

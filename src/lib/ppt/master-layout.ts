@@ -323,6 +323,10 @@ const memberCardFramePolicySchema = z.object({
   coordinateSpace: z.literal("card_fraction"),
   detailMode: z.enum(MEMBER_CARD_DETAIL_MODES),
   capacity: z.number().int().min(1).max(8),
+  // Unmarked v1 assignment cards retain their assignment/company captions.
+  // New defaults opt into member identity content without rewriting saved
+  // layouts that users already selected for a chapter.
+  contentProfile: z.literal("member_identity").optional(),
   portrait: z.object({
     frame: memberCardRelativeFrameSchema,
     crop: z.literal("cover"),
@@ -356,18 +360,21 @@ const memberCardFramePolicySchema = z.object({
   const primaryField = policy.primaryDetail?.field;
   const secondaryField = policy.secondaryDetail?.field;
   if (policy.detailMode === "assignment") {
-    if (primaryField !== "assignment") {
+    const expectedPrimaryField = policy.contentProfile === "member_identity" ? "category" : "assignment";
+    if (primaryField !== expectedPrimaryField) {
       context.addIssue({
         code: "custom",
         path: ["primaryDetail"],
-        message: "Assignment cards require an assignment primary detail",
+        message: policy.contentProfile === "member_identity"
+          ? "Four-card member-identity masters require a category primary detail"
+          : "Legacy four-card assignment masters require an assignment primary detail",
       });
     }
     if (secondaryField !== "company") {
       context.addIssue({
         code: "custom",
         path: ["secondaryDetail"],
-        message: "Assignment cards require a company secondary detail",
+        message: "Four-card assignment masters require a company secondary detail",
       });
     }
   }

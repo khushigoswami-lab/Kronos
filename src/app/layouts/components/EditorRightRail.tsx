@@ -1669,7 +1669,7 @@ function humanizeSlotKind(k: LayoutSlot["kind"]): string {
 const MEMBER_CARD_PURPOSES: Record<MemberCardDetailMode, { label: string; fields: string }> = {
   assignment: {
     label: "Assignment cards",
-    fields: "Portrait, name, assignment, and optional company.",
+    fields: "Portrait, name, assignment, and company.",
   },
   company: {
     label: "Recognition cards",
@@ -1685,8 +1685,19 @@ const MEMBER_CARD_PURPOSES: Record<MemberCardDetailMode, { label: string; fields
   },
 };
 
+const MEMBER_IDENTITY_CARD_PURPOSE = {
+  label: "Member identity cards",
+  fields: "Portrait, name, category, and company.",
+};
+
+function memberCardPurpose(slot: MemberCardGridSlot): { label: string; fields: string } {
+  return slot.detailMode === "assignment" && slot.framePolicy.contentProfile === "member_identity"
+    ? MEMBER_IDENTITY_CARD_PURPOSE
+    : MEMBER_CARD_PURPOSES[slot.detailMode];
+}
+
 function MemberCardGridInspector({ slot }: { slot: MemberCardGridSlot }) {
-  const purpose = MEMBER_CARD_PURPOSES[slot.detailMode];
+  const purpose = memberCardPurpose(slot);
   const safeMaximum = MEMBER_CARD_CAPACITY_LIMITS[slot.detailMode];
 
   return (

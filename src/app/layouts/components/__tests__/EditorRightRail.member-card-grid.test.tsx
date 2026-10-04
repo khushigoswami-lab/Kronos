@@ -20,6 +20,7 @@ function memberCardDocument(
   detailMode: MemberCardDetailMode,
   capacity: number,
   selectionId: string | null = "member-cards",
+  framePolicy = cardFramePolicy(detailMode, capacity),
 ): LayoutDocumentState {
   const doc = defaultLayoutDocument("multi_person");
   doc.slots = [{
@@ -30,7 +31,7 @@ function memberCardDocument(
     photoShape: "rounded_rect",
     detailMode,
     capacity,
-    framePolicy: cardFramePolicy(detailMode, capacity),
+    framePolicy,
   }];
 
   return {
@@ -63,11 +64,22 @@ describe("EditorRightRail member-card grid guidance", () => {
     renderRail(memberCardDocument("assignment", 4));
 
     expect(screen.getByText("Member cards")).toBeInTheDocument();
-    expect(screen.getByText("Assignment cards")).toBeInTheDocument();
-    expect(screen.getByText("Portrait, name, assignment, and optional company.")).toBeInTheDocument();
+    expect(screen.getByText("Member identity cards")).toBeInTheDocument();
+    expect(screen.getByText("Portrait, name, category, and company.")).toBeInTheDocument();
     expect(screen.getByText("4 cards per slide. Safe maximum for this purpose: 4.")).toBeInTheDocument();
     expect(screen.getByText(/choose a different purpose-led master layout/i)).toBeInTheDocument();
     expect(screen.queryByText("Advanced (data binding)")).not.toBeInTheDocument();
+  });
+
+  it("keeps the one-card Assignment hero's assignment and company guidance", () => {
+    const identityPolicy = cardFramePolicy("assignment", 1);
+    const { contentProfile: _memberIdentity, ...assignmentHeroPolicy } = identityPolicy;
+    assignmentHeroPolicy.primaryDetail = { ...assignmentHeroPolicy.primaryDetail!, field: "assignment" };
+
+    renderRail(memberCardDocument("assignment", 1, "member-cards", assignmentHeroPolicy));
+
+    expect(screen.getByText("Assignment cards")).toBeInTheDocument();
+    expect(screen.getByText("Portrait, name, assignment, and company.")).toBeInTheDocument();
   });
 
   it("shows a card layout's configured capacity as well as the category safety limit", () => {

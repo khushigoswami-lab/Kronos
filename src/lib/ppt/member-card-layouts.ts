@@ -65,6 +65,8 @@ export type MemberCardFramePolicy = Readonly<{
   coordinateSpace: "card_fraction";
   detailMode: MemberCardDetailMode;
   capacity: number;
+  /** New all-chapter four-card masters expose category and company together. */
+  contentProfile?: "member_identity";
   portrait: MemberCardPortraitFramePolicy;
   name: MemberCardTextFramePolicy;
   primaryDetail?: MemberCardTextFramePolicy;
@@ -212,9 +214,15 @@ const assignmentFramePolicy: MemberCardFramePolicy = {
   coordinateSpace: "card_fraction",
   detailMode: "assignment",
   capacity: 4,
+  contentProfile: "member_identity",
   portrait: { frame: relativeFrame(assignmentCardWidth, cardHeight, 0.22, 0.18, 1.55, 1.8), crop: "cover" },
   name: { field: "name", frame: relativeFrame(assignmentCardWidth, cardHeight, 1.97, 0.18, assignmentCardWidth - 2.19, 0.42), fit: leftTitleFit },
-  primaryDetail: { field: "assignment", frame: relativeFrame(assignmentCardWidth, cardHeight, 1.97, 0.66, assignmentCardWidth - 2.19, 0.72), fit: primaryDetailFit },
+  // Four-card team cards keep the member's public business identity in the
+  // card: category and company sit beside the portrait rather than floating
+  // below a separately-rendered photo grid. The slide title already names the
+  // team or assignment, so repeating it in every card wastes the only safe
+  // caption space and hides the category chapter admins need to present.
+  primaryDetail: { field: "category", frame: relativeFrame(assignmentCardWidth, cardHeight, 1.97, 0.66, assignmentCardWidth - 2.19, 0.72), fit: primaryDetailFit },
   secondaryDetail: { field: "company", frame: relativeFrame(assignmentCardWidth, cardHeight, 1.97, 1.46, assignmentCardWidth - 2.19, 0.5), fit: companyDetailFit },
 };
 
