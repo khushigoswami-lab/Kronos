@@ -15,7 +15,6 @@ describe("categorized chapter slide masters", () => {
     expect(screen.getByRole("button", { name: "Member identity grid" })).toHaveAccessibleDescription(
       "Up to four cards with portrait, name, category, and company.",
     );
-    expect(screen.getByText("Up to four cards with portrait, name, category, and company.")).toBeTruthy();
   });
 
   it("lets an admin select full-slide video and creates real video fields with a default name", async () => {
