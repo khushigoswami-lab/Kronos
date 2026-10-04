@@ -10,19 +10,21 @@
 import { redirect } from "next/navigation";
 import { auth } from "@/lib/auth";
 import { LayoutsEditor } from "./LayoutsEditor";
+import { parseSlideManagerOrigin } from "./lib/slide-manager-context";
 
 export const dynamic = "force-dynamic";
 
 export default async function LayoutsPage({
   searchParams,
 }: {
-  searchParams?: Promise<{ layoutId?: string }>;
+  searchParams?: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const session = await auth();
   if (!session?.user) {
     redirect("/login?callbackUrl=/layouts");
   }
   const sp = searchParams ? await searchParams : undefined;
+  const slideManagerOrigin = parseSlideManagerOrigin(sp);
 
   return (
     <LayoutsEditor
@@ -33,7 +35,8 @@ export default async function LayoutsPage({
         permissionRevision: session.user.permissionRevision ?? "unknown",
         designations: session.user.designations ?? [],
       }}
-      initialLayoutId={sp?.layoutId}
+      initialLayoutId={slideManagerOrigin?.layoutId ?? (typeof sp?.layoutId === "string" ? sp.layoutId : undefined)}
+      slideManagerOrigin={slideManagerOrigin}
     />
   );
 }

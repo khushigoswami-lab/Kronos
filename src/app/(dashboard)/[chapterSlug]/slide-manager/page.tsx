@@ -79,6 +79,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { useSlideSections } from "@/hooks/useSlideSections";
+import { buildSlideManagerLayoutHref } from "@/app/layouts/lib/slide-manager-context";
 import {
   AddSectionDialog,
   RenameSectionDialog,
@@ -1502,7 +1503,17 @@ export default function SlideManagerPage() {
                           variant="ghost"
                           className="h-8 text-xs text-muted-foreground hover:text-foreground"
                           onClick={() => {
-                            window.open(`/layouts?layoutId=${layout.id}`, "_blank");
+                            if (!layoutPickerSlide || !selectedChapterId) return;
+                            window.open(
+                              buildSlideManagerLayoutHref({
+                                chapterId: selectedChapterId,
+                                slideId: layoutPickerSlide.id,
+                                slideKey: layoutPickerSlide.slideKey,
+                                layoutId: layout.id,
+                              }),
+                              "_blank",
+                              "noopener,noreferrer",
+                            );
                           }}
                           title="Open and edit this layout in Layouts section"
                         >
