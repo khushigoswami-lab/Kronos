@@ -8,7 +8,10 @@ import {
 } from "./designation-slide-count.mjs";
 import { resolveMaxSlidePages } from "./resolve-max-slide-pages.mjs";
 import { slideHasMissingRequiredAsset } from "./slide-asset-check.mjs";
-import { loadSeatingMemberCount } from "./seating-members";
+import {
+  loadMemberCardRosterPreflight,
+  type MemberCardRosterRequest,
+} from "./seating-members";
 import { countChampionPages } from "./champion-pages.mjs";
 
 // Shape of each entry in RULES_BASED_MAP (imported from slide-health.mjs, which
@@ -84,13 +87,13 @@ const PER_ACTIVE_MEMBER_SLIDES = new Set<string>([
  */
 export async function fetchSlideNumbering(
   chapterId: string,
-  defs: NumberingSlideDef[]
+  defs: NumberingSlideDef[],
+  rosterRequest: MemberCardRosterRequest = {},
 ): Promise<Record<string, SlideRange>> {
-  // C9 fix: mirror the generator's mergeSeatingWithActive logic — seated members
-  // first, then active members who have no seat assignment. Uses the same
-  // Published → Draft → Legacy → Active fallback chain as the PPT generator
-  // so slide positions stay in sync with the generated deck.
-  const weeklySlideCount = await loadSeatingMemberCount(chapterId);
+  // Use the exact shared roster resolver as Weekly Presentation and R&T
+  // generation. When a seating roster is available, unseated active members
+  // must not inflate planned slide positions.
+  const weeklySlideCount = (await loadMemberCardRosterPreflight(chapterId, rosterRequest)).plannedCount;
 
   const chapterRow = await prisma.chapter.findUnique({
     where: { id: chapterId },

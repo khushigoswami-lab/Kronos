@@ -1,5 +1,10 @@
 import { defaultLayoutDocument } from "./layout-defaults";
-import { SLIDE_H_INCHES, SLIDE_W_INCHES, type LayoutBBox, type LayoutSlot, type MasterLayoutDocument } from "./master-layout";
+import { SLIDE_H_INCHES, SLIDE_W_INCHES, type LayoutBBox, type LayoutSlot, type MasterLayoutDocument, type MemberCardDetailMode } from "./master-layout";
+import {
+  MEMBER_CARD_SAFE_CONTENT_BOUNDS,
+  resolveMemberCardFramePolicy,
+  resolveSingleMemberPresentationGeometry,
+} from "./member-card-layouts";
 import type { TemplateKey } from "./template-slots";
 
 export type ManagedLayoutCategory = NonNullable<NonNullable<MasterLayoutDocument["meta"]>["managedLayout"]>["category"];
@@ -43,13 +48,19 @@ export const MANAGED_LAYOUT_CATALOG: readonly ManagedLayoutCatalogEntry[] = [
   entry("single_person", "members", "Member portrait"),
   entry("side_by_side", "members", "Photo & introduction"),
   entry("multi_person", "members", "Member group"),
+  entry("multi_person", "members", "Assignment hero", "assignment-hero", "One member card with assignment and optional company."),
+  entry("multi_person", "members", "Assignment grid", "assignment-grid", "Up to four member cards with assignment and optional company."),
+  entry("multi_person", "members", "Name-only roster", "name-only-roster", "Up to eight member cards with portraits and names."),
+  entry("multi_person", "members", "Member profile hero", "profile-hero", "One member card with portrait, name and company."),
   entry("presenter_card", "members", "Presenter card"),
   entry("weekly_presentation", "members", "Weekly presenter"),
-  entry("referrals_testimonials", "members", "Referrals & testimonials"),
+  entry("referrals_testimonials", "members", "Referral & testimonial scorecard"),
+  entry("referrals_testimonials", "members", "Fastest Finger First", "fastest-finger-first", "One member and the next presenter."),
   entry("mentor_card", "members", "Mentor card"),
   entry("visitor_welcome", "members", "Visitor welcome"),
   entry("champion", "recognition", "Champion portrait"),
   entry("champions_auto", "recognition", "Champions group"),
+  entry("multi_person", "recognition", "Recognition / club grid", "recognition-grid", "Up to six member cards with portrait, name and category."),
   entry("sponsor_card", "recognition", "Club member"),
   entry("sponsor", "recognition", "Sponsor"),
   entry("stats", "tables", "Chapter statistics"),
@@ -59,6 +70,7 @@ export const MANAGED_LAYOUT_CATALOG: readonly ManagedLayoutCatalogEntry[] = [
   entry("speaker_rotation", "tables", "Speaker schedule"),
   entry("renewal_columns", "tables", "Renewal columns"),
   entry("investment_card", "tables", "Investment comparison"),
+  entry("external_pptx", "titles", "Embedded presentation", "standard", "Preserves the inserted presentation while applying chapter overlay styling."),
 ];
 
 export function managedLayoutsForTemplate(templateKey?: string | null): readonly ManagedLayoutCatalogEntry[] {
@@ -66,8 +78,66 @@ export function managedLayoutsForTemplate(templateKey?: string | null): readonly
 }
 
 const box = (x: number, y: number, w: number, h: number): LayoutBBox => ({ x, y, w, h });
+const copyBox = ({ x, y, w, h }: LayoutBBox): LayoutBBox => ({ x, y, w, h });
 const TITLE = box(0.55, 0.3, 12.233, 0.65);
 const FULL = box(0, 0, SLIDE_W_INCHES, SLIDE_H_INCHES);
+const CARD_NAME_FONT = { family: "Arial", size: 14, weight: 700 as const, color: "#111827" };
+const CARD_DETAIL_FONT = { family: "Arial", size: 11, weight: 500 as const, color: "#334155" };
+
+type MemberCardPreset = Readonly<{
+  detailMode: MemberCardDetailMode;
+  capacity: number;
+}>;
+
+function memberCardPreset(choice: ManagedLayoutCatalogEntry): MemberCardPreset | undefined {
+  if (choice.templateKey === "multi_person" && choice.variant === "standard") {
+    return { detailMode: "assignment", capacity: 4 };
+  }
+  switch (choice.variant) {
+    case "assignment-hero": return { detailMode: "assignment", capacity: 1 };
+    case "assignment-grid": return { detailMode: "assignment", capacity: 4 };
+    case "recognition-grid": return { detailMode: "category", capacity: 6 };
+    case "name-only-roster": return { detailMode: "name_only", capacity: 8 };
+    case "profile-hero": return { detailMode: "company", capacity: 1 };
+    default: return undefined;
+  }
+}
+
+function cardSlot(choice: ManagedLayoutCatalogEntry, preset: MemberCardPreset): LayoutSlot {
+  const geometryPolicy = resolveMemberCardFramePolicy(preset.detailMode);
+  const framePolicy: Extract<LayoutSlot, { kind: "member_card_grid" }>["framePolicy"] = {
+    ...geometryPolicy,
+    capacity: preset.capacity,
+    name: { ...geometryPolicy.name, field: "name" },
+  };
+  return {
+    id: `managed-${choice.variant}-member-cards`,
+    name: "member_cards",
+    kind: "member_card_grid",
+    bbox: { ...MEMBER_CARD_SAFE_CONTENT_BOUNDS },
+    photoShape: "rounded_rect",
+    detailMode: preset.detailMode,
+    capacity: preset.capacity,
+    framePolicy,
+    nameFont: CARD_NAME_FONT,
+    detailFont: CARD_DETAIL_FONT,
+    align: "center",
+    verticalAlign: "middle",
+  };
+}
+
+function dailyMemberSlotNames(choice: ManagedLayoutCatalogEntry): readonly string[] | undefined {
+  if (choice.templateKey === "weekly_presentation") {
+    return ["title", "photo", "name", "business_type", "company", "next_presenter", "timer"];
+  }
+  if (choice.templateKey === "referrals_testimonials" && choice.variant === "standard") {
+    return ["title", "photo", "name", "business_type", "company", "next_presenter", "timer", "referrals", "one_to_ones", "ceus"];
+  }
+  if (choice.templateKey === "referrals_testimonials" && choice.variant === "fastest-finger-first") {
+    return ["title", "photo", "name", "next_presenter"];
+  }
+  return undefined;
+}
 
 function mediaPositions(choice: ManagedLayoutCatalogEntry): Record<string, LayoutBBox> {
   const mediaName = choice.templateKey === "video" ? "video_path" : "image";
@@ -81,8 +151,29 @@ function mediaPositions(choice: ManagedLayoutCatalogEntry): Record<string, Layou
   return { title: TITLE, [mediaName]: box(1.6665, 1.15, 10, 5.625), subtitle: box(0.55, 6.95, 12.233, 0.35) };
 }
 
+function dailyMemberPositions(choice: ManagedLayoutCatalogEntry): Record<string, LayoutBBox> {
+  const family = choice.templateKey === "weekly_presentation"
+    ? "weekly"
+    : choice.variant === "fastest-finger-first"
+      ? "fastest_finger_first"
+      : "referral";
+  const geometry = resolveSingleMemberPresentationGeometry(family);
+  const positions: Record<string, LayoutBBox> = {
+    title: copyBox(geometry.title),
+    photo: copyBox(geometry.portrait.bbox),
+    name: copyBox(geometry.name),
+  };
+  if (geometry.category) positions.business_type = copyBox(geometry.category);
+  if (geometry.company) positions.company = copyBox(geometry.company);
+  if (geometry.nextPresenter) positions.next_presenter = copyBox(geometry.nextPresenter);
+  if (geometry.timer) positions.timer = copyBox(geometry.timer);
+  for (const metric of geometry.metrics ?? []) positions[metric.key] = copyBox(metric.bbox);
+  return positions;
+}
+
 function contentPositions(choice: ManagedLayoutCatalogEntry, slots: LayoutSlot[]): Record<string, LayoutBBox> {
   if (choice.templateKey === "video" || choice.templateKey === "image_slide") return mediaPositions(choice);
+  if (choice.templateKey === "weekly_presentation" || choice.templateKey === "referrals_testimonials") return dailyMemberPositions(choice);
   const positions: Record<string, LayoutBBox> = { title: TITLE, chapter_name: TITLE };
   if (choice.templateKey === "welcome") return { ...positions, meeting_details: box(0.9, 2, 11.533, 2.7), tagline: box(0.9, 5.2, 11.533, 0.8) };
   if (choice.templateKey === "title_only") return { title: box(0.9, 2.25, 11.533, 1.1), subtitle: box(0.9, 3.65, 11.533, 1.1) };
@@ -126,15 +217,25 @@ export function createManagedLayoutDocument(id: string): MasterLayoutDocument {
   const choice = MANAGED_LAYOUT_CATALOG.find(value => value.id === id);
   if (!choice) throw new Error("Unknown slide master choice");
   const base = defaultLayoutDocument(choice.templateKey);
+  const preset = memberCardPreset(choice);
+  const dailySlots = dailyMemberSlotNames(choice);
   const fullSlide = choice.variant === "full-slide";
-  const baseSlots = fullSlide ? base.slots.filter(slot => slot.name === "video_path") : base.slots;
+  const baseSlots = preset
+    ? []
+    : fullSlide
+      ? base.slots.filter(slot => slot.name === "video_path")
+      : dailySlots
+        ? base.slots.filter(slot => dailySlots.includes(slot.name ?? ""))
+        : base.slots;
   const positions = contentPositions(choice, baseSlots);
-  const slots = baseSlots.map(slot => ({ ...slot, bbox: { ...positions[slot.name!] },
+  const slots = preset ? [cardSlot(choice, preset)] : baseSlots.map(slot => ({ ...slot, bbox: { ...positions[slot.name!] },
     ...(slot.kind === "photo_grid" && (choice.templateKey === "video" || choice.templateKey === "image_slide")
       ? { mediaFit: fullSlide ? "cover" as const : "contain" as const } : {}),
   }));
+  const externalPresentation = choice.templateKey === "external_pptx";
+  const contentBounds = preset ? MEMBER_CARD_SAFE_CONTENT_BOUNDS : FULL;
   return { ...base, background: fullSlide ? { type: "color", value: "#000000" } : { type: "color", value: "#FFFFFF" },
-    elements: fullSlide ? [] : [{ id: "bni-title-accent", type: "rect", bbox: box(0.55, 1.025, 1.1, 0.055), fill: { type: "solid", color: "#CF2030" } }],
-    slots, meta: { sourceStaticMode: "replace", managedLayout: { catalogId: choice.id, category: choice.category, variant: choice.variant, chromeMode: fullSlide ? "none" : "reserved", contentBounds: { ...FULL } } },
+    elements: fullSlide || preset ? [] : [{ id: "bni-title-accent", type: "rect", bbox: box(0.55, 1.025, 1.1, 0.055), fill: { type: "solid", color: "#CF2030" } }],
+    slots, meta: { sourceStaticMode: externalPresentation ? "overlay" : "replace", managedLayout: { catalogId: choice.id, category: choice.category, variant: choice.variant, chromeMode: fullSlide ? "none" : "reserved", contentBounds: { ...contentBounds } } },
   };
 }

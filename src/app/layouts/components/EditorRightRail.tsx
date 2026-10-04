@@ -10,10 +10,15 @@ import type {
   LayoutFontSpec,
   LayoutBackground,
   MasterLayoutDocument,
+  MemberCardGridSlot,
   PhotoShape,
   TableElement,
 } from "@/lib/ppt/master-layout";
-import { PHOTO_SHAPES } from "@/lib/ppt/master-layout";
+import {
+  MEMBER_CARD_CAPACITY_LIMITS,
+  PHOTO_SHAPES,
+  type MemberCardDetailMode,
+} from "@/lib/ppt/master-layout";
 import { TEMPLATE_KEYS, type TemplateKey } from "@/lib/ppt/template-slots";
 import { TEMPLATE_FIELDS } from "@/lib/ppt/template-fields";
 import { ThemeTab } from "./ThemeTab";
@@ -633,7 +638,13 @@ function AddFieldsSection({ document }: { document: LayoutDocumentState }) {
     templateKey && (TEMPLATE_KEYS as readonly string[]).includes(templateKey)
       ? TEMPLATE_FIELDS[templateKey as TemplateKey]
       : COMMON_FIELDS;
-  const fields = rawFields.filter((f) => f.name !== "logo" && f.kind !== "logo");
+  const hasPurposeLedMemberCards = rawFields.some((f) => f.kind === "member_card_grid");
+  // Member cards are one atomic region with a fixed purpose and safe capacity.
+  // They are created by the purpose-led master choices, never as a raw field
+  // alongside independently positioned photo/name regions.
+  const fields = rawFields.filter(
+    (f) => f.name !== "logo" && f.kind !== "logo" && f.kind !== "member_card_grid",
+  );
 
   const onAdd = (field: { name: string; kind: string; label: string }) => {
     const id = `slot-${field.name}-${nextSlotIdSeq()}`;
@@ -728,6 +739,11 @@ function AddFieldsSection({ document }: { document: LayoutDocumentState }) {
       >
         Click to drop a labeled box on the slide — click again to add another copy of the same field. Move and style each one after.
       </p>
+      {hasPurposeLedMemberCards ? (
+        <Hint>
+          Need a member-card layout? Start with an Assignment, Recognition, or Member Directory master. Those purpose-led layouts keep each portrait and its detail together.
+        </Hint>
+      ) : null}
       <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
         {fields.map((f) => (
           <button
@@ -1366,7 +1382,8 @@ function SlotInspector({
         </span>
       </div>
 
-      <details style={{ marginBottom: 20 }}>
+      {slot.kind !== "member_card_grid" ? (
+        <details style={{ marginBottom: 20 }}>
         <summary
           style={{
             cursor: "pointer",
@@ -1422,7 +1439,10 @@ function SlotInspector({
             </span>
           </Row>
         </div>
-      </details>
+        </details>
+      ) : null}
+
+      {slot.kind === "member_card_grid" ? <MemberCardGridInspector slot={slot} /> : null}
 
       {slot.kind === "photo_grid" && (
         <>
@@ -1634,14 +1654,53 @@ function SlotInspector({
 // types) from members. These are the labels they read in the inspector.
 
 function humanizeSlotKind(k: LayoutSlot["kind"]): string {
-  return {
+  const labels: Record<LayoutSlot["kind"], string> = {
     photo_grid: "Photos",
+    member_card_grid: "Member cards",
     names: "Names",
     title: "Title",
     subtitle: "Subtitle",
     body: "Body text",
     logo: "Logo",
-  }[k];
+  };
+  return labels[k];
+}
+
+const MEMBER_CARD_PURPOSES: Record<MemberCardDetailMode, { label: string; fields: string }> = {
+  assignment: {
+    label: "Assignment cards",
+    fields: "Portrait, name, assignment, and optional company.",
+  },
+  company: {
+    label: "Recognition cards",
+    fields: "Portrait, name, and company.",
+  },
+  category: {
+    label: "Recognition cards",
+    fields: "Portrait, name, and category.",
+  },
+  name_only: {
+    label: "Member directory cards",
+    fields: "Portrait and name.",
+  },
+};
+
+function MemberCardGridInspector({ slot }: { slot: MemberCardGridSlot }) {
+  const purpose = MEMBER_CARD_PURPOSES[slot.detailMode];
+  const safeMaximum = MEMBER_CARD_CAPACITY_LIMITS[slot.detailMode];
+
+  return (
+    <Section title="Card purpose">
+      <Row label="Purpose"><span>{purpose.label}</span></Row>
+      <Row label="Fields"><span>{purpose.fields}</span></Row>
+      <Row label="Capacity">
+        <span>{`${slot.capacity} cards per slide. Safe maximum for this purpose: ${safeMaximum}.`}</span>
+      </Row>
+      <Hint>
+        Choose a different purpose-led master layout to change the card type. The portrait, name, and detail stay bound together so cards cannot overlap each other or chapter branding.
+      </Hint>
+    </Section>
+  );
 }
 
 function humanizeElementType(t: LayoutElement["type"]): string {

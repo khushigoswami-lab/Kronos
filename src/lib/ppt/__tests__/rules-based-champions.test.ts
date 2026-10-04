@@ -10,14 +10,14 @@ vi.mock("@/lib/prisma", () => ({
   },
 }));
 vi.mock("../rules-based-counts", () => ({ loadRulesBasedCounts: vi.fn() }));
-vi.mock("../seating-members", () => ({ loadSeatingMemberCount: vi.fn() }));
+vi.mock("../seating-members", () => ({ loadMemberCardRosterPreflight: vi.fn() }));
 vi.mock("../slide-asset-check.mjs", () => ({
   slideHasMissingRequiredAsset: vi.fn().mockReturnValue(false),
 }));
 
 import { prisma } from "@/lib/prisma";
 import { loadRulesBasedCounts } from "../rules-based-counts";
-import { loadSeatingMemberCount } from "../seating-members";
+import { loadMemberCardRosterPreflight } from "../seating-members";
 import { fetchSlideNumbering } from "../slide-numbering.ts";
 
 const CHAPTER_ID = "chapter-1";
@@ -55,7 +55,13 @@ beforeEach(() => {
     CHAMPION_MAPPING,
   ] as never);
   vi.mocked(prisma.chapterDesignation.findMany).mockResolvedValue([] as never);
-  vi.mocked(loadSeatingMemberCount).mockResolvedValue(0);
+  vi.mocked(loadMemberCardRosterPreflight).mockResolvedValue({
+    members: [],
+    memberIds: [],
+    plannedCount: 0,
+    source: "ACTIVE_MEMBERS",
+    zeroReason: "No active members or seated members are available for Weekly Presentation and Referrals & Testimonials.",
+  });
 });
 
 describe("B09 champion page accounting", () => {

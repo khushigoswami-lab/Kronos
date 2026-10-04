@@ -8,7 +8,7 @@ afterEach(cleanup);
 
 describe("categorized chapter slide masters", () => {
   it("lets an admin select full-slide video and creates real video fields with a default name", async () => {
-    const onSubmit = vi.fn(async (_input: {name:string;document?:MasterLayoutDocument}) => {});
+    const onSubmit = vi.fn(async (input: {name:string;document?:MasterLayoutDocument}) => { void input; });
     const onClose = vi.fn();
     render(<NewLayoutDialog onSubmit={onSubmit} onClose={onClose} />);
     fireEvent.click(screen.getByRole("button", {name:/^Video$/}));
@@ -31,8 +31,8 @@ describe("categorized chapter slide masters", () => {
   });
 
   it("requires a real choice for an unsupported renderer and keeps blank creation explicit", async () => {
-    const onSubmit=vi.fn(async (_input:{name:string;document?:MasterLayoutDocument})=>{});
-    render(<NewLayoutDialog templateKey="external_pptx" onSubmit={onSubmit} onClose={()=>{}} />);
+    const onSubmit=vi.fn(async (input:{name:string;document?:MasterLayoutDocument})=>{ void input; });
+    render(<NewLayoutDialog templateKey="unsupported_renderer" onSubmit={onSubmit} onClose={()=>{}} />);
     const create=screen.getByRole("button",{name:"Create Layout"}) as HTMLButtonElement;
     expect(create.disabled).toBe(true);
     fireEvent.click(screen.getByText("Advanced options"));
@@ -42,6 +42,20 @@ describe("categorized chapter slide masters", () => {
     await waitFor(()=>expect(onSubmit).toHaveBeenCalledTimes(1));
     expect(onSubmit.mock.calls[0][0].document).toMatchObject({version:1,elements:[],slots:[]});
     expect(onSubmit.mock.calls[0][0].document?.meta?.managedLayout).toBeUndefined();
+  });
+
+  it("creates an overlay master for an embedded presentation", async () => {
+    const onSubmit=vi.fn(async (input:{name:string;document?:MasterLayoutDocument})=>{ void input; });
+    render(<NewLayoutDialog templateKey="external_pptx" onSubmit={onSubmit} onClose={()=>{}} />);
+    const create=screen.getByRole("button",{name:"Create Layout"}) as HTMLButtonElement;
+    expect(create.disabled).toBe(false);
+    expect(screen.getByRole("button",{name:"Embedded presentation"}).getAttribute("aria-pressed")).toBe("true");
+    fireEvent.click(create);
+    await waitFor(()=>expect(onSubmit).toHaveBeenCalledTimes(1));
+    expect(onSubmit.mock.calls[0][0]).toMatchObject({
+      name: "Embedded presentation",
+      document: { templateKey: "external_pptx", slots: [], meta: { sourceStaticMode: "overlay" } },
+    });
   });
 
   it("retains the selected typed layout and shows the real create failure", async () => {

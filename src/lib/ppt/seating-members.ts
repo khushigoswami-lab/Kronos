@@ -1,5 +1,5 @@
 import { prisma } from "@/lib/prisma";
-import type { MemberForSlide } from "./types";
+import { fullName, type MemberForSlide } from "./types";
 
 const SEATING_MEMBER_SELECT = {
   id: true,
@@ -28,6 +28,82 @@ const SEATING_MEMBER_SELECT = {
 /** Normalize a name for matching: dots→spaces, collapse whitespace, lowercase */
 function normalizeName(name: string): string {
   return name.trim().replace(/\./g, " ").replace(/\s+/g, " ").toLowerCase();
+}
+
+export type MemberCardRosterSource = "MANUAL_SELECTION" | "SEATING" | "ACTIVE_MEMBERS";
+
+export type MemberCardRosterRequest = {
+  weeklyMembers?: string[];
+};
+
+export type MemberCardRosterPlan = {
+  members: MemberForSlide[];
+  memberIds: string[];
+  plannedCount: number;
+  source: MemberCardRosterSource;
+  zeroReason: string | null;
+};
+
+/**
+ * Resolve the exact roster used by Weekly Presentation and Referrals &
+ * Testimonials. Keeping this pure allows generation and planning to share the
+ * same seating behavior instead of separately approximating the count.
+ */
+export function resolveMemberCardRoster(
+  activeMembers: MemberForSlide[],
+  request: MemberCardRosterRequest = {},
+  seatingMembers?: MemberForSlide[],
+): MemberCardRosterPlan {
+  let members: MemberForSlide[];
+  let source: MemberCardRosterSource;
+
+  if (request.weeklyMembers && request.weeklyMembers.length > 0) {
+    const membersByNorm = new Map<string, MemberForSlide[]>();
+    for (const member of activeMembers) {
+      const normalized = normalizeName(fullName(member));
+      const candidates = membersByNorm.get(normalized) ?? [];
+      candidates.push(member);
+      membersByNorm.set(normalized, candidates);
+    }
+    const ordered: MemberForSlide[] = [];
+    const matched = new Set<string>();
+    for (const name of request.weeklyMembers) {
+      const candidates = membersByNorm.get(normalizeName(name)) ?? [];
+      // A request name can only reorder a uniquely identified active member.
+      // Leave ambiguous names in their active-member order rather than choosing
+      // an arbitrary identity.
+      const member = candidates.length === 1 ? candidates[0] : undefined;
+      if (member?.id && !matched.has(member.id)) {
+        ordered.push(member);
+        matched.add(member.id);
+      }
+    }
+    for (const member of activeMembers) {
+      if (member.id && !matched.has(member.id)) ordered.push(member);
+    }
+    members = ordered;
+    source = "MANUAL_SELECTION";
+  } else if (seatingMembers !== undefined) {
+    // Seating is already in seat order. Unseated active members are excluded
+    // from these two member-card sections when seating is available.
+    members = seatingMembers;
+    source = "SEATING";
+  } else {
+    members = activeMembers;
+    source = "ACTIVE_MEMBERS";
+  }
+
+  return {
+    members,
+    memberIds: members.map((member) => member.id).filter((id): id is string => Boolean(id)),
+    plannedCount: members.length,
+    source,
+    zeroReason: members.length === 0
+      ? source === "SEATING"
+        ? "No unambiguous seated members are available for Weekly Presentation and Referrals & Testimonials."
+        : "No active members or seated members are available for Weekly Presentation and Referrals & Testimonials."
+      : null,
+  };
 }
 
 /**
@@ -65,8 +141,9 @@ async function loadSeatingOrderMembers(
 
 /**
  * Fallback: load from the legacy SeatingArrangement table (uploaded Excel).
- * Name-matches rows against active chapter members. Returns null if the
- * table is empty or no names resolve.
+ * Name-matches rows against active chapter members. Returns null only when
+ * the table is empty; unmatched or ambiguous rows return an explicit empty
+ * roster so callers fail closed instead of guessing a member identity.
  */
 async function loadLegacySeatingMembers(
   chapterId: string
@@ -79,31 +156,39 @@ async function loadLegacySeatingMembers(
 
   if (seatingRows.length === 0) return null;
 
-  // Load all active members with full profile data for slide rendering
+  // Resolve legacy rows only against active members in the requested chapter.
   const activeMembers = await prisma.member.findMany({
-    where: { status: "ACTIVE" },
+    where: { status: "ACTIVE", chapterId },
     select: SEATING_MEMBER_SELECT,
   });
 
-  // Build a normalized-name → member lookup
-  const memberByNorm = new Map<string, MemberForSlide>();
-  for (const m of activeMembers) {
-    const canonical = `${m.firstName} ${m.lastName}`.trim();
-    memberByNorm.set(normalizeName(canonical), m as MemberForSlide);
+  // Legacy seating stores names rather than member IDs; resolve only unique
+  // normalized-name matches in the requested chapter.
+  const membersByNorm = new Map<string, MemberForSlide[]>();
+  for (const member of activeMembers) {
+    const canonical = `${member.firstName} ${member.lastName}`.trim();
+    const normalized = normalizeName(canonical);
+    const candidates = membersByNorm.get(normalized) ?? [];
+    candidates.push(member as MemberForSlide);
+    membersByNorm.set(normalized, candidates);
   }
 
   const ordered: MemberForSlide[] = [];
   const matched = new Set<string>();
 
   for (const row of seatingRows) {
-    const member = memberByNorm.get(normalizeName(row.memberName));
-    if (member && member.id && !matched.has(member.id)) {
+    const candidates = membersByNorm.get(normalizeName(row.memberName)) ?? [];
+    const member = candidates.length === 1 ? candidates[0] : undefined;
+    // An uploaded legacy roster is identity-safe only when every row maps to
+    // exactly one active member in this chapter. A partial roster would drop
+    // members silently, so fail the entire legacy source closed instead.
+    if (!member?.id) return [];
+    if (!matched.has(member.id)) {
       ordered.push(member);
       matched.add(member.id);
     }
   }
 
-  if (ordered.length === 0) return null;
   return ordered;
 }
 
@@ -131,38 +216,47 @@ export async function loadPublishedSeatingMembers(
 
   // 3. Legacy SeatingArrangement (uploaded Excel)
   const legacy = await loadLegacySeatingMembers(chapterId);
-  if (legacy) return legacy;
+  if (legacy !== null) return legacy;
 
   // 4. No seating data at all
   return null;
 }
 
 /**
+ * Load the roster preflight used by Slide Manager. It uses the same pure
+ * resolver as the generator so planned positions cannot include unseated
+ * members when a seating order is available.
+ */
+export async function loadMemberCardRosterPreflight(
+  chapterId: string,
+  request: MemberCardRosterRequest = {},
+): Promise<MemberCardRosterPlan> {
+  const [activeMembers, seatingMembers] = await Promise.all([
+    prisma.member.findMany({
+      where: { status: "ACTIVE", chapterId },
+      select: SEATING_MEMBER_SELECT,
+    }),
+    loadPublishedSeatingMembers(chapterId),
+  ]);
+
+  return resolveMemberCardRoster(
+    (activeMembers ?? []) as MemberForSlide[],
+    request,
+    seatingMembers ?? undefined,
+  );
+}
+
+/**
  * Returns the count of members that will appear in per-member slides
- * (weekly presentation, R&T) by mirroring the mergeSeatingWithActive
- * logic: seated members + active members not in the seating list.
- * Used by slide-numbering to estimate rendered slide positions.
+ * (weekly presentation, R&T). Kept for compatible callers; new code should
+ * use loadMemberCardRosterPreflight when it also needs the source or zero
+ * reason.
  */
 export async function loadSeatingMemberCount(
-  chapterId: string
+  chapterId: string,
+  request: MemberCardRosterRequest = {},
 ): Promise<number> {
-  const seatingMembers = await loadPublishedSeatingMembers(chapterId);
-
-  if (seatingMembers) {
-    const seatingMemberIds = seatingMembers
-      .map((m) => m.id)
-      .filter((id): id is string => Boolean(id));
-    const extraActiveCount = await prisma.member.count({
-      where: { status: "ACTIVE", id: { notIn: seatingMemberIds } },
-    });
-    return seatingMemberIds.length + extraActiveCount;
-  }
-
-  // No seating at all — count all active members
-  const activeCount = await prisma.member.count({
-    where: { status: "ACTIVE" },
-  });
-  return activeCount;
+  return (await loadMemberCardRosterPreflight(chapterId, request)).plannedCount;
 }
 
 export function mergeSeatingWithActive(

@@ -173,12 +173,25 @@ export function buildSlideData(
     case "multi_person": {
       return {
         title: roleName,
-        people: members.map((m) => ({
-          name: fullName(m),
-          role: resolveSubtitle(m, roleName, displayMode),
-          photo: photo(m),
-          ...cropFields(m),
-        })),
+        people: members.map((m) => {
+          // Atomic member-card masters choose one semantic detail field at
+          // render time. Keep all source facts distinct here instead of
+          // deriving them later from the display-mode-specific legacy role.
+          const company = (m.profile?.companyName || m.company || "").trim();
+          const category = (m.profile?.presentingCategory || m.profile?.bniCategory || m.category || "").trim();
+          const assignment = resolveRoleSubtitle(roleName, m.subRoleTitle) || roleName.trim();
+          return {
+            name: fullName(m),
+            assignment,
+            company,
+            category,
+            // Existing photos/names masters still consume `role`. It remains
+            // display-mode-specific until an atomic card master is selected.
+            role: resolveSubtitle(m, roleName, displayMode),
+            photo: photo(m),
+            ...cropFields(m),
+          };
+        }),
       };
     }
     case "champions_auto": {

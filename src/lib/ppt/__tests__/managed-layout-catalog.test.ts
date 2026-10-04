@@ -36,6 +36,107 @@ describe("reusable managed master catalog", () => {
     expect(managedLayoutsForTemplate("champions_auto").every(entry => entry.templateKey === "champions_auto")).toBe(true);
   });
 
+  it("offers the purpose-named card masters with one serialized atomic card policy", () => {
+    const expected = [
+      { id: "bni-multi-person-assignment-hero", name: "Assignment hero", detailMode: "assignment", capacity: 1 },
+      { id: "bni-multi-person-assignment-grid", name: "Assignment grid", detailMode: "assignment", capacity: 4 },
+      { id: "bni-multi-person-recognition-grid", name: "Recognition / club grid", detailMode: "category", capacity: 6 },
+      { id: "bni-multi-person-name-only-roster", name: "Name-only roster", detailMode: "name_only", capacity: 8 },
+      { id: "bni-multi-person-profile-hero", name: "Member profile hero", detailMode: "company", capacity: 1 },
+    ];
+
+    for (const required of expected) {
+      expect(MANAGED_LAYOUT_CATALOG).toContainEqual(expect.objectContaining({
+        id: required.id,
+        name: required.name,
+        templateKey: "multi_person",
+      }));
+
+      const document = createManagedLayoutDocument(required.id);
+      expect(document.slots).toHaveLength(1);
+      expect(document.slots[0]).toMatchObject({
+        name: "member_cards",
+        kind: "member_card_grid",
+        detailMode: required.detailMode,
+        capacity: required.capacity,
+        bbox: { x: 0.66665, y: 1.35, w: 11.9997, h: 4.95 },
+        framePolicy: {
+          version: "member_card_grid.v1",
+          coordinateSpace: "card_fraction",
+          detailMode: required.detailMode,
+          capacity: required.capacity,
+        },
+      });
+      expect(document.meta?.managedLayout?.contentBounds).toEqual({ x: 0.66665, y: 1.35, w: 11.9997, h: 4.95 });
+    }
+  });
+
+  it("keeps the existing Member group catalog choice valid when the default factory uses atomic cards", () => {
+    const document = createManagedLayoutDocument("bni-multi-person-standard");
+
+    expect(document.slots).toEqual([expect.objectContaining({
+      name: "member_cards",
+      kind: "member_card_grid",
+      detailMode: "assignment",
+      capacity: 4,
+      bbox: { x: 0.66665, y: 1.35, w: 11.9997, h: 4.95 },
+      framePolicy: expect.objectContaining({
+        version: "member_card_grid.v1",
+        detailMode: "assignment",
+        capacity: 4,
+      }),
+    })]);
+    expect(masterLayoutDocumentSchema.safeParse(document).success).toBe(true);
+    expect(isLayoutCompatible(document, "multi_person")).toBe(true);
+  });
+
+  it("keeps named daily-use masters valid without attaching private assets", () => {
+    const required = [
+      { name: "Weekly presenter", templateKey: "weekly_presentation", fields: ["photo", "name", "business_type", "company", "next_presenter", "timer"] },
+      { name: "Referral & testimonial scorecard", templateKey: "referrals_testimonials", fields: ["photo", "name", "business_type", "company", "next_presenter", "timer", "referrals", "one_to_ones", "ceus"] },
+      { name: "Fastest Finger First" },
+      { name: "Embedded presentation", templateKey: "external_pptx" },
+    ];
+
+    for (const expected of required) {
+      const choice = MANAGED_LAYOUT_CATALOG.find(entry => entry.name === expected.name && (!expected.templateKey || entry.templateKey === expected.templateKey));
+      expect(choice, expected.name).toBeDefined();
+      const document = createManagedLayoutDocument(choice!.id);
+      expect(masterLayoutDocumentSchema.safeParse(document).success, expected.name).toBe(true);
+      expect(isLayoutCompatible(document, choice!.templateKey), expected.name).toBe(true);
+      expect(collectDocumentAssetIds(document), expected.name).toEqual([]);
+      if (expected.fields) {
+        expect(document.slots.map(slot => slot.name)).toEqual(expect.arrayContaining(expected.fields));
+      }
+    }
+
+    const embedded = createManagedLayoutDocument("bni-external-pptx-standard");
+    expect(embedded).toMatchObject({ templateKey: "external_pptx", slots: [], meta: { sourceStaticMode: "overlay" } });
+  });
+
+  it("serializes the reference-deck one-member field positions for weekly, scorecard and Fastest Finger First masters", () => {
+    const slotsByName = (id: string) => new Map(createManagedLayoutDocument(id).slots.map(slot => [slot.name, slot]));
+
+    const weekly = slotsByName("bni-weekly-presentation-standard");
+    expect(weekly.get("photo")?.bbox).toEqual({ x: 0.55, y: 1.5, w: 3.8, h: 4.5 });
+    expect(weekly.get("name")?.bbox).toEqual({ x: 4.7, y: 1.55, w: 8.3, h: 0.95 });
+    expect(weekly.get("business_type")?.bbox).toEqual({ x: 4.7, y: 2.6, w: 8.3, h: 1.1 });
+    expect(weekly.get("company")?.bbox).toEqual({ x: 4.7, y: 3.75, w: 8.3, h: 1.3 });
+    expect(weekly.get("next_presenter")?.bbox).toEqual({ x: 4.7, y: 5.1, w: 8.3, h: 0.85 });
+    expect(weekly.get("timer")?.bbox).toEqual({ x: 10.2, y: 6.2, w: 1.3, h: 1.3 });
+
+    const scorecard = slotsByName("bni-referrals-testimonials-standard");
+    expect(scorecard.get("name")?.bbox).toEqual({ x: 5, y: 1.55, w: 4, h: 0.95 });
+    expect(scorecard.get("next_presenter")?.bbox).toEqual({ x: 5, y: 4.7, w: 4, h: 0.7 });
+    expect(scorecard.get("referrals")?.bbox).toEqual({ x: 9.3, y: 1.5, w: 3, h: 1.15 });
+    expect(scorecard.get("one_to_ones")?.bbox).toEqual({ x: 9.3, y: 2.8, w: 3, h: 1.15 });
+    expect(scorecard.get("ceus")?.bbox).toEqual({ x: 9.3, y: 4.1, w: 3, h: 1.15 });
+
+    const fastestFingerFirst = slotsByName("bni-referrals-testimonials-fastest-finger-first");
+    expect([...fastestFingerFirst.keys()]).toEqual(["title", "photo", "name", "next_presenter"]);
+    expect(fastestFingerFirst.get("next_presenter")?.bbox).toEqual({ x: 5, y: 4.7, w: 4, h: 0.7 });
+  });
+
   it("rejects an unknown choice without falling back to a misleading static layout", () => {
     expect(() => createManagedLayoutDocument("unregistered-choice")).toThrow(/unknown/i);
   });

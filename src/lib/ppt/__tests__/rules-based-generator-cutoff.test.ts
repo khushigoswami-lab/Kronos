@@ -31,7 +31,8 @@ vi.mock("@/lib/prisma", () => ({
 }));
 
 // Stub the helpers so they don't pull in their own Prisma calls / side effects.
-vi.mock("@/lib/ppt/seating-members", () => ({
+vi.mock("@/lib/ppt/seating-members", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/ppt/seating-members")>()),
   loadPublishedSeatingMembers: vi.fn().mockResolvedValue([]),
 }));
 

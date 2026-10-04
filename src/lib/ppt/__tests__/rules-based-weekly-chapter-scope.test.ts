@@ -12,7 +12,10 @@ vi.mock("@/lib/prisma", () => ({
     chapter: { findUnique: vi.fn() },
   },
 }));
-vi.mock("@/lib/ppt/seating-members", () => ({ loadPublishedSeatingMembers: vi.fn() }));
+vi.mock("@/lib/ppt/seating-members", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/ppt/seating-members")>()),
+  loadPublishedSeatingMembers: vi.fn(),
+}));
 vi.mock("@/lib/ppt/resolve-category-subtitle", () => ({ resolveCategorySubtitle: vi.fn(() => "Software") }));
 vi.mock("@/lib/ppt/rules/consecutive-green-members", () => ({ filterConsecutiveGreenMembers: vi.fn(() => []) }));
 vi.mock("@/lib/ppt/rules/previous-calendar-month", () => ({ previousCalendarMonth: vi.fn(() => "2026-09") }));

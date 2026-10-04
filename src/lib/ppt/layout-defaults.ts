@@ -1,5 +1,6 @@
-import type { LayoutSlot, MasterLayoutDocument } from "./master-layout";
+import type { LayoutSlot, MasterLayoutDocument, MemberCardDetailMode } from "./master-layout";
 import { SLIDE_H_INCHES, SLIDE_W_INCHES } from "./master-layout";
+import { MEMBER_CARD_SAFE_CONTENT_BOUNDS, resolveMemberCardFramePolicy } from "./member-card-layouts";
 import type { TemplateKey } from "./template-slots";
 
 type SlotSpec = Readonly<{
@@ -7,6 +8,8 @@ type SlotSpec = Readonly<{
   kind: LayoutSlot["kind"];
   mediaFit?: "contain" | "cover" | "stretch";
   mediaType?: "image" | "video";
+  detailMode?: MemberCardDetailMode;
+  capacity?: number;
 }>;
 
 const title = (name = "title"): SlotSpec => ({ name, kind: "title" });
@@ -18,6 +21,10 @@ const photo = (name: string, options: Omit<SlotSpec, "name" | "kind"> = {}): Slo
   kind: "photo_grid",
   ...options,
 });
+const memberCards = (
+  detailMode: MemberCardDetailMode = "assignment",
+  capacity = 4,
+): SlotSpec => ({ name: "member_cards", kind: "member_card_grid", detailMode, capacity });
 
 /**
  * Canonical input regions for renderer families that have a verified field
@@ -29,7 +36,9 @@ const CANONICAL_SLOTS: Readonly<Record<string, readonly SlotSpec[]>> = {
   single_person: [title(), photo("photo"), names("name"), body("category"), body("company"), body("role")],
   // Grid roles share the original rich name shape. A separate role box is an
   // explicit single-card choice rather than a default for every member count.
-  multi_person: [title(), photo("photos"), body("names")],
+  // New masters bind each portrait and text stack in one safe card region.
+  // Existing saved photo_grid + names masters remain readable unchanged.
+  multi_person: [title(), memberCards()],
   presenter_card: [title(), photo("photo"), names("name"), body("category"), body("company")],
   sponsor_card: [title(), photo("photo"), names("name"), subtitle("subtitle")],
   champions_auto: [title(), photo("photos"), body("names"), body("subtitles")],
@@ -130,6 +139,27 @@ function createSlot(spec: SlotSpec, index: number): LayoutSlot {
         ...(spec.mediaType ? { mediaType: spec.mediaType } : {}),
         ...(spec.mediaType === "video" ? { emptyState: { type: "solid", color: "#000000" } } : {}),
       };
+    case "member_card_grid":
+    {
+      const detailMode = spec.detailMode ?? "assignment";
+      const capacity = spec.capacity ?? 4;
+      const geometryPolicy = resolveMemberCardFramePolicy(detailMode);
+      return {
+        id,
+        name: "member_cards",
+        kind: "member_card_grid",
+        bbox: { ...MEMBER_CARD_SAFE_CONTENT_BOUNDS },
+        photoShape: "rounded_rect",
+        detailMode,
+        capacity,
+        framePolicy: {
+          ...geometryPolicy,
+          capacity,
+          name: { ...geometryPolicy.name, field: "name" },
+        },
+        gap: 0.2,
+      };
+    }
     case "names":
       return {
         id,

@@ -1,10 +1,17 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { SLIDE_CATALOG } from "@/lib/ppt-slides";
+import { DEFAULT_STARTER_SLIDE_KEYS, SLIDE_CATALOG } from "@/lib/ppt-slides";
+import { buildEnabledDict } from "@/lib/ppt/build-enabled-dict";
 import { computeSlideStatus, type SlideHealthRow } from "@/lib/ppt/slide-health";
 import { loadRulesBasedCounts } from "@/lib/ppt/rules-based-counts";
+import { loadMemberCardRosterPreflight } from "@/lib/ppt/seating-members";
 import { authorizePptChapterAction, pptAuthErrorResponse } from "@/lib/ppt/jobs/authorization";
+
+const MEMBER_CARD_SLIDE_KEYS = [
+  "slide_46_weekly_presentation",
+  "slide_66_referrals_testimonials",
+] as const;
 
 export async function GET(request: NextRequest) {
   try {
@@ -38,7 +45,48 @@ export async function GET(request: NextRequest) {
 
     const rulesBasedCounts = await loadRulesBasedCounts(chapterId);
 
+    // Weekly Presentation and Referrals & Testimonials expand the same
+    // seating-aware member roster. Resolve these definitions through the same
+    // enabled dictionary as generation: persisted settings win, missing
+    // catalog rows retain their safe starter default.
+    const memberCardDefinitions = await prisma.slideDefinition.findMany({
+      where: {
+        chapterId,
+        slideKey: { in: [...MEMBER_CARD_SLIDE_KEYS] },
+      },
+      select: { slideKey: true, isEnabled: true },
+    });
+    const persistedEnabledByKey = new Map(
+      memberCardDefinitions.map((definition) => [definition.slideKey, definition.isEnabled]),
+    );
+    const enabledByKey = buildEnabledDict(
+      MEMBER_CARD_SLIDE_KEYS.map((slideKey) => ({
+        slideKey,
+        isEnabled: persistedEnabledByKey.get(slideKey) ?? DEFAULT_STARTER_SLIDE_KEYS.has(slideKey),
+      })),
+      {},
+    );
+    const enabledMemberCardKeys = new Set<string>(
+      MEMBER_CARD_SLIDE_KEYS.filter((slideKey) => enabledByKey[slideKey]),
+    );
+    const memberCardPreflight = enabledMemberCardKeys.size > 0
+      ? await loadMemberCardRosterPreflight(chapterId)
+      : null;
+
     const rows: SlideHealthRow[] = SLIDE_CATALOG.map((spec) => {
+      if (
+        enabledMemberCardKeys.has(spec.id) &&
+        memberCardPreflight?.plannedCount === 0
+      ) {
+        return {
+          slideId: spec.id,
+          label: spec.label,
+          type: spec.type,
+          section: spec.section,
+          status: "NO_DATA",
+          issue: memberCardPreflight.zeroReason ?? "No member-card roster is available.",
+        };
+      }
       const mappingInfos = bySlide.get(spec.id) ?? [];
       const { status, issue, linkedRole } = computeSlideStatus({
         slideId: spec.id, type: spec.type, mappings: mappingInfos, rulesBasedCounts,

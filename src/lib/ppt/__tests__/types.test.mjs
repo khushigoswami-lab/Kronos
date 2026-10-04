@@ -90,6 +90,54 @@ test("buildSlideData single_person falls back to Member.company when profile.com
 
 // ── side_by_side ─────────────────────────────────────────────────────
 
+test("buildSlideData multi_person preserves atomic card fields alongside legacy role", () => {
+  const m = makeMember({
+    firstName: "Jane",
+    lastName: "Smith",
+    company: "Fallback Co",
+    category: "Fallback Category",
+    subRoleTitle: "Visitor Host",
+    profile: {
+      companyName: "Acme Inc",
+      presentingCategory: "Construction",
+    },
+  });
+  const data = buildSlideData("multi_person", [m], "Membership Committee", "ROLE_TITLE");
+  assert.deepEqual(data.people, [{
+    name: "Jane Smith",
+    assignment: "Visitor Host",
+    company: "Acme Inc",
+    category: "Construction",
+    // Existing multi_person masters still consume this field. Keep it until
+    // they are explicitly replaced by a member_card_grid master.
+    role: "Visitor Host",
+    photo: "",
+    photo_crop_x: null,
+    photo_crop_y: null,
+    photo_crop_zoom: null,
+  }]);
+});
+
+test("buildSlideData multi_person keeps company/category facts separate in non-role modes", () => {
+  const m = makeMember({
+    company: "Fallback Co",
+    category: "Fallback Category",
+    profile: { companyName: "Acme Inc", presentingCategory: "Construction" },
+  });
+  const data = buildSlideData("multi_person", [m], "Membership Committee", "COMPANY_INFO");
+  assert.deepEqual(data.people, [{
+    name: "Jane Doe",
+    assignment: "Membership Committee",
+    company: "Acme Inc",
+    category: "Construction",
+    role: "Acme Inc",
+    photo: "",
+    photo_crop_x: null,
+    photo_crop_y: null,
+    photo_crop_zoom: null,
+  }]);
+});
+
 test("buildSlideData side_by_side ROLE_TITLE populates role, company, category", () => {
   const m = makeMember({
     firstName: "Jane",

@@ -102,8 +102,6 @@ def test_source_slot_outside_registered_capability_fails_closed(tmp_path):
     ("quote", {"title": "Synthetic", "content": "Synthetic quote"}, "content"),
     ("sponsor", {"title": "Synthetic", "sponsor_name": "Synthetic"}, "sponsor_name"),
     ("champion", {"title": "Synthetic", "achievement": "Synthetic"}, "achievement"),
-    ("weekly_presentation", {"title": "Synthetic", "name": "Synthetic", "show_timer": False}, "name"),
-    ("referrals_testimonials", {"title": "Synthetic", "name": "Synthetic", "show_timer": False}, "name"),
 ])
 def test_content_and_weekly_registered_families_transform_actual_source_groups(tmp_path, template, data, binding):
     layout = document(template, slots=[{"name": binding, "kind": "body", "bbox": {"x": 2, "y": 2, "w": 5, "h": 2}}])
@@ -249,7 +247,7 @@ def test_multi_person_grid_name_group_moves_rich_name_role_boxes_once():
 
 def test_multi_person_roles_are_conditional_not_an_unconditional_capability():
     from linked_chrome import BOUND_TEMPLATE_CAPABILITIES, CONDITIONAL_TEMPLATE_CAPABILITIES, validate_bound_layout
-    assert BOUND_TEMPLATE_CAPABILITIES["multi_person"] == frozenset({"title", "photos", "names"})
+    assert BOUND_TEMPLATE_CAPABILITIES["multi_person"] == frozenset({"title", "photos", "names", "member_cards"})
     assert CONDITIONAL_TEMPLATE_CAPABILITIES["multi_person"] == frozenset({"roles"})
     with pytest.raises(ValueError, match="roles.*distinct"):
         validate_bound_layout("multi_person", role_document())

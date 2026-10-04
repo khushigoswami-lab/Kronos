@@ -194,8 +194,27 @@ const elementSchema = z.discriminatedUnion("type", [
 
 // ── Slots (dynamic regions Python fills with meeting data) ──────────────────
 
-export const SLOT_KINDS = ["photo_grid", "names", "title", "subtitle", "body", "logo"] as const;
+export const SLOT_KINDS = ["photo_grid", "member_card_grid", "names", "title", "subtitle", "body", "logo"] as const;
 export type SlotKind = (typeof SLOT_KINDS)[number];
+
+/**
+ * The selected member field rendered beneath each card portrait. The member
+ * card renderer owns the complete portrait/name/detail stack, so a managed
+ * grid cannot separate text into a neighbouring card or chrome region.
+ */
+export const MEMBER_CARD_DETAIL_MODES = ["assignment", "company", "category", "name_only"] as const;
+export type MemberCardDetailMode = (typeof MEMBER_CARD_DETAIL_MODES)[number];
+
+/**
+ * Design-safe cards per physical slide. The renderer uses this same contract
+ * to paginate before a card can overlap its neighbours or slide chrome.
+ */
+export const MEMBER_CARD_CAPACITY_LIMITS = {
+  assignment: 4,
+  company: 6,
+  category: 6,
+  name_only: 8,
+} as const satisfies Readonly<Record<MemberCardDetailMode, number>>;
 
 // Canonical field name — lowercase, slug-cased, max 64 chars. Python's
 // builders look up slots by this name (e.g., "title", "name", "photos",
@@ -254,6 +273,174 @@ const photoGridSlotSchema = z.object({
     .optional(),
 });
 
+/**
+ * Card-internal frames are stored as fractions of the computed card bounds.
+ * They let every renderer use the editor/catalog geometry verbatim instead of
+ * reconstructing separate formulae for portraits and member text.
+ */
+const memberCardRelativeFrameSchema = z.object({
+  x: z.number().finite().min(0).max(1),
+  y: z.number().finite().min(0).max(1),
+  w: z.number().finite().gt(0).max(1),
+  h: z.number().finite().gt(0).max(1),
+}).superRefine((frame, context) => {
+  if (frame.x + frame.w > 1) {
+    context.addIssue({ code: "custom", path: ["w"], message: "Card frame must stay inside the card width" });
+  }
+  if (frame.y + frame.h > 1) {
+    context.addIssue({ code: "custom", path: ["h"], message: "Card frame must stay inside the card height" });
+  }
+});
+
+const memberCardTextFitSchema = z.object({
+  maxLines: z.number().int().min(1).max(20),
+  preferredFontSizePt: z.number().finite().min(4).max(200),
+  minFontSizePt: z.number().finite().min(4).max(200),
+  overflow: z.literal("shrink_then_clamp"),
+  // The renderer v1 supports only these two axes; accepting the editor's
+  // generic right/bottom values would silently produce a different deck.
+  horizontalAlign: z.enum(["left", "center"]),
+  verticalAlign: z.enum(["top", "middle"]),
+}).superRefine((fit, context) => {
+  if (fit.minFontSizePt > fit.preferredFontSizePt) {
+    context.addIssue({
+      code: "custom",
+      path: ["minFontSizePt"],
+      message: "Minimum font size cannot exceed the preferred font size",
+    });
+  }
+});
+
+const memberCardTextFieldSchema = z.enum(["name", "assignment", "company", "category"]);
+const memberCardTextFrameSchema = z.object({
+  field: memberCardTextFieldSchema,
+  frame: memberCardRelativeFrameSchema,
+  fit: memberCardTextFitSchema,
+});
+
+const memberCardFramePolicySchema = z.object({
+  version: z.literal("member_card_grid.v1"),
+  coordinateSpace: z.literal("card_fraction"),
+  detailMode: z.enum(MEMBER_CARD_DETAIL_MODES),
+  capacity: z.number().int().min(1).max(8),
+  portrait: z.object({
+    frame: memberCardRelativeFrameSchema,
+    crop: z.literal("cover"),
+  }),
+  name: memberCardTextFrameSchema.extend({ field: z.literal("name") }),
+  primaryDetail: memberCardTextFrameSchema.optional(),
+  secondaryDetail: memberCardTextFrameSchema.optional(),
+}).superRefine((policy, context) => {
+  const childFrames = [
+    { name: "portrait", frame: policy.portrait.frame },
+    { name: "name", frame: policy.name.frame },
+    ...(policy.primaryDetail ? [{ name: "primaryDetail", frame: policy.primaryDetail.frame }] : []),
+    ...(policy.secondaryDetail ? [{ name: "secondaryDetail", frame: policy.secondaryDetail.frame }] : []),
+  ];
+
+  for (let left = 0; left < childFrames.length; left += 1) {
+    for (let right = left + 1; right < childFrames.length; right += 1) {
+      const a = childFrames[left].frame;
+      const b = childFrames[right].frame;
+      const overlaps = a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+      if (overlaps) {
+        context.addIssue({
+          code: "custom",
+          path: [childFrames[right].name, "frame"],
+          message: `Card frames ${childFrames[left].name} and ${childFrames[right].name} cannot overlap`,
+        });
+      }
+    }
+  }
+
+  const primaryField = policy.primaryDetail?.field;
+  const secondaryField = policy.secondaryDetail?.field;
+  if (policy.detailMode === "assignment") {
+    if (primaryField !== "assignment") {
+      context.addIssue({
+        code: "custom",
+        path: ["primaryDetail"],
+        message: "Assignment cards require an assignment primary detail",
+      });
+    }
+    if (secondaryField !== "company") {
+      context.addIssue({
+        code: "custom",
+        path: ["secondaryDetail"],
+        message: "Assignment cards require a company secondary detail",
+      });
+    }
+  }
+  if (policy.detailMode === "company") {
+    if (primaryField !== "company") {
+      context.addIssue({
+        code: "custom",
+        path: ["primaryDetail"],
+        message: "Company cards require a company primary detail",
+      });
+    }
+    if (policy.secondaryDetail) {
+      context.addIssue({
+        code: "custom",
+        path: ["secondaryDetail"],
+        message: "Company cards do not support a secondary detail",
+      });
+    }
+  }
+  if (policy.detailMode === "category") {
+    if (primaryField !== "category") {
+      context.addIssue({
+        code: "custom",
+        path: ["primaryDetail"],
+        message: "Category cards require a category primary detail",
+      });
+    }
+    if (policy.secondaryDetail) {
+      context.addIssue({
+        code: "custom",
+        path: ["secondaryDetail"],
+        message: "Category cards do not support a secondary detail",
+      });
+    }
+  }
+  if (policy.detailMode === "name_only" && (policy.primaryDetail || policy.secondaryDetail)) {
+    context.addIssue({
+      code: "custom",
+      path: ["primaryDetail"],
+      message: "Name-only cards do not support detail frames",
+    });
+  }
+});
+
+/**
+ * One atomic dynamic region for every card in a member grid. The renderer
+ * computes the individual portrait/text rectangles from this region and its
+ * capacity; it does not pair independent photo_grid and names slots.
+ *
+ * `name` deliberately is not optional: it is the one stable source binding
+ * for the card renderer. Existing photo_grid + names masters remain unchanged
+ * and use their legacy, optional names.
+ */
+const memberCardGridSlotSchema = z.object({
+  ...slotBase,
+  name: z.literal("member_cards"),
+  kind: z.literal("member_card_grid"),
+  photoShape: photoShapeSchema,
+  detailMode: z.enum(MEMBER_CARD_DETAIL_MODES),
+  /** Supports the catalog's 1/4/6/8 presets and reference-deck 2/3-card variants. */
+  capacity: z.number().int().min(1).max(8),
+  /** Exact internal portrait/name/detail geometry consumed by all renderers. */
+  framePolicy: memberCardFramePolicySchema,
+  cornerRadius: z.number().finite().min(0).optional(),
+  gap: z.number().finite().min(0).optional(),
+  borderColor: hexColor.optional(),
+  borderWidth: z.number().finite().min(0).max(20).optional(),
+  nameFont: fontSpecSchema.optional(),
+  detailFont: fontSpecSchema.optional(),
+  align: hAlign.optional(),
+  verticalAlign: vAlign.optional(),
+});
+
 const namesSlotSchema = z.object({
   ...slotBase,
   kind: z.literal("names"),
@@ -303,6 +490,7 @@ const logoSlotSchema = z.object({
 
 const slotSchema = z.discriminatedUnion("kind", [
   photoGridSlotSchema,
+  memberCardGridSlotSchema,
   namesSlotSchema,
   titleSlotSchema,
   subtitleSlotSchema,
@@ -431,20 +619,64 @@ export const masterLayoutDocumentSchema = z.object({
     context.addIssue({ code: "custom", path: ["meta", "sourceStaticMode"],
       message: "Imported presentations preserve their original content and require overlay composition" });
   }
+  const memberCardSlots = document.slots.filter((slot) => slot.kind === "member_card_grid");
+  if (memberCardSlots.length > 1) {
+    context.addIssue({
+      code: "custom",
+      path: ["slots"],
+      message: "Use one member-card grid region per master",
+    });
+  }
+  if (memberCardSlots.length) {
+    document.slots.forEach((slot, index) => {
+      if (slot.kind === "photo_grid" || slot.kind === "names") {
+        context.addIssue({
+          code: "custom",
+          path: ["slots", index, "kind"],
+          message: "Member-card masters keep portrait and text together in member_cards",
+        });
+      }
+    });
+  }
   document.slots.forEach((slot, index) => {
-    if (slot.kind !== "photo_grid") return;
+    if (slot.kind !== "member_card_grid") return;
+    const maxCapacity = MEMBER_CARD_CAPACITY_LIMITS[slot.detailMode];
+    if (slot.capacity > maxCapacity) {
+      context.addIssue({
+        code: "custom",
+        path: ["slots", index, "capacity"],
+        message: `${slot.detailMode} member cards support at most ${maxCapacity} per slide`,
+      });
+    }
+    if (slot.framePolicy.detailMode !== slot.detailMode) {
+      context.addIssue({
+        code: "custom",
+        path: ["slots", index, "framePolicy", "detailMode"],
+        message: "Card frame policy detail mode must match the member-card slot",
+      });
+    }
+    if (slot.framePolicy.capacity !== slot.capacity) {
+      context.addIssue({
+        code: "custom",
+        path: ["slots", index, "framePolicy", "capacity"],
+        message: "Card frame policy capacity must match the member-card slot",
+      });
+    }
+  });
+  document.slots.forEach((slot, index) => {
+    if (slot.kind !== "photo_grid" && slot.kind !== "member_card_grid") return;
     if (slot.bbox.w <= 0) {
       context.addIssue({
         code: "custom",
         path: ["slots", index, "bbox", "w"],
-        message: "Media width must be positive",
+        message: slot.kind === "member_card_grid" ? "Member-card width must be positive" : "Media width must be positive",
       });
     }
     if (slot.bbox.h <= 0) {
       context.addIssue({
         code: "custom",
         path: ["slots", index, "bbox", "h"],
-        message: "Media height must be positive",
+        message: slot.kind === "member_card_grid" ? "Member-card height must be positive" : "Media height must be positive",
       });
     }
   });
@@ -471,6 +703,8 @@ export type TableCell = z.infer<typeof tableCellSchema>;
 export type TableElement = z.infer<typeof tableElementSchema>;
 export type MediaElement = z.infer<typeof mediaElementSchema>;
 export type PhotoGridSlot = z.infer<typeof photoGridSlotSchema>;
+export type MemberCardGridSlot = z.infer<typeof memberCardGridSlotSchema>;
+export type MemberCardFramePolicy = z.infer<typeof memberCardFramePolicySchema>;
 export type NamesSlot = z.infer<typeof namesSlotSchema>;
 export type TitleSlot = z.infer<typeof titleSlotSchema>;
 export type SubtitleSlot = z.infer<typeof subtitleSlotSchema>;

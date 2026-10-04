@@ -6,6 +6,8 @@ const mocks = vi.hoisted(() => ({
   authorize: vi.fn(),
   mappings: vi.fn(),
   loadRules: vi.fn(),
+  enabledMemberCards: vi.fn(),
+  memberCardPreflight: vi.fn(),
 }));
 
 vi.mock("@/lib/auth", () => ({ auth: mocks.auth }));
@@ -15,9 +17,16 @@ vi.mock("@/lib/ppt/jobs/authorization", () => ({
     NextResponse.json({ error: authorization.error }, { status: authorization.status }),
 }));
 vi.mock("@/lib/prisma", () => ({
-  prisma: { roleSlideMapping: { findMany: mocks.mappings }, chapter: { findFirst: vi.fn() } },
+  prisma: {
+    roleSlideMapping: { findMany: mocks.mappings },
+    slideDefinition: { findMany: mocks.enabledMemberCards },
+    chapter: { findFirst: vi.fn() },
+  },
 }));
 vi.mock("@/lib/ppt/rules-based-counts", () => ({ loadRulesBasedCounts: mocks.loadRules }));
+vi.mock("@/lib/ppt/seating-members", () => ({
+  loadMemberCardRosterPreflight: mocks.memberCardPreflight,
+}));
 
 import { GET } from "./route";
 
@@ -34,6 +43,8 @@ describe("GET /api/ppt/slide-health", () => {
     });
     mocks.mappings.mockResolvedValue([]);
     mocks.loadRules.mockResolvedValue({});
+    mocks.enabledMemberCards.mockResolvedValue([]);
+    mocks.memberCardPreflight.mockResolvedValue({ plannedCount: 1, zeroReason: null });
   });
 
   it("requires an explicit live chapter context before it reads any health data", async () => {
@@ -63,4 +74,51 @@ describe("GET /api/ppt/slide-health", () => {
     expect(response.status).toBe(403);
     expect(mocks.mappings).not.toHaveBeenCalled();
   });
+
+  it("explains an enabled Weekly member-card section with no planned roster", async () => {
+    mocks.enabledMemberCards.mockResolvedValue([
+      { slideKey: "slide_46_weekly_presentation", isEnabled: true },
+    ]);
+    mocks.memberCardPreflight.mockResolvedValue({
+      plannedCount: 0,
+      zeroReason: "No active members or seated members are available for Weekly Presentation and Referrals & Testimonials.",
+    });
+
+    const response = await GET(new NextRequest(`http://localhost/api/ppt/slide-health?chapterId=${chapterId}`));
+    const payload = await response.json();
+    const weekly = payload.rows.find((row: { slideId: string }) => row.slideId === "slide_46_weekly_presentation");
+
+    expect(weekly).toMatchObject({
+      status: "NO_DATA",
+      issue: "No active members or seated members are available for Weekly Presentation and Referrals & Testimonials.",
+    });
+    expect(mocks.memberCardPreflight).toHaveBeenCalledWith(chapterId);
+  });
+
+  it("preflights a default-enabled member-card section even if its row is not persisted", async () => {
+    mocks.enabledMemberCards.mockResolvedValue([]);
+    mocks.memberCardPreflight.mockResolvedValue({
+      plannedCount: 0,
+      zeroReason: "No active members or seated members are available for Weekly Presentation and Referrals & Testimonials.",
+    });
+
+    const response = await GET(new NextRequest(`http://localhost/api/ppt/slide-health?chapterId=${chapterId}`));
+    const payload = await response.json();
+    const weekly = payload.rows.find((row: { slideId: string }) => row.slideId === "slide_46_weekly_presentation");
+
+    expect(weekly).toMatchObject({ status: "NO_DATA" });
+    expect(mocks.memberCardPreflight).toHaveBeenCalledWith(chapterId);
+  });
+
+  it("does not preflight an explicitly disabled member-card section", async () => {
+    mocks.enabledMemberCards.mockResolvedValue([
+      { slideKey: "slide_46_weekly_presentation", isEnabled: false },
+      { slideKey: "slide_66_referrals_testimonials", isEnabled: false },
+    ]);
+
+    await GET(new NextRequest(`http://localhost/api/ppt/slide-health?chapterId=${chapterId}`));
+
+    expect(mocks.memberCardPreflight).not.toHaveBeenCalled();
+  });
+
 });

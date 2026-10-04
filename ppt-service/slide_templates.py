@@ -206,6 +206,7 @@ def build_full_presentation(slides_config, output_path=None, chapter_id=None,
             before = len(prs.slides)
             linked_rendered = False
             linked_bound = False
+            selected_member_legacy_fallback = False
             if origin_id in linked_layout_keys and resolved_doc is not None:
                 from linked_layout import render_linked_template
                 linked_rendered = render_linked_template(
@@ -213,12 +214,19 @@ def build_full_presentation(slides_config, output_path=None, chapter_id=None,
                     asset_lookup=asset_lookup,
                 )
                 if not linked_rendered:
-                    from linked_chrome import validate_bound_layout
-                    # Structural preflight only. The source producer determines
-                    # one-card versus combined grid bindings; composition checks
-                    # conditional slots against those objects before mutation.
-                    validate_bound_layout(template_name, resolved_doc, defer_source_mode=True)
-                    linked_bound = True
+                    if template_name in ("weekly_presentation", "referrals_testimonials"):
+                        # A partial recovered one-member master must not move
+                        # one source field and drop the others.  Keep the
+                        # exact source deck until a complete named master is
+                        # attached and the direct renderer accepts it.
+                        selected_member_legacy_fallback = True
+                    else:
+                        from linked_chrome import validate_bound_layout
+                        # Structural preflight only. The source producer determines
+                        # one-card versus combined grid bindings; composition checks
+                        # conditional slots against those objects before mutation.
+                        validate_bound_layout(template_name, resolved_doc, defer_source_mode=True)
+                        linked_bound = True
             # Weekly member media must paint after its resolved layout chrome
             # so the saved product-media slot stays visible. Reference-chapter
             # and interleaved Power Slot cards retain their existing builders.
@@ -227,6 +235,7 @@ def build_full_presentation(slides_config, output_path=None, chapter_id=None,
                 and resolved_doc is not None
                 and not is_kronos_chapter
                 and data.get("__unit") != "power_slot"
+                and not selected_member_legacy_fallback
             )
             if linked_rendered:
                 pass
@@ -246,7 +255,8 @@ def build_full_presentation(slides_config, output_path=None, chapter_id=None,
             # people, build_visitor_welcome_slide chunking visitors). Every
             # slide the builder just added shares this entry's origin_id, so
             # the resolved chrome (if any) applies to all of them uniformly.
-            if resolved_doc is not None and not linked_weekly and not linked_rendered and not linked_bound:
+            if (resolved_doc is not None and not linked_weekly and not linked_rendered
+                    and not linked_bound and not selected_member_legacy_fallback):
                 for slide_index in range(before, after):
                     render_chrome(prs.slides[slide_index], resolved_doc, asset_lookup=asset_lookup)
 
