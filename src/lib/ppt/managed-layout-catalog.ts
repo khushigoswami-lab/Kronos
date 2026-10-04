@@ -4,6 +4,7 @@ import {
   MEMBER_CARD_SAFE_CONTENT_BOUNDS,
   resolveMemberCardFramePolicy,
   resolveSingleMemberPresentationGeometry,
+  type MemberCardFramePolicy,
 } from "./member-card-layouts";
 import type { TemplateKey } from "./template-slots";
 
@@ -47,9 +48,9 @@ export const MANAGED_LAYOUT_CATALOG: readonly ManagedLayoutCatalogEntry[] = [
   entry("video", "video", "Video & text", "split"),
   entry("single_person", "members", "Member portrait"),
   entry("side_by_side", "members", "Photo & introduction"),
-  entry("multi_person", "members", "Member group"),
-  entry("multi_person", "members", "Assignment hero", "assignment-hero", "One member card with assignment and optional company."),
-  entry("multi_person", "members", "Assignment grid", "assignment-grid", "Up to four member cards with assignment and optional company."),
+  entry("multi_person", "members", "Member identity group", "standard", "Up to four cards with portrait, name, category, and company."),
+  entry("multi_person", "members", "Assignment hero", "assignment-hero", "One member card with portrait, name, assignment, and company."),
+  entry("multi_person", "members", "Role & assignment team", "assignment-grid", "Up to four cards with portrait, name, assignment, and company."),
   entry("multi_person", "members", "Name-only roster", "name-only-roster", "Up to eight member cards with portraits and names."),
   entry("multi_person", "members", "Member profile hero", "profile-hero", "One member card with portrait, name and company."),
   entry("presenter_card", "members", "Presenter card"),
@@ -60,7 +61,8 @@ export const MANAGED_LAYOUT_CATALOG: readonly ManagedLayoutCatalogEntry[] = [
   entry("visitor_welcome", "members", "Visitor welcome"),
   entry("champion", "recognition", "Champion portrait"),
   entry("champions_auto", "recognition", "Champions group"),
-  entry("multi_person", "recognition", "Recognition / club grid", "recognition-grid", "Up to six member cards with portrait, name and category."),
+  entry("multi_person", "recognition", "Recognition grid - category", "recognition-grid", "Up to six cards with portrait, name, and category."),
+  entry("multi_person", "recognition", "Recognition grid - company", "recognition-company-grid", "Up to six cards with portrait, name, and company."),
   entry("sponsor_card", "recognition", "Club member"),
   entry("sponsor", "recognition", "Sponsor"),
   entry("stats", "tables", "Chapter statistics"),
@@ -97,18 +99,38 @@ function memberCardPreset(choice: ManagedLayoutCatalogEntry): MemberCardPreset |
     case "assignment-hero": return { detailMode: "assignment", capacity: 1 };
     case "assignment-grid": return { detailMode: "assignment", capacity: 4 };
     case "recognition-grid": return { detailMode: "category", capacity: 6 };
+    case "recognition-company-grid": return { detailMode: "company", capacity: 6 };
     case "name-only-roster": return { detailMode: "name_only", capacity: 8 };
     case "profile-hero": return { detailMode: "company", capacity: 1 };
     default: return undefined;
   }
 }
 
+function roleAssignmentTeamFramePolicy(
+  framePolicy: MemberCardFramePolicy,
+): MemberCardFramePolicy {
+  const { contentProfile, ...assignmentPolicy } = framePolicy;
+  if (contentProfile !== "member_identity") throw new Error("Role and assignment team requires a member identity source policy");
+  if (!assignmentPolicy.primaryDetail) throw new Error("Role and assignment team requires a primary detail frame");
+  return {
+    ...assignmentPolicy,
+    name: { ...assignmentPolicy.name, field: "name" },
+    primaryDetail: { ...assignmentPolicy.primaryDetail, field: "assignment" },
+  };
+}
+
 function cardSlot(choice: ManagedLayoutCatalogEntry, preset: MemberCardPreset): LayoutSlot {
   const geometryPolicy = resolveMemberCardFramePolicy(preset.detailMode);
+  // The two purpose-named assignment masters deliberately use the original
+  // assignment/company card contract. The identity group keeps category and
+  // company, so the chooser no longer presents duplicate four-card choices.
+  const frameBase = choice.variant === "assignment-hero" || choice.variant === "assignment-grid"
+    ? roleAssignmentTeamFramePolicy(geometryPolicy)
+    : geometryPolicy;
   const framePolicy: Extract<LayoutSlot, { kind: "member_card_grid" }>["framePolicy"] = {
-    ...geometryPolicy,
+    ...frameBase,
     capacity: preset.capacity,
-    name: { ...geometryPolicy.name, field: "name" },
+    name: { ...frameBase.name, field: "name" },
   };
   return {
     id: `managed-${choice.variant}-member-cards`,

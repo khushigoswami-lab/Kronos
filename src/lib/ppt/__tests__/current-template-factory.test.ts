@@ -67,6 +67,11 @@ describe("current template layout factory", () => {
     expect(memberCards?.kind === "member_card_grid" && memberCards.framePolicy).toEqual(
       resolveMemberCardFramePolicy("assignment"),
     );
+    expect(memberCards?.kind === "member_card_grid" && memberCards.framePolicy).toMatchObject({
+      contentProfile: "member_identity",
+      primaryDetail: { field: "category" },
+      secondaryDetail: { field: "company" },
+    });
     expect(doc.slots.some((slot) => slot.kind === "photo_grid" || slot.kind === "names")).toBe(false);
   });
   it("emits the verified current fields and retains the historical editor contracts", () => {

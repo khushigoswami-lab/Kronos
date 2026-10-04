@@ -2,7 +2,7 @@ import { z } from "zod";
 import { isFieldSlotKindCompatible, TEMPLATE_FIELDS } from "./template-fields";
 
 // ============================================================================
-// MasterLayoutDocument — JSON schema for the PPT master slide editor
+// MasterLayoutDocument - JSON schema for the PPT master slide editor
 //
 // Each MasterLayout row stores one of these documents in its `document` JSONB
 // column. Validated server-side on save (PATCH/POST /api/master-layout).
@@ -12,7 +12,7 @@ import { isFieldSlotKindCompatible, TEMPLATE_FIELDS } from "./template-fields";
 // rationale (library model, slot kinds, photo-shape options, etc.).
 // ============================================================================
 
-// ── Primitives ──────────────────────────────────────────────────────────────
+// ?? Primitives ??????????????????????????????????????????????????????????????
 
 const hexColor = z
   .string()
@@ -73,7 +73,7 @@ export const PHOTO_SHAPES = [
 export type PhotoShape = (typeof PHOTO_SHAPES)[number];
 const photoShapeSchema = z.enum(PHOTO_SHAPES);
 
-// ── Background ──────────────────────────────────────────────────────────────
+// ?? Background ??????????????????????????????????????????????????????????????
 
 const backgroundSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("color"), value: hexColor }),
@@ -85,7 +85,7 @@ const backgroundSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("theme") }),
 ]);
 
-// ── Static elements ─────────────────────────────────────────────────────────
+// ?? Static elements ?????????????????????????????????????????????????????????
 
 const elementBase = {
   id: z.string().min(1),
@@ -192,7 +192,7 @@ const elementSchema = z.discriminatedUnion("type", [
   mediaElementSchema,
 ]);
 
-// ── Slots (dynamic regions Python fills with meeting data) ──────────────────
+// ?? Slots (dynamic regions Python fills with meeting data) ??????????????????
 
 export const SLOT_KINDS = ["photo_grid", "member_card_grid", "names", "title", "subtitle", "body", "logo"] as const;
 export type SlotKind = (typeof SLOT_KINDS)[number];
@@ -216,7 +216,7 @@ export const MEMBER_CARD_CAPACITY_LIMITS = {
   name_only: 8,
 } as const satisfies Readonly<Record<MemberCardDetailMode, number>>;
 
-// Canonical field name — lowercase, slug-cased, max 64 chars. Python's
+// Canonical field name - lowercase, slug-cased, max 64 chars. Python's
 // builders look up slots by this name (e.g., "title", "name", "photos",
 // "company_logo"). Optional in the schema for backwards compat with
 // pre-MR-2b documents; the editor falls back to slot.kind for display.
@@ -323,6 +323,10 @@ const memberCardFramePolicySchema = z.object({
   coordinateSpace: z.literal("card_fraction"),
   detailMode: z.enum(MEMBER_CARD_DETAIL_MODES),
   capacity: z.number().int().min(1).max(8),
+  // Unmarked v1 assignment cards retain their assignment/company captions.
+  // New defaults opt into member identity content without rewriting saved
+  // layouts that users already selected for a chapter.
+  contentProfile: z.literal("member_identity").optional(),
   portrait: z.object({
     frame: memberCardRelativeFrameSchema,
     crop: z.literal("cover"),
@@ -356,18 +360,21 @@ const memberCardFramePolicySchema = z.object({
   const primaryField = policy.primaryDetail?.field;
   const secondaryField = policy.secondaryDetail?.field;
   if (policy.detailMode === "assignment") {
-    if (primaryField !== "assignment") {
+    const expectedPrimaryField = policy.contentProfile === "member_identity" ? "category" : "assignment";
+    if (primaryField !== expectedPrimaryField) {
       context.addIssue({
         code: "custom",
         path: ["primaryDetail"],
-        message: "Assignment cards require an assignment primary detail",
+        message: policy.contentProfile === "member_identity"
+          ? "Four-card member-identity masters require a category primary detail"
+          : "Legacy four-card assignment masters require an assignment primary detail",
       });
     }
     if (secondaryField !== "company") {
       context.addIssue({
         code: "custom",
         path: ["secondaryDetail"],
-        message: "Assignment cards require a company secondary detail",
+        message: "Four-card assignment masters require a company secondary detail",
       });
     }
   }
@@ -456,7 +463,7 @@ const titleSlotSchema = z.object({
   align: hAlign,
   verticalAlign: vAlign.optional(),
   /** Optional sample text to preview font/color/alignment choices. Not real
-   * exported content — the PPT generation pipeline fills slots with actual
+   * exported content - the PPT generation pipeline fills slots with actual
    * per-meeting data at generation time (once that pipeline is wired up). */
   text: z.string().max(500).optional(),
 });
@@ -468,7 +475,7 @@ const subtitleSlotSchema = z.object({
   align: hAlign,
   verticalAlign: vAlign.optional(),
   /** Optional sample text to preview font/color/alignment choices. Not real
-   * exported content — the PPT generation pipeline fills slots with actual
+   * exported content - the PPT generation pipeline fills slots with actual
    * per-meeting data at generation time (once that pipeline is wired up). */
   text: z.string().max(500).optional(),
 });
@@ -478,7 +485,7 @@ const bodySlotSchema = z.object({
   kind: z.literal("body"),
   defaultFont: fontSpecSchema.optional(),
   /** Optional sample text to preview font/color/alignment choices. Not real
-   * exported content — the PPT generation pipeline fills slots with actual
+   * exported content - the PPT generation pipeline fills slots with actual
    * per-meeting data at generation time (once that pipeline is wired up). */
   text: z.string().max(500).optional(),
 });
@@ -498,9 +505,9 @@ const slotSchema = z.discriminatedUnion("kind", [
   logoSlotSchema,
 ]);
 
-// ── Top-level document ──────────────────────────────────────────────────────
+// ?? Top-level document ??????????????????????????????????????????????????????
 
-// Slide aspect locked to 16:9 widescreen at 13.333" × 7.5". This matches
+// Slide aspect locked to 16:9 widescreen at 13.333" � 7.5". This matches
 // SLIDE_W / SLIDE_H in ppt-service/theme.py and PowerPoint's standard
 // widescreen size. Future 4:3 support is out of scope (see plan).
 export const SLIDE_W_INCHES = 13.333;
@@ -512,7 +519,7 @@ const sizeSchema = z.object({
   unit: z.literal("in"),
 });
 
-// Lazy import shape — avoiding a circular dep with template-slots.ts.
+// Lazy import shape - avoiding a circular dep with template-slots.ts.
 // The string is validated at runtime; the constant of valid keys is
 // re-exported from template-slots.ts but we don't want it pulled in here.
 const templateKeyStringSchema = z.string().min(1).max(64);
@@ -682,7 +689,7 @@ export const masterLayoutDocumentSchema = z.object({
   });
 });
 
-// ── Inferred types (consumed by editor + API + Python harness fixtures) ─────
+// ?? Inferred types (consumed by editor + API + Python harness fixtures) ?????
 
 export type MasterLayoutDocument = z.infer<typeof masterLayoutDocumentSchema>;
 export type LayoutBBox = z.infer<typeof bboxSchema>;
@@ -711,7 +718,7 @@ export type SubtitleSlot = z.infer<typeof subtitleSlotSchema>;
 export type BodySlot = z.infer<typeof bodySlotSchema>;
 export type LogoSlot = z.infer<typeof logoSlotSchema>;
 
-// ── Helpers ─────────────────────────────────────────────────────────────────
+// ?? Helpers ?????????????????????????????????????????????????????????????????
 
 /** Returns a Set of the slot kinds present in the document. */
 export function slotKindsIn(doc: MasterLayoutDocument): Set<SlotKind> {

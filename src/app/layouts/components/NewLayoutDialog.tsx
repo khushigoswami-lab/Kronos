@@ -191,12 +191,14 @@ export function NewLayoutDialog({
             >
               {currentChoices.map((choice) => {
                 const isSelected = selectedChoice?.id === choice.id && !isCustomBlank;
+                const descriptionId = `managed-layout-description-${choice.id}`;
                 return (
                   <button
                     key={choice.id}
                     type="button"
                     aria-pressed={isSelected ? "true" : "false"}
                     aria-label={choice.name}
+                    aria-describedby={descriptionId}
                     onClick={() => handleSelectChoice(choice)}
                     style={{
                       border: `2px solid ${isSelected ? "var(--accent, #6366f1)" : "var(--border)"}`,
@@ -235,6 +237,17 @@ export function NewLayoutDialog({
                         }}
                       >
                         {choice.name}
+                      </div>
+                      <div
+                        id={descriptionId}
+                        style={{
+                          marginTop: 3,
+                          fontSize: 10,
+                          lineHeight: 1.3,
+                          color: "var(--text-muted)",
+                        }}
+                      >
+                        {choice.description}
                       </div>
                     </div>
                   </button>
@@ -343,7 +356,7 @@ export function NewLayoutDialog({
         <ModalActions>
           <ModalButton onClick={onClose}>Cancel</ModalButton>
           <ModalButton type="submit" primary disabled={submitting || (!isCustomBlank && !selectedChoice)}>
-            {submitting ? "Creating Layout…" : "Create Layout"}
+            {submitting ? "Creating Layout." : "Create Layout"}
           </ModalButton>
         </ModalActions>
       </form>
@@ -409,7 +422,7 @@ export function CopyLayoutDialog({
         <ModalActions>
           <ModalButton onClick={onClose}>Cancel</ModalButton>
           <ModalButton type="submit" primary disabled={submitting || !name.trim()}>
-            {submitting ? "Copying…" : "Duplicate"}
+            {submitting ? "Copying." : "Duplicate"}
           </ModalButton>
         </ModalActions>
       </form>
