@@ -1,5 +1,5 @@
 """
-BNI Kronos PPT Maker — Standalone Flask App
+BNI Kronos PPT Maker - Standalone Flask App
 Run on a separate port from the main radio_inline app.
 """
 
@@ -121,7 +121,7 @@ def generate():
         return jsonify({'error': str(e)}), 500
 
 
-VIDEO_MAX_DURATION = 30  # seconds — trim any longer video to this length
+VIDEO_MAX_DURATION = 30  # seconds - trim any longer video to this length
 
 @app.route('/upload', methods=['POST'])
 def upload():
@@ -151,7 +151,7 @@ def upload():
                 trimmed_name = f"trimmed_{unique_id}_{file.filename}"
                 trimmed_path = os.path.join(UPLOADS_DIR, trimmed_name)
 
-                # Always apply -t 30. If video is already ≤30 s ffmpeg copies it
+                # Always apply -t 30. If video is already ?30 s ffmpeg copies it
                 # fully with no quality loss. If longer, it trims to 30 s.
                 trim_cmd = [
                     ffmpeg_bin, '-y',
@@ -374,7 +374,7 @@ def _transcode_video_in_background(abs_src, derived_path=None, receipt_path=None
     /transcode-video HTTP endpoint can return 202 immediately.
 
     The source path remains immutable, and the final derivative has its own URL.
-    throughout — partial output never overwrites the original. If the
+    throughout - partial output never overwrites the original. If the
     encode is larger than the original (already-tiny clip), we keep the
     original.
     """
@@ -422,14 +422,14 @@ def _transcode_video_in_background(abs_src, derived_path=None, receipt_path=None
         if new_size >= original_size:
             os.remove(tmp_out)
             log.info(
-                f'Skipping swap — re-encode not smaller '
+                f'Skipping swap - re-encode not smaller '
                 f'({new_size} >= {original_size}): {abs_src}'
             )
             if receipt_path:
                 _record_transcode_receipt(receipt_path, status='SKIPPED', error='not_smaller')
             return None
 
-        # Atomic in-place replace — file URL stays valid throughout.
+        # Atomic in-place replace - file URL stays valid throughout.
         # Finalize without replacing source bytes or an existing derivative.
         try:
             os.link(tmp_out, derived_path)
@@ -480,7 +480,7 @@ def transcode_video():
     Body: {"path": "/app/public/uploads/slide-content/.../file.mp4"}
 
     C2 (2026-05-03): now async. The actual ffmpeg work runs in a daemon
-    thread — the HTTP response returns within milliseconds so callers
+    thread - the HTTP response returns within milliseconds so callers
     (Node upload route) don't block on multi-minute encodes for large
     files. Its immutable source URL remains valid throughout, while a distinct derivative is
     stays valid throughout, so the slide-manager preview player keeps
@@ -643,7 +643,7 @@ def compress_pptx():
 
     Like the video transcoder: in-place atomic replace ONLY when the
     output is actually smaller. If the rewrite ends up larger (already-
-    optimized deck, mostly-text slides) we keep the original — never
+    optimized deck, mostly-text slides) we keep the original - never
     destroy data.
 
     Body shape mirrors /transcode-video so the Node integration in
@@ -673,9 +673,9 @@ def compress_pptx():
         import zipfile
         from PIL import Image, ImageOps  # Pillow (already a python-pptx dep)
 
-        IMG_BYTE_THRESHOLD = 500 * 1024     # 500 KB — anything larger is suspicious
+        IMG_BYTE_THRESHOLD = 500 * 1024     # 500 KB - anything larger is suspicious
         MAX_IMG_WIDTH = 1920                # Common 1080p projector width
-        JPEG_QUALITY = 85                   # Photoshop "high" — visually transparent
+        JPEG_QUALITY = 85                   # Photoshop "high" - visually transparent
 
         tmp_out = abs_src + '.compressed.pptx'
         compressed_count = 0
@@ -726,7 +726,7 @@ def compress_pptx():
         if new_size >= original_size:
             os.remove(tmp_out)
             log.info(
-                f'Skipping pptx compress swap — output not smaller '
+                f'Skipping pptx compress swap - output not smaller '
                 f'({new_size} >= {original_size}): {abs_src}'
             )
             return jsonify({
@@ -790,7 +790,7 @@ def _downsample_image(img_bytes, max_width, quality):
             new_size = (max_width, max(1, int(im.height * ratio)))
             im = im.resize(new_size, Image.Resampling.LANCZOS)
 
-        # JPEG can't carry alpha — flatten onto white if needed.
+        # JPEG can't carry alpha - flatten onto white if needed.
         if im.mode in ('RGBA', 'LA', 'P'):
             background = Image.new('RGB', im.size, (255, 255, 255))
             if im.mode == 'P':
@@ -917,7 +917,7 @@ def countdown_video():
 
         # Build ffmpeg command
         if is_image:
-            # Image → video: loop the image for duration seconds
+            # Image ? video: loop the image for duration seconds
             cmd = [
                 ffmpeg_bin, '-y',
                 '-loop', '1',
@@ -988,11 +988,11 @@ def get_templates():
     return jsonify({'templates': list(TEMPLATE_MAP.keys())})
 
 
-# ── Meeting Builder Routes ───────────────────────────────────────
+# ?? Meeting Builder Routes ???????????????????????????????????????
 
 @app.route('/quick-add')
 def quick_add():
-    """Quick Add page — pick name, pick slide, add cards."""
+    """Quick Add page - pick name, pick slide, add cards."""
     return render_template('quick_add.html')
 
 
@@ -1042,7 +1042,7 @@ def slide_schemas():
 
     Filtering by slideType (DATA_DRIVEN vs DESIGNATION vs RULES_BASED) lives
     in src/lib/ppt-slides.ts on the Next.js side and is the frontend's
-    responsibility — Python doesn't carry that classification.
+    responsibility - Python doesn't carry that classification.
     """
     data = [
         {
@@ -1247,9 +1247,9 @@ def preview_slide():
     """Generate a PNG preview of a single slide using LibreOffice headless.
 
     Payload:
-      slideKey      – ID of the slide (matches MEETING_SLIDES[*].id)
-      data          – slide data dict (from meeting-data or SlideDefinition.config)
-      customSlideDef – optional {template, label, fields} for custom slides
+      slideKey      - ID of the slide (matches MEETING_SLIDES[*].id)
+      data          - slide data dict (from meeting-data or SlideDefinition.config)
+      customSlideDef - optional {template, label, fields} for custom slides
     """
     import subprocess
     import shutil
@@ -1269,7 +1269,14 @@ def preview_slide():
         resolved_layouts = payload.get('resolved_layouts') or {}
         resolved_document = payload.get('resolved_document')
         asset_lookup = payload.get('asset_lookup') or {}
-        linked_layout_keys = payload.get('linked_layout_keys') or []
+        # An omitted field is the legacy preview contract.  Keep it distinct
+        # from an explicit empty selection so the renderer can preserve its
+        # legacy resolved-layout behavior where required.
+        linked_layout_keys = (
+            payload.get('linked_layout_keys')
+            if 'linked_layout_keys' in payload
+            else None
+        )
 
         if resolved_document and slide_key and slide_key not in resolved_layouts:
             resolved_layouts[slide_key] = resolved_document
@@ -1325,7 +1332,7 @@ def preview_slide():
 
         slides_config = [{'template': template, 'data': slide_data, '_origin_id': slide_key}]
 
-        # Cache key must include chapter identity + the resolved layout —
+        # Cache key must include chapter identity + the resolved layout -
         # otherwise two different chapters previewing the same slide_key
         # with the same data would silently share one chapter's cached PNG.
         cache_key = hashlib.md5(

@@ -276,6 +276,37 @@ def test_unselected_multi_modes_keep_every_native_package_part_identical(tmp_pat
         assert all(a.read(name) == b.read(name) for name in a.namelist())
 
 
+def test_unselected_weekly_chrome_keeps_native_member_content(tmp_path):
+    """Chrome inherited for another selected layout must not become a Weekly master."""
+    inherited_chrome = {
+        "templateKey": "weekly_presentation",
+        "background": {"type": "image", "assetId": "unresolved-background", "fit": "cover"},
+        "meta": {},
+        "slots": [],
+        "elements": [],
+    }
+    prs = build_full_presentation(
+        [{
+            "template": "weekly_presentation",
+            "_origin_id": "weekly",
+            "data": {
+                "title": "Weekly Presentation",
+                "name": "Synthetic Weekly Member",
+                "business_type": "Synthetic Category",
+                "company": "Synthetic Company",
+                "next_presenter": "Synthetic Next",
+                "photo": "",
+            },
+        }],
+        str(tmp_path / "unselected-weekly.pptx"),
+        resolved_layouts={"weekly": inherited_chrome},
+        linked_layout_keys=[],
+    )
+    texts = [shape.text for shape in prs.slides[0].shapes if hasattr(shape, "text")]
+    assert "Weekly Presentation" in texts
+    assert "Synthetic Weekly Member" in texts
+
+
 def test_selected_side_by_side_uses_exact_source_groups(tmp_path):
     layout = document("side_by_side", slots=[{"name": "name", "kind": "body",
         "bbox": {"x": 5, "y": 3, "w": 6, "h": 1}}])

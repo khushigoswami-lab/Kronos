@@ -93,15 +93,15 @@ def build_full_presentation(slides_config, output_path=None, chapter_id=None,
     row and serves it as the authoritative numbering for /slide-manager.
 
     `chapter_id` / `kronos_chapter_id` select the base theme file via
-    `resolve_theme_path()` — Kronos keeps its baked `kronos_theme.pptx`;
+    `resolve_theme_path()` - Kronos keeps its baked `kronos_theme.pptx`;
     every other chapter (or no chapter_id at all) gets the chrome-free
     `blank_theme.pptx`.
 
     `resolved_layouts` is an optional `{origin_id: MasterLayoutDocument | None}`
     dict, keyed the same way as `_origin_id` above. Immediately after each
     `builder_fn` call, `render_chrome()` is applied to every slide that
-    builder just added (a single origin_id can produce more than one slide —
-    e.g. paginated multi_person or visitor-welcome slides — all of them get
+    builder just added (a single origin_id can produce more than one slide -
+    e.g. paginated multi_person or visitor-welcome slides - all of them get
     the same resolved chrome) when a non-null document is resolved for that
     origin_id. `asset_lookup` (LayoutAsset.id -> filesystem path) is forwarded
     to `render_chrome()` for any `image` elements in the resolved documents.
@@ -113,12 +113,13 @@ def build_full_presentation(slides_config, output_path=None, chapter_id=None,
 
     resolved_layouts = resolved_layouts or {}
     asset_lookup = asset_lookup or {}
+    linked_layout_contract_supplied = linked_layout_keys is not None
     linked_layout_keys = set(linked_layout_keys or [])
 
     # Same identity check as resolve_theme_path(): whether this deck is being
     # built for Kronos's own chapter. A few templates (welcome, weekly
     # presentation) hard-code Kronos's own logo image (`BNI_LOGO` in
-    # theme.py) independent of the render_chrome/theme-file mechanism above —
+    # theme.py) independent of the render_chrome/theme-file mechanism above -
     # gate those on this flag too, so a non-Kronos chapter with no applied
     # layout is genuinely blank, not just chrome-free. Defaults to True (via
     # `data.get('_is_kronos_chapter', True)` at each call site) so direct
@@ -128,7 +129,7 @@ def build_full_presentation(slides_config, output_path=None, chapter_id=None,
 
     NAME_KEYS = {'name', 'sponsor_name', 'next_presenter', 'company', 'business_type', 'subtitle'}
 
-    # Aligned 1:1 with prs.slides — for each rendered slide, the slideKey of
+    # Aligned 1:1 with prs.slides - for each rendered slide, the slideKey of
     # the SlideDefinition it came from. Builders that emit multiple slides
     # for one slides_config entry (weekly_presentation interleaving, R&T with
     # FFF, multi-card variants) get the same origin repeated.
@@ -233,6 +234,10 @@ def build_full_presentation(slides_config, output_path=None, chapter_id=None,
             linked_weekly = (
                 template_name == "weekly_presentation"
                 and resolved_doc is not None
+                # New jobs name selected origins explicitly. Older queued
+                # payloads supplied only resolved layouts, so retain their
+                # established selected-Weekly behavior.
+                and (origin_id in linked_layout_keys or not linked_layout_contract_supplied)
                 and not is_kronos_chapter
                 and data.get("__unit") != "power_slot"
                 and not selected_member_legacy_fallback
@@ -251,7 +256,7 @@ def build_full_presentation(slides_config, output_path=None, chapter_id=None,
                                                 asset_lookup, template_key=template_name)
 
             # A single slides_config entry can yield more than one slide
-            # (pagination — e.g. build_multi_person_slide chunking >10
+            # (pagination - e.g. build_multi_person_slide chunking >10
             # people, build_visitor_welcome_slide chunking visitors). Every
             # slide the builder just added shares this entry's origin_id, so
             # the resolved chrome (if any) applies to all of them uniformly.
@@ -264,7 +269,7 @@ def build_full_presentation(slides_config, output_path=None, chapter_id=None,
                 origin_keys.append(origin_id)
 
     # Stash the per-slide origin list on the Presentation so the caller can
-    # read it without re-parsing. Custom attribute — python-pptx ignores it.
+    # read it without re-parsing. Custom attribute - python-pptx ignores it.
     prs._origin_keys = origin_keys
 
     if output_path:
