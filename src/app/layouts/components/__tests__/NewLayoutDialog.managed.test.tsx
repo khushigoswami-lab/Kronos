@@ -8,7 +8,7 @@ afterEach(cleanup);
 
 describe("categorized chapter slide masters", () => {
   it("lets an admin select full-slide video and creates real video fields with a default name", async () => {
-    const onSubmit = vi.fn(async (_input: {name:string;document?:MasterLayoutDocument}) => {});
+    const onSubmit = vi.fn(async (input: {name:string;document?:MasterLayoutDocument}) => { void input; });
     const onClose = vi.fn();
     render(<NewLayoutDialog onSubmit={onSubmit} onClose={onClose} />);
     fireEvent.click(screen.getByRole("button", {name:/^Video$/}));
@@ -31,7 +31,7 @@ describe("categorized chapter slide masters", () => {
   });
 
   it("requires a real choice for an unsupported renderer and keeps blank creation explicit", async () => {
-    const onSubmit=vi.fn(async ()=>{});
+    const onSubmit=vi.fn(async (input:{name:string;document?:MasterLayoutDocument})=>{ void input; });
     render(<NewLayoutDialog templateKey="unsupported_renderer" onSubmit={onSubmit} onClose={()=>{}} />);
     const create=screen.getByRole("button",{name:"Create Layout"}) as HTMLButtonElement;
     expect(create.disabled).toBe(true);
@@ -45,7 +45,7 @@ describe("categorized chapter slide masters", () => {
   });
 
   it("creates an overlay master for an embedded presentation", async () => {
-    const onSubmit=vi.fn(async ()=>{});
+    const onSubmit=vi.fn(async (input:{name:string;document?:MasterLayoutDocument})=>{ void input; });
     render(<NewLayoutDialog templateKey="external_pptx" onSubmit={onSubmit} onClose={()=>{}} />);
     const create=screen.getByRole("button",{name:"Create Layout"}) as HTMLButtonElement;
     expect(create.disabled).toBe(false);
