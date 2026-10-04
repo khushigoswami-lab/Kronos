@@ -51,7 +51,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
   if (alias.kind === "CANONICAL_REDIRECT") {
     return NextResponse.redirect(new URL(alias.canonicalUrl, request.url), 307);
   }
-  if (member.status !== "ACTIVE") {
+  if (chapter.status !== "ACTIVE" || member.status !== "ACTIVE") {
     return NextResponse.json({ error: "Member not found" }, { status: 404 });
   }
   const access = await requireProfileAccess(request, {

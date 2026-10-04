@@ -34,7 +34,8 @@ const profile = {
   member: {
     id: "source-member", chapterId: "source-chapter", email: "member@example.test",
     firstName: "Test", lastName: "Member", company: null, category: null, joinDate: null,
-    chapter: { settings: {} },
+    status: "ACTIVE",
+    chapter: { settings: {}, status: "ACTIVE" },
   },
 };
 

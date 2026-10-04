@@ -42,7 +42,7 @@ function makeRequest(): NextRequest {
   );
 }
 
-const mockChapter = { id: CHAPTER_ID, name: "Kronos" } as never;
+const mockChapter = { id: CHAPTER_ID, name: "Kronos", status: "ACTIVE" } as never;
 const mockMember = { id: MEMBER_ID, chapterId: CHAPTER_ID, status: "ACTIVE" } as never;
 
 beforeEach(() => {

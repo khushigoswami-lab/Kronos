@@ -58,7 +58,7 @@ const saved = { ok: true as const, entityId: "draft-1", revision: 1, replayed: f
 
 beforeEach(() => {
   vi.clearAllMocks();
-  vi.mocked(resolveChapterByToken).mockResolvedValue({ id: "chapter-1", settings: {} } as never);
+  vi.mocked(resolveChapterByToken).mockResolvedValue({ id: "chapter-1", status: "ACTIVE", settings: {} } as never);
   vi.mocked(prisma.member.findFirst).mockResolvedValue({ id: "member-1", email: "sasha@example.com", status: "ACTIVE" } as never);
   vi.mocked(prisma.memberProfile.findFirst).mockResolvedValue({ id: "profile-1" } as never);
   vi.mocked(readCanonicalProfileConsolidationContext).mockResolvedValue({ kind: "NO_ALIAS" } as never);
@@ -118,7 +118,7 @@ describe("profile draft preservation adapter", () => {
   it("rejects foreign tokens and missing active members before access", async () => {
     vi.mocked(resolveChapterByToken).mockResolvedValue(null);
     expect((await PUT(request({ draftData: {} }), params)).status).toBe(404);
-    vi.mocked(resolveChapterByToken).mockResolvedValue({ id: "chapter-1", settings: {} } as never);
+    vi.mocked(resolveChapterByToken).mockResolvedValue({ id: "chapter-1", status: "ACTIVE", settings: {} } as never);
     vi.mocked(prisma.member.findFirst).mockResolvedValue(null);
     expect((await PUT(request({ draftData: {} }), params)).status).toBe(404);
     expect(requireProfileAccess).not.toHaveBeenCalled();

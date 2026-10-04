@@ -59,6 +59,7 @@ const KRONOS = {
   id: "chapter-kronos",
   name: "BNI Kronos",
   slug: "kronos",
+  status: "ACTIVE",
   isReferenceChapter: false,
   matchedBy: "slug" as const,
 };
