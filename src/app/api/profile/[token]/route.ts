@@ -91,7 +91,8 @@ export async function POST(
             id: true,
             chapterId: true,
             email: true,
-            chapter: { select: { settings: true } },
+            status: true,
+            chapter: { select: { settings: true, status: true } },
           },
         },
       },
@@ -142,6 +143,10 @@ export async function POST(
         canonicalUrl: conflict.canonicalUrl,
         requiresCanonicalOtpReverification: true,
       }, { status: conflict.status });
+    }
+
+    if (profile.member.status !== "ACTIVE" || profile.member.chapter.status !== "ACTIVE") {
+      return NextResponse.json({ error: "Profile not found" }, { status: 404 });
     }
 
     const body = await request.json();

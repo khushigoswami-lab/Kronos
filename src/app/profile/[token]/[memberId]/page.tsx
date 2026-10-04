@@ -5,6 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { getProfileOtpPolicy } from "@/lib/profile-otp-policy";
 import { createProfileConsolidationRepository } from "@/lib/profile-consolidation";
 import { resolvePublicProfileAliasRoute } from "@/lib/profile-consolidation-route-adapter";
+import { resolvePublicProfileChapterAlias } from "@/lib/profile-chapter-alias";
 import { ProfileForm } from "./ProfileForm";
 import { GooglePlacesScript } from "./GooglePlacesScript";
 
@@ -34,6 +35,14 @@ export default async function ProfileFormPage({
       sourceProfileId: sourceProfile.id,
     }, createProfileConsolidationRepository(prisma));
     if (alias.kind === "CANONICAL_REDIRECT") redirect(alias.canonicalUrl);
+  }
+
+  if (chapter.status !== "ACTIVE") {
+    // An unmatched retained record has no member-level identity authority.
+    // Only the separately verified chapter alias may send it to the picker.
+    const chapterAlias = await resolvePublicProfileChapterAlias(chapter.id, prisma);
+    if (chapterAlias.kind === "CANONICAL_REDIRECT") redirect(chapterAlias.canonicalUrl);
+    notFound();
   }
 
   if (chapter.matchedBy === "token") {

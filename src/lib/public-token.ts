@@ -4,6 +4,7 @@ export type ResolvedChapter = {
   id: string;
   name: string;
   slug: string;
+  status: "ACTIVE" | "INACTIVE";
   meetingDay: "MONDAY" | "TUESDAY" | "WEDNESDAY" | "THURSDAY" | "FRIDAY" | "SATURDAY" | "SUNDAY";
   membershipFee: unknown;
   currency: string;
@@ -29,6 +30,7 @@ export async function resolveChapterByToken(
     id: true,
     name: true,
     slug: true,
+    status: true,
     meetingDay: true,
     membershipFee: true,
     currency: true,

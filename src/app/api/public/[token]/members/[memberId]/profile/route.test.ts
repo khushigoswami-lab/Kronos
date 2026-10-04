@@ -46,7 +46,7 @@ const write = { ok: true as const, created: true, replayed: false, submission: {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  vi.mocked(resolveChapterByToken).mockResolvedValue({ id: "chapter-1", name: "Kronos", settings: {} } as never);
+  vi.mocked(resolveChapterByToken).mockResolvedValue({ id: "chapter-1", name: "Kronos", status: "ACTIVE", settings: {} } as never);
   vi.mocked(prisma.member.findFirst).mockResolvedValue({
   id: "member-1", chapterId: "chapter-1", firstName: "Sasha", lastName: "Patel", email: "sasha@example.com",
   status: "ACTIVE",

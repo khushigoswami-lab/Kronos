@@ -43,7 +43,7 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
       requiresCanonicalOtpReverification: true,
     }, { status: 409 });
   }
-  if (member.status !== "ACTIVE") {
+  if (chapter.status !== "ACTIVE" || member.status !== "ACTIVE") {
     return NextResponse.json({ error: "Not found" }, { status: 404 });
   }
   const access = await requireProfileAccess(request, {
