@@ -714,7 +714,7 @@ function FullScreenStatus({
 // Per-active-layout container: owns the document state so the header,
 // canvas and right rail can all read undo/redo / isDirty / mutators from
 // a single source. Re-mounted by parent on layout switch via `key`.
-function LayoutSession({
+export function LayoutSession({
   activeFull,
   theme,
   onToggleTheme,
@@ -969,32 +969,11 @@ function LayoutSession({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [docState.isDirty]);
 
-  const autoSaveDocTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
   const onSave = async () => {
-    if (autoSaveDocTimerRef.current) {
-      clearTimeout(autoSaveDocTimerRef.current);
-      autoSaveDocTimerRef.current = null;
-    }
     const saved = await library.saveDocument(activeFull.id, docState.doc);
-    onThemeSave();
     docState.markSaved();
     return saved;
   };
-
-  useEffect(() => {
-    if (docState.isDirty) {
-      if (autoSaveDocTimerRef.current) clearTimeout(autoSaveDocTimerRef.current);
-      autoSaveDocTimerRef.current = setTimeout(() => {
-        void onSave().catch((error) => {
-          toast.error((error as { message?: string })?.message ?? "Failed to save layout");
-        });
-      }, 1500);
-    }
-    return () => {
-      if (autoSaveDocTimerRef.current) clearTimeout(autoSaveDocTimerRef.current);
-    };
-  }, [docState.isDirty, docState.doc]);
 
   // Image tool has no drag-to-create preview (there's no asset picked yet
   // when the drag starts) — instead, picking or uploading an asset in the
