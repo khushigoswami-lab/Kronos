@@ -49,7 +49,7 @@ export const MANAGED_LAYOUT_CATALOG: readonly ManagedLayoutCatalogEntry[] = [
   entry("side_by_side", "members", "Photo & introduction"),
   entry("multi_person", "members", "Member identity group", "standard", "Up to four cards with portrait, name, category, and company."),
   entry("multi_person", "members", "Assignment hero", "assignment-hero", "One member card with portrait, name, assignment, and company."),
-  entry("multi_person", "members", "Member identity grid", "assignment-grid", "Up to four cards with portrait, name, category, and company."),
+  entry("multi_person", "members", "Role & assignment team", "assignment-grid", "Up to four cards with portrait, name, assignment, and company."),
   entry("multi_person", "members", "Name-only roster", "name-only-roster", "Up to eight member cards with portraits and names."),
   entry("multi_person", "members", "Member profile hero", "profile-hero", "One member card with portrait, name and company."),
   entry("presenter_card", "members", "Presenter card"),
@@ -105,20 +105,25 @@ function memberCardPreset(choice: ManagedLayoutCatalogEntry): MemberCardPreset |
   }
 }
 
+function roleAssignmentTeamFramePolicy(
+  framePolicy: Extract<LayoutSlot, { kind: "member_card_grid" }>["framePolicy"],
+): Extract<LayoutSlot, { kind: "member_card_grid" }>["framePolicy"] {
+  const { contentProfile, ...assignmentPolicy } = framePolicy;
+  if (contentProfile !== "member_identity") throw new Error("Role and assignment team requires a member identity source policy");
+  if (!assignmentPolicy.primaryDetail) throw new Error("Role and assignment team requires a primary detail frame");
+  return {
+    ...assignmentPolicy,
+    primaryDetail: { ...assignmentPolicy.primaryDetail, field: "assignment" },
+  };
+}
+
 function cardSlot(choice: ManagedLayoutCatalogEntry, preset: MemberCardPreset): LayoutSlot {
   const geometryPolicy = resolveMemberCardFramePolicy(preset.detailMode);
-  // The default four-card policy is a public member identity card. The one-card
-  // Assignment hero deliberately retains the assignment/company card contract
-  // used by already-saved layouts.
-  const frameBase = choice.variant === "assignment-hero"
-    ? (() => {
-      const { contentProfile: _memberIdentity, ...legacyAssignmentPolicy } = geometryPolicy;
-      if (!legacyAssignmentPolicy.primaryDetail) throw new Error("Assignment hero requires a primary detail frame");
-      return {
-        ...legacyAssignmentPolicy,
-        primaryDetail: { ...legacyAssignmentPolicy.primaryDetail, field: "assignment" as const },
-      };
-    })()
+  // The two purpose-named assignment masters deliberately use the original
+  // assignment/company card contract. The identity group keeps category and
+  // company, so the chooser no longer presents duplicate four-card choices.
+  const frameBase = choice.variant === "assignment-hero" || choice.variant === "assignment-grid"
+    ? roleAssignmentTeamFramePolicy(geometryPolicy)
     : geometryPolicy;
   const framePolicy: Extract<LayoutSlot, { kind: "member_card_grid" }>["framePolicy"] = {
     ...frameBase,

@@ -39,7 +39,7 @@ describe("reusable managed master catalog", () => {
   it("offers the purpose-named card masters with one serialized atomic card policy", () => {
     const expected = [
       { id: "bni-multi-person-assignment-hero", name: "Assignment hero", detailMode: "assignment", capacity: 1, primaryDetail: "assignment", secondaryDetail: "company" },
-      { id: "bni-multi-person-assignment-grid", name: "Member identity grid", detailMode: "assignment", capacity: 4, primaryDetail: "category", secondaryDetail: "company", contentProfile: "member_identity" },
+      { id: "bni-multi-person-assignment-grid", name: "Role & assignment team", detailMode: "assignment", capacity: 4, primaryDetail: "assignment", secondaryDetail: "company" },
       { id: "bni-multi-person-recognition-grid", name: "Recognition grid — category", detailMode: "category", capacity: 6, primaryDetail: "category" },
       { id: "bni-multi-person-recognition-company-grid", name: "Recognition grid — company", detailMode: "company", capacity: 6, primaryDetail: "company" },
       { id: "bni-multi-person-name-only-roster", name: "Name-only roster", detailMode: "name_only", capacity: 8 },

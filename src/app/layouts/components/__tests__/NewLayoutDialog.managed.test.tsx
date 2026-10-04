@@ -12,9 +12,43 @@ describe("categorized chapter slide masters", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Members & presenters" }));
 
-    expect(screen.getByRole("button", { name: "Member identity grid" })).toHaveAccessibleDescription(
+    expect(screen.getByRole("button", { name: "Member identity group" })).toHaveAccessibleDescription(
       "Up to four cards with portrait, name, category, and company.",
     );
+    expect(screen.getByRole("button", { name: "Role & assignment team" })).toHaveAccessibleDescription(
+      "Up to four cards with portrait, name, assignment, and company.",
+    );
+  });
+
+  it("creates a four-card role and assignment team master with card-contained details", async () => {
+    const onSubmit = vi.fn(async (input: {name:string;document?:MasterLayoutDocument}) => { void input; });
+    render(<NewLayoutDialog templateKey="multi_person" onSubmit={onSubmit} onClose={() => {}} />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Role & assignment team" }));
+    fireEvent.click(screen.getByRole("button", { name: "Create Layout" }));
+
+    await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+    expect(onSubmit.mock.calls[0][0]).toMatchObject({
+      name: "Role & assignment team",
+      document: {
+        templateKey: "multi_person",
+        slots: [expect.objectContaining({
+          name: "member_cards",
+          kind: "member_card_grid",
+          detailMode: "assignment",
+          capacity: 4,
+          framePolicy: expect.objectContaining({
+            portrait: expect.anything(),
+            name: expect.objectContaining({ field: "name" }),
+            primaryDetail: expect.objectContaining({ field: "assignment" }),
+            secondaryDetail: expect.objectContaining({ field: "company" }),
+          }),
+        })],
+      },
+    });
+    expect(onSubmit.mock.calls[0][0].document?.slots[0]).toMatchObject({
+      framePolicy: expect.not.objectContaining({ contentProfile: expect.anything() }),
+    });
   });
 
   it("lets an admin select full-slide video and creates real video fields with a default name", async () => {
