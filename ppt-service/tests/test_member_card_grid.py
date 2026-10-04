@@ -191,8 +191,14 @@ def test_member_card_grid_keeps_each_long_caption_inside_its_own_card():
         assert label.top + label.height <= bottom
 
 
-def test_member_card_grid_uses_serialized_relative_caption_frames_not_renderer_formula():
-    """A saved policy controls the photo/name/detail positions as one card."""
+def test_member_card_grid_centers_a_single_card_and_uses_its_serialized_relative_caption_frames():
+    """A one-member master centers the complete card in its safe grid.
+
+    The internal portrait/name/detail positions still come only from the
+    persisted policy.  This prevents a single assignee from being stranded at
+    the top of a two-row master while also proving its captions remain within
+    its own card.
+    """
     output = build_full_presentation(
         [{
             "template": "multi_person",
@@ -204,12 +210,16 @@ def test_member_card_grid_uses_serialized_relative_caption_frames_not_renderer_f
     )
 
     slide = Presentation(output).slides[0]
-    card = next(shape for shape in slide.shapes if abs(shape.top / 914400 - 1.35) < .03 and shape.width / 914400 > 4)
+    expected_card_top = 1.35 + (4.95 - ((4.95 - .18) / 2)) / 2
+    card = next(
+        shape for shape in slide.shapes
+        if abs(shape.top / 914400 - expected_card_top) < .03 and shape.width / 914400 > 4
+    )
     name = next(shape for shape in slide.shapes if shape.has_text_frame and shape.text == "Member 1")
     assignment = next(shape for shape in slide.shapes if shape.has_text_frame and shape.text == "Assignment 1")
-    assert round(name.left / 914400, 3) == round(card.left / 914400 + card.width / 914400 * .43, 3)
-    assert round(name.top / 914400, 3) == round(card.top / 914400 + card.height / 914400 * .12, 3)
-    assert round(assignment.top / 914400, 3) == round(card.top / 914400 + card.height / 914400 * .40, 3)
+    assert abs(name.left / 914400 - (card.left / 914400 + card.width / 914400 * .43)) < .002
+    assert abs(name.top / 914400 - (card.top / 914400 + card.height / 914400 * .12)) < .002
+    assert abs(assignment.top / 914400 - (card.top / 914400 + card.height / 914400 * .40)) < .002
 
 
 def test_member_card_grid_registers_each_photo_name_detail_stack_as_one_card():

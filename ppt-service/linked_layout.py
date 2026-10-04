@@ -252,6 +252,15 @@ def _render_member_card_grid(prs, data, document, asset_lookup, slot):
             )
             register_shape(slide, "title", title_shape)
 
+        # Card height is specified for the selected master at two rows.  Keep
+        # that readable card size for a partial one-row page and center the
+        # whole row vertically in the master grid rather than pinning it to
+        # the header.  Two-row pages retain their saved top/bottom geometry.
+        row_origin_y = (
+            box["y"]
+            if len(chunk) > columns
+            else box["y"] + (box["h"] - card_height) / 2
+        )
         for offset, person in enumerate(chunk):
             row, column = divmod(offset, columns)
             # A partial last row stays centered inside the selected grid.
@@ -259,7 +268,7 @@ def _render_member_card_grid(prs, data, document, asset_lookup, slot):
             row_start = box["x"] + (box["w"] - (row_count * card_width + (row_count - 1) * gap)) / 2
             card_box = {
                 "x": row_start + column * (card_width + gap),
-                "y": box["y"] + row * (card_height + gap),
+                "y": row_origin_y + row * (card_height + gap),
                 "w": card_width,
                 "h": card_height,
             }
