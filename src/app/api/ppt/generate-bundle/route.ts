@@ -46,6 +46,7 @@ type SlideDefinition = {
   config: unknown;
   label?: string | null;
   masterLayoutId?: string | null;
+  appliedLayoutSnapshot?: unknown;
 };
 
 function errorResponse(
@@ -137,6 +138,7 @@ export async function POST(request: NextRequest) {
           config: true,
           label: true,
           masterLayoutId: true,
+          appliedLayoutSnapshot: true,
         },
       });
 
@@ -261,6 +263,7 @@ export async function POST(request: NextRequest) {
             ),
             label: d.label ?? d.slideKey,
             masterLayoutId: d.masterLayoutId ?? null,
+            appliedLayoutSnapshot: d.appliedLayoutSnapshot as MasterLayoutDocument | null,
           })),
           masterLayouts: chapterMasterLayouts.map((l) => ({
             id: l.id,

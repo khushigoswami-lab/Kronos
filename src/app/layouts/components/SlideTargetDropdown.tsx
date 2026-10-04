@@ -42,14 +42,10 @@ export function SlideTargetDropdown({
     };
   }, [isOpen]);
 
-  const memberSlides = slides.filter(
-    (s) => s.templateKey === "weekly_presentation" || s.slideType === "DATA_DRIVEN",
-  );
+  const memberSlides = slides.filter((s) => s.slideType !== "STATIC");
   const memberSlideKeys = new Set(memberSlides.map((s) => s.slideKey));
 
-  const staticSlides = slides.filter(
-    (s) => s.templateKey !== "weekly_presentation" && s.slideType !== "DATA_DRIVEN",
-  );
+  const staticSlides = slides.filter((s) => s.slideType === "STATIC");
   const staticSlideKeys = new Set(staticSlides.map((s) => s.slideKey));
 
   const allSlideKeys = slides.map((s) => s.slideKey);

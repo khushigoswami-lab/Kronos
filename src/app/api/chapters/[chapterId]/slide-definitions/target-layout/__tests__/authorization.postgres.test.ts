@@ -9,7 +9,14 @@ import { prisma } from "@/lib/prisma";
 import { defaultLayoutDocument } from "@/lib/ppt/layout-defaults";
 import { POST } from "../route";
 
-const hasFixture = Boolean(process.env.PPT_LIVE_GUARD_TEST_DATABASE_URL);
+const databaseUrl = process.env.PPT_LIVE_GUARD_TEST_DATABASE_URL;
+if (databaseUrl) {
+  const parsed = new URL(databaseUrl);
+  if (!["127.0.0.1", "localhost", "[::1]"].includes(parsed.hostname) || process.env.DATABASE_URL !== databaseUrl) {
+    throw new Error("The PostgreSQL target-layout fixture requires matching loopback-only database URLs");
+  }
+}
+const hasFixture = Boolean(databaseUrl);
 const describePg = hasFixture ? describe : describe.skip;
 
 const CHAPTER_A = "ppt-guard-pg-target-a";
@@ -61,10 +68,14 @@ async function createLayout(id: string, chapterId: string, userId: string) {
   });
 }
 
-function request(layoutId: string) {
+function request(layoutId: string, expectedUpdatedAt: Date) {
   return new NextRequest("http://fixture.test", {
     method: "POST",
-    body: JSON.stringify({ masterLayoutId: layoutId, scope: "ALL" }),
+    body: JSON.stringify({
+      masterLayoutId: layoutId,
+      scope: "ALL",
+      expectedUpdatedAt: expectedUpdatedAt.toISOString(),
+    }),
     headers: { "content-type": "application/json" },
   });
 }
@@ -74,6 +85,11 @@ describePg("target layout live authorization (Postgres fixture)", () => {
     await reset();
     await createChapter(CHAPTER_A);
     await createChapter(CHAPTER_B);
+    const ppt = await prisma.module.upsert({ where: { key: "ppt" }, create: { key: "ppt", name: "Owned PPT fixture" }, update: {} });
+    const now = Date.now();
+    await prisma.chapterModuleSubscription.createMany({ data: [CHAPTER_A, CHAPTER_B].map((chapterId) => ({
+      chapterId, moduleId: ppt.id, currentPeriodStart: new Date(now - 86_400_000), currentPeriodEnd: new Date(now + 86_400_000),
+    })) });
   });
 
   afterEach(async () => {
@@ -83,10 +99,10 @@ describePg("target layout live authorization (Postgres fixture)", () => {
 
   it("allows an active own-chapter admin to activate its owned layout", async () => {
     await createUser(ADMIN_A, CHAPTER_A);
-    await createLayout(LAYOUT_A, CHAPTER_A, ADMIN_A);
+    const layout = await createLayout(LAYOUT_A, CHAPTER_A, ADMIN_A);
     vi.mocked(auth).mockResolvedValue({ user: { id: ADMIN_A, role: "CHAPTER_ADMIN" } } as never);
 
-    const response = await POST(request(LAYOUT_A), { params: Promise.resolve({ chapterId: CHAPTER_A }) });
+    const response = await POST(request(LAYOUT_A, layout.updatedAt), { params: Promise.resolve({ chapterId: CHAPTER_A }) });
 
     expect(response.status).toBe(200);
     expect((await prisma.chapter.findUniqueOrThrow({ where: { id: CHAPTER_A } })).activeMasterLayoutId).toBe(LAYOUT_A);
@@ -94,10 +110,10 @@ describePg("target layout live authorization (Postgres fixture)", () => {
 
   it("denies an inactive old-session admin before changing the chapter layout", async () => {
     await createUser(ADMIN_INACTIVE, CHAPTER_A, "INACTIVE");
-    await createLayout(LAYOUT_A, CHAPTER_A, ADMIN_INACTIVE);
+    const layout = await createLayout(LAYOUT_A, CHAPTER_A, ADMIN_INACTIVE);
     vi.mocked(auth).mockResolvedValue({ user: { id: ADMIN_INACTIVE, role: "CHAPTER_ADMIN" } } as never);
 
-    const response = await POST(request(LAYOUT_A), { params: Promise.resolve({ chapterId: CHAPTER_A }) });
+    const response = await POST(request(LAYOUT_A, layout.updatedAt), { params: Promise.resolve({ chapterId: CHAPTER_A }) });
 
     expect(response.status).toBe(403);
     expect((await prisma.chapter.findUniqueOrThrow({ where: { id: CHAPTER_A } })).activeMasterLayoutId).toBeNull();
@@ -105,10 +121,10 @@ describePg("target layout live authorization (Postgres fixture)", () => {
 
   it("denies a foreign target before activating its layout", async () => {
     await createUser(ADMIN_A, CHAPTER_A);
-    await createLayout(LAYOUT_B, CHAPTER_B, ADMIN_A);
+    const layout = await createLayout(LAYOUT_B, CHAPTER_B, ADMIN_A);
     vi.mocked(auth).mockResolvedValue({ user: { id: ADMIN_A, role: "CHAPTER_ADMIN" } } as never);
 
-    const response = await POST(request(LAYOUT_B), { params: Promise.resolve({ chapterId: CHAPTER_B }) });
+    const response = await POST(request(LAYOUT_B, layout.updatedAt), { params: Promise.resolve({ chapterId: CHAPTER_B }) });
 
     expect(response.status).toBe(403);
     expect((await prisma.chapter.findUniqueOrThrow({ where: { id: CHAPTER_B } })).activeMasterLayoutId).toBeNull();

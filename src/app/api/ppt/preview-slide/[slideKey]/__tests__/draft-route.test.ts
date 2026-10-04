@@ -72,7 +72,7 @@ describe("POST /api/ppt/preview-slide/[slideKey]", () => {
   it("renders a new role's owned effective template with empty data, without a persisted role or member lookup", async () => {
     mocks.findSlide.mockResolvedValue({ slideKey: "welcome", slideType: "DESIGNATION", isArchived: false, isCustom: true, templateKey: "single_person", label: "Owned designation", config: {} });
     mocks.findSlides.mockResolvedValue([{ slideKey: "welcome", slideType: "DESIGNATION", isArchived: false }]); mocks.findMappings.mockResolvedValue([]);
-    mocks.findNamedLayout.mockResolvedValue({ document });
+    mocks.findChapter.mockResolvedValueOnce({ isReferenceChapter: false, name: "Chapter A", tagline: "Grow", meetingDay: "WEDNESDAY", pptLayoutOption: "CUSTOM", activeLayoutSnapshot: document });
     const render = vi.fn<(url: RequestInfo | URL, init?: RequestInit) => Promise<Response>>().mockResolvedValue(new Response(new ArrayBuffer(3), { status: 200 })); vi.stubGlobal("fetch", render);
     const response = await POST(request({ chapterId: "chapter-a", slideId: "slide-owned", previewMode: "draft", proposedNewRole: { metadata: { name: "New sponsor", allowMultiple: true, frequency: "WEEKLY" }, mappings: [{ slideId: "welcome", templateKey: "sponsor_card", displayOrder: 0, displayMode: "COMPANY_INFO" }], slideKey: "welcome", templateKey: "sponsor_card" } }), { params: Promise.resolve({ slideKey: "welcome" }) });
     expect(response.status).toBe(200); expect(mocks.authorizeChapterAction).toHaveBeenCalledWith(expect.anything(), "chapter-a", "roles.manage");
@@ -80,11 +80,11 @@ describe("POST /api/ppt/preview-slide/[slideKey]", () => {
     const payload = JSON.parse(render.mock.calls[0][1]!.body as string); expect(payload.data).toEqual({}); expect(payload.customSlideDef.template).toBe("sponsor_card"); expect(payload.resolved_layouts.welcome.templateKey).toBe("sponsor_card");
     expect(response.headers.get("X-Ppt-Preview-Content")).toBe("unassigned-template");
     expect(payload).not.toHaveProperty("linked_layout_keys");
-    expect(mocks.findNamedLayout).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ chapterId: "chapter-a", OR: expect.arrayContaining([{ name: "single_person" }]) }) }));
+    expect(mocks.findNamedLayout).not.toHaveBeenCalled();
   });
   it("renders sponsor sequence empty chrome without changing its selected mapping or inventing a unit", async () => {
     mocks.findSlide.mockResolvedValue({ slideKey: "welcome", slideType: "DESIGNATION", isArchived: false, isCustom: true, templateKey: "single_person", label: "Owned sequence", config: {} });
-    mocks.findSlides.mockResolvedValue([{ slideKey: "welcome", slideType: "DESIGNATION", isArchived: false }]); mocks.findMappings.mockResolvedValue([]); mocks.findNamedLayout.mockResolvedValue({ document });
+    mocks.findSlides.mockResolvedValue([{ slideKey: "welcome", slideType: "DESIGNATION", isArchived: false }]); mocks.findMappings.mockResolvedValue([]); mocks.findChapter.mockResolvedValueOnce({ isReferenceChapter: false, name: "Chapter A", tagline: "Grow", meetingDay: "WEDNESDAY", pptLayoutOption: "CUSTOM", activeLayoutSnapshot: document });
     const render = vi.fn<(url: RequestInfo | URL, init?: RequestInit) => Promise<Response>>().mockResolvedValue(new Response(new ArrayBuffer(3), { status: 200 })); vi.stubGlobal("fetch", render);
     const response = await POST(request({ chapterId: "chapter-a", slideId: "slide-owned", previewMode: "draft", proposedNewRole: { metadata: { name: "Sponsor", allowMultiple: true, frequency: "WEEKLY" }, mappings: [{ slideId: "welcome", templateKey: "sponsor_video_sequence", displayOrder: 0, displayMode: "COMPANY_INFO" }], slideKey: "welcome", templateKey: "sponsor_video_sequence" } }), { params: Promise.resolve({ slideKey: "welcome" }) });
     expect(response.status).toBe(200); const payload = JSON.parse(render.mock.calls[0][1]!.body as string);
@@ -380,6 +380,58 @@ describe("POST /api/ppt/preview-slide/[slideKey]", () => {
     expect(payload).not.toHaveProperty("linked_layout_keys");
   });
 
+  it("uses an applied slide snapshot instead of a later editable master save for a document-less reviewed mapping", async () => {
+    const appliedDocument = {
+      ...document,
+      background: { type: "color", value: "#0F766E" },
+    };
+    const laterEditableDocument = {
+      ...document,
+      background: { type: "color", value: "#B91C1C" },
+    };
+    mocks.findSlide.mockResolvedValueOnce({
+      slideKey: "welcome",
+      slideType: "DESIGNATION",
+      isCustom: false,
+      isArchived: false,
+      templateKey: "sponsor_card",
+      label: "President",
+      config: {},
+      masterLayoutId: "layout-a",
+      appliedLayoutSnapshot: appliedDocument,
+    });
+    mocks.findMasterLayout.mockResolvedValue({
+      chapterId: "chapter-a",
+      document: laterEditableDocument,
+    });
+    const payloads: Array<Record<string, any>> = [];
+    global.fetch = vi.fn(async (_url: string, init?: RequestInit) => {
+      payloads.push(JSON.parse(String(init?.body)));
+      return new Response(new ArrayBuffer(3), { status: 200 });
+    }) as typeof fetch;
+
+    const response = await POST(
+      request({
+        chapterId: "chapter-a",
+        slideId: "slide-a",
+        previewMode: "draft",
+        proposedRoleMapping: {
+          previewToken: "reviewed-token",
+          operations: [],
+          confirmedRoleIds: [],
+          roleId: "11111111-1111-4111-8111-111111111111",
+          slideKey: "welcome",
+          templateKey: "sponsor_card",
+        },
+      }),
+      { params: Promise.resolve({ slideKey: "welcome" }) },
+    );
+
+    expect(response.status).toBe(200);
+    expect(payloads[0]?.resolved_layouts.welcome.background.value).toBe("#0F766E");
+    expect(mocks.findMasterLayout).not.toHaveBeenCalled();
+  });
+
   it("keeps a document mandatory for an ordinary layout draft", async () => {
     const render = vi.fn(async () => new Response(new ArrayBuffer(3), { status: 200 }));
     vi.stubGlobal("fetch", render);
@@ -623,6 +675,32 @@ describe("POST /api/ppt/preview-slide/[slideKey]", () => {
 
     expect(response.status).toBe(404);
     expect(global.fetch).not.toHaveBeenCalled();
+  });
+
+  it("renders a published slide snapshot after its editable master is no longer in the catalog", async () => {
+    const appliedDocument = {
+      ...document,
+      background: { type: "color", value: "#0F766E" },
+    };
+    mocks.findSlide.mockResolvedValueOnce({
+      slideKey: "welcome",
+      slideType: "STATIC",
+      isCustom: false,
+      templateKey: "welcome",
+      label: "Welcome",
+      config: {},
+      masterLayoutId: "archived-layout",
+      appliedLayoutSnapshot: appliedDocument,
+    });
+    global.fetch = vi.fn(async () => new Response(new ArrayBuffer(3), { status: 200 })) as typeof fetch;
+
+    const response = await GET(
+      new NextRequest("http://x/api/ppt/preview-slide/welcome?chapterId=chapter-a"),
+      { params: Promise.resolve({ slideKey: "welcome" }) },
+    );
+
+    expect(response.status).toBe(200);
+    expect(global.fetch).toHaveBeenCalled();
   });
 
   it("hides a foreign saved-layout asset before normal preview reaches ppt-service", async () => {

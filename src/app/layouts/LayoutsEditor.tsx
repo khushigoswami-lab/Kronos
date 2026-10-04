@@ -24,7 +24,9 @@ import { ChapterAssetsProvider } from "./lib/assets-context";
 import { nextDuplicateLayoutName } from "./lib/duplicate-layout-name";
 import { parseTemplateKeyFromName } from "./lib/template-key-parse";
 import { openDraftPreviewWindow } from "./open-draft-preview-window";
+import { publishSavedLayoutSelection } from "./lib/publish-layout-selection";
 import { useChapterContext } from "@/contexts/ChapterContext";
+import { useChapter } from "@/hooks/useChapters";
 import { actorCacheScope } from "@/lib/authorization/cache-scope";
 import { useSlideDefinitions } from "@/hooks/useSlideDefinitions";
 import { usePptLayoutOption } from "@/hooks/usePptLayoutOption";
@@ -141,14 +143,13 @@ export function LayoutsEditor({
 
   const { selectedChapterId, selectedChapter } = useChapterContext();
   const chapterId = selectedChapterId ?? currentUser.chapterId;
+  const chapterQuery = useChapter(chapterId ?? "");
   const pptLayoutOption = usePptLayoutOption(chapterId);
   const chapterTheme = useChapterTheme(chapterId);
-  const [optimisticActiveLayoutId, setOptimisticActiveLayoutId] = useState<string | null>(null);
-  useEffect(() => {
-    setOptimisticActiveLayoutId(null);
-  }, [chapterId]);
   const publishedLayoutId =
-    optimisticActiveLayoutId ?? selectedChapter?.activeMasterLayoutId ?? null;
+    chapterQuery.data?.data.activeMasterLayoutId ?? selectedChapter?.activeMasterLayoutId ?? null;
+  const publishedDocument =
+    chapterQuery.data?.data.activeLayoutSnapshot ?? null;
 
   const library = useLayoutLibrary(chapterId, actorCacheScope(currentUser, chapterId));
   const presentation = usePresentation(chapterId);
@@ -565,11 +566,11 @@ export function LayoutsEditor({
           currentPptLayoutLabel={currentPptLayoutLabel}
           currentPptLayoutIsCustom={currentPptLayoutIsCustom}
           publishedLayoutId={publishedLayoutId}
+          publishedDocument={publishedDocument}
           chapterTheme={chapterTheme.theme}
           themeSaveStatus={chapterTheme.saveStatus}
           onThemeUpdate={chapterTheme.update}
           onThemeSave={chapterTheme.save}
-          onLayoutApplied={setOptimisticActiveLayoutId}
           workspaceMode={workspaceMode}
           onWorkspaceModeChange={setWorkspaceMode}
           leftRailCollapsed={leftRailCollapsed}
@@ -681,11 +682,11 @@ function LayoutSession({
   currentPptLayoutLabel,
   currentPptLayoutIsCustom,
   publishedLayoutId,
+  publishedDocument,
   chapterTheme,
   themeSaveStatus,
   onThemeUpdate,
   onThemeSave,
-  onLayoutApplied,
   workspaceMode,
   onWorkspaceModeChange,
   leftRailCollapsed = false,
@@ -713,11 +714,11 @@ function LayoutSession({
   currentPptLayoutLabel: string;
   currentPptLayoutIsCustom: boolean;
   publishedLayoutId: string | null;
+  publishedDocument: MasterLayoutDocument | null;
   chapterTheme: ChapterThemeData | null;
   themeSaveStatus: ThemeSaveStatus;
   onThemeUpdate: (patch: Partial<ChapterThemeData>) => void;
   onThemeSave: () => void;
-  onLayoutApplied: (layoutId: string) => void;
   workspaceMode: "presentation" | "layouts";
   onWorkspaceModeChange: (mode: "presentation" | "layouts") => void;
   leftRailCollapsed?: boolean;
@@ -776,16 +777,6 @@ function LayoutSession({
 
   const handleTargetSelectionChange = (newSel: SlideTargetSelection) => {
     setTargetSelection(newSel);
-    if (chapterId) {
-      void targetLayoutMutation.mutateAsync({
-        masterLayoutId: activeFull.id,
-        scope: newSel.scope,
-        selectedSlideKeys: newSel.selectedSlideKeys,
-      }).catch((err) => {
-        console.error("Failed to set target layout:", err);
-        toast.error("Failed to update target slides");
-      });
-    }
   };
 
   const handleSelectLayoutWithAutoSave = useCallback(
@@ -891,16 +882,19 @@ function LayoutSession({
       clearTimeout(autoSaveDocTimerRef.current);
       autoSaveDocTimerRef.current = null;
     }
-    await library.saveDocument(activeFull.id, docState.doc);
+    const saved = await library.saveDocument(activeFull.id, docState.doc);
     onThemeSave();
     docState.markSaved();
+    return saved;
   };
 
   useEffect(() => {
     if (docState.isDirty) {
       if (autoSaveDocTimerRef.current) clearTimeout(autoSaveDocTimerRef.current);
       autoSaveDocTimerRef.current = setTimeout(() => {
-        void onSave();
+        void onSave().catch((error) => {
+          toast.error((error as { message?: string })?.message ?? "Failed to save layout");
+        });
       }, 1500);
     }
     return () => {
@@ -986,6 +980,21 @@ function LayoutSession({
     }
   }, [chapterId, docState.doc, previewSlide]);
 
+  const matchingDocument = (snapshot: MasterLayoutDocument | null | undefined) =>
+    snapshot != null && JSON.stringify(snapshot) === JSON.stringify(activeFull.document);
+  const selectedTargets = slides.filter((slide) =>
+    targetSelection.scope === "MEMBER_SLIDES"
+      ? slide.slideType !== "STATIC"
+      : targetSelection.scope === "STATIC_SLIDES"
+        ? slide.slideType === "STATIC"
+        : targetSelection.selectedSlideKeys.includes(slide.slideKey),
+  );
+  const savedDocumentIsApplied = targetSelection.scope === "ALL"
+    ? currentPptLayoutIsCustom && publishedLayoutId === activeFull.id && matchingDocument(publishedDocument)
+    : selectedTargets.length > 0 && selectedTargets.every((slide) =>
+        slide.masterLayoutId === activeFull.id && matchingDocument(slide.appliedLayoutSnapshot),
+      );
+
   return (
     <>
       <EditorToolbar
@@ -998,7 +1007,7 @@ function LayoutSession({
           currentPptLayoutLabel,
           applicationStatus: docState.isDirty
             ? "Unsaved"
-            : currentPptLayoutIsCustom && publishedLayoutId === activeFull.id
+            : savedDocumentIsApplied
               ? "Applied"
               : "Saved, not applied",
         }}
@@ -1007,7 +1016,10 @@ function LayoutSession({
         onUndo={docState.undo}
         onRedo={docState.redo}
         isDirty={docState.isDirty}
-        onSave={onSave}
+        onSave={async () => {
+          try { await onSave(); }
+          catch (error) { toast.error((error as { message?: string })?.message ?? "Failed to save layout"); }
+        }}
         saveStatus={library.saveStatus}
         activeTool={activeTool}
         onSelectTool={onSelectTool}
@@ -1021,12 +1033,22 @@ function LayoutSession({
         onApplyToAllSlides={
           chapterId
             ? async () => {
-                if (docState.isDirty) {
-                  await onSave();
+                try {
+                  const saved = docState.isDirty ? await onSave() : await library.ensureLoaded(activeFull.id);
+                  const applied = await publishSavedLayoutSelection({
+                    layout: saved,
+                    selection: targetSelection,
+                    applyDefault: (input) => applyLayout.mutateAsync(input),
+                    applyTargets: (input) => targetLayoutMutation.mutateAsync(input),
+                  });
+                  if (applied === "CHAPTER_DEFAULT") {
+                    toast.success(`"${saved.name}" is now the chapter default. Individual slide layouts are retained.`);
+                  } else {
+                    toast.success(`"${saved.name}" is applied to the selected slides.`);
+                  }
+                } catch (error) {
+                  toast.error((error as { message?: string })?.message ?? "Failed to apply layout");
                 }
-                await applyLayout.mutateAsync({ masterLayoutId: activeFull.id, activateCustom: true });
-                onLayoutApplied(activeFull.id);
-                toast.success(`"${activeFull.name}" is now applied to all slides!`);
               }
             : undefined
         }
@@ -1054,11 +1076,11 @@ function LayoutSession({
               await duplicateLayoutAndSelect(id, newName);
             },
             onApplyToAllSlides: async (id, name) => {
-              // The ONLY call site for the MR-B publish endpoint — never
-              // triggered by save/rename/etc. (Hard Rule #8).
-              await applyLayout.mutateAsync({ masterLayoutId: id, activateCustom: true });
-              onLayoutApplied(id);
-              toast.success(`"${name}" is now your active theme.`);
+              const saved = id === activeFull.id && docState.isDirty
+                ? await onSave()
+                : await library.ensureLoaded(id);
+              await applyLayout.mutateAsync({ masterLayoutId: id, expectedUpdatedAt: saved.updatedAt, activateCustom: true });
+              toast.success(`"${name}" is now the chapter default.`);
             },
             onArchive: async (id) => {
               await library.archive(id);

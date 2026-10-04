@@ -5,6 +5,7 @@ import type { SlideTargetSelection } from "../components/SlideTargetDropdown";
 
 export type TargetLayoutInput = {
   masterLayoutId: string;
+  expectedUpdatedAt: string;
   scope: SlideTargetSelection["scope"];
   selectedSlideKeys?: string[];
 };

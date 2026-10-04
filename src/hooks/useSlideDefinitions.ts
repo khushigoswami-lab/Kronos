@@ -1,6 +1,7 @@
 "use client";
 
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import type { MasterLayoutDocument } from "@/lib/ppt/master-layout";
 
 export const SLIDE_PREVIEW_QUERY_KEY = "slide-preview";
 
@@ -18,6 +19,7 @@ export interface SlideDefinition {
   config: Record<string, unknown>;
   /** Per-slide layout override — null means "inherit the chapter's active layout". */
   masterLayoutId: string | null;
+  appliedLayoutSnapshot?: MasterLayoutDocument | null;
   /**
    * R11 / M34 — last-edit metadata for the /slide-manager edit-history
    * badge. For DESIGNATION rows the API resolves MAX of

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import type { Prisma } from "@prisma/client";
 import { auth } from "@/lib/auth";
 import { authorizeChapterAction } from "@/lib/authorization/chapter-action";
 import { prisma } from "@/lib/prisma";
@@ -73,12 +74,14 @@ export async function POST(request: NextRequest) {
     });
 
     const presentation = await prisma.$transaction(async (tx) => {
+      let initialAppliedLayoutSnapshot: Prisma.InputJsonValue | undefined;
       if (initialMasterLayoutId) {
         const ownedLayout = await tx.masterLayout.findFirst({
           where: { id: initialMasterLayoutId, chapterId },
-          select: { id: true },
+          select: { id: true, document: true },
         });
         if (!ownedLayout) throw new ForeignPresentationLayoutError();
+        initialAppliedLayoutSnapshot = ownedLayout.document as Prisma.InputJsonValue;
       }
 
       return tx.presentation.create({
@@ -93,6 +96,9 @@ export async function POST(request: NextRequest) {
               displayOrder: initialSlide.displayOrder,
               title: initialSlide.title,
               masterLayoutId: initialSlide.masterLayoutId,
+              ...(initialAppliedLayoutSnapshot
+                ? { appliedLayoutSnapshot: initialAppliedLayoutSnapshot }
+                : {}),
               background: initialSlide.background,
               elements: initialSlide.elements,
             },

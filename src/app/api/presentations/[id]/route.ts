@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { Prisma } from "@prisma/client";
 import { auth } from "@/lib/auth";
 import { authorizeChapterAction } from "@/lib/authorization/chapter-action";
 import { prisma } from "@/lib/prisma";
@@ -134,7 +135,7 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
       if (masterLayoutIds.length > 0) {
         const ownedLayouts = await tx.masterLayout.findMany({
           where: { chapterId, id: { in: masterLayoutIds } },
-          select: { id: true },
+          select: { id: true, document: true },
         });
         if (ownedLayouts.length !== masterLayoutIds.length) {
           throw new ForeignPresentationLayoutError();
@@ -154,6 +155,27 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
       }
 
       if (validatedSlides) {
+        const ownedLayoutDocuments = new Map(
+          (masterLayoutIds.length > 0
+            ? await tx.masterLayout.findMany({
+                where: { chapterId, id: { in: masterLayoutIds } },
+                select: { id: true, document: true },
+              })
+            : [])
+            .map((layout) => [layout.id, layout.document as Prisma.InputJsonValue]),
+        );
+        const existingSlidesById = new Map(existing.slides.map((slide) => [slide.id, slide]));
+        const appliedSnapshotFor = (slide: typeof validatedSlides[number]) => {
+          if (!slide.masterLayoutId) return Prisma.DbNull;
+          const previous = slide.id ? existingSlidesById.get(slide.id) : null;
+          if (
+            previous?.masterLayoutId === slide.masterLayoutId &&
+            previous.appliedLayoutSnapshot !== null
+          ) {
+            return previous.appliedLayoutSnapshot as Prisma.InputJsonValue;
+          }
+          return ownedLayoutDocuments.get(slide.masterLayoutId) ?? Prisma.DbNull;
+        };
         // Delete slides not present in updated list
         const updatedSlideIds = new Set(validatedSlides.map((s) => s.id).filter(Boolean));
         const slidesToDelete = existing.slides.filter((s) => !updatedSlideIds.has(s.id));
@@ -173,6 +195,7 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
                 displayOrder: i,
                 title: s.title,
                 masterLayoutId: s.masterLayoutId,
+                appliedLayoutSnapshot: appliedSnapshotFor(s),
                 background: s.background,
                 elements: s.elements,
               },
@@ -184,6 +207,7 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
                 displayOrder: i,
                 title: s.title,
                 masterLayoutId: s.masterLayoutId,
+                appliedLayoutSnapshot: appliedSnapshotFor(s),
                 background: s.background,
                 elements: s.elements,
               },

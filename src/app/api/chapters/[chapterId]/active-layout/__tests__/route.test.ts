@@ -7,6 +7,10 @@ const mocks = vi.hoisted(() => ({
   findLayout: vi.fn(),
   findAssets: vi.fn(),
   updateChapter: vi.fn(),
+  transaction: vi.fn(),
+  txFindLayout: vi.fn(),
+  txFindAssets: vi.fn(),
+  queryRaw: vi.fn(),
 }));
 
 vi.mock("@/lib/auth", () => ({ auth: mocks.auth }));
@@ -20,6 +24,7 @@ vi.mock("@/lib/prisma", () => ({
     masterLayout: { findFirst: mocks.findLayout },
     layoutAsset: { findMany: mocks.findAssets },
     chapter: { update: mocks.updateChapter },
+    $transaction: mocks.transaction,
   },
 }));
 
@@ -48,8 +53,27 @@ describe("PATCH /api/chapters/[chapterId]/active-layout", () => {
       chapterId: "chapter-a",
       actor: { userId: "live-editor", chapterId: "chapter-a", capabilities: ["ppt.edit"] },
     });
-    mocks.findLayout.mockResolvedValue({ id: "layout-b", chapterId: "chapter-a", document });
+    mocks.findLayout.mockResolvedValue({
+      id: "layout-b",
+      chapterId: "chapter-a",
+      document,
+      updatedAt: new Date("2026-10-04T00:00:00.000Z"),
+    });
     mocks.findAssets.mockResolvedValue([]);
+    mocks.txFindLayout.mockResolvedValue({
+      id: "layout-b",
+      chapterId: "chapter-a",
+      document,
+      updatedAt: new Date("2026-10-04T00:00:00.000Z"),
+    });
+    mocks.txFindAssets.mockResolvedValue([]);
+    mocks.queryRaw.mockResolvedValue([{ "?column?": 1 }]);
+    mocks.transaction.mockImplementation(async (callback) => callback({
+      $queryRaw: mocks.queryRaw,
+      masterLayout: { findFirst: mocks.txFindLayout },
+      layoutAsset: { findMany: mocks.txFindAssets },
+      chapter: { update: mocks.updateChapter },
+    }));
     mocks.updateChapter.mockResolvedValue({
       id: "chapter-a",
       activeMasterLayoutId: "layout-b",
@@ -59,7 +83,11 @@ describe("PATCH /api/chapters/[chapterId]/active-layout", () => {
   });
 
   it("updates the layout ID, snapshot, apply time and CUSTOM option in one write", async () => {
-    const response = await PATCH(request({ masterLayoutId: "layout-b", activateCustom: true }), params);
+    const response = await PATCH(request({
+      masterLayoutId: "layout-b",
+      activateCustom: true,
+      expectedUpdatedAt: "2026-10-04T00:00:00.000Z",
+    }), params);
 
     expect(response.status).toBe(200);
     expect(mocks.updateChapter).toHaveBeenCalledTimes(1);
@@ -82,7 +110,11 @@ describe("PATCH /api/chapters/[chapterId]/active-layout", () => {
   it("does not make a follow-up state write when atomic CUSTOM activation fails", async () => {
     mocks.updateChapter.mockRejectedValueOnce(new Error("write failed"));
 
-    const response = await PATCH(request({ masterLayoutId: "layout-b", activateCustom: true }), params);
+    const response = await PATCH(request({
+      masterLayoutId: "layout-b",
+      activateCustom: true,
+      expectedUpdatedAt: "2026-10-04T00:00:00.000Z",
+    }), params);
 
     expect(response.status).toBe(500);
     expect(mocks.updateChapter).toHaveBeenCalledTimes(1);
@@ -107,8 +139,37 @@ describe("PATCH /api/chapters/[chapterId]/active-layout", () => {
     expect(mocks.updateChapter).not.toHaveBeenCalled();
     expect(mocks.findLayout).toHaveBeenCalledWith({
       where: { id: "layout-b", chapterId: "chapter-a", isArchived: false },
-      select: { id: true, document: true },
+      select: { id: true, document: true, updatedAt: true },
     });
+  });
+
+  it("rejects a stale apply revision before changing the published snapshot", async () => {
+    const response = await PATCH(request({
+      masterLayoutId: "layout-b",
+      activateCustom: true,
+      expectedUpdatedAt: "2026-10-03T23:59:59.000Z",
+    }), params);
+
+    expect(response.status).toBe(409);
+    expect(mocks.updateChapter).not.toHaveBeenCalled();
+  });
+
+  it("does not publish when the master changes after the early lookup but before the locked apply", async () => {
+    mocks.txFindLayout.mockResolvedValueOnce({
+      id: "layout-b",
+      chapterId: "chapter-a",
+      document,
+      updatedAt: new Date("2026-10-04T00:00:01.000Z"),
+    });
+
+    const response = await PATCH(request({
+      masterLayoutId: "layout-b",
+      activateCustom: true,
+      expectedUpdatedAt: "2026-10-04T00:00:00.000Z",
+    }), params);
+
+    expect(response.status).toBe(409);
+    expect(mocks.updateChapter).not.toHaveBeenCalled();
   });
 
   it("rejects a layout document that references an asset from another chapter", async () => {
@@ -116,13 +177,26 @@ describe("PATCH /api/chapters/[chapterId]/active-layout", () => {
       ...document,
       elements: [{ id: "image", type: "image", assetId: "foreign-asset" }],
     };
-    mocks.findLayout.mockResolvedValueOnce({ id: "layout-b", document: layoutWithAsset });
-    mocks.findAssets.mockResolvedValueOnce([]);
+    mocks.findLayout.mockResolvedValueOnce({
+      id: "layout-b",
+      document: layoutWithAsset,
+      updatedAt: new Date("2026-10-04T00:00:00.000Z"),
+    });
+    mocks.txFindLayout.mockResolvedValueOnce({
+      id: "layout-b",
+      document: layoutWithAsset,
+      updatedAt: new Date("2026-10-04T00:00:00.000Z"),
+    });
+    mocks.txFindAssets.mockResolvedValueOnce([]);
 
-    const response = await PATCH(request({ masterLayoutId: "layout-b", activateCustom: true }), params);
+    const response = await PATCH(request({
+      masterLayoutId: "layout-b",
+      activateCustom: true,
+      expectedUpdatedAt: "2026-10-04T00:00:00.000Z",
+    }), params);
 
     expect(response.status).toBe(404);
-    expect(mocks.findAssets).toHaveBeenCalledWith({
+    expect(mocks.txFindAssets).toHaveBeenCalledWith({
       where: { chapterId: "chapter-a", id: { in: ["foreign-asset"] } },
       select: { id: true },
     });

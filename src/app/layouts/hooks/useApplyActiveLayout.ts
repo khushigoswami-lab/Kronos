@@ -11,6 +11,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 
 export type ApplyActiveLayoutInput = {
   masterLayoutId: string;
+  expectedUpdatedAt: string;
   activateCustom?: true;
 };
 
@@ -41,12 +42,14 @@ export function useApplyActiveLayout(chapterId: string | null) {
       }
       return applyActiveLayout(chapterId, input);
     },
-    onSuccess: () => {
+    onSuccess: async () => {
       if (chapterId) {
         // Refresh whatever screen shows "which layout is active" — the
         // /layouts badge (via useChapter) reads from this same cache key.
-        queryClient.invalidateQueries({ queryKey: ["chapter", chapterId] });
-        queryClient.invalidateQueries({ queryKey: ["ppt-layout-option", chapterId] });
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey: ["chapter", chapterId] }),
+          queryClient.invalidateQueries({ queryKey: ["ppt-layout-option", chapterId] }),
+        ]);
       }
     },
   });

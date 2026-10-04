@@ -420,6 +420,7 @@ export async function POST(request: NextRequest) {
         isEnabled: true,
         config: true,
         masterLayoutId: true,
+        appliedLayoutSnapshot: true,
       },
     });
     markAutoGenerateStep("slideDefs-all", { count: allSlideDefs.length });
@@ -659,6 +660,7 @@ export async function POST(request: NextRequest) {
               ),
               label: d.label,
               masterLayoutId: d.masterLayoutId,
+              appliedLayoutSnapshot: d.appliedLayoutSnapshot as MasterLayoutDocument | null,
             })),
             masterLayouts: chapterMasterLayouts.map((l) => ({
               id: l.id,

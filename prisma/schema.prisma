@@ -744,6 +744,8 @@ model SlideDefinition {
   isCustom       Boolean       @default(false)
   config         Json          @default("{}")
   masterLayoutId String?
+  /// Immutable document captured on explicit Apply; master.document is editable.
+  appliedLayoutSnapshot Json?
   createdAt      DateTime      @default(now())
   updatedAt      DateTime      @updatedAt
   updatedBy      String?
@@ -819,6 +821,8 @@ model PresentationSlide {
   id             String        @id @default(uuid())
   presentationId String
   masterLayoutId String?
+  /// Retains the exact master revision selected for this presentation slide.
+  appliedLayoutSnapshot Json?
   displayOrder   Int           @default(0)
   title          String?
   background     Json          @default("{}")
