@@ -1,4 +1,5 @@
 import { TEMPLATE_KEYS, type TemplateKey } from "@/lib/ppt/template-slots";
+import { defaultLayoutName } from "@/lib/ppt/layout-defaults";
 
 /**
  * Pull a TemplateKey out of the default-layout name pattern
@@ -16,6 +17,9 @@ export function parseTemplateKeyFromName(name: string): TemplateKey | null {
     }
   }
   const lower = name.toLowerCase();
+  for (const k of TEMPLATE_KEYS) {
+    if (lower === defaultLayoutName(k).toLowerCase()) return k;
+  }
   for (const k of TEMPLATE_KEYS) {
     if (lower.includes(k)) return k;
   }

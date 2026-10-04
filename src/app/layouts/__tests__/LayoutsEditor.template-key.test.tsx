@@ -32,4 +32,13 @@ describe("resolveListTemplateKey", () => {
 
     expect(afterCreate).toEqual({ activeId: "new-layout", consumeRequestedId: false });
   });
+
+  it("recognizes a friendly starter name when older list metadata has no key", () => {
+    expect(
+      resolveListTemplateKey({
+        name: "Starter: Key metric",
+        templateKey: null,
+      }),
+    ).toBe("big_value");
+  });
 });

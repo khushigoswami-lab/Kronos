@@ -365,8 +365,8 @@ describe("layout-defaults factory", () => {
   });
 
   it("defaultLayoutName is stable per templateKey", () => {
-    expect(defaultLayoutName("multi_person")).toBe("Default — multi_person");
-    expect(defaultLayoutName("welcome")).toBe("Default — welcome");
+    expect(defaultLayoutName("multi_person")).toBe("Starter: Sponsors & teams grid");
+    expect(defaultLayoutName("welcome")).toBe("Starter: Welcome");
   });
 
   it("required-slot bboxes lie within slide bounds", () => {
