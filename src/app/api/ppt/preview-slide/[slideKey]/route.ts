@@ -87,6 +87,7 @@ export async function GET(
         label: true,
         config: true,
         masterLayoutId: true,
+        appliedLayoutSnapshot: true,
       },
     }),
     prisma.chapter.findUnique({
@@ -198,6 +199,7 @@ export async function GET(
   ]);
   if (
     slide.masterLayoutId &&
+    !slide.appliedLayoutSnapshot &&
     !chapterMasterLayouts.some((layout) => layout.id === slide.masterLayoutId)
   ) {
     // Keep missing and foreign layouts indistinguishable, and never send a
@@ -221,6 +223,7 @@ export async function GET(
         effectiveTemplateKey,
         label: slide.label,
         masterLayoutId: slide.masterLayoutId,
+        appliedLayoutSnapshot: slide.appliedLayoutSnapshot as MasterLayoutDocument | null,
       }],
       masterLayouts: chapterMasterLayouts.map((layout) => ({
         id: layout.id,
@@ -366,6 +369,7 @@ export async function POST(
         label: true,
         config: true,
         masterLayoutId: true,
+        appliedLayoutSnapshot: true,
       },
     }),
     prisma.chapter.findUnique({
@@ -404,8 +408,11 @@ export async function POST(
       option: chapter.pptLayoutOption,
       activeSnapshot: (chapter.activeLayoutSnapshot ?? null) as MasterLayoutDocument | null,
     });
-    let overrideDocument: MasterLayoutDocument | null = null;
-    if (slide.masterLayoutId) {
+    // An applied snapshot is the published contract. Reading the editable
+    // MasterLayout.document here would make a later Save change this preview
+    // even when the editor never pressed Apply.
+    let overrideDocument = (slide.appliedLayoutSnapshot ?? null) as MasterLayoutDocument | null;
+    if (!overrideDocument && slide.masterLayoutId) {
       const override = await prisma.masterLayout.findUnique({
         where: { id: slide.masterLayoutId },
         select: { chapterId: true, document: true },
@@ -414,23 +421,9 @@ export async function POST(
         return NextResponse.json({ error: "Master layout not found" }, { status: 404 });
       }
       overrideDocument = (override.document ?? null) as MasterLayoutDocument | null;
-    } else {
-      const match = await prisma.masterLayout.findFirst({
-        where: {
-          chapterId,
-          isArchived: false,
-          OR: [
-            { name: `Default — ${normalLayoutTemplateKey}` },
-            { name: `Default — ${slideKey}` },
-            { name: `Default — ${slide.label}` },
-            { name: slideKey },
-            { name: normalLayoutTemplateKey },
-          ],
-        },
-        select: { document: true },
-      });
-      if (match?.document) overrideDocument = match.document as MasterLayoutDocument;
     }
+    // Applied links are materialized at Apply time; catalog names are never
+    // a runtime layout selector.
     layoutSource = resolveEffectiveLayout({
       slideOverrideDocument: overrideDocument,
       chapterActiveSnapshot,

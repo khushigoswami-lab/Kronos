@@ -138,7 +138,38 @@ describe("resolveChapterSlideLayouts", () => {
     });
   });
 
-  it("uses the runtime effective template to select and stamp a designation layout", () => {
+  it("keeps an applied slide snapshot when its editable master document changes", () => {
+    const appliedDocument: MasterLayoutDocument = {
+      ...blankDoc,
+      background: { type: "color", value: "#0F766E" },
+    };
+    const editableDocument: MasterLayoutDocument = {
+      ...blankDoc,
+      background: { type: "color", value: "#B91C1C" },
+    };
+    const context = {
+      ...makeContext({
+        activeLayoutSnapshot: null,
+        slideDefs: [{
+          slideKey: "slide_a",
+          templateKey: "welcome",
+          label: "Welcome",
+          masterLayoutId: "layout-1",
+          appliedLayoutSnapshot: appliedDocument,
+        }],
+        masterLayouts: [{ id: "layout-1", name: "Welcome", document: editableDocument }],
+      }),
+    } as unknown as ChapterLayoutInjectionContext;
+
+    const result = resolveChapterSlideLayouts(context, []);
+
+    expect(result.resolvedLayouts.slide_a).toEqual({
+      ...appliedDocument,
+      templateKey: "welcome",
+    });
+  });
+
+  it("does not override a published chapter snapshot from a matching catalog layout", () => {
     const runtimeDocument: MasterLayoutDocument = {
       ...blankDoc,
       background: { type: "color", value: "#134E4A" },
@@ -165,7 +196,7 @@ describe("resolveChapterSlideLayouts", () => {
     );
 
     expect(result.resolvedLayouts.slide_designation).toEqual({
-      ...runtimeDocument,
+      ...blankDoc,
       templateKey: "sponsor_card",
     });
     expect(result.linkedLayoutKeys).toEqual(["slide_designation"]);

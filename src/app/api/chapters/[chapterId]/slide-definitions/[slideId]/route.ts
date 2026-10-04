@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { Prisma } from "@prisma/client";
 import { auth } from "@/lib/auth";
 import { authorizeChapterAction } from "@/lib/authorization/chapter-action";
 import { prisma } from "@/lib/prisma";
@@ -62,12 +63,16 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
     const body = await request.json();
     const validated = updateSlideSchema.parse(body);
 
+    let appliedLayoutSnapshot: Prisma.InputJsonValue | typeof Prisma.DbNull | undefined;
     if (validated.masterLayoutId) {
       const layout = await prisma.masterLayout.findFirst({
         where: { id: validated.masterLayoutId, chapterId, isArchived: false },
-        select: { id: true },
+        select: { id: true, document: true },
       });
       if (!layout) return NextResponse.json({ error: "Master layout not found" }, { status: 404 });
+      appliedLayoutSnapshot = layout.document as Prisma.InputJsonValue;
+    } else if (Object.prototype.hasOwnProperty.call(validated, "masterLayoutId")) {
+      appliedLayoutSnapshot = Prisma.DbNull;
     }
 
     const oldConfig = existing.config;
@@ -77,7 +82,11 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
     // session-gated above, so in practice actor is non-null here).
     const slide = await prisma.slideDefinition.update({
       where: { id: slideId },
-      data: { ...validated, updatedBy: authorization.actor.userId },
+      data: {
+        ...validated,
+        ...(appliedLayoutSnapshot !== undefined ? { appliedLayoutSnapshot } : {}),
+        updatedBy: authorization.actor.userId,
+      },
     });
 
     // Fire-and-forget: delete any asset files that were replaced or removed

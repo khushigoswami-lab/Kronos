@@ -113,6 +113,7 @@ beforeEach(() => {
     displayOrder: 11,
   } as never);
   vi.mocked(prisma.roleSlideMapping.findMany).mockResolvedValue([] as never);
+  vi.mocked(prisma.masterLayout.findFirst).mockResolvedValue({ id: "layout-1" } as never);
 });
 
 describe("R10 M30 â€” clone route title + masterLayoutId fallback", () => {
@@ -178,10 +179,18 @@ describe("R10 M30 â€” clone route title + masterLayoutId fallback", () => {
   });
 
   it("copies masterLayoutId from source to clone", async () => {
+    const appliedDocument = {
+      version: 1,
+      size: { w: 13.333, h: 7.5, unit: "in" },
+      background: { type: "color", value: "#0F766E" },
+      elements: [],
+      slots: [],
+    };
     vi.mocked(prisma.slideDefinition.findFirst).mockResolvedValue(
       srcSlide({
         config: { title: "X" },
         masterLayoutId: MASTER_LAYOUT_ID,
+        appliedLayoutSnapshot: appliedDocument,
       }) as never,
     );
 
@@ -191,9 +200,10 @@ describe("R10 M30 â€” clone route title + masterLayoutId fallback", () => {
     expect(res.status).toBe(201);
 
     const createCall = vi.mocked(prisma.slideDefinition.create).mock.calls[0][0] as {
-      data: { masterLayoutId: string | null };
+      data: { masterLayoutId: string | null; appliedLayoutSnapshot: unknown };
     };
     expect(createCall.data.masterLayoutId).toBe(MASTER_LAYOUT_ID);
+    expect(createCall.data.appliedLayoutSnapshot).toEqual(appliedDocument);
   });
 
   it("copies masterLayoutId = null when source has none", async () => {
@@ -229,5 +239,98 @@ describe("R10 M30 â€” clone route title + masterLayoutId fallback", () => {
       data: { config: { title?: string } };
     };
     expect(createCall.data.config.title).toBe("");
+  });
+
+  it("copies exact snapshot and masterLayoutId without looking up master when source already has snapshot even if linked master is archived", async () => {
+    const exactSnapshot = {
+      version: 1,
+      size: { w: 13.333, h: 7.5, unit: "in" },
+      background: { type: "color", value: "#123456" },
+      elements: [{ id: "adv-text", type: "text" }],
+      slots: [],
+    };
+    vi.mocked(prisma.slideDefinition.findFirst).mockResolvedValue(
+      srcSlide({
+        config: { title: "Adversarial Snapshot Slide" },
+        masterLayoutId: MASTER_LAYOUT_ID,
+        appliedLayoutSnapshot: exactSnapshot,
+      }) as never,
+    );
+    // Linked master lookup returns null (archived or unavailable)
+    vi.mocked(prisma.masterLayout.findFirst).mockResolvedValue(null as never);
+
+    const res = await POST(makePOST(), {
+      params: Promise.resolve({ chapterId: CHAPTER_ID, slideId: SRC_ID }),
+    });
+
+    expect(res.status).toBe(201);
+    expect(prisma.masterLayout.findFirst).not.toHaveBeenCalled();
+
+    const createCall = vi.mocked(prisma.slideDefinition.create).mock.calls[0][0] as {
+      data: { masterLayoutId: string | null; appliedLayoutSnapshot: unknown };
+    };
+    expect(createCall.data.masterLayoutId).toBe(MASTER_LAYOUT_ID);
+    expect(createCall.data.appliedLayoutSnapshot).toEqual(exactSnapshot);
+  });
+
+  it("looks up active owned master for null-snapshot legacy clone and rejects 404 before writes if unavailable", async () => {
+    vi.mocked(prisma.slideDefinition.findFirst).mockResolvedValue(
+      srcSlide({
+        config: { title: "Legacy Slide" },
+        masterLayoutId: MASTER_LAYOUT_ID,
+        appliedLayoutSnapshot: null,
+      }) as never,
+    );
+    vi.mocked(prisma.masterLayout.findFirst).mockResolvedValue(null as never);
+
+    const res = await POST(makePOST(), {
+      params: Promise.resolve({ chapterId: CHAPTER_ID, slideId: SRC_ID }),
+    });
+
+    expect(res.status).toBe(404);
+    expect(prisma.masterLayout.findFirst).toHaveBeenCalledWith({
+      where: { id: MASTER_LAYOUT_ID, chapterId: CHAPTER_ID, isArchived: false },
+      select: { id: true, document: true },
+    });
+    expect(prisma.slideDefinition.updateMany).not.toHaveBeenCalled();
+    expect(prisma.slideDefinition.create).not.toHaveBeenCalled();
+    expect(prisma.roleSlideMapping.createMany).not.toHaveBeenCalled();
+  });
+
+  it("looks up active owned master for null-snapshot legacy clone and adopts its document when available", async () => {
+    const activeMasterDocument = {
+      version: 1,
+      size: { w: 13.333, h: 7.5, unit: "in" },
+      background: { type: "color", value: "#0F766E" },
+      elements: [{ id: "active-master-el", type: "text" }],
+      slots: [],
+    };
+    vi.mocked(prisma.slideDefinition.findFirst).mockResolvedValue(
+      srcSlide({
+        config: { title: "Legacy Slide" },
+        masterLayoutId: MASTER_LAYOUT_ID,
+        appliedLayoutSnapshot: null,
+      }) as never,
+    );
+    vi.mocked(prisma.masterLayout.findFirst).mockResolvedValue({
+      id: MASTER_LAYOUT_ID,
+      document: activeMasterDocument,
+    } as never);
+
+    const res = await POST(makePOST(), {
+      params: Promise.resolve({ chapterId: CHAPTER_ID, slideId: SRC_ID }),
+    });
+
+    expect(res.status).toBe(201);
+    expect(prisma.masterLayout.findFirst).toHaveBeenCalledWith({
+      where: { id: MASTER_LAYOUT_ID, chapterId: CHAPTER_ID, isArchived: false },
+      select: { id: true, document: true },
+    });
+
+    const createCall = vi.mocked(prisma.slideDefinition.create).mock.calls[0][0] as {
+      data: { masterLayoutId: string | null; appliedLayoutSnapshot: unknown };
+    };
+    expect(createCall.data.masterLayoutId).toBe(MASTER_LAYOUT_ID);
+    expect(createCall.data.appliedLayoutSnapshot).toEqual(activeMasterDocument);
   });
 });

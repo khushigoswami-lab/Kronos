@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { Prisma } from "@prisma/client";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { authorizePptChapterAction, pptAuthErrorResponse } from "@/lib/ppt/jobs/authorization";
@@ -8,12 +9,21 @@ import { z } from "zod";
 
 const applyLayoutSchema = z.object({
   masterLayoutId: z.string().min(1),
+  // The editor sends the revision returned by its completed save. This
+  // prevents an older tab from publishing a document it did not review.
+  expectedUpdatedAt: z.string().datetime().optional(),
   // Default preserves the sole historical Apply action while making its
   // CUSTOM switch explicit for new callers. Save never invokes this route.
   activateCustom: z.literal(true).default(true),
 });
 
 type RouteParams = { params: Promise<{ chapterId: string }> };
+
+class ActiveLayoutApplyError extends Error {
+  constructor(readonly status: 404 | 409, message: string) {
+    super(message);
+  }
+}
 
 // PATCH /api/chapters/[chapterId]/active-layout
 // The ONLY write path for Chapter.activeMasterLayoutId / activeLayoutSnapshot /
@@ -36,37 +46,72 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
 
     const layout = await prisma.masterLayout.findFirst({
       where: { id: parsed.data.masterLayoutId, chapterId, isArchived: false },
-      select: { id: true, document: true },
+      select: { id: true, document: true, updatedAt: true },
     });
     if (!layout) {
       return NextResponse.json({ error: "Layout not found" }, { status: 404 });
     }
 
-    const assetIds = collectDocumentAssetIds(layout.document as MasterLayoutDocument);
-    if (assetIds.length > 0) {
-      const assets = await prisma.layoutAsset.findMany({
-        where: { chapterId, id: { in: assetIds } },
-        select: { id: true },
-      });
-      if (assets.length !== assetIds.length) {
-        return NextResponse.json({ error: "Layout not found" }, { status: 404 });
-      }
+    const expectedUpdatedAt = parsed.data.expectedUpdatedAt;
+    if (!expectedUpdatedAt || new Date(expectedUpdatedAt).getTime() !== layout.updatedAt.getTime()) {
+      return NextResponse.json(
+        { error: "Layout changed before it could be applied. Save or refresh, then apply again." },
+        { status: 409 },
+      );
     }
 
-    const chapter = await prisma.chapter.update({
-      where: { id: chapterId },
-      data: {
-        activeMasterLayoutId: layout.id,
-        activeLayoutSnapshot: layout.document as object,
-        activeLayoutAppliedAt: new Date(),
-        // This is deliberately the same database update as the snapshot, so
-        // neither a stale preset nor a half-applied custom layout can persist.
-        pptLayoutOption: "CUSTOM",
-      },
-    });
+    const chapter = await prisma.$transaction(async (tx) => {
+      // The final revision/doc check is protected by a row lock. The early
+      // lookup above provides a fast response; only this locked row can be
+      // copied into the published Chapter snapshot.
+      await tx.$queryRaw`
+        SELECT 1 FROM "MasterLayout"
+        WHERE "id" = ${parsed.data.masterLayoutId}
+          AND "chapterId" = ${chapterId}
+          AND "isArchived" = false
+        FOR SHARE
+      `;
+      const lockedLayout = await tx.masterLayout.findFirst({
+        where: { id: parsed.data.masterLayoutId, chapterId, isArchived: false },
+        select: { id: true, document: true, updatedAt: true },
+      });
+      if (!lockedLayout) throw new ActiveLayoutApplyError(404, "Layout not found");
+      if (new Date(expectedUpdatedAt).getTime() !== lockedLayout.updatedAt.getTime()) {
+        throw new ActiveLayoutApplyError(
+          409,
+          "Layout changed before it could be applied. Save or refresh, then apply again.",
+        );
+      }
+
+      const assetIds = collectDocumentAssetIds(lockedLayout.document as MasterLayoutDocument);
+      if (assetIds.length > 0) {
+        const assets = await tx.layoutAsset.findMany({
+          where: { chapterId, id: { in: assetIds } },
+          select: { id: true },
+        });
+        if (assets.length !== assetIds.length) {
+          throw new ActiveLayoutApplyError(404, "Layout not found");
+        }
+      }
+
+      return tx.chapter.update({
+        where: { id: chapterId },
+        data: {
+          activeMasterLayoutId: lockedLayout.id,
+          activeLayoutSnapshot: lockedLayout.document as object,
+          activeLayoutAppliedAt: new Date(),
+          // This is deliberately the same database update as the snapshot, so
+          // neither a stale preset nor a half-applied custom layout can persist.
+          pptLayoutOption: "CUSTOM",
+        },
+      });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
 
     return NextResponse.json({ chapter });
   } catch (err) {
+    if (err instanceof ActiveLayoutApplyError) {
+      return NextResponse.json({ error: err.message }, { status: err.status });
+    }
     console.error("[PATCH /api/chapters/[chapterId]/active-layout] failed:", err);
     return NextResponse.json({ error: "Internal Server Error" }, { status: 500 });
   }

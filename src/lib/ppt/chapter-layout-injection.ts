@@ -47,6 +47,8 @@ export interface ChapterLayoutInjectionContext {
     effectiveTemplateKey?: string | null;
     label: string;
     masterLayoutId: string | null;
+    /** Immutable document captured when this layout was explicitly applied. */
+    appliedLayoutSnapshot?: MasterLayoutDocument | null;
   }>;
   /** All non-archived chapter MasterLayouts (id → document). */
   masterLayouts: Array<{ id: string; name: string; document: MasterLayoutDocument }>;
@@ -140,7 +142,6 @@ export function resolveChapterSlideLayouts(
   options?: ResolveChapterSlideLayoutsOptions,
 ): ChapterLayoutResolutionResult {
   const layoutById = new Map(ctx.masterLayouts.map((l) => [l.id, l.document]));
-  const layoutByName = ctx.masterLayouts;
   const chapterSource = resolveChapterLayoutSource({
     option: ctx.pptLayoutOption ?? null,
     activeSnapshot:
@@ -154,9 +155,12 @@ export function resolveChapterSlideLayouts(
   const linkedLayoutKeys: string[] = [];
   for (const def of ctx.slideDefs) {
     const template = resolveEffectiveTemplateKey(def);
-    const explicitOverride = def.masterLayoutId
-      ? (layoutById.get(def.masterLayoutId) ?? null)
-      : null;
+    // An applied snapshot is the published contract. The mutable MasterLayout
+    // document remains a migration-compatible fallback only for legacy rows
+    // that have a link but have not yet been materialized.
+    const explicitOverride =
+      def.appliedLayoutSnapshot ??
+      (def.masterLayoutId ? (layoutById.get(def.masterLayoutId) ?? null) : null);
     const hasSelectedChapterSource = Boolean(chapterSource);
 
     // Inventory/catalog layouts are not selections. Every untouched chapter,
@@ -168,23 +172,8 @@ export function resolveChapterSlideLayouts(
       continue;
     }
 
-    let overrideDoc = explicitOverride;
-    if (!overrideDoc && hasSelectedChapterSource) {
-      const match = layoutByName.find((m) => {
-        const docTmpl = m.document.templateKey;
-        const nameLower = m.name.toLowerCase();
-        if (template) {
-          if (docTmpl && String(docTmpl).toLowerCase() === template.toLowerCase()) return true;
-          if (nameLower === `default — ${template}`.toLowerCase() || nameLower === template.toLowerCase()) return true;
-        }
-        if (nameLower === `default — ${def.slideKey}`.toLowerCase() || nameLower === def.slideKey.toLowerCase()) return true;
-        if (def.label && (nameLower === `default — ${def.label}`.toLowerCase() || nameLower === def.label.toLowerCase())) return true;
-        return false;
-      });
-      if (match) overrideDoc = match.document;
-    }
     const result = resolveEffectiveLayout({
-      slideOverrideDocument: overrideDoc,
+      slideOverrideDocument: explicitOverride,
       chapterActiveSnapshot: chapterSource,
     });
     resolvedLayouts[def.slideKey] = stampDocumentTemplateKey(result.document, template);

@@ -67,7 +67,7 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
     if (input.expectedUpdatedAt) {
       const expected = new Date(input.expectedUpdatedAt).getTime();
       const actual = existing.updatedAt.getTime();
-      if (!isNaN(expected) && Math.abs(expected - actual) > 2000) {
+      if (!isNaN(expected) && expected !== actual) {
         return NextResponse.json(
           {
             error: "Layout was modified by another session â€” refresh to see latest",
@@ -78,16 +78,44 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
       }
     }
 
-    const data: Prisma.MasterLayoutUpdateInput = { updatedBy: authorization.actor.userId };
+    const data: Prisma.MasterLayoutUpdateManyMutationInput = { updatedBy: authorization.actor.userId };
     if (input.name !== undefined) data.name = input.name;
     if (input.description !== undefined) data.description = input.description;
     if (input.document !== undefined) data.document = input.document;
     if (input.isArchived !== undefined) data.isArchived = input.isArchived;
 
     try {
-      const layout = await prisma.masterLayout.update({ where: { id }, data });
+      const layout = input.expectedUpdatedAt
+        ? await prisma.$transaction(async (tx) => {
+            // The revision check and document write share the same database
+            // predicate; a concurrent editor cannot win between a read and Save.
+            const written = await tx.masterLayout.updateMany({
+              where: { id, chapterId, updatedAt: existing.updatedAt },
+              data: {
+                ...data,
+                updatedAt: new Date(Math.max(Date.now(), existing.updatedAt.getTime() + 1)),
+              },
+            });
+            if (written.count !== 1) return null;
+            return tx.masterLayout.findFirst({ where: { id, chapterId } });
+          })
+        : await prisma.masterLayout.update({
+            where: { id, chapterId, updatedAt: existing.updatedAt },
+            data: { ...data, updatedAt: new Date(Math.max(Date.now(), existing.updatedAt.getTime() + 1)) },
+          });
+      if (!layout) {
+        const current = await prisma.masterLayout.findFirst({ where: { id, chapterId } });
+        return NextResponse.json(
+          { error: "Layout was modified by another session — refresh to see latest", current },
+          { status: 409 },
+        );
+      }
       return NextResponse.json({ layout });
     } catch (err) {
+      if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2025") {
+        const current = await prisma.masterLayout.findFirst({ where: { id, chapterId } });
+        return NextResponse.json({ error: "Layout was modified by another session — refresh to see latest", current }, { status: 409 });
+      }
       if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
         return NextResponse.json(
           { error: `A layout named "${input.name}" already exists in this chapter` },

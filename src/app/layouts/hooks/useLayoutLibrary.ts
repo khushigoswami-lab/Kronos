@@ -49,7 +49,7 @@ export type LayoutLibrary = {
 
   // Mutators
   saveStatus: SaveStatus;
-  saveDocument: (id: string, doc: MasterLayoutDocument) => Promise<void>;
+  saveDocument: (id: string, doc: MasterLayoutDocument) => Promise<LayoutFull>;
   resetSaveStatus: () => void;
 
   createNew: (input: {
@@ -197,44 +197,35 @@ export function useLayoutLibrary(chapterId?: string | null, actorScope?: string)
   }, [chapterId, currentScope]);
 
   const saveDocument = useCallback(
-    async (id: string, doc: MasterLayoutDocument) => {
+    async (id: string, doc: MasterLayoutDocument): Promise<LayoutFull> => {
       if (!chapterId) throw new Error("Select a chapter to manage layouts");
       const requestScope = currentScope;
       setSaveStatus({ kind: "saving" });
       const cached = docCache[id];
+      let updated: LayoutFull;
       try {
-        const updated = await patchLayout(id, {
+        updated = await patchLayout(id, {
           document: doc,
           expectedUpdatedAt: cached?.updatedAt,
         }, chapterId);
-        if (activeScopeRef.current !== requestScope) return;
-        updateListEntry(updated);
-        setSaveStatus({ kind: "saved" });
       } catch (err) {
-        if (activeScopeRef.current !== requestScope) return;
+        if (activeScopeRef.current !== requestScope) throw contextChangedError();
         const e = err as ApiError;
         if (e?.code === "STALE" && e.current) {
           updateListEntry(e.current);
-          try {
-            const retried = await patchLayout(id, {
-              document: doc,
-              expectedUpdatedAt: e.current.updatedAt,
-            }, chapterId);
-            if (activeScopeRef.current !== requestScope) return;
-            updateListEntry(retried);
-            setSaveStatus({ kind: "saved" });
-            return;
-          } catch {
-            if (activeScopeRef.current !== requestScope) return;
-            setSaveStatus({ kind: "stale", current: e.current });
-          }
+          setSaveStatus({ kind: "stale", current: e.current });
         } else {
           setSaveStatus({
             kind: "error",
             message: e?.message ?? "Save failed",
           });
         }
+        throw err;
       }
+      if (activeScopeRef.current !== requestScope) throw contextChangedError();
+      updateListEntry(updated);
+      setSaveStatus({ kind: "saved" });
+      return updated;
     },
     [chapterId, currentScope, docCache, updateListEntry],
   );

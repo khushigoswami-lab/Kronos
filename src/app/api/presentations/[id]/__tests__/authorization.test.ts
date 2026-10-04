@@ -125,4 +125,55 @@ describe("DELETE /api/presentations/:id", () => {
 
     expect(response.status).toBe(404);
   });
+
+  it("captures a layout document when a presentation slide selects that master", async () => {
+    const document = {
+      version: 1,
+      size: { w: 13.333, h: 7.5, unit: "in" },
+      background: { type: "color", value: "#0F766E" },
+      elements: [],
+      slots: [],
+    };
+    mockAuth.mockResolvedValue({ user: { id: "actor-a", role: "CHAPTER_ADMIN" } });
+    mockAuthorize.mockResolvedValue({ ok: true, actor: { userId: "actor-a", chapterId: CHAPTER_A } });
+    mockPrisma.presentation.findFirst.mockResolvedValue({
+      id: "presentation-a",
+      chapterId: CHAPTER_A,
+      slides: [],
+    });
+    mockPrisma.$transaction.mockImplementation(async (callback: (tx: typeof mockTransaction) => unknown) =>
+      callback(mockTransaction),
+    );
+    mockTransaction.masterLayout.findMany.mockResolvedValue([{ id: "layout-a", document }]);
+    mockTransaction.presentation.findUnique.mockResolvedValue({
+      id: "presentation-a",
+      slides: [],
+    });
+    mockTransaction.presentationSlide.create.mockResolvedValue({ id: "new-slide" });
+
+    const response = await PATCH(
+      new NextRequest(`http://localhost/api/presentations/presentation-a?chapterId=${CHAPTER_A}`, {
+        method: "PATCH",
+        body: JSON.stringify({
+          slides: [{
+            id: "new-slide",
+            title: "Slide 1",
+            masterLayoutId: "layout-a",
+            displayOrder: 0,
+            background: { type: "color", value: "#fff" },
+            elements: [],
+          }],
+        }),
+      }),
+      { params: Promise.resolve({ id: "presentation-a" }) },
+    );
+
+    expect(response.status).toBe(200);
+    expect(mockTransaction.presentationSlide.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({
+        masterLayoutId: "layout-a",
+        appliedLayoutSnapshot: document,
+      }),
+    }));
+  });
 });

@@ -2,6 +2,7 @@
 
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { CreateChapterInput, UpdateChapterInput } from "@/lib/validations/chapter";
+import type { MasterLayoutDocument } from "@/lib/ppt/master-layout";
 
 interface ChapterUser {
   id: string;
@@ -28,11 +29,9 @@ interface Chapter {
   status: "ACTIVE" | "INACTIVE";
   isReferenceChapter?: boolean;
   settings: Record<string, unknown>;
-  // Chapter branding (MR-A/B) — id of the chapter's currently-published PPT
-  // master layout (drives the "Active" badge in /layouts). The snapshot
-  // itself (`activeLayoutSnapshot`, the large JSON document) isn't part of
-  // this shared type — nothing outside the PPT pipeline needs it.
+  // The editor compares the published snapshot with the saved library document.
   activeMasterLayoutId?: string | null;
+  activeLayoutSnapshot?: MasterLayoutDocument | null;
   createdAt: string;
   updatedAt: string;
   _count: {

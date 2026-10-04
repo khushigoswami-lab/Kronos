@@ -9,7 +9,7 @@ import {
   rewriteAssetPaths,
 } from "@/lib/slide-content-assets";
 import { deriveCloneTitle } from "@/lib/ppt/clone-title-helper";
-import type { Prisma } from "@prisma/client";
+import { Prisma } from "@prisma/client";
 
 interface RouteParams {
   params: Promise<{ chapterId: string; slideId: string }>;
@@ -55,12 +55,15 @@ export async function POST(_request: NextRequest, { params }: RouteParams) {
       return NextResponse.json({ error: "Slide definition not found" }, { status: 404 });
     }
 
-    if (src.masterLayoutId) {
+    let appliedLayoutSnapshot: Prisma.InputJsonValue | typeof Prisma.DbNull =
+      (src.appliedLayoutSnapshot ?? Prisma.DbNull) as Prisma.InputJsonValue | typeof Prisma.DbNull;
+    if (src.masterLayoutId && src.appliedLayoutSnapshot == null) {
       const layout = await prisma.masterLayout.findFirst({
         where: { id: src.masterLayoutId, chapterId, isArchived: false },
-        select: { id: true },
+        select: { id: true, document: true },
       });
       if (!layout) return NextResponse.json({ error: "Master layout not found" }, { status: 404 });
+      appliedLayoutSnapshot = layout.document as Prisma.InputJsonValue;
     }
 
     // R11 / M34 — record the cloning admin on the new SlideDefinition + the
@@ -108,6 +111,7 @@ export async function POST(_request: NextRequest, { params }: RouteParams) {
         isCustom: true,
         displayOrder: src.displayOrder + 1,
         masterLayoutId: src.masterLayoutId,
+        appliedLayoutSnapshot,
         config: initialConfig as Prisma.InputJsonValue,
         updatedBy: authorization.actor.userId,
       },

@@ -77,13 +77,20 @@ describe("/api/presentations authorization", () => {
     );
     expect(mockTransaction.masterLayout.findFirst).toHaveBeenCalledWith({
       where: { id: "layout-b", chapterId: CHAPTER_A },
-      select: { id: true },
+      select: { id: true, document: true },
     });
     expect(mockTransaction.presentation.create).not.toHaveBeenCalled();
   });
 
   it("creates only under the authorized chapter with an owned initial layout", async () => {
-    mockTransaction.masterLayout.findFirst.mockResolvedValue({ id: "layout-a" });
+    const document = {
+      version: 1,
+      size: { w: 13.333, h: 7.5, unit: "in" },
+      background: { type: "color", value: "#0F766E" },
+      elements: [],
+      slots: [],
+    };
+    mockTransaction.masterLayout.findFirst.mockResolvedValue({ id: "layout-a", document });
     mockTransaction.presentation.create.mockResolvedValue({
       id: "presentation-a",
       chapterId: CHAPTER_A,
@@ -105,7 +112,10 @@ describe("/api/presentations authorization", () => {
           createdBy: "live-actor",
           updatedBy: "live-actor",
           slides: expect.objectContaining({
-            create: expect.objectContaining({ masterLayoutId: "layout-a" }),
+            create: expect.objectContaining({
+              masterLayoutId: "layout-a",
+              appliedLayoutSnapshot: document,
+            }),
           }),
         }),
       }),

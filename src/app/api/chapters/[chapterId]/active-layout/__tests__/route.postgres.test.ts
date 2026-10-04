@@ -35,10 +35,21 @@ const ids = {
 };
 const slugPrefix = `active-layout-live-${process.pid}-${randomUUID().slice(0, 8)}`;
 
-function request(masterLayoutId: string) {
+function request(masterLayoutId: string, expectedUpdatedAt?: string | Date) {
   return new NextRequest("http://fixture.test", {
     method: "PATCH",
-    body: JSON.stringify({ masterLayoutId, activateCustom: true }),
+    body: JSON.stringify({
+      masterLayoutId,
+      activateCustom: true,
+      ...(expectedUpdatedAt
+        ? {
+            expectedUpdatedAt:
+              typeof expectedUpdatedAt === "string"
+                ? expectedUpdatedAt
+                : expectedUpdatedAt.toISOString(),
+          }
+        : {}),
+    }),
     headers: { "content-type": "application/json" },
   });
 }
@@ -65,6 +76,11 @@ async function seed() {
       { id: ids.chapterB, name: "Active layout B", slug: `${slugPrefix}-b`, status: "ACTIVE" },
     ],
   });
+  const ppt = await prisma.module.upsert({ where: { key: "ppt" }, create: { key: "ppt", name: "Owned PPT fixture" }, update: {} });
+  const now = Date.now();
+  await prisma.chapterModuleSubscription.createMany({ data: [ids.chapterA, ids.chapterB].map((chapterId) => ({
+    chapterId, moduleId: ppt.id, currentPeriodStart: new Date(now - 86_400_000), currentPeriodEnd: new Date(now + 86_400_000),
+  })) });
   await prisma.user.createMany({
     data: [
       { id: ids.chapterAdmin, email: `${slugPrefix}-admin@example.test`, passwordHash: "fixture", firstName: "Chapter", lastName: "Admin", role: "CHAPTER_ADMIN", status: "ACTIVE", chapterId: ids.chapterA },
@@ -86,12 +102,12 @@ describe("active layout live chapter ownership (PostgreSQL fixture)", () => {
   });
 
   postgresTest("allows an active own-chapter editor to apply its layout", async () => {
-    await prisma.masterLayout.create({
+    const layout = await prisma.masterLayout.create({
       data: { id: ids.layoutA, chapterId: ids.chapterA, name: "owned", document: defaultLayoutDocument("single_person"), createdBy: ids.chapterAdmin, updatedBy: ids.chapterAdmin },
     });
     vi.mocked(auth).mockResolvedValue(session(ids.chapterAdmin, "SUPER_ADMIN"));
 
-    const response = await PATCH(request(ids.layoutA), { params: Promise.resolve({ chapterId: ids.chapterA }) });
+    const response = await PATCH(request(ids.layoutA, layout.updatedAt.toISOString()), { params: Promise.resolve({ chapterId: ids.chapterA }) });
 
     expect(response.status).toBe(200);
     const chapter = await prisma.chapter.findUniqueOrThrow({ where: { id: ids.chapterA } });
@@ -100,7 +116,7 @@ describe("active layout live chapter ownership (PostgreSQL fixture)", () => {
   });
 
   postgresTest("denies inactive old sessions and a foreign layout with zero target-chapter activation", async () => {
-    await prisma.masterLayout.create({
+    const layout = await prisma.masterLayout.create({
       data: { id: ids.layoutB, chapterId: ids.chapterB, name: "foreign", document: defaultLayoutDocument("single_person"), createdBy: ids.superAdmin, updatedBy: ids.superAdmin },
     });
     vi.mocked(auth).mockResolvedValue(session(ids.inactiveAdmin, "SUPER_ADMIN"));
@@ -108,7 +124,7 @@ describe("active layout live chapter ownership (PostgreSQL fixture)", () => {
     expect((await prisma.chapter.findUniqueOrThrow({ where: { id: ids.chapterA } })).activeMasterLayoutId).toBeNull();
 
     vi.mocked(auth).mockResolvedValue(session(ids.superAdmin, "CHAPTER_ADMIN"));
-    expect((await PATCH(request(ids.layoutB), { params: Promise.resolve({ chapterId: ids.chapterA }) })).status).toBe(404);
+    expect((await PATCH(request(ids.layoutB, layout.updatedAt.toISOString()), { params: Promise.resolve({ chapterId: ids.chapterA }) })).status).toBe(404);
     expect((await prisma.chapter.findUniqueOrThrow({ where: { id: ids.chapterA } })).activeMasterLayoutId).toBeNull();
   });
 
@@ -120,12 +136,12 @@ describe("active layout live chapter ownership (PostgreSQL fixture)", () => {
       ...defaultLayoutDocument("single_person"),
       elements: [{ id: "foreign-image", type: "image", bbox: { x: 0, y: 0, w: 1, h: 1 }, assetId: ids.foreignAsset }],
     };
-    await prisma.masterLayout.create({
+    const layout = await prisma.masterLayout.create({
       data: { id: ids.layoutA, chapterId: ids.chapterA, name: "foreign-asset", document, createdBy: ids.chapterAdmin, updatedBy: ids.chapterAdmin },
     });
     vi.mocked(auth).mockResolvedValue(session(ids.chapterAdmin, "CHAPTER_ADMIN"));
 
-    const response = await PATCH(request(ids.layoutA), { params: Promise.resolve({ chapterId: ids.chapterA }) });
+    const response = await PATCH(request(ids.layoutA, layout.updatedAt.toISOString()), { params: Promise.resolve({ chapterId: ids.chapterA }) });
 
     expect(response.status).toBe(404);
     expect((await prisma.chapter.findUniqueOrThrow({ where: { id: ids.chapterA } })).activeMasterLayoutId).toBeNull();

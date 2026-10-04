@@ -65,7 +65,10 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       title: s.title,
       background: s.background,
       elements: s.elements,
-      masterLayoutDocument: s.masterLayout?.document ?? defaultDoc,
+      // Presentation slides retain the document that was applied when their
+      // master was selected. An editable MasterLayout save is a draft until a
+      // later explicit apply/update captures a new snapshot.
+      masterLayoutDocument: s.appliedLayoutSnapshot ?? s.masterLayout?.document ?? defaultDoc,
     }));
 
     const rawPayload = {
