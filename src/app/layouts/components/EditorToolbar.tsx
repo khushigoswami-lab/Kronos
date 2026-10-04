@@ -216,13 +216,16 @@ export function EditorToolbar({
   return (
     <header
       style={{
-        height: 56,
+        minHeight: 56,
         background: "var(--panel)",
         borderBottom: "1px solid var(--border)",
         display: "flex",
+        flexWrap: "wrap",
         alignItems: "center",
-        gap: 16,
-        padding: "0 16px",
+        gap: 8,
+        padding: "8px 16px",
+        maxWidth: "100%",
+        boxSizing: "border-box",
         flexShrink: 0,
       }}
     >
@@ -326,7 +329,7 @@ export function EditorToolbar({
         </div>
       ) : null}
 
-      <div style={{ flex: 1, display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
+      <div style={{ flex: "1 0 100%", order: -1, display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8, minWidth: 0 }}>
         <span
           style={{
             fontSize: 12,
@@ -345,10 +348,10 @@ export function EditorToolbar({
             style={{
               fontSize: 11,
               color: "var(--text-secondary)",
-              overflow: "hidden",
-              textOverflow: "ellipsis",
-              whiteSpace: "nowrap",
-              maxWidth: 420,
+              whiteSpace: "normal",
+              overflowWrap: "anywhere",
+              flex: "1 1 auto",
+              minWidth: 0,
             }}
           >
             {layoutContext.chapterName ? `Chapter: ${layoutContext.chapterName} · ` : ""}
