@@ -87,6 +87,22 @@ describe("weekly Referrals & Testimonials month selection", () => {
     }));
   });
 
+  it("opts ordinary R&T cards into their 15-second timer without marking Weekly cards", async () => {
+    const slides: Record<string, SlideData> = {};
+
+    await buildRulesBasedSlides(slides, CHAPTER_A, [MEMBER_A], { meetingDate: "2026-10-03" }, [MEMBER_A]);
+
+    const weeklyCard = (slides.slide_46_weekly_presentation as {
+      _cards: Array<Record<string, unknown>>;
+    })._cards[0];
+    const referralCard = (slides.slide_66_referrals_testimonials as {
+      _cards: Array<Record<string, unknown>>;
+    })._cards[0];
+
+    expect(referralCard).toMatchObject({ timer: "15", show_timer: true });
+    expect(weeklyCard.show_timer).toBeUndefined();
+  });
+
   it("does not pass a malformed mixed approved-media record to the renderer", async () => {
     const slides: Record<string, SlideData> = {};
     const mixedMember = {
