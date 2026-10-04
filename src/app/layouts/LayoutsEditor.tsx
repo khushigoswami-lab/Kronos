@@ -83,6 +83,33 @@ export function resolveListTemplateKey(
   return layout.templateKey ?? parseTemplateKeyFromName(layout.name);
 }
 
+export function resolveInitialLayoutSelection({
+  requestedId,
+  requestedIdConsumed,
+  activeId,
+  layoutIds,
+  storedId,
+  welcomeId,
+}: {
+  requestedId: string | null | undefined;
+  requestedIdConsumed: boolean;
+  activeId: string | null;
+  layoutIds: readonly string[];
+  storedId: string | null;
+  welcomeId: string | null;
+}): { activeId: string | null; consumeRequestedId: boolean } {
+  if (requestedId && !requestedIdConsumed && layoutIds.includes(requestedId)) {
+    return { activeId: requestedId, consumeRequestedId: true };
+  }
+  if (activeId && layoutIds.includes(activeId)) {
+    return { activeId, consumeRequestedId: false };
+  }
+  const fallback = storedId && layoutIds.includes(storedId)
+    ? storedId
+    : (welcomeId ?? layoutIds[0] ?? null);
+  return { activeId: fallback, consumeRequestedId: false };
+}
+
 export function LayoutsEditor({
   currentUser,
   initialSlideLabel,
@@ -109,6 +136,7 @@ export function LayoutsEditor({
   });
   const [viewportWidth, setViewportWidth] = useState<number | null>(null);
   const [activeId, setActiveId] = useState<string | null>(initialLayoutId ?? null);
+  const consumedInitialLayoutRequestRef = useRef<string | null>(null);
   const [workspaceMode, setWorkspaceMode] = useState<"presentation" | "layouts">("layouts");
   const [leftRailCollapsed, setLeftRailCollapsed] = useState<boolean>(() => {
     if (typeof window !== "undefined") {
@@ -159,7 +187,8 @@ export function LayoutsEditor({
   const publishedDocument =
     chapterQuery.data?.data.activeLayoutSnapshot ?? null;
 
-  const library = useLayoutLibrary(chapterId, actorCacheScope(currentUser, chapterId));
+  const layoutLibraryScope = actorCacheScope(currentUser, chapterId);
+  const library = useLayoutLibrary(chapterId, layoutLibraryScope);
   const presentation = usePresentation(chapterId);
 
   // When launched from Slide Manager, force Presentation Deck mode
@@ -225,25 +254,31 @@ export function LayoutsEditor({
   );
 
   useEffect(() => {
-    if (library.status.kind !== "ready") return;
+    if (library.status.kind !== "ready" || library.loadedScope !== layoutLibraryScope) return;
     const urlParams = typeof window !== "undefined" ? new URLSearchParams(window.location.search) : null;
     const requestedId = initialLayoutId || urlParams?.get("layoutId");
-    if (requestedId && library.layouts.some((l) => l.id === requestedId)) {
-      if (activeId !== requestedId) setActiveId(requestedId);
-      return;
-    }
-    if (activeId && library.layouts.some((l) => l.id === activeId)) return;
+    const requestKey = requestedId ? `${chapterId ?? "none"}:${requestedId}` : null;
     const stored =
       typeof window !== "undefined"
         ? window.localStorage.getItem(activeLayoutStorageKey(chapterId))
         : null;
-    const matched = stored && library.layouts.find((l) => l.id === stored);
+    const matched = stored ? library.layouts.find((l) => l.id === stored) : undefined;
     const welcomeLayout = library.layouts.find((l) => resolveListTemplateKey(l) === "welcome");
-    const targetId = matched ? matched.id : (welcomeLayout?.id ?? library.layouts[0]?.id ?? null);
-    if (targetId !== activeId) {
-      setActiveId(targetId);
+    const selection = resolveInitialLayoutSelection({
+      requestedId,
+      requestedIdConsumed: requestKey !== null && consumedInitialLayoutRequestRef.current === requestKey,
+      activeId,
+      layoutIds: library.layouts.map((layout) => layout.id),
+      storedId: matched?.id ?? null,
+      welcomeId: welcomeLayout?.id ?? null,
+    });
+    if (selection.consumeRequestedId && requestKey) {
+      consumedInitialLayoutRequestRef.current = requestKey;
     }
-  }, [library.status.kind, library.layouts, activeId, initialLayoutId, chapterId]);
+    if (selection.activeId !== activeId) {
+      setActiveId(selection.activeId);
+    }
+  }, [library.status.kind, library.loadedScope, library.layouts, activeId, initialLayoutId, chapterId, layoutLibraryScope]);
 
   const activeFull: LayoutFull | null = activeId
     ? (library.getCached(activeId) ?? null)

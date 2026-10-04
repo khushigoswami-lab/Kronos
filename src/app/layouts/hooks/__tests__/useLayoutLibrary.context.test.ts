@@ -43,6 +43,48 @@ describe("useLayoutLibrary actor cache scope", () => {
   beforeEach(() => vi.mocked(listLayouts).mockReset());
   afterEach(() => vi.restoreAllMocks());
 
+  it("labels ready layouts with the scope that loaded them across A-B-A", async () => {
+    const a = deferred<ListResult>();
+    const b = deferred<ListResult>();
+    const refreshedA = deferred<ListResult>();
+    vi.mocked(listLayouts)
+      .mockReturnValueOnce(a.promise)
+      .mockReturnValueOnce(b.promise)
+      .mockReturnValueOnce(refreshedA.promise);
+
+    const { result, rerender } = renderHook(
+      ({ chapterId, actorScope }) => useLayoutLibrary(chapterId, actorScope),
+      { initialProps: { chapterId: "chapter-a", actorScope: "actor:chapter-a:revision-1" } },
+    );
+
+    await waitFor(() => expect(listLayouts).toHaveBeenCalledTimes(1));
+    await act(async () => {
+      a.resolve(listFor("chapter-a", "layout-a"));
+      await a.promise;
+    });
+    await waitFor(() => expect(result.current.loadedScope).toBe("actor:chapter-a:revision-1"));
+
+    rerender({ chapterId: "chapter-b", actorScope: "actor:chapter-b:revision-1" });
+    await waitFor(() => expect(listLayouts).toHaveBeenCalledTimes(2));
+    expect(result.current.loadedScope).not.toBe("actor:chapter-b:revision-1");
+
+    await act(async () => {
+      b.resolve(listFor("chapter-b", "layout-b"));
+      await b.promise;
+    });
+    await waitFor(() => expect(result.current.loadedScope).toBe("actor:chapter-b:revision-1"));
+
+    rerender({ chapterId: "chapter-a", actorScope: "actor:chapter-a:revision-1" });
+    await waitFor(() => expect(listLayouts).toHaveBeenCalledTimes(3));
+    expect(result.current.loadedScope).not.toBe("actor:chapter-a:revision-1");
+
+    await act(async () => {
+      refreshedA.resolve(listFor("chapter-a", "layout-a-refreshed"));
+      await refreshedA.promise;
+    });
+    await waitFor(() => expect(result.current.loadedScope).toBe("actor:chapter-a:revision-1"));
+  });
+
   it("does not let a delayed old A response overwrite A after A-B-A and a permission revision change", async () => {
     const oldA = deferred<ListResult>();
     const b = deferred<ListResult>();
