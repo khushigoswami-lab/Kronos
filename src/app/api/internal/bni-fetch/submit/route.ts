@@ -25,6 +25,7 @@ import {
 } from "./aggregate";
 import { validateChapterName } from "@/lib/import/validator";
 import { resolveBniConnectChapterName } from "@/lib/bni-connect-chapter-name";
+import { readRetainedLifetimeSponsorships } from "@/lib/import/retained-lifetime-sponsorships";
 
 const WORKER_API_KEY = process.env.WORKER_API_KEY;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -426,8 +427,11 @@ async function processPalmsHtml(
       },
     });
 
-    const existingRaw =
-      (existing?.rawRowData as Record<string, unknown> | null) ?? {};
+    const existingRaw: Record<string, unknown> = existing
+      ? (existing.rawRowData as Record<string, unknown> | null) ?? {}
+      : await readRetainedLifetimeSponsorships(tx, {
+          chapterId, memberId: match.memberId, reportMonth,
+        });
     const prevPalmsBase = existingRaw.palmsBase
       ? (existingRaw.palmsBase as PalmsBase)
       : null;
@@ -1096,6 +1100,9 @@ async function processSlipsAuditHtml(
       // No PALMS data yet — SLIPS ran first, store slips-only for now
       const attendanceRate = attended > 0 ? 100 : 0;
 
+      const retainedLifetime = await readRetainedLifetimeSponsorships(tx, {
+        chapterId, memberId: match.memberId, reportMonth: meetingMonth,
+      });
       await tx.rawActivityData.create({
         data: {
           memberId: match.memberId,
@@ -1116,7 +1123,7 @@ async function processSlipsAuditHtml(
           source: ImportSource.BNI_AUTOMATION,
           importBatchId: importBatch.id,
           importedBy: resolveImportUser(userId),
-          rawRowData: { slipsDraft } as Prisma.InputJsonValue,
+          rawRowData: { ...retainedLifetime, slipsDraft } as Prisma.InputJsonValue,
         },
       });
     }
