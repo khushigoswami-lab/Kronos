@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { resolveListTemplateKey } from "../LayoutsEditor";
+import { resolveInitialLayoutSelection, resolveListTemplateKey } from "../LayoutsEditor";
 
 describe("resolveListTemplateKey", () => {
   it("uses persisted metadata for a regenerated layout name", () => {
@@ -18,5 +18,18 @@ describe("resolveListTemplateKey", () => {
         templateKey: null,
       }),
     ).toBe("stats");
+  });
+
+  it("keeps a newly created layout selected after the launch layout has been consumed", () => {
+    const afterCreate = resolveInitialLayoutSelection({
+      requestedId: "launch-layout",
+      requestedIdConsumed: true,
+      activeId: "new-layout",
+      layoutIds: ["new-layout", "launch-layout"],
+      storedId: "launch-layout",
+      welcomeId: "launch-layout",
+    });
+
+    expect(afterCreate).toEqual({ activeId: "new-layout", consumeRequestedId: false });
   });
 });
