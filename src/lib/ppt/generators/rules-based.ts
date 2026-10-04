@@ -123,6 +123,7 @@ export async function buildRulesBasedSlides(
         productServiceVideo: approvedVideo,
         productPhotos: approvedPhotos,
         timer: "30",
+        show_timer: true,
         next_presenter: nextMemberName,
         photo_ring_color: ringColor,
         audio_file: audioTrack?.filePath ?? null,
