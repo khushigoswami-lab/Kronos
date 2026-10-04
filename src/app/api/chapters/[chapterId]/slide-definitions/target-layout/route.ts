@@ -57,6 +57,16 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       return NextResponse.json({ error: "Master layout not found" }, { status: 404 });
     }
 
+    if (scope === "CUSTOM" && (
+      selectedSlideKeys.length === 0
+      || new Set(selectedSlideKeys).size !== selectedSlideKeys.length
+    )) {
+      return NextResponse.json(
+        { error: "Select one or more unique slides before applying a custom layout." },
+        { status: 400 },
+      );
+    }
+
     if (!isExpectedLayoutRevision(validated.expectedUpdatedAt, layout.updatedAt)) {
       return NextResponse.json(
         { error: "Layout changed before it could be applied. Save or refresh, then apply again." },
@@ -287,25 +297,14 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
           },
         });
       } else if (scope === "CUSTOM") {
-        if (selectedSlideKeys.length > 0) {
-          await tx.slideDefinition.updateMany({
-            where: {
-              chapterId,
-              slideKey: { in: selectedSlideKeys },
-            },
-            data: { masterLayoutId, appliedLayoutSnapshot: document },
-          });
-        }
+        // A custom selection is additive: applying an existing layout to one
+        // slide must never detach other slides that already use that layout.
         await tx.slideDefinition.updateMany({
           where: {
             chapterId,
-            masterLayoutId,
-            slideKey: { notIn: selectedSlideKeys },
+            slideKey: { in: selectedSlideKeys },
           },
-          data: {
-            masterLayoutId: null,
-            appliedLayoutSnapshot: Prisma.DbNull,
-          },
+          data: { masterLayoutId, appliedLayoutSnapshot: document },
         });
       }
       return { managed: false as const };

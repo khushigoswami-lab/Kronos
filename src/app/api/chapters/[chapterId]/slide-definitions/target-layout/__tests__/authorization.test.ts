@@ -84,6 +84,63 @@ describe("target layout nested ownership", () => {
         appliedLayoutSnapshot: document,
       }),
     }));
+    expect(mocks.updateMany).toHaveBeenCalledTimes(1);
+  });
+
+  it("rejects an empty custom target before a slide mutation", async () => {
+    const document = {
+      version: 1,
+      size: { w: 13.333, h: 7.5, unit: "in" },
+      background: { type: "color", value: "#115E59" },
+      elements: [],
+      slots: [],
+    };
+    mocks.findLayout.mockResolvedValue({
+      id: "owned-layout", chapterId, document, updatedAt: new Date("2026-10-04T00:00:00.000Z"),
+    });
+
+    const response = await POST(new NextRequest(`http://localhost/api/chapters/${chapterId}/slide-definitions/target-layout`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        masterLayoutId: "owned-layout",
+        scope: "CUSTOM",
+        selectedSlideKeys: [],
+        expectedUpdatedAt: "2026-10-04T00:00:00.000Z",
+      }),
+    }), params);
+
+    expect(response.status).toBe(400);
+    expect(mocks.transaction).not.toHaveBeenCalled();
+    expect(mocks.updateMany).not.toHaveBeenCalled();
+  });
+
+  it("rejects a duplicate custom target before a slide mutation", async () => {
+    const document = {
+      version: 1,
+      size: { w: 13.333, h: 7.5, unit: "in" },
+      background: { type: "color", value: "#115E59" },
+      elements: [],
+      slots: [],
+    };
+    mocks.findLayout.mockResolvedValue({
+      id: "owned-layout", chapterId, document, updatedAt: new Date("2026-10-04T00:00:00.000Z"),
+    });
+
+    const response = await POST(new NextRequest(`http://localhost/api/chapters/${chapterId}/slide-definitions/target-layout`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        masterLayoutId: "owned-layout",
+        scope: "CUSTOM",
+        selectedSlideKeys: ["slide-owned", "slide-owned"],
+        expectedUpdatedAt: "2026-10-04T00:00:00.000Z",
+      }),
+    }), params);
+
+    expect(response.status).toBe(400);
+    expect(mocks.transaction).not.toHaveBeenCalled();
+    expect(mocks.updateMany).not.toHaveBeenCalled();
   });
 
   it("does not apply a document that changed after the early lookup", async () => {
