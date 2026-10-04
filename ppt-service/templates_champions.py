@@ -23,6 +23,7 @@ data keys:
         name (str)
         role (str): optional, displayed as black subtitle
         company (str): optional, joined with role under "·" or used alone
+        category (str): optional member category, shown on multi-card pages
         photo (str): absolute path to photo file (may be empty)
         photo_crop_x / photo_crop_y / photo_crop_zoom: optional
 """
@@ -32,7 +33,7 @@ from pptx.enum.shapes import MSO_SHAPE
 
 from theme import (
     RED, BLACK, GRAY,
-    SLIDE_W,
+    SAFE_BOTTOM, SAFE_LEFT, SAFE_RIGHT, SAFE_TOP, SLIDE_W,
     _add_rounded_photo, _add_title,
     fit_font_size,
 )
@@ -53,37 +54,54 @@ _SINGLE_DASH_W = 1.5
 _SINGLE_DASH_H = 0.08
 _SINGLE_NAME_TOP = 5.0
 
-# Grid layout origin / extent. Cell padding accounts for both inter-card
-# gap AND the text strip beneath each photo.
-_GRID_ORIGIN_LEFT = 0.6
-_GRID_ORIGIN_TOP = 1.6
-_GRID_W = 12.13
-_GRID_H = 5.4
-_GRID_PAD_Y = 0.4   # vertical gap between rows
-_GRID_NAME_RESERVE = 0.55   # height reserved below photo for name
-_GRID_ROLE_RESERVE = 0.40   # height reserved below name for role/company
+# Grid geometry must stay inside the theme's baked header/footer chrome.
+# Keep it derived from the theme safe zone, rather than allowing a lower row
+# to drift behind the footer when cards gain a caption field.
+_EMU_PER_INCH = 914400.0
+_GRID_ORIGIN_LEFT = float(SAFE_LEFT) / _EMU_PER_INCH
+_GRID_ORIGIN_TOP = float(SAFE_TOP) / _EMU_PER_INCH
+_GRID_W = float(SAFE_RIGHT - SAFE_LEFT) / _EMU_PER_INCH
+_GRID_H = float(SAFE_BOTTOM - SAFE_TOP) / _EMU_PER_INCH
+_GRID_CARD_GAP_X = 0.32
+_GRID_ROW_GAP = 0.10
+_GRID_TEXT_GAP = 0.04
+_GRID_NAME_RESERVE = 0.34
+_GRID_DETAIL_RESERVE = 0.54
 
 # Map count → (cols, rows, photo_size_in). Photo sizes hand-picked so the
-# resulting card (photo + text strip) fits the grid band with comfortable
-# breathing room. Single-row counts (2, 3) use larger photos; double-row
-# counts (4, 5, 6) shrink so the second row clears.
+# resulting card (photo + name + company + category) fits the safe band.
+# Single-row counts (2, 3) use larger photos; double-row counts use the
+# same page-safe card height so no lower caption reaches the footer.
 _GRID_SPEC = {
     2: dict(cols=2, rows=1, photo=3.0),
     3: dict(cols=3, rows=1, photo=2.6),
-    4: dict(cols=2, rows=2, photo=2.2),
-    5: dict(cols=3, rows=2, photo=2.0),
-    6: dict(cols=3, rows=2, photo=2.0),
+    4: dict(cols=2, rows=2, photo=1.5),
+    5: dict(cols=3, rows=2, photo=1.5),
+    6: dict(cols=3, rows=2, photo=1.5),
 }
 
 
 def _compose_subtitle(member):
-    """Combine role and company into one subtitle line. Returns ''
-    when neither is provided so the row collapses gracefully."""
+    """Combine role and company for the one-member sponsor-card layout."""
     role = (member.get('role') or '').strip()
     company = (member.get('company') or '').strip()
     if role and company:
         return f"{role} · {company}"
     return role or company
+
+
+def _compose_grid_details(member):
+    """Keep company/category facts visible while preserving legacy role data."""
+    company = (member.get('company') or '').strip()
+    category = (member.get('category') or '').strip()
+    role = (member.get('role') or '').strip()
+    if not category:
+        return _compose_subtitle(member)
+    if role and category.casefold() != role.casefold():
+        category = f"{category} · {role}"
+    if company and category:
+        return f"{company}\n{category}"
+    return company or category
 
 
 def _add_text(slide, text, *, left, top, width, height,
@@ -187,35 +205,24 @@ def _build_grid(slide, members):
     rows = spec['rows']
     photo_w = photo_h = spec['photo']
 
-    # Card width includes photo plus a wider text strip beneath.
-    text_strip = _GRID_NAME_RESERVE + _GRID_ROLE_RESERVE
-    card_w = photo_w
-    card_h = photo_h + text_strip
-
-    # Distribute cards horizontally inside the grid band: equal padding
-    # left, right, and between cards.
-    total_card_w = card_w * cols
-    leftover_x = max(0.0, _GRID_W - total_card_w)
-    pad_x = leftover_x / (cols + 1)
-
-    # Distribute rows vertically inside the grid band.
-    total_card_h = card_h * rows
-    leftover_y = max(0.0, _GRID_H - total_card_h)
-    if rows == 1:
-        pad_y_top = leftover_y / 2.0
-        gap_y = 0.0
-    else:
-        # Equal padding above first row, between rows, and below last.
-        pad_y_top = leftover_y / (rows + 1)
-        gap_y = pad_y_top
-    # Honor a minimum vertical gap between rows for visual breathing room.
-    if rows > 1:
-        gap_y = max(gap_y, _GRID_PAD_Y)
+    # A card spans a full grid cell, so each member's labels stay attached to
+    # that member's photo rather than becoming a shared lower-page caption.
+    card_w = (_GRID_W - _GRID_CARD_GAP_X * (cols + 1)) / cols
+    card_h = (
+        photo_h + _GRID_TEXT_GAP + _GRID_NAME_RESERVE
+        + _GRID_DETAIL_RESERVE
+    )
+    gap_y = _GRID_ROW_GAP if rows > 1 else 0.0
+    total_card_h = card_h * rows + gap_y * (rows - 1)
+    if total_card_h > _GRID_H:
+        raise ValueError("champions_auto card geometry exceeds the theme safe zone")
+    pad_y_top = (_GRID_H - total_card_h) / 2.0
 
     for idx, member in enumerate(members):
         col = idx % cols
         row = idx // cols
-        photo_left = _GRID_ORIGIN_LEFT + pad_x + col * (card_w + pad_x)
+        card_left = _GRID_ORIGIN_LEFT + _GRID_CARD_GAP_X + col * (card_w + _GRID_CARD_GAP_X)
+        photo_left = card_left + (card_w - photo_w) / 2.0
         photo_top = _GRID_ORIGIN_TOP + pad_y_top + row * (card_h + gap_y)
 
         register_shape(slide, "photos", _add_rounded_photo(
@@ -227,34 +234,34 @@ def _build_grid(slide, members):
             crop_zoom=member.get('photo_crop_zoom'),
         ))
 
-        # Name RED 22pt centered under photo (full card width, fit ladder).
+        # Each card has a name and a bounded two-line detail field. On PALMS
+        # pages that field contains company and category; designation pages
+        # keep their legacy role/company content in the same source binding.
         name = (member.get('name') or '').strip()
         if name:
             register_shape(slide, "names", _add_text(
                 slide, name,
-                left=photo_left,
-                top=photo_top + photo_h + 0.05,
+                left=card_left,
+                top=photo_top + photo_h + _GRID_TEXT_GAP,
                 width=card_w,
                 height=_GRID_NAME_RESERVE,
-                size=22, color=RED, bold=True,
+                size=18, color=RED, bold=True,
                 align=PP_ALIGN.CENTER,
-                floor_thresholds=[(14, 22), (20, 18), (28, 16), (40, 14)],
+                floor_thresholds=[(18, 18), (30, 16), (44, 14), (64, 12)],
             ))
 
-        # Role/company BLACK 14pt under name (optional).
-        subtitle = _compose_subtitle(member)
-        if subtitle:
+        details = _compose_grid_details(member)
+        if details:
             register_shape(slide, "subtitles", _add_text(
-                slide, subtitle,
-                left=photo_left,
-                top=photo_top + photo_h + 0.05 + _GRID_NAME_RESERVE,
+                slide, details,
+                left=card_left,
+                top=photo_top + photo_h + _GRID_TEXT_GAP + _GRID_NAME_RESERVE,
                 width=card_w,
-                height=_GRID_ROLE_RESERVE,
-                size=14, color=BLACK, bold=False,
+                height=_GRID_DETAIL_RESERVE,
+                size=12, color=BLACK, bold=False,
                 align=PP_ALIGN.CENTER,
-                floor_thresholds=[(28, 14), (44, 12), (60, 11)],
+                floor_thresholds=[(34, 12), (52, 11), (70, 10), (96, 9)],
             ))
-
 
 def build_champions_auto_slide(prs, data=None):
     """Champions of the Month — auto-switch by member count.

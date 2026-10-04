@@ -38,7 +38,7 @@ from pptx import Presentation
 from pptx.enum.shapes import MSO_SHAPE_TYPE
 from PIL import Image
 
-from theme import THEME_PATH
+from theme import SAFE_BOTTOM, THEME_PATH
 
 
 # ── helpers ───────────────────────────────────────────────────────────
@@ -276,7 +276,7 @@ def test_champions_auto_four_members_2x2_grid():
     # 4 photo slots
     grid_slots = [
         s for s in slots
-        if 2.0 <= _emu_to_in(s.width) <= 3.5
+        if 1.5 <= _emu_to_in(s.width) <= 3.5
     ]
     assert len(grid_slots) == 4, f"Expected 4 grid slots; got {len(grid_slots)}"
 
@@ -323,6 +323,83 @@ def test_champions_auto_six_members_3x2_grid_no_overlap():
             area = _bbox_overlap_area(grid_slots[i], grid_slots[j])
             assert area == 0, (
                 f"photos {i} and {j} overlap by {area} EMU"
+            )
+
+
+def test_champions_auto_six_member_cards_keep_photos_and_company_inside_safe_zone():
+    """The lower Champion row must clear the baked footer chrome.
+
+    This reproduces the live page-2 defect where the second-row photo began
+    at 4.95in and its company caption ended at 7.95in, behind the footer and
+    off the 7.5in page.  Every photo and company caption for a six-card page
+    belongs inside the theme's safe bottom boundary.
+    """
+    from templates_champions import build_champions_auto_slide
+
+    prs = _new_prs()
+    members = [
+        {
+            'name': f'Member {index}',
+            'company': f'Company {index}',
+            'photo': '',
+        }
+        for index in range(1, 7)
+    ]
+    build_champions_auto_slide(prs, {'members': members})
+    slide = prs.slides[-1]
+    safe_bottom = _emu_to_in(SAFE_BOTTOM)
+
+    slots = [
+        slot for slot in _photo_slots(slide)
+        if 1.5 <= _emu_to_in(slot.width) <= 3.5
+    ]
+    assert len(slots) == 6
+    for slot in slots:
+        assert _emu_to_in(slot.top + slot.height) <= safe_bottom, (
+            f"photo ends at {_emu_to_in(slot.top + slot.height):.2f}in, "
+            f"past safe bottom {safe_bottom:.2f}in"
+        )
+
+    for member in members:
+        company = _find_textbox_containing(slide, member['company'])
+        assert company is not None
+        assert _emu_to_in(company.top + company.height) <= safe_bottom, (
+            f"{member['company']} ends at "
+            f"{_emu_to_in(company.top + company.height):.2f}in, "
+            f"past safe bottom {safe_bottom:.2f}in"
+        )
+
+
+def test_champions_auto_six_member_cards_include_bounded_category_fields():
+    """PALMS category facts remain attached to each six-card Champion page."""
+    from templates_champions import build_champions_auto_slide
+
+    prs = _new_prs()
+    members = [
+        {
+            'name': f'Member {index}',
+            'company': f'Company {index}',
+            'category': f'Category {index}',
+            'photo': '',
+        }
+        for index in range(1, 7)
+    ]
+    build_champions_auto_slide(prs, {'members': members})
+    slide = prs.slides[-1]
+    safe_bottom = _emu_to_in(SAFE_BOTTOM)
+
+    for member in members:
+        name = _find_textbox_containing(slide, member['name'])
+        company = _find_textbox_containing(slide, member['company'])
+        category = _find_textbox_containing(slide, member['category'])
+        assert name is not None
+        assert company is not None
+        assert category is not None
+        for field in (name, company, category):
+            assert _emu_to_in(field.top + field.height) <= safe_bottom, (
+                f"{member['name']} field ends at "
+                f"{_emu_to_in(field.top + field.height):.2f}in, "
+                f"past safe bottom {safe_bottom:.2f}in"
             )
 
 
