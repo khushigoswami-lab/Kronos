@@ -1,10 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { defaultLayoutDocument } from "../layout-defaults";
 import type { TemplateKey } from "../template-slots";
+import {
+  MEMBER_CARD_SAFE_CONTENT_BOUNDS,
+  resolveMemberCardFramePolicy,
+} from "../member-card-layouts";
 
 const canonicalFields = {
   single_person: ["title", "photo", "name", "category", "company", "role"],
-  multi_person: ["title", "photos", "names"],
+  multi_person: ["title", "member_cards"],
   presenter_card: ["title", "photo", "name", "category", "company"],
   sponsor_card: ["title", "photo", "name", "subtitle"],
   champions_auto: ["title", "photos", "names", "subtitles"],
@@ -44,11 +48,26 @@ function documentFor(templateKey: CurrentFactoryTemplate) {
 }
 
 describe("current template layout factory", () => {
-  it("keeps the grid name and role paragraphs in a single rich group", () => {
+  it("uses one atomic member-card region for new member-grid masters", () => {
     const doc = documentFor("multi_person");
-    expect(doc.slots.some((slot) => slot.name === "roles")).toBe(false);
-    expect(doc.slots.find((slot) => slot.name === "names")).toMatchObject({ kind: "body" });
-    expect(doc.slots.find((slot) => slot.name === "names")).not.toHaveProperty("defaultFont");
+    const memberCards = doc.slots.find((slot) => slot.kind === "member_card_grid");
+    expect(memberCards).toMatchObject({
+      name: "member_cards",
+      kind: "member_card_grid",
+      bbox: MEMBER_CARD_SAFE_CONTENT_BOUNDS,
+      detailMode: "assignment",
+      capacity: 4,
+      framePolicy: expect.objectContaining({
+        version: "member_card_grid.v1",
+        coordinateSpace: "card_fraction",
+        detailMode: "assignment",
+        capacity: 4,
+      }),
+    });
+    expect(memberCards?.kind === "member_card_grid" && memberCards.framePolicy).toEqual(
+      resolveMemberCardFramePolicy("assignment"),
+    );
+    expect(doc.slots.some((slot) => slot.kind === "photo_grid" || slot.kind === "names")).toBe(false);
   });
   it("emits the verified current fields and retains the historical editor contracts", () => {
     for (const [templateKey, fields] of Object.entries(canonicalFields) as [CurrentFactoryTemplate, readonly string[]][]) {
