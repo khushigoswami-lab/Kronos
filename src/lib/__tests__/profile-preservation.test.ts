@@ -1,12 +1,42 @@
 // P02/P09/P17: an archive must be deterministic, readable alongside the old
 // raw ProfileSnapshot shape, and derive weekly media only from approved data.
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   appendProfileRevision,
   buildPreservationEnvelope,
   readProfileSnapshot,
+  saveProfileDraftRevision,
+  submitProfileRevision,
 } from "@/lib/profile-preservation";
 import { normalizeApprovedWeeklyMedia } from "@/lib/ppt/approved-weekly-media";
+
+function draftReplayTx(snapshot: { source: string; snapshotJson: unknown } | null) {
+  return {
+    $executeRaw: vi.fn().mockResolvedValue(1),
+    profileSnapshot: {
+      findFirst: vi.fn().mockResolvedValue(snapshot),
+      create: vi.fn().mockResolvedValue({ id: "snapshot-write" }),
+    },
+    profileDraft: {
+      findUnique: vi.fn().mockResolvedValue(null),
+      create: vi.fn().mockResolvedValue({ id: "draft-write", revision: 1 }),
+      update: vi.fn(),
+    },
+  };
+}
+
+function submissionReplayTx(snapshot: { source: string; snapshotJson: unknown } | null) {
+  return {
+    $executeRaw: vi.fn().mockResolvedValue(1),
+    profileSnapshot: {
+      findFirst: vi.fn().mockResolvedValue(snapshot),
+      create: vi.fn().mockResolvedValue({ id: "snapshot-write" }),
+    },
+    profileDraft: { findUnique: vi.fn() },
+    memberProfile: { findUnique: vi.fn(), create: vi.fn() },
+    profileSubmission: { findFirst: vi.fn(), create: vi.fn(), update: vi.fn() },
+  };
+}
 
 describe("profile preservation envelopes", () => {
   it("canonicalizes object keys without changing array order or stored values", () => {
@@ -30,6 +60,93 @@ describe("profile preservation envelopes", () => {
       nested: { b: 2, a: 1 },
       list: [{ z: 3, a: 1 }, "left"],
     });
+  });
+
+  it("replays a self-consistent autosave envelope without writing another draft or snapshot", async () => {
+    const envelope = buildPreservationEnvelope({
+      entityKind: "DRAFT",
+      entityId: "draft-1",
+      revision: 3,
+      requestId: "draft-replay-request",
+      payload: { state: "EDITING", draftData: { company: "Acme" } },
+    });
+    const tx = draftReplayTx({ source: "preservation_v1:draft.autosave", snapshotJson: envelope });
+
+    await expect(saveProfileDraftRevision(tx as never, {
+      chapterId: "chapter-1",
+      memberId: "member-1",
+      draftData: { company: "Acme" },
+      requestId: "draft-replay-request",
+    })).resolves.toEqual({ ok: true, entityId: "draft-1", revision: 3, replayed: true });
+
+    expect(tx.profileDraft.findUnique).not.toHaveBeenCalled();
+    expect(tx.profileSnapshot.create).not.toHaveBeenCalled();
+  });
+
+  it("refuses a draft replay with a tampered envelope digest before any write", async () => {
+    const envelope = buildPreservationEnvelope({
+      entityKind: "DRAFT",
+      entityId: "draft-1",
+      revision: 3,
+      requestId: "draft-tampered-request",
+      payload: { state: "EDITING", draftData: { company: "Acme" } },
+    });
+    const tx = draftReplayTx({
+      source: "preservation_v1:draft.autosave",
+      snapshotJson: { ...envelope, canonicalJsonSha256: "0".repeat(64) },
+    });
+
+    await expect(saveProfileDraftRevision(tx as never, {
+      chapterId: "chapter-1",
+      memberId: "member-1",
+      draftData: { company: "Acme" },
+      requestId: "draft-tampered-request",
+    })).rejects.toThrow(/integrity/i);
+
+    expect(tx.profileDraft.findUnique).not.toHaveBeenCalled();
+    expect(tx.profileSnapshot.create).not.toHaveBeenCalled();
+  });
+
+  it("refuses a submission replay with a tampered envelope digest before any write", async () => {
+    const envelope = buildPreservationEnvelope({
+      entityKind: "SUBMISSION",
+      entityId: "submission-1",
+      revision: 3,
+      requestId: "submission-tampered-request",
+      payload: { company: "Acme" },
+    });
+    const tx = submissionReplayTx({
+      source: "preservation_v1:submission.submit",
+      snapshotJson: { ...envelope, canonicalJsonSha256: "0".repeat(64) },
+    });
+
+    await expect(submitProfileRevision(tx as never, {
+      chapterId: "chapter-1",
+      memberId: "member-1",
+      profileData: { company: "Acme" },
+      requestId: "submission-tampered-request",
+    })).rejects.toThrow(/integrity/i);
+
+    expect(tx.profileDraft.findUnique).not.toHaveBeenCalled();
+    expect(tx.memberProfile.findUnique).not.toHaveBeenCalled();
+    expect(tx.profileSubmission.findFirst).not.toHaveBeenCalled();
+    expect(tx.profileSnapshot.create).not.toHaveBeenCalled();
+  });
+
+  it("does not treat missing or malformed snapshots as idempotent replays", async () => {
+    for (const snapshot of [
+      null,
+      { source: "preservation_v1:draft.autosave", snapshotJson: { requestId: "missing-envelope-fields" } },
+    ]) {
+      const tx = draftReplayTx(snapshot);
+      await expect(saveProfileDraftRevision(tx as never, {
+        chapterId: "chapter-1",
+        memberId: "member-1",
+        draftData: { company: "Acme" },
+        requestId: "missing-envelope-fields",
+      })).resolves.toEqual({ ok: true, entityId: "draft-write", revision: 1, replayed: false });
+      expect(tx.profileDraft.create).toHaveBeenCalledOnce();
+    }
   });
 
   it("writes a versioned preservation envelope without changing the raw legacy snapshot reader", async () => {

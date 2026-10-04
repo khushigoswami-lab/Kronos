@@ -3,6 +3,7 @@
 // the disposable-Postgres suite separately covers the database guard.
 import { describe, expect, it, vi } from "vitest";
 import {
+  buildPreservationEnvelope,
   saveProfileDraftRevision,
   submitProfileRevision,
   type ProfileDraftWriteInput,
@@ -126,11 +127,14 @@ describe("saveProfileDraftRevision", () => {
   });
 
   it("replays only the same payload for a request ID and rejects conflicting reuse", async () => {
-    const replayEnvelope = {
-      schemaVersion: 1, entityKind: "DRAFT", entityId: "draft-1", revision: 3,
-      requestId: "autosave-request-1", payload: { state: "EDITING", draftData: { displayFirstName: "Delayed" } },
-      canonicalJsonSha256: "hash", mediaRefs: [],
-    };
+    const replayEnvelope = buildPreservationEnvelope({
+      entityKind: "DRAFT",
+      entityId: "draft-1",
+      revision: 3,
+      requestId: "autosave-request-1",
+      payload: { state: "EDITING", draftData: { displayFirstName: "Delayed" } },
+      mediaRefs: [],
+    });
     const tx = transactionWithDraft(null);
     vi.mocked(tx.profileSnapshot.findFirst).mockResolvedValue({
       source: "preservation_v1:draft.autosave", snapshotJson: replayEnvelope,

@@ -219,6 +219,12 @@ function validRequestId(requestId: string): boolean {
   return requestId.length > 0 && requestId.length <= 200;
 }
 
+function assertPreservationEnvelopeIntegrity(envelope: PreservationEnvelope): void {
+  if (canonicalJsonSha256(envelope.payload) !== envelope.canonicalJsonSha256) {
+    throw new Error("Profile preservation envelope integrity check failed");
+  }
+}
+
 async function findIdempotentEnvelope(
   tx: TxClient,
   input: { chapterId: string; memberId: string; sourceEvent: string; requestId: string },
@@ -235,7 +241,9 @@ async function findIdempotentEnvelope(
   });
   if (!snapshot) return null;
   const parsed = readProfileSnapshot(snapshot);
-  return parsed.kind === "preservation" ? parsed.envelope : null;
+  if (parsed.kind !== "preservation") return null;
+  assertPreservationEnvelopeIntegrity(parsed.envelope);
+  return parsed.envelope;
 }
 
 async function allowDraftHeadReopen(tx: TxClient, draftId: string): Promise<void> {
