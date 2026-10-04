@@ -18,7 +18,9 @@ Dimensions throughout this module are in **inches** unless suffixed `_emu`.
 from __future__ import annotations
 
 import logging
+import math
 import os
+import re
 from typing import Dict, List, Optional, Tuple
 
 from pptx.util import Inches, Pt, Emu
@@ -54,6 +56,63 @@ REF_BODY_H = 4.96
 # _render_image, which always has el["bbox"]).
 SLIDE_W_IN_FALLBACK = 13.333
 SLIDE_H_IN_FALLBACK = 7.5
+
+
+_MANAGED_LAYOUT_ID_RE = re.compile(r"^[a-z][a-z0-9-]{0,63}$")
+
+
+def is_managed_full_slide_video_document(doc: Optional[dict]) -> bool:
+    """Return whether *doc* opts into chrome-free full-slide video mode.
+
+    Layout documents normally rely on server-side schema validation. This
+    deliberately validates the small rendering-affecting metadata subset a
+    second time because chrome suppression is not a safe default for a stale
+    or malformed payload. Every field is required so legacy documents and
+    ordinary managed layouts keep their established rendering path.
+    """
+    if not isinstance(doc, dict) or doc.get("templateKey") != "video":
+        return False
+    meta = doc.get("meta")
+    managed = meta.get("managedLayout") if isinstance(meta, dict) else None
+    if not isinstance(managed, dict):
+        return False
+    if managed.get("category") != "video" or managed.get("chromeMode") != "none":
+        return False
+    for key in ("catalogId", "variant"):
+        value = managed.get(key)
+        if not isinstance(value, str) or not _MANAGED_LAYOUT_ID_RE.fullmatch(value):
+            return False
+    bounds = managed.get("contentBounds")
+    if not isinstance(bounds, dict):
+        return False
+    values = {}
+    for key in ("x", "y", "w", "h"):
+        value = bounds.get(key)
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+            return False
+        values[key] = value
+    return (
+        values["x"] == 0
+        and values["y"] == 0
+        and values["w"] == SLIDE_W_IN_FALLBACK
+        and values["h"] == SLIDE_H_IN_FALLBACK
+    )
+
+
+def suppress_managed_full_slide_chrome(slide) -> None:
+    """Hide inherited master graphics and paint an opaque full-slide base.
+
+    ``showMasterSp`` controls inherited master shapes in PresentationML. The
+    opaque base additionally covers layout-11's baked Kronos artwork in PPT
+    viewers that retain layout graphics, before the full-slide movie is added.
+    """
+    slide._element.set("showMasterSp", "0")
+    _render_color_background(slide, "#000000")
+
+
+def is_chapter_theme_element(element: dict) -> bool:
+    """Identify synthetic chapter branding injected by the theme composer."""
+    return isinstance(element, dict) and isinstance(element.get("id"), str) and element["id"].startswith("chapter-theme-")
 
 
 # ── Photo grid layout (slide-absolute, copied from _MULTI_PERSON_LAYOUT) ──
@@ -780,9 +839,20 @@ def render_chrome(slide, doc: dict, asset_lookup: Optional[Dict[str, str]] = Non
     `asset_lookup` is a dict mapping LayoutAsset.id to absolute filesystem
     path. When None (or asset missing), image elements are silently skipped.
     """
+    asset_lookup = asset_lookup or {}
+    if is_managed_full_slide_video_document(doc):
+        # The Node compositor omits chapter-theme elements for this mode, but
+        # filter them here as a renderer-side boundary too. A deliberately
+        # saved, non-theme overlay remains part of the chapter's layout.
+        suppress_managed_full_slide_chrome(slide)
+        render_elements(
+            slide,
+            [element for element in doc.get("elements", []) if not is_chapter_theme_element(element)],
+            asset_lookup,
+        )
+        return
     if is_empty_or_default_layout(doc):
         return
-    asset_lookup = asset_lookup or {}
     _render_background(slide, doc.get("background", {"type": "theme"}), asset_lookup)
     
     # Do not render Next.js MasterLayout chrome for Welcome Slide,
@@ -807,5 +877,9 @@ __all__ = [
     "get_slot",
     "slots_of_kind",
     "render_chrome",
+    "render_elements",
     "uses_baked_theme_chrome",
+    "is_managed_full_slide_video_document",
+    "suppress_managed_full_slide_chrome",
+    "is_chapter_theme_element",
 ]

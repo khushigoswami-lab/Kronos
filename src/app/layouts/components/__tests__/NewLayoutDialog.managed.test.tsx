@@ -30,6 +30,20 @@ describe("categorized chapter slide masters", () => {
     expect(screen.queryByRole("button", {name:/^Meeting welcome/})).toBeNull();
   });
 
+  it("requires a real choice for an unsupported renderer and keeps blank creation explicit", async () => {
+    const onSubmit=vi.fn(async (_input:{name:string;document?:MasterLayoutDocument})=>{});
+    render(<NewLayoutDialog templateKey="external_pptx" onSubmit={onSubmit} onClose={()=>{}} />);
+    const create=screen.getByRole("button",{name:"Create Layout"}) as HTMLButtonElement;
+    expect(create.disabled).toBe(true);
+    fireEvent.click(screen.getByText("Advanced options"));
+    fireEvent.click(screen.getByRole("button",{name:"Blank layout"}));
+    expect(create.disabled).toBe(false);
+    fireEvent.click(create);
+    await waitFor(()=>expect(onSubmit).toHaveBeenCalledTimes(1));
+    expect(onSubmit.mock.calls[0][0].document).toMatchObject({version:1,elements:[],slots:[]});
+    expect(onSubmit.mock.calls[0][0].document?.meta?.managedLayout).toBeUndefined();
+  });
+
   it("retains the selected typed layout and shows the real create failure", async () => {
     const onClose = vi.fn();
     render(<NewLayoutDialog templateKey="video" onSubmit={async () => {throw new Error("A layout with this name already exists");}} onClose={onClose} />);

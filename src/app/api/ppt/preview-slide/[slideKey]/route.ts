@@ -460,12 +460,14 @@ export async function POST(
   }
 
   let resolvedDocument = stampDocumentTemplateKey(layoutSource, slideTemplateKey);
-  if (chapterTheme && !chapter.isReferenceChapter) {
+  const isManagedDraft = Boolean(resolvedDocument?.meta?.managedLayout);
+  if ((chapterTheme && !chapter.isReferenceChapter) || isManagedDraft) {
     const slideConfig = (slide.config as Record<string, unknown> | null) ?? {};
     const docHasTimer = resolvedDocument?.elements.some(
       (element) => (element.type as string) === "timer" || element.id?.includes("timer"),
     ) ?? false;
-    resolvedDocument = stampDocumentTemplateKey(
+    try {
+      resolvedDocument = stampDocumentTemplateKey(
       mergeChapterThemeIntoDocument(
         resolvedDocument,
         chapterTheme,
@@ -473,7 +475,14 @@ export async function POST(
         { showTimer: Boolean(slideConfig.showTimer) || docHasTimer },
       ),
       slideTemplateKey,
-    );
+      );
+    } catch (error) {
+      if (!isManagedDraft) throw error;
+      return NextResponse.json(
+        { error: error instanceof Error ? error.message : "Adjust chapter branding to leave room for slide content." },
+        { status: 400 },
+      );
+    }
   }
 
   let data: Record<string, unknown> = {};

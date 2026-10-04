@@ -25,8 +25,8 @@ import type { PptLayoutOption } from "@prisma/client";
 //
 // A chapter retains its existing rendered base until a layout is explicitly
 // selected. An explicit per-slide MasterLayout or a non-blank chapter source
-// still travels through this same resolver. Theme merge stays disabled for
-// reference chapters so it cannot fight their baked theme.
+// still travels through this same resolver. Legacy reference documents keep
+// their baked theme; opt-in managed documents compose through the same path.
 // ============================================================================
 
 export interface ChapterLayoutInjectionContext {
@@ -62,7 +62,7 @@ export interface ChapterLayoutResolutionResult {
 }
 
 export interface ResolveChapterSlideLayoutsOptions {
-  /** Chapter Brand-panel theme; merged into each resolved layout for non-reference chapters. */
+  /** Chapter Brand-panel theme; merged into non-reference and opt-in managed layouts. */
   chapterTheme?: ChapterThemeBrandFields | null;
   /** Asset width/height for logo aspect-ratio math during theme merge. */
   assetDimensions?: Record<string, AssetDimensions>;
@@ -75,10 +75,10 @@ export interface ResolveChapterSlideLayoutsOptions {
  * names are only a template lookup while resolving a selected source; they
  * never create an implicit layout selection on their own.
  *
- * When `options.chapterTheme` is provided and the chapter is not a
- * reference chapter, each resolved document is enriched via
- * `mergeChapterThemeIntoDocument` (same path preview uses) before
- * asset_lookup is built.
+ * Non-reference layouts compose chapter branding. Opt-in managed layouts do
+ * so for every chapter, including the reference chapter, while legacy
+ * reference layouts retain their baked theme. Managed documents also resolve
+ * their responsive geometry when no chapter theme exists.
  */
 /**
  * Stamp slide templateKey onto a resolved layout document when missing.
@@ -183,7 +183,10 @@ export function resolveChapterSlideLayouts(
   }
 
   const theme = options?.chapterTheme;
-  if (theme && !ctx.isReferenceChapter) {
+  const hasManagedLayout = Object.values(resolvedLayouts).some(
+    (document) => Boolean(document?.meta?.managedLayout),
+  );
+  if ((theme && !ctx.isReferenceChapter) || hasManagedLayout) {
     const dims = options?.assetDimensions ?? {};
     const templateBySlideKey = new Map(
       ctx.slideDefs.map((d) => [
@@ -192,10 +195,13 @@ export function resolveChapterSlideLayouts(
       ]),
     );
     for (const slideKey of Object.keys(resolvedLayouts)) {
+      const document = resolvedLayouts[slideKey];
+      const isManagedLayout = Boolean(document?.meta?.managedLayout);
+      if (!isManagedLayout && (ctx.isReferenceChapter || !theme)) continue;
       // Per-slide showTimer config is not available on this path; pass false
       // and let mergeChapterThemeIntoDocument honor docHasTimer / theme.timerEnabled.
       const merged = mergeChapterThemeIntoDocument(
-        resolvedLayouts[slideKey],
+        document,
         theme,
         dims,
         { showTimer: false },

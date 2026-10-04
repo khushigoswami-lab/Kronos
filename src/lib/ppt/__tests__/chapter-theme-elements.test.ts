@@ -82,6 +82,65 @@ describe("mergeChapterThemeIntoDocument", () => {
     expect(mergeChapterThemeIntoDocument(doc, null, {})).toBe(doc);
   });
 
+  test("fits opt-in managed content even when no chapter theme is available", () => {
+    const doc = defaultLayoutDocument();
+    doc.elements.push({
+      id: "managed-title",
+      type: "text",
+      bbox: { x: 1, y: 1, w: 10, h: 1 },
+      text: "Title",
+      font: { family: "Calibri", size: 32, weight: 700, color: "#000000" },
+      align: "left",
+      verticalAlign: "middle",
+    });
+    doc.meta = {
+      managedLayout: {
+        catalogId: "bni-titles",
+        category: "titles",
+        variant: "centered",
+        chromeMode: "reserved",
+        contentBounds: { x: 1, y: 1, w: 10, h: 5 },
+      },
+    };
+
+    const result = mergeChapterThemeIntoDocument(doc, null, {});
+    const title = result!.elements[0];
+
+    expect(result).not.toBe(doc);
+    expect(title.type === "text" ? title.bbox : null).toEqual({ x: 0, y: 0, w: 13.333, h: 1.5 });
+  });
+
+  test("returns a chrome-free managed document without background, logo, header, footer, or timer synthesis", () => {
+    const doc = defaultLayoutDocument("video");
+    doc.meta = {
+      managedLayout: {
+        catalogId: "bni-video",
+        category: "video",
+        variant: "full-slide",
+        chromeMode: "none",
+        contentBounds: { x: 0, y: 0, w: 13.333, h: 7.5 },
+      },
+    };
+    const theme = baseTheme({
+      logoAssetId: "logo",
+      headerEnabled: true,
+      headerAssetId: "header",
+      footerEnabled: true,
+      footerAssetId: "footer",
+      bgEnabled: true,
+      bgAssetId: "background",
+      timerEnabled: true,
+    });
+
+    const result = mergeChapterThemeIntoDocument(doc, theme, {
+      logo: { width: 100, height: 100 },
+    });
+
+    expect(result).toBe(doc);
+    expect(result!.background).toEqual({ type: "theme" });
+    expect(result!.elements).toEqual(doc.elements);
+  });
+
   test("returns the document unchanged when nothing is enabled", () => {
     const doc = defaultLayoutDocument();
     const result = mergeChapterThemeIntoDocument(doc, baseTheme(), {});
