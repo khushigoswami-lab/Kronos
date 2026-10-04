@@ -40,6 +40,9 @@ export type SaveStatus =
 
 export type LayoutLibrary = {
   status: LibraryStatus;
+  // The actor/chapter scope that supplied the current list. Consumers must
+  // not act on a ready list from the previous scope during a chapter switch.
+  loadedScope: string | null;
   layouts: LayoutListEntry[];
   refresh: () => Promise<void>;
 
@@ -99,6 +102,7 @@ function contextChangedError(): Error {
 
 export function useLayoutLibrary(chapterId?: string | null, actorScope?: string): LayoutLibrary {
   const [status, setStatus] = useState<LibraryStatus>({ kind: "loading" });
+  const [loadedScope, setLoadedScope] = useState<string | null>(null);
   const [layouts, setLayouts] = useState<LayoutListEntry[]>([]);
   const [docCache, setDocCache] = useState<Record<string, LayoutFull>>({});
   const [saveStatus, setSaveStatus] = useState<SaveStatus>({ kind: "idle" });
@@ -112,6 +116,7 @@ export function useLayoutLibrary(chapterId?: string | null, actorScope?: string)
     for (const controller of readAbortControllersRef.current) controller.abort();
     readAbortControllersRef.current.clear();
     inFlightRef.current.clear();
+    setLoadedScope(null);
     setLayouts([]);
     setDocCache({});
     setSaveStatus({ kind: "idle" });
@@ -119,11 +124,13 @@ export function useLayoutLibrary(chapterId?: string | null, actorScope?: string)
 
   const refresh = useCallback(async () => {
     if (!chapterId) {
+      setLoadedScope(null);
       setLayouts([]);
       setStatus({ kind: "error", message: "Select a chapter to manage layouts" });
       return;
     }
     const requestScope = currentScope;
+    setLoadedScope(null);
     setStatus({ kind: "loading" });
     const controller = new AbortController();
     readAbortControllersRef.current.add(controller);
@@ -131,10 +138,12 @@ export function useLayoutLibrary(chapterId?: string | null, actorScope?: string)
       const list = await listLayouts(chapterId, { signal: controller.signal });
       if (activeScopeRef.current !== requestScope) return;
       setLayouts(list.layouts);
+      setLoadedScope(requestScope);
       setStatus({ kind: "ready" });
     } catch (err) {
       if (activeScopeRef.current !== requestScope) return;
       if ((err as Error)?.name === "AbortError") return;
+      setLoadedScope(null);
       const msg = (err as ApiError)?.message ?? "Failed to load layouts";
       setStatus({ kind: "error", message: msg });
     } finally {
@@ -385,6 +394,7 @@ export function useLayoutLibrary(chapterId?: string | null, actorScope?: string)
   return useMemo(
     () => ({
       status,
+      loadedScope,
       layouts,
       refresh,
       getCached,
@@ -402,6 +412,7 @@ export function useLayoutLibrary(chapterId?: string | null, actorScope?: string)
     }),
     [
       status,
+      loadedScope,
       layouts,
       refresh,
       getCached,

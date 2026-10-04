@@ -187,7 +187,8 @@ export function LayoutsEditor({
   const publishedDocument =
     chapterQuery.data?.data.activeLayoutSnapshot ?? null;
 
-  const library = useLayoutLibrary(chapterId, actorCacheScope(currentUser, chapterId));
+  const layoutLibraryScope = actorCacheScope(currentUser, chapterId);
+  const library = useLayoutLibrary(chapterId, layoutLibraryScope);
   const presentation = usePresentation(chapterId);
 
   // When launched from Slide Manager, force Presentation Deck mode
@@ -253,7 +254,7 @@ export function LayoutsEditor({
   );
 
   useEffect(() => {
-    if (library.status.kind !== "ready") return;
+    if (library.status.kind !== "ready" || library.loadedScope !== layoutLibraryScope) return;
     const urlParams = typeof window !== "undefined" ? new URLSearchParams(window.location.search) : null;
     const requestedId = initialLayoutId || urlParams?.get("layoutId");
     const requestKey = requestedId ? `${chapterId ?? "none"}:${requestedId}` : null;
@@ -277,7 +278,7 @@ export function LayoutsEditor({
     if (selection.activeId !== activeId) {
       setActiveId(selection.activeId);
     }
-  }, [library.status.kind, library.layouts, activeId, initialLayoutId, chapterId]);
+  }, [library.status.kind, library.loadedScope, library.layouts, activeId, initialLayoutId, chapterId, layoutLibraryScope]);
 
   const activeFull: LayoutFull | null = activeId
     ? (library.getCached(activeId) ?? null)
