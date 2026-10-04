@@ -113,6 +113,7 @@ def build_full_presentation(slides_config, output_path=None, chapter_id=None,
 
     resolved_layouts = resolved_layouts or {}
     asset_lookup = asset_lookup or {}
+    linked_layout_contract_supplied = linked_layout_keys is not None
     linked_layout_keys = set(linked_layout_keys or [])
 
     # Same identity check as resolve_theme_path(): whether this deck is being
@@ -233,6 +234,10 @@ def build_full_presentation(slides_config, output_path=None, chapter_id=None,
             linked_weekly = (
                 template_name == "weekly_presentation"
                 and resolved_doc is not None
+                # New jobs name selected origins explicitly. Older queued
+                # payloads supplied only resolved layouts, so retain their
+                # established selected-Weekly behavior.
+                and (origin_id in linked_layout_keys or not linked_layout_contract_supplied)
                 and not is_kronos_chapter
                 and data.get("__unit") != "power_slot"
                 and not selected_member_legacy_fallback

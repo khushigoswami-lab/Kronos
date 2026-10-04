@@ -1269,7 +1269,14 @@ def preview_slide():
         resolved_layouts = payload.get('resolved_layouts') or {}
         resolved_document = payload.get('resolved_document')
         asset_lookup = payload.get('asset_lookup') or {}
-        linked_layout_keys = payload.get('linked_layout_keys') or []
+        # An omitted field is the legacy preview contract.  Keep it distinct
+        # from an explicit empty selection so the renderer can preserve its
+        # legacy resolved-layout behavior where required.
+        linked_layout_keys = (
+            payload.get('linked_layout_keys')
+            if 'linked_layout_keys' in payload
+            else None
+        )
 
         if resolved_document and slide_key and slide_key not in resolved_layouts:
             resolved_layouts[slide_key] = resolved_document

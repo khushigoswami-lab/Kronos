@@ -255,7 +255,7 @@ def render_selected_member_master(prs, template_key, data, document, asset_looku
         _add_countdown_badge(
             slide, timer, Inches(timer_box["x"]), Inches(timer_box["y"]),
             Inches(timer_box["w"]), Inches(timer_box["h"]),
-            audio_mode="trailing" if template_key == "weekly_presentation" else "silent",
+            audio_mode="silent",
             audio_file=data.get("audio_file"),
         )
         bind_new_shapes(slide, "timer", timer_start)
@@ -372,9 +372,10 @@ def _add_countdown_badge(slide, timer, left, top, width, height,
     Video auto-plays on slide entry, stays at 0, doesn't block navigation.
 
     audio_mode (M36):
-      - 'trailing' (default): end-of-timer dual-cue audio for weekly slides.
-      - 'silent':             no audio stream — used by R&T (countdown must
-                              not interrupt the presenter).
+      - 'trailing' (default): end-of-timer dual-cue audio for callers that
+                              explicitly opt into it.
+      - 'silent':             no cue stream — used by Weekly and R&T so the
+                              countdown does not interrupt the presenter.
 
     audio_file: absolute path to a chapter-uploaded track (MP3/WAV/AAC/OGG).
       When set and audio_mode='silent', the track is trimmed/padded to the
