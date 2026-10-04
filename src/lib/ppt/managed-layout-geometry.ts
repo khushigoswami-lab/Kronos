@@ -24,9 +24,17 @@ export interface ManagedLayoutThemeGeometry {
   headerEnabled?: boolean;
   headerHeightIn?: number | null;
   headerText?: string | null;
+  headerTextXIn?: number | null;
+  headerTextYIn?: number | null;
   footerEnabled?: boolean;
   footerHeightIn?: number | null;
   footerText?: string | null;
+  footerTextXIn?: number | null;
+  footerTextYIn?: number | null;
+  timerEnabled?: boolean;
+  timerXIn?: number | null;
+  timerYIn?: number | null;
+  timerSizeIn?: number | null;
   logos?: readonly ManagedLayoutLogo[];
   assetDimensions?: Readonly<Record<string, ManagedLayoutAssetDimensions>>;
 }
@@ -42,6 +50,10 @@ export interface ManagedLayoutGeometryResult {
 
 const DEFAULT_HEADER_HEIGHT_IN = 0.6;
 const DEFAULT_FOOTER_HEIGHT_IN = 0.4;
+const CHAPTER_TEXT_WIDTH_IN = SLIDE_W_INCHES * 0.6;
+const DEFAULT_TIMER_X_IN = 6;
+const DEFAULT_TIMER_Y_IN = 3;
+const DEFAULT_TIMER_SIZE_IN = 1;
 const EPSILON = 0.000_001;
 
 const fullSlideBounds = (): LayoutBBox => ({
@@ -98,70 +110,150 @@ function assertPositiveBounds(bounds: LayoutBBox, label: string): void {
   }
 }
 
+type ForegroundReservation = {
+  label: string;
+  identity: string;
+  bounds: LayoutBBox;
+};
+
+function reserveForegroundBounds(
+  reservations: readonly ForegroundReservation[],
+  initialContentBounds: LayoutBBox,
+): LayoutBBox {
+  const slide = fullSlideBounds();
+  let contentBounds = initialContentBounds;
+  for (const reservation of reservations) {
+    const { bounds, label, identity } = reservation;
+    assertPositiveBounds(bounds, `${label} "${identity}"`);
+    if (!isInside(bounds, slide)) {
+      throw new Error(`Managed layout ${label} "${identity}" must stay inside the slide`);
+    }
+    if (!intersects(bounds, contentBounds)) continue;
+
+    const contentRight = contentBounds.x + contentBounds.w;
+    const contentBottom = contentBounds.y + contentBounds.h;
+    const boundsRight = bounds.x + bounds.w;
+    const boundsBottom = bounds.y + bounds.h;
+    if (bounds.x <= contentBounds.x + EPSILON) {
+      contentBounds = {
+        x: boundsRight,
+        y: contentBounds.y,
+        w: contentRight - boundsRight,
+        h: contentBounds.h,
+      };
+    } else if (boundsRight >= contentRight - EPSILON) {
+      contentBounds = {
+        x: contentBounds.x,
+        y: contentBounds.y,
+        w: bounds.x - contentBounds.x,
+        h: contentBounds.h,
+      };
+    } else if (bounds.y <= contentBounds.y + EPSILON) {
+      contentBounds = {
+        x: contentBounds.x,
+        y: boundsBottom,
+        w: contentBounds.w,
+        h: contentBottom - boundsBottom,
+      };
+    } else if (boundsBottom >= contentBottom - EPSILON) {
+      contentBounds = {
+        x: contentBounds.x,
+        y: contentBounds.y,
+        w: contentBounds.w,
+        h: bounds.y - contentBounds.y,
+      };
+    } else {
+      throw new Error(`Managed layout ${label} overlaps managed content region: "${identity}"`);
+    }
+    if (contentBounds.w <= 0 || contentBounds.h <= 0) {
+      throw new Error(`Managed layout has no positive content area after ${label} "${identity}"`);
+    }
+  }
+  return contentBounds;
+}
+
 function reserveForegroundLogoBounds(
   logos: readonly ManagedLayoutLogo[],
   assetDimensions: Readonly<Record<string, ManagedLayoutAssetDimensions>>,
   initialContentBounds: LayoutBBox,
 ): LayoutBBox {
-  const slide = fullSlideBounds();
-  let contentBounds = initialContentBounds;
-  for (const logo of logos) {
+  return reserveForegroundBounds(logos.map((logo) => {
     const dimensions = assetDimensions[logo.assetId];
     const ratio = dimensions && dimensions.width > 0 && dimensions.height > 0
       ? dimensions.height / dimensions.width
       : 1;
-    const logoBounds: LayoutBBox = {
-      x: logo.xIn,
-      y: logo.yIn,
-      w: logo.widthIn,
-      h: logo.widthIn * ratio,
+    return {
+      label: "foreground logo",
+      identity: logo.assetId,
+      bounds: {
+        x: logo.xIn,
+        y: logo.yIn,
+        w: logo.widthIn,
+        h: logo.widthIn * ratio,
+      },
     };
-    assertPositiveBounds(logoBounds, `logo "${logo.assetId}"`);
-    if (!isInside(logoBounds, slide)) {
-      throw new Error(`Managed layout logo "${logo.assetId}" must stay inside the slide`);
-    }
-    if (!intersects(logoBounds, contentBounds)) continue;
+  }), initialContentBounds);
+}
 
-    const contentRight = contentBounds.x + contentBounds.w;
-    const contentBottom = contentBounds.y + contentBounds.h;
-    const logoRight = logoBounds.x + logoBounds.w;
-    const logoBottom = logoBounds.y + logoBounds.h;
-    if (logoBounds.x <= contentBounds.x + EPSILON) {
-      contentBounds = {
-        x: logoRight,
-        y: contentBounds.y,
-        w: contentRight - logoRight,
-        h: contentBounds.h,
-      };
-    } else if (logoRight >= contentRight - EPSILON) {
-      contentBounds = {
-        x: contentBounds.x,
-        y: contentBounds.y,
-        w: logoBounds.x - contentBounds.x,
-        h: contentBounds.h,
-      };
-    } else if (logoBounds.y <= contentBounds.y + EPSILON) {
-      contentBounds = {
-        x: contentBounds.x,
-        y: logoBottom,
-        w: contentBounds.w,
-        h: contentBottom - logoBottom,
-      };
-    } else if (logoBottom >= contentBottom - EPSILON) {
-      contentBounds = {
-        x: contentBounds.x,
-        y: contentBounds.y,
-        w: contentBounds.w,
-        h: logoBounds.y - contentBounds.y,
-      };
-    } else {
-      throw new Error(`Managed layout foreground logo overlaps managed content region: "${logo.assetId}"`);
-    }
-    if (contentBounds.w <= 0 || contentBounds.h <= 0) {
-      throw new Error(`Managed layout has no positive content area after foreground logo "${logo.assetId}"`);
-    }
+function reserveMovableTextBounds(
+  theme: ManagedLayoutThemeGeometry,
+  headerHeight: number,
+  footerHeight: number,
+  initialContentBounds: LayoutBBox,
+): LayoutBBox {
+  const centeredX = (SLIDE_W_INCHES - CHAPTER_TEXT_WIDTH_IN) / 2;
+  const reservations: ForegroundReservation[] = [];
+  if (hasText(theme.headerText)) {
+    reservations.push({
+      label: "movable header text",
+      identity: "header",
+      bounds: {
+        x: theme.headerTextXIn ?? centeredX,
+        y: theme.headerTextYIn ?? 0,
+        w: CHAPTER_TEXT_WIDTH_IN,
+        h: headerHeight,
+      },
+    });
   }
-  return contentBounds;
+  if (hasText(theme.footerText)) {
+    reservations.push({
+      label: "movable footer text",
+      identity: "footer",
+      bounds: {
+        x: theme.footerTextXIn ?? centeredX,
+        y: theme.footerTextYIn ?? SLIDE_H_INCHES - footerHeight,
+        w: CHAPTER_TEXT_WIDTH_IN,
+        h: footerHeight,
+      },
+    });
+  }
+  return reserveForegroundBounds(reservations, initialContentBounds);
+}
+
+export function managedLayoutHasTimerBinding(document: MasterLayoutDocument): boolean {
+  return document.slots.some((slot) => slot.name === "timer") ||
+    document.elements.some((element) =>
+      (element.type as string) === "timer" || element.id.includes("timer"),
+    );
+}
+
+function reserveChapterTimerBounds(
+  document: MasterLayoutDocument,
+  theme: ManagedLayoutThemeGeometry,
+  initialContentBounds: LayoutBBox,
+): LayoutBBox {
+  if (theme.timerEnabled !== true || managedLayoutHasTimerBinding(document)) return initialContentBounds;
+  const size = theme.timerSizeIn ?? DEFAULT_TIMER_SIZE_IN;
+  return reserveForegroundBounds([{
+    label: "chapter timer",
+    identity: "timer",
+    bounds: {
+      x: theme.timerXIn ?? DEFAULT_TIMER_X_IN,
+      y: theme.timerYIn ?? DEFAULT_TIMER_Y_IN,
+      w: size,
+      h: size,
+    },
+  }], initialContentBounds);
 }
 
 function assertContentFitsBaseBounds(document: MasterLayoutDocument, baseBounds: LayoutBBox): void {
@@ -264,10 +356,21 @@ export function resolveManagedLayoutGeometry(
     throw new Error("Managed layout has no positive content area after header/footer reservations");
   }
 
+  const textReservedBounds = reserveMovableTextBounds(
+    theme,
+    headerHeight,
+    footerHeight,
+    targetBounds,
+  );
+  const timerReservedBounds = reserveChapterTimerBounds(
+    document,
+    theme,
+    textReservedBounds,
+  );
   const contentBounds = reserveForegroundLogoBounds(
     theme.logos ?? [],
     theme.assetDimensions ?? {},
-    targetBounds,
+    timerReservedBounds,
   );
   assertContentFitsBaseBounds(document, sourceBounds);
   if (isSameBounds(sourceBounds, contentBounds)) {

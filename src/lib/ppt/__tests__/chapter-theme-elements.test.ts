@@ -1,6 +1,7 @@
 import { describe, test, expect } from "vitest";
 import { mergeChapterThemeIntoDocument } from "../chapter-theme-elements";
 import { defaultLayoutDocument } from "../layout-defaults";
+import { createManagedLayoutDocument } from "../managed-layout-catalog";
 import { SLIDE_H_INCHES, SLIDE_W_INCHES } from "@/lib/ppt/master-layout";
 import type { ChapterTheme } from "@prisma/client";
 
@@ -77,6 +78,26 @@ function baseTheme(overrides: Partial<ChapterTheme> = {}): ChapterTheme {
 }
 
 describe("mergeChapterThemeIntoDocument", () => {
+  test("managed typed timer stays the single owner even with a chapter timer enabled", () => {
+    const doc = createManagedLayoutDocument("bni-weekly-presentation-standard");
+    const result = mergeChapterThemeIntoDocument(doc, baseTheme({ timerEnabled: true }), {});
+    expect(result!.slots.some(slot => slot.name === "timer")).toBe(true);
+    expect(result!.elements.some(element => element.id.startsWith("chapter-theme-timer"))).toBe(false);
+  });
+
+  test("managed composition reserves the real movable header and edge timer coordinates", () => {
+    const doc = createManagedLayoutDocument("bni-video-centred");
+    const result = mergeChapterThemeIntoDocument(doc, baseTheme({
+      headerText: "Owned fixture header", headerHeightIn: 0.6, headerTextYIn: 0.5,
+      timerEnabled: true, timerXIn: 0, timerYIn: 3, timerSizeIn: 1,
+    }), {});
+    const header = result!.elements.find(element => element.id === "chapter-theme-header-text");
+    expect(header && "bbox" in header ? header.bbox.y : null).toBe(0.5);
+    const title = result!.slots.find(slot => slot.name === "title")!;
+    expect(title.bbox.y).toBeGreaterThanOrEqual(1.1);
+    expect(title.bbox.x).toBeGreaterThanOrEqual(1);
+    expect(result!.elements.some(element => element.id === "chapter-theme-timer-text")).toBe(true);
+  });
   test("returns the document unchanged when theme is null", () => {
     const doc = defaultLayoutDocument();
     expect(mergeChapterThemeIntoDocument(doc, null, {})).toBe(doc);

@@ -29,6 +29,7 @@ export function BrandOverlay({
   slideOriginX,
   slideOriginY,
   docElements,
+  suppressTimer = false,
   selectedId: propSelectedId,
   onSelectId,
   isEditingTextId,
@@ -42,6 +43,7 @@ export function BrandOverlay({
   slideOriginX: number;
   slideOriginY: number;
   docElements?: LayoutElement[];
+  suppressTimer?: boolean;
   selectedId?: string | null;
   onSelectId?: (id: string | null) => void;
   isEditingTextId?: string | null;
@@ -66,12 +68,13 @@ export function BrandOverlay({
     [docElements],
   );
   const showTimer = useMemo(
-    () => Boolean(theme?.timerEnabled) || hasTimerElement,
-    [theme?.timerEnabled, hasTimerElement],
+    () => !suppressTimer && (Boolean(theme?.timerEnabled) || hasTimerElement),
+    [theme?.timerEnabled, hasTimerElement, suppressTimer],
   );
+  const overlayTheme = useMemo(() => suppressTimer && theme ? { ...theme, timerEnabled: false } : theme, [theme, suppressTimer]);
   const mergedDocument = useMemo(
-    () => mergeChapterThemeIntoDocument(null, theme, assetDimensions, { showTimer }),
-    [theme, assetDimensions, showTimer],
+    () => mergeChapterThemeIntoDocument(null, overlayTheme, assetDimensions, { showTimer }),
+    [overlayTheme, assetDimensions, showTimer],
   );
 
   const attachTransformer = (id: string) => {

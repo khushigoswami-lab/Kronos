@@ -11,6 +11,7 @@ import {
   type LayoutSlot,
   type LayoutFontSpec,
   type LayoutBackground,
+  type LayoutBBox,
   type MasterLayoutDocument,
   type PhotoShape,
 } from "@/lib/ppt/master-layout";
@@ -30,6 +31,12 @@ import {
 import { BrandOverlay } from "./BrandOverlay";
 import { FloatingSelectionToolbar } from "./FloatingSelectionToolbar";
 import { SlideQuickInsertBar } from "./SlideQuickInsertBar";
+import { normalizeLogos } from "@/lib/ppt/chapter-theme-elements";
+import { managedLayoutHasTimerBinding } from "@/lib/ppt/managed-layout-geometry";
+import {
+  clampCanvasElementToContentBounds,
+  createManagedLayoutCanvasState,
+} from "../lib/managed-layout-canvas-state";
 
 const PX_PER_INCH = 96;
 const SLIDE_W_PX = SLIDE_W_INCHES * PX_PER_INCH;
@@ -83,11 +90,50 @@ export function EditorCanvas({
   >(null);
   const trRef = useRef<Konva.Transformer>(null);
   const elementRefs = useRef<Map<string, Konva.Node>>(new Map());
-
-  const resolvedBackground = resolveSlideBackground(
-    docState.doc.background,
-    chapterTheme,
+  const { assets: chapterAssets } = useChapterAssets();
+  const assetDimensions = useMemo(
+    () => Object.fromEntries(chapterAssets.map((asset) => [asset.id, { width: asset.width, height: asset.height }])),
+    [chapterAssets],
   );
+  const managedTheme = useMemo(
+    () => ({
+      headerEnabled: chapterTheme?.headerEnabled,
+      headerHeightIn: chapterTheme?.headerHeightIn,
+      headerText: chapterTheme?.headerText,
+      headerTextXIn: chapterTheme?.headerTextXIn,
+      headerTextYIn: chapterTheme?.headerTextYIn,
+      footerEnabled: chapterTheme?.footerEnabled,
+      footerHeightIn: chapterTheme?.footerHeightIn,
+      footerText: chapterTheme?.footerText,
+      footerTextXIn: chapterTheme?.footerTextXIn,
+      footerTextYIn: chapterTheme?.footerTextYIn,
+      timerEnabled: chapterTheme?.timerEnabled,
+      timerXIn: chapterTheme?.timerXIn,
+      timerYIn: chapterTheme?.timerYIn,
+      timerSizeIn: chapterTheme?.timerSizeIn,
+      logos: chapterTheme ? normalizeLogos(chapterTheme) : [],
+      assetDimensions,
+    }),
+    [assetDimensions, chapterTheme],
+  );
+  const managedCanvas = useMemo(
+    () => createManagedLayoutCanvasState(docState.doc, managedTheme),
+    [docState.doc, managedTheme],
+  );
+  const displayDoc = managedCanvas.displayDocument;
+
+  const resolvedBackground: LayoutBackground = managedCanvas.suppressChapterChrome
+    ? displayDoc.background.type === "color" ||
+      (displayDoc.background.type === "image" && Boolean(displayDoc.background.assetId))
+      ? displayDoc.background
+      : { type: "color", value: "#000000" }
+    : resolveSlideBackground(displayDoc.background, chapterTheme);
+
+  useEffect(() => {
+    if (managedCanvas.error) {
+      toast.error(managedCanvas.error, { id: "managed-layout-geometry-error" });
+    }
+  }, [managedCanvas.error]);
 
   useEffect(() => {
     const el = wrapperRef.current;
@@ -117,7 +163,7 @@ export function EditorCanvas({
       tr.nodes([]);
     }
     tr.getLayer()?.batchDraw();
-  }, [docState.selectionId, docState.doc]);
+  }, [docState.selectionId, displayDoc]);
 
   const onWheel = (e: Konva.KonvaEventObject<WheelEvent>) => {
     e.evt.preventDefault();
@@ -165,9 +211,10 @@ export function EditorCanvas({
         setInitialTypedChar(null);
       } else if ((e.key === "Enter" || e.key === "F2") && docState.selectionId) {
         const id = docState.selectionId;
-        const isTextEl = docState.doc.elements.some((el) => el.id === id && el.type === "text");
-        const isTextSlot = docState.doc.slots.some((s) => s.id === id && (s.kind === "title" || s.kind === "subtitle" || s.kind === "body"));
-        const isBrandText = id === "chapter-theme-header-text" || id === "chapter-theme-footer-text";
+        const isTextEl = displayDoc.elements.some((el) => el.id === id && el.type === "text");
+        const isTextSlot = displayDoc.slots.some((s) => s.id === id && (s.kind === "title" || s.kind === "subtitle" || s.kind === "body"));
+        const isBrandText = !managedCanvas.suppressChapterChrome &&
+          (id === "chapter-theme-header-text" || id === "chapter-theme-footer-text");
         if (isTextEl || isTextSlot || isBrandText) {
           e.preventDefault();
           setInitialTypedChar(null);
@@ -182,9 +229,10 @@ export function EditorCanvas({
         editingTextId === null
       ) {
         const id = docState.selectionId;
-        const isTextEl = docState.doc.elements.some((el) => el.id === id && el.type === "text");
-        const isTextSlot = docState.doc.slots.some((s) => s.id === id && (s.kind === "title" || s.kind === "subtitle" || s.kind === "body"));
-        const isBrandText = id === "chapter-theme-header-text" || id === "chapter-theme-footer-text";
+        const isTextEl = displayDoc.elements.some((el) => el.id === id && el.type === "text");
+        const isTextSlot = displayDoc.slots.some((s) => s.id === id && (s.kind === "title" || s.kind === "subtitle" || s.kind === "body"));
+        const isBrandText = !managedCanvas.suppressChapterChrome &&
+          (id === "chapter-theme-header-text" || id === "chapter-theme-footer-text");
         if (isTextEl || isTextSlot || isBrandText) {
           e.preventDefault();
           setInitialTypedChar(e.key);
@@ -193,9 +241,9 @@ export function EditorCanvas({
       } else if ((e.key === "Delete" || e.key === "Backspace") && docState.selectionId) {
         e.preventDefault();
         const id = docState.selectionId;
-        if (docState.doc.slots.some((s) => s.id === id)) {
+        if (displayDoc.slots.some((s) => s.id === id)) {
           docState.removeSlot(id);
-        } else if (docState.doc.elements.some((el) => el.id === id)) {
+        } else if (displayDoc.elements.some((el) => el.id === id)) {
           docState.removeElement(id);
         } else if (id.startsWith("chapter-theme-logo-") && chapterTheme) {
           const idx = parseInt(id.replace("chapter-theme-logo-", ""), 10);
@@ -211,7 +259,7 @@ export function EditorCanvas({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [docState, chapterTheme, onUpdateChapterTheme, editingTextId]);
+  }, [docState, chapterTheme, onUpdateChapterTheme, editingTextId, displayDoc, managedCanvas.suppressChapterChrome]);
 
   const slideOrigin = {
     x: (viewport.w - SLIDE_W_PX * zoom) / 2 + pan.x,
@@ -229,9 +277,16 @@ export function EditorCanvas({
   const pointerToSlide = (pointer: { x: number; y: number }) => {
     const xIn = (pointer.x - slideOrigin.x) / (PX_PER_INCH * zoom);
     const yIn = (pointer.y - slideOrigin.y) / (PX_PER_INCH * zoom);
+    if (!managedCanvas.enforceContentBounds) {
+      return {
+        x: Math.max(0, Math.min(SLIDE_W_INCHES, xIn)),
+        y: Math.max(0, Math.min(SLIDE_H_INCHES, yIn)),
+      };
+    }
+    const bounds = managedCanvas.contentBounds;
     return {
-      x: Math.max(0, Math.min(SLIDE_W_INCHES, xIn)),
-      y: Math.max(0, Math.min(SLIDE_H_INCHES, yIn)),
+      x: Math.max(bounds.x, Math.min(bounds.x + bounds.w, xIn)),
+      y: Math.max(bounds.y, Math.min(bounds.y + bounds.h, yIn)),
     };
   };
 
@@ -245,11 +300,15 @@ export function EditorCanvas({
   const onStageMouseDown = (e: Konva.KonvaEventObject<MouseEvent>) => {
     const pointer = e.target.getStage()?.getPointerPosition();
     if (pointer) {
-      const isInsideCanvas =
-        pointer.x >= slideOrigin.x &&
-        pointer.x <= slideOrigin.x + SLIDE_W_PX * zoom &&
-        pointer.y >= slideOrigin.y &&
-        pointer.y <= slideOrigin.y + SLIDE_H_PX * zoom;
+      const isInsideCanvas = managedCanvas.enforceContentBounds
+        ? pointer.x >= slideOrigin.x + managedCanvas.contentBounds.x * PX_PER_INCH * zoom &&
+          pointer.x <= slideOrigin.x + (managedCanvas.contentBounds.x + managedCanvas.contentBounds.w) * PX_PER_INCH * zoom &&
+          pointer.y >= slideOrigin.y + managedCanvas.contentBounds.y * PX_PER_INCH * zoom &&
+          pointer.y <= slideOrigin.y + (managedCanvas.contentBounds.y + managedCanvas.contentBounds.h) * PX_PER_INCH * zoom
+        : pointer.x >= slideOrigin.x &&
+          pointer.x <= slideOrigin.x + SLIDE_W_PX * zoom &&
+          pointer.y >= slideOrigin.y &&
+          pointer.y <= slideOrigin.y + SLIDE_H_PX * zoom;
 
       if (!isInsideCanvas && isCreating) {
         toast.error("New elements can only be created inside the slide canvas", {
@@ -287,7 +346,9 @@ export function EditorCanvas({
 
     const newEl = makeNewElement(activeTool, start, current);
     if (newEl) {
-      docState.addElement(newEl);
+      docState.addElement(managedCanvas.toBaseElement(
+        clampCanvasElementToContentBounds(newEl, managedCanvas.contentBounds, managedCanvas.enforceContentBounds),
+      ));
       docState.setSelection(newEl.id);
     }
     // Snap back to select tool — single-shot creation per click matches
@@ -315,12 +376,15 @@ export function EditorCanvas({
 
   const editingTarget = useMemo<EditingTarget | null>(() => {
     if (!editingTextId) return null;
-    const el = docState.doc.elements.find(
+    if (managedCanvas.suppressChapterChrome && (
+      editingTextId === "chapter-theme-header-text" || editingTextId === "chapter-theme-footer-text"
+    )) return null;
+    const el = displayDoc.elements.find(
       (e) => e.id === editingTextId && e.type === "text"
     ) as Extract<LayoutElement, { type: "text" }> | undefined;
     if (el) return { kind: "element", target: el };
 
-    const slot = docState.doc.slots.find(
+    const slot = displayDoc.slots.find(
       (s) => s.id === editingTextId && (s.kind === "title" || s.kind === "subtitle" || s.kind === "body")
     ) as Extract<LayoutSlot, { kind: "title" | "subtitle" | "body" }> | undefined;
     if (slot) return { kind: "slot", target: slot };
@@ -368,7 +432,7 @@ export function EditorCanvas({
     }
 
     return null;
-  }, [editingTextId, docState.doc.elements, docState.doc.slots, chapterTheme]);
+  }, [editingTextId, displayDoc.elements, displayDoc.slots, chapterTheme, managedCanvas.suppressChapterChrome]);
 
   const handleAddText = () => {
     const newId = `text-${Date.now()}`;
@@ -381,7 +445,9 @@ export function EditorCanvas({
       align: "center",
       verticalAlign: "middle",
     };
-    docState.addElement(newEl);
+    docState.addElement(managedCanvas.toBaseElement(
+      clampCanvasElementToContentBounds(newEl, managedCanvas.contentBounds, managedCanvas.enforceContentBounds),
+    ));
     docState.setSelection(newId);
     setEditingTextId(newId);
     toast.success("New text box added! Type your text.");
@@ -395,7 +461,9 @@ export function EditorCanvas({
       bbox: { x: 4.0, y: 2.0, w: 5.333, h: 3.5 },
       assetId,
     };
-    docState.addElement(newEl);
+    docState.addElement(managedCanvas.toBaseElement(
+      clampCanvasElementToContentBounds(newEl, managedCanvas.contentBounds, managedCanvas.enforceContentBounds),
+    ));
     docState.setSelection(newId);
   };
 
@@ -408,7 +476,9 @@ export function EditorCanvas({
       fill: { type: "solid", color: "#C8102E" },
       cornerRadius: 0.1,
     };
-    docState.addElement(newEl);
+    docState.addElement(managedCanvas.toBaseElement(
+      clampCanvasElementToContentBounds(newEl, managedCanvas.contentBounds, managedCanvas.enforceContentBounds),
+    ));
     docState.setSelection(newId);
     toast.success("Shape added to slide!");
   };
@@ -446,7 +516,7 @@ export function EditorCanvas({
             />
 
             {/* Chapter branding (Only rendered when user toggles branding preview ON) */}
-            {showBrandOverlay ? (
+            {showBrandOverlay && !managedCanvas.suppressChapterChrome ? (
               <BrandOverlay
                 theme={chapterTheme ?? null}
                 onUpdateTheme={onUpdateChapterTheme}
@@ -455,7 +525,8 @@ export function EditorCanvas({
                 pxPerInch={PX_PER_INCH * zoom}
                 slideOriginX={slideOrigin.x}
                 slideOriginY={slideOrigin.y}
-                docElements={docState.doc.elements}
+                docElements={displayDoc.elements}
+                suppressTimer={Boolean(docState.doc.meta?.managedLayout) && managedLayoutHasTimerBinding(docState.doc)}
                 selectedId={docState.selectionId}
                 onSelectId={(id) => docState.setSelection(id)}
                 isEditingTextId={editingTextId}
@@ -464,7 +535,7 @@ export function EditorCanvas({
             ) : null}
 
             {/* Document elements (z-order = array order) */}
-            {docState.doc.elements.map((el) => (
+            {displayDoc.elements.map((el) => (
               <ElementShape
                 key={el.id}
                 element={el}
@@ -478,10 +549,10 @@ export function EditorCanvas({
                 onSelect={() => docState.setSelection(el.id)}
                 onStartEditing={() => setEditingTextId(el.id)}
                 onDragMove={handleDragMove}
-                onDrag={(partial) => docState.updateElementInteractive(el.id, partial)}
+                onDrag={(partial) => docState.updateElementInteractive(el.id, managedCanvas.toBaseElementPartial(partial))}
                 onDragEnd={() => docState.commitInteractive()}
                 onTransformEnd={(partial) => {
-                  docState.updateElementInteractive(el.id, partial);
+                  docState.updateElementInteractive(el.id, managedCanvas.toBaseElementPartial(partial));
                   docState.commitInteractive();
                 }}
                 registerRef={(node) => {
@@ -491,16 +562,18 @@ export function EditorCanvas({
                 slideOriginX={slideOrigin.x}
                 slideOriginY={slideOrigin.y}
                 pxPerInch={PX_PER_INCH * zoom}
+                contentBounds={managedCanvas.contentBounds}
+                enforceContentBounds={managedCanvas.enforceContentBounds}
                 onPlayVideo={(url, name) => setVideoLightbox({ url, name })}
               />
             ))}
 
             {/* Slots overlay */}
-            {docState.doc.slots.map((slot) => (
+            {displayDoc.slots.map((slot) => (
               <SlotOverlay
                 key={slot.id}
                 slot={slot}
-                doc={docState.doc}
+                doc={displayDoc}
                 xy={xy}
                 dim={dim}
                 theme={theme}
@@ -509,10 +582,10 @@ export function EditorCanvas({
                 onSelect={() => docState.setSelection(slot.id)}
                 onStartEditing={() => setEditingTextId(slot.id)}
                 onDragMove={handleDragMove}
-                onDrag={(partial) => docState.updateSlotInteractive(slot.id, partial)}
+                onDrag={(partial) => docState.updateSlotInteractive(slot.id, managedCanvas.toBaseSlotPartial(partial))}
                 onDragEnd={() => docState.commitInteractive()}
                 onTransformEnd={(partial) => {
-                  docState.updateSlotInteractive(slot.id, partial);
+                  docState.updateSlotInteractive(slot.id, managedCanvas.toBaseSlotPartial(partial));
                   docState.commitInteractive();
                 }}
                 onDelete={() => {
@@ -528,6 +601,7 @@ export function EditorCanvas({
                 slideOriginX={slideOrigin.x}
                 slideOriginY={slideOrigin.y}
                 previewCount={previewCount}
+                contentBounds={managedCanvas.contentBounds}
               />
             ))}
 
@@ -549,12 +623,10 @@ export function EditorCanvas({
               boundBoxFunc={(oldBox, newBox) => {
                 if (newBox.width < 8 || newBox.height < 8) return oldBox;
 
-                const slideW = SLIDE_W_PX * zoom;
-                const slideH = SLIDE_H_PX * zoom;
-                const minX = slideOrigin.x;
-                const minY = slideOrigin.y;
-                const maxX = slideOrigin.x + slideW;
-                const maxY = slideOrigin.y + slideH;
+                const minX = slideOrigin.x + managedCanvas.contentBounds.x * PX_PER_INCH * zoom;
+                const minY = slideOrigin.y + managedCanvas.contentBounds.y * PX_PER_INCH * zoom;
+                const maxX = minX + managedCanvas.contentBounds.w * PX_PER_INCH * zoom;
+                const maxY = minY + managedCanvas.contentBounds.h * PX_PER_INCH * zoom;
 
                 if (
                   newBox.x < minX - 0.5 ||
@@ -595,6 +667,8 @@ export function EditorCanvas({
           dim={dim}
           zoom={zoom}
           docState={docState}
+          toBaseElementPartial={managedCanvas.toBaseElementPartial}
+          toBaseSlotPartial={managedCanvas.toBaseSlotPartial}
           onClose={() => {
             setEditingTextId(null);
             setInitialTypedChar(null);
@@ -608,19 +682,19 @@ export function EditorCanvas({
       {docState.selectionId && !editingTextId && (
         <FloatingSelectionToolbar
           selectionId={docState.selectionId}
-          elements={docState.doc.elements}
-          slots={docState.doc.slots}
+          elements={displayDoc.elements}
+          slots={displayDoc.slots}
           chapterTheme={chapterTheme ?? null}
           xy={xy}
           dim={dim}
           zoom={zoom}
           viewport={viewport}
-          onUpdateElement={(id, partial) => docState.updateElement(id, partial)}
+          onUpdateElement={(id, partial) => docState.updateElement(id, managedCanvas.toBaseElementPartial(partial))}
           onRemoveElement={(id) => {
             docState.removeElement(id);
             docState.setSelection(null);
           }}
-          onUpdateSlot={(id, partial) => docState.updateSlot(id, partial)}
+          onUpdateSlot={(id, partial) => docState.updateSlot(id, managedCanvas.toBaseSlotPartial(partial))}
           onRemoveSlot={(id) => {
             docState.removeSlot(id);
             docState.setSelection(null);
@@ -635,9 +709,15 @@ export function EditorCanvas({
       <CanvasHud
         zoom={zoom}
         autoFit={autoFit}
-        showBrandOverlay={showBrandOverlay}
-        onToggleBrandOverlay={() => setShowBrandOverlay((v) => !v)}
+        showBrandOverlay={showBrandOverlay && !managedCanvas.suppressChapterChrome}
+        onToggleBrandOverlay={managedCanvas.suppressChapterChrome ? undefined : () => setShowBrandOverlay((v) => !v)}
       />
+
+      {managedCanvas.error ? (
+        <div role="alert" className="absolute left-4 top-4 max-w-md rounded-md border border-amber-500 bg-amber-50 px-3 py-2 text-sm text-amber-950 shadow">
+          {managedCanvas.error}
+        </div>
+      ) : null}
 
       {videoLightbox ? (
         <div
@@ -675,6 +755,8 @@ function InlineTextOverlay({
   dim,
   zoom,
   docState,
+  toBaseElementPartial,
+  toBaseSlotPartial,
   onClose,
   onUpdateChapterTheme,
   initialTypedChar,
@@ -700,6 +782,8 @@ function InlineTextOverlay({
   dim: DimFn;
   zoom: number;
   docState: LayoutDocumentState;
+  toBaseElementPartial: (partial: Partial<LayoutElement>) => Partial<LayoutElement>;
+  toBaseSlotPartial: (partial: Partial<LayoutSlot>) => Partial<LayoutSlot>;
   onClose: () => void;
   onUpdateChapterTheme?: (patch: Partial<ChapterThemeData>) => void;
   initialTypedChar?: string | null;
@@ -756,9 +840,9 @@ function InlineTextOverlay({
     const val = e.target.value;
     setText(val);
     if (target.kind === "element") {
-      docState.updateElementInteractive(target.target.id, { text: val });
+      docState.updateElementInteractive(target.target.id, toBaseElementPartial({ text: val }));
     } else if (target.kind === "slot") {
-      docState.updateSlotInteractive(target.target.id, { text: val } as Partial<LayoutSlot>);
+      docState.updateSlotInteractive(target.target.id, toBaseSlotPartial({ text: val } as Partial<LayoutSlot>));
     } else if (target.kind === "brand-header") {
       onUpdateChapterTheme?.({ headerText: val });
     } else if (target.kind === "brand-footer") {
@@ -768,10 +852,10 @@ function InlineTextOverlay({
 
   const handleBlur = () => {
     if (target.kind === "element") {
-      docState.updateElementInteractive(target.target.id, { text });
+      docState.updateElementInteractive(target.target.id, toBaseElementPartial({ text }));
       docState.commitInteractive();
     } else if (target.kind === "slot") {
-      docState.updateSlotInteractive(target.target.id, { text } as Partial<LayoutSlot>);
+      docState.updateSlotInteractive(target.target.id, toBaseSlotPartial({ text } as Partial<LayoutSlot>));
       docState.commitInteractive();
     } else if (target.kind === "brand-header") {
       onUpdateChapterTheme?.({ headerText: text });
@@ -869,6 +953,8 @@ function ElementShape({
   slideOriginX,
   slideOriginY,
   pxPerInch,
+  contentBounds,
+  enforceContentBounds,
   onPlayVideo,
 }: {
   element: LayoutElement;
@@ -889,6 +975,8 @@ function ElementShape({
   slideOriginX: number;
   slideOriginY: number;
   pxPerInch: number;
+  contentBounds: LayoutBBox;
+  enforceContentBounds: boolean;
   onPlayVideo?: (url: string, name: string) => void;
 }) {
   const dragEndHandler = (e: Konva.KonvaEventObject<DragEvent>) => {
@@ -896,8 +984,12 @@ function ElementShape({
     const node = (e.currentTarget || e.target) as Konva.Node;
     const xIn = (node.x() - slideOriginX) / pxPerInch;
     const yIn = (node.y() - slideOriginY) / pxPerInch;
-    const clampedX = Math.max(-0.5, Math.min(SLIDE_W_INCHES - 0.2, xIn));
-    const clampedY = Math.max(-0.5, Math.min(SLIDE_H_INCHES - 0.2, yIn));
+    const clampedX = enforceContentBounds
+      ? Math.max(contentBounds.x, Math.min(contentBounds.x + Math.max(0, contentBounds.w - element.bbox.w), xIn))
+      : Math.max(-0.5, Math.min(SLIDE_W_INCHES - 0.2, xIn));
+    const clampedY = enforceContentBounds
+      ? Math.max(contentBounds.y, Math.min(contentBounds.y + Math.max(0, contentBounds.h - element.bbox.h), yIn))
+      : Math.max(-0.5, Math.min(SLIDE_H_INCHES - 0.2, yIn));
     onDrag({ bbox: { ...element.bbox, x: clampedX, y: clampedY } } as Partial<LayoutElement>);
     onDragEnd();
   };
@@ -975,8 +1067,12 @@ function ElementShape({
             const node = (e.currentTarget || e.target) as Konva.Node;
             const xIn = (node.x() - dim(element.bbox.w) / 2 - slideOriginX) / pxPerInch;
             const yIn = (node.y() - dim(element.bbox.h) / 2 - slideOriginY) / pxPerInch;
-            const clampedX = Math.max(-0.5, Math.min(SLIDE_W_INCHES - 0.2, xIn));
-            const clampedY = Math.max(-0.5, Math.min(SLIDE_H_INCHES - 0.2, yIn));
+            const clampedX = enforceContentBounds
+              ? Math.max(contentBounds.x, Math.min(contentBounds.x + Math.max(0, contentBounds.w - element.bbox.w), xIn))
+              : Math.max(-0.5, Math.min(SLIDE_W_INCHES - 0.2, xIn));
+            const clampedY = enforceContentBounds
+              ? Math.max(contentBounds.y, Math.min(contentBounds.y + Math.max(0, contentBounds.h - element.bbox.h), yIn))
+              : Math.max(-0.5, Math.min(SLIDE_H_INCHES - 0.2, yIn));
             onDrag({ bbox: { ...element.bbox, x: clampedX, y: clampedY } } as Partial<LayoutElement>);
             onDragEnd();
           }}
@@ -1697,6 +1793,7 @@ function SlotOverlay({
   slideOriginX,
   slideOriginY,
   previewCount,
+  contentBounds,
 }: {
   slot: LayoutSlot;
   doc: MasterLayoutDocument;
@@ -1718,6 +1815,7 @@ function SlotOverlay({
   slideOriginX: number;
   slideOriginY: number;
   previewCount: number;
+  contentBounds: LayoutBBox;
 }) {
   const accent = theme === "dark" ? "#F97316" : "#EA580C";
   const { x, y } = xy(slot.bbox.x, slot.bbox.y);
@@ -1779,18 +1877,16 @@ function SlotOverlay({
 
   const createDragBoundFunc = (itemW: number, itemH: number) => {
     return (pos: { x: number; y: number }) => {
-      const slideW = SLIDE_W_INCHES * pxPerInch;
-      const slideH = SLIDE_H_INCHES * pxPerInch;
-      const minX = slideOriginX;
-      const minY = slideOriginY;
-      const maxX = slideOriginX + Math.max(0, slideW - itemW);
-      const maxY = slideOriginY + Math.max(0, slideH - itemH);
+      const minX = slideOriginX + contentBounds.x * pxPerInch;
+      const minY = slideOriginY + contentBounds.y * pxPerInch;
+      const maxX = minX + Math.max(0, contentBounds.w * pxPerInch - itemW);
+      const maxY = minY + Math.max(0, contentBounds.h * pxPerInch - itemH);
 
       const clampedX = Math.min(maxX, Math.max(minX, pos.x));
       const clampedY = Math.min(maxY, Math.max(minY, pos.y));
 
       if (pos.x < minX - 0.5 || pos.x > maxX + 0.5 || pos.y < minY - 0.5 || pos.y > maxY + 0.5) {
-        toast.error("Elements must stay inside the slide canvas", { id: "canvas-bound-warning" });
+        toast.error("Elements must stay inside the editable content area", { id: "canvas-bound-warning" });
       }
       return { x: clampedX, y: clampedY };
     };
@@ -1819,7 +1915,15 @@ function SlotOverlay({
       onDragEnd={(e) => {
         const xIn = (e.target.x() - slideOriginX) / pxPerInch;
         const yIn = (e.target.y() - slideOriginY) / pxPerInch;
-        onDrag({ bbox: { ...slot.bbox, x: Math.max(0, xIn), y: Math.max(0, yIn) } } as Partial<LayoutSlot>);
+        const maxX = contentBounds.x + Math.max(0, contentBounds.w - slot.bbox.w);
+        const maxY = contentBounds.y + Math.max(0, contentBounds.h - slot.bbox.h);
+        onDrag({
+          bbox: {
+            ...slot.bbox,
+            x: Math.min(maxX, Math.max(contentBounds.x, xIn)),
+            y: Math.min(maxY, Math.max(contentBounds.y, yIn)),
+          },
+        } as Partial<LayoutSlot>);
         onDragEnd();
       }}
       onTransformEnd={(e) => transformHandler(e.target)}

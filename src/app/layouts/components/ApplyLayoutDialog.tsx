@@ -38,15 +38,13 @@ export function ApplyLayoutDialog({
 
   return (
     <Modal
-      title={`Use "${layoutName}" for all your slides?`}
+      title={`Apply "${layoutName}" to matching slides?`}
       onClose={onClose}
       width={440}
     >
       <p style={{ margin: 0, color: "var(--text-secondary)", lineHeight: 1.5 }}>
-        This will make &ldquo;{layoutName}&rdquo; your chapter&rsquo;s active
-        theme and switches the chapter&rsquo;s PPT Layout Option to Custom — every slide, including ones you haven&rsquo;t created yet,
-        will use it unless you&rsquo;ve customized that slide individually.
-        Continue?
+        This applies the saved layout to matching slides in this chapter.
+        Changes you save later need to be applied again before they appear in your deck.
       </p>
       {error ? (
         <p
@@ -65,7 +63,7 @@ export function ApplyLayoutDialog({
           Cancel
         </ModalButton>
         <ModalButton onClick={handleConfirm} primary disabled={submitting}>
-          {submitting ? "Applying…" : "Apply to all slides"}
+          {submitting ? "Applying…" : "Apply layout"}
         </ModalButton>
       </ModalActions>
     </Modal>

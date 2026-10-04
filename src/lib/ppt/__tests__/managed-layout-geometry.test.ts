@@ -53,7 +53,7 @@ describe("resolveManagedLayoutGeometry", () => {
   it("keeps legacy documents by reference and does not suppress chapter chrome", () => {
     const doc = document();
 
-    const resolved = resolveManagedLayoutGeometry(doc, {});
+    const resolved = resolveManagedLayoutGeometry(doc, { timerEnabled: true, timerXIn: 6, timerYIn: 3, timerSizeIn: 1 });
 
     expect(resolved.document).toBe(doc);
     expect(resolved.contentBounds).toEqual({ x: 0, y: 0, w: SLIDE_W_INCHES, h: SLIDE_H_INCHES });
@@ -70,6 +70,10 @@ describe("resolveManagedLayoutGeometry", () => {
       headerHeightIn: 0.75,
       footerEnabled: true,
       footerHeightIn: 0.5,
+      timerEnabled: true,
+      timerXIn: 6,
+      timerYIn: 3,
+      timerSizeIn: 1,
     });
 
     expect(resolved.document).toBe(doc);
@@ -96,6 +100,113 @@ describe("resolveManagedLayoutGeometry", () => {
     expect(title.type === "text" ? title.bbox : null).toEqual({ x: 0, y: 1, w: SLIDE_W_INCHES, h: 1.2 });
     expect(media.bbox).toEqual({ x: 1.3333, y: 2.2, w: 10.6664, h: 3.6 });
     expect(title.type === "text" ? title.font.size : null).toBe(32);
+  });
+
+  it("reserves a header text box moved directly below its normal header band", () => {
+    const doc = document({ meta: { managedLayout: managed() } });
+
+    const resolved = resolveManagedLayoutGeometry(doc, {
+      headerText: "Chapter header",
+      headerHeightIn: 0.6,
+      headerTextXIn: 2.6666,
+      headerTextYIn: 0.5,
+    });
+
+    expect(resolved.contentBounds).toEqual({ x: 0, y: 1.1, w: SLIDE_W_INCHES, h: 6.4 });
+  });
+
+  it("reserves a footer text box moved directly above its normal footer band", () => {
+    const doc = document({ meta: { managedLayout: managed() } });
+
+    const resolved = resolveManagedLayoutGeometry(doc, {
+      footerText: "Chapter footer",
+      footerHeightIn: 0.4,
+      footerTextXIn: 2.6666,
+      footerTextYIn: 6.7,
+    });
+
+    expect(resolved.contentBounds).toEqual({ x: 0, y: 0, w: SLIDE_W_INCHES, h: 6.7 });
+  });
+
+  it("rejects header text moved into the interior of managed content", () => {
+    const doc = document({ meta: { managedLayout: managed() } });
+
+    expect(() => resolveManagedLayoutGeometry(doc, {
+      headerText: "Chapter header",
+      headerHeightIn: 0.6,
+      headerTextXIn: 2.6666,
+      headerTextYIn: 2,
+    })).toThrow(/movable header text overlaps managed content region/i);
+  });
+
+  it("rejects an enabled chapter timer placed inside managed content", () => {
+    const doc = document({ meta: { managedLayout: managed() } });
+
+    expect(() => resolveManagedLayoutGeometry(doc, {
+      timerEnabled: true,
+      timerXIn: 6,
+      timerYIn: 3,
+      timerSizeIn: 1,
+    })).toThrow(/chapter timer overlaps managed content region/i);
+  });
+
+  it("reserves an enabled chapter timer placed against the content edge", () => {
+    const doc = document({ meta: { managedLayout: managed() } });
+
+    const resolved = resolveManagedLayoutGeometry(doc, {
+      timerEnabled: true,
+      timerXIn: 0,
+      timerYIn: 3,
+      timerSizeIn: 1,
+    });
+
+    expect(resolved.contentBounds).toEqual({ x: 1, y: 0, w: 12.333, h: SLIDE_H_INCHES });
+  });
+
+  it("does not reserve a synthetic chapter timer when the managed master owns a typed timer slot", () => {
+    const doc = document({
+      meta: { managedLayout: managed() },
+      slots: [
+        {
+          id: "timer-slot",
+          name: "timer",
+          kind: "body",
+          bbox: { x: 1, y: 1, w: 4, h: 1 },
+        },
+      ],
+    });
+
+    const resolved = resolveManagedLayoutGeometry(doc, {
+      timerEnabled: true,
+      timerXIn: 6,
+      timerYIn: 3,
+      timerSizeIn: 1,
+    });
+
+    expect(resolved.contentBounds).toEqual({ x: 0, y: 0, w: SLIDE_W_INCHES, h: SLIDE_H_INCHES });
+  });
+
+  it("recognizes an existing semantic timer element as the managed timer owner", () => {
+    const doc = document({
+      meta: { managedLayout: managed() },
+      elements: [
+        {
+          id: "countdown-timer",
+          type: "rect",
+          bbox: { x: 1, y: 1, w: 1, h: 1 },
+          fill: { type: "solid", color: "#000000" },
+        },
+      ],
+    });
+
+    const resolved = resolveManagedLayoutGeometry(doc, {
+      timerEnabled: true,
+      timerXIn: 6,
+      timerYIn: 3,
+      timerSizeIn: 1,
+    });
+
+    expect(resolved.contentBounds).toEqual({ x: 0, y: 0, w: SLIDE_W_INCHES, h: SLIDE_H_INCHES });
   });
 
   it("rejects a foreground logo placed in the managed content area", () => {

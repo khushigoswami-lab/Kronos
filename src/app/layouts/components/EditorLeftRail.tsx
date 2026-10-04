@@ -152,6 +152,7 @@ export function EditorLeftRail({
   collapsed = false,
   onToggleCollapse,
   readOnly = false,
+  creationTemplateKey,
 }: {
   items: LibraryItem[];
   activeId: string;
@@ -164,6 +165,7 @@ export function EditorLeftRail({
   collapsed?: boolean;
   onToggleCollapse?: () => void;
   readOnly?: boolean;
+  creationTemplateKey?: string | null;
 }) {
   const [query, setQuery] = useState("");
   const [showNewDialog, setShowNewDialog] = useState(false);
@@ -408,6 +410,7 @@ export function EditorLeftRail({
 
       {showNewDialog ? (
         <NewLayoutDialog
+          templateKey={creationTemplateKey}
           onClose={() => setShowNewDialog(false)}
           onSubmit={async ({ name, document }) => {
             await actions.onCreate({ name, document });
@@ -978,7 +981,7 @@ function RowActions({
         <CopyIcon size={12} />
       </RowActionButton>
       {canApplyToAllSlides ? (
-        <RowActionButton title="Apply to all slides" onClick={onApply}>
+        <RowActionButton title="Apply to matching slides" onClick={onApply}>
           <Sparkles size={12} />
         </RowActionButton>
       ) : null}

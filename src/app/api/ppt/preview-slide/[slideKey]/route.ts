@@ -472,7 +472,7 @@ export async function POST(
         resolvedDocument,
         chapterTheme,
         buildLayoutAssetDimensions(assets),
-        { showTimer: Boolean(slideConfig.showTimer) || docHasTimer },
+        { showTimer: !isManagedDraft && (Boolean(slideConfig.showTimer) || docHasTimer) },
       ),
       slideTemplateKey,
       );

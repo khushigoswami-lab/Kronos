@@ -4,6 +4,7 @@ import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { authorizePptChapterAction, pptAuthErrorResponse } from "@/lib/ppt/jobs/authorization";
 import { collectDocumentAssetIds } from "@/lib/ppt/collect-document-asset-ids";
+import { hasManagedLayoutMetadata } from "@/lib/ppt/managed-layout-publication";
 import type { MasterLayoutDocument } from "@/lib/ppt/master-layout";
 import { z } from "zod";
 
@@ -20,10 +21,13 @@ const applyLayoutSchema = z.object({
 type RouteParams = { params: Promise<{ chapterId: string }> };
 
 class ActiveLayoutApplyError extends Error {
-  constructor(readonly status: 404 | 409, message: string) {
+  constructor(readonly status: 400 | 404 | 409, message: string) {
     super(message);
   }
 }
+
+const managedLayoutApplyError =
+  "Managed layouts apply only to compatible slides. Choose compatible slides in Slide Manager.";
 
 // PATCH /api/chapters/[chapterId]/active-layout
 // The ONLY write path for Chapter.activeMasterLayoutId / activeLayoutSnapshot /
@@ -59,6 +63,9 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
         { status: 409 },
       );
     }
+    if (hasManagedLayoutMetadata(layout.document)) {
+      return NextResponse.json({ error: managedLayoutApplyError }, { status: 400 });
+    }
 
     const chapter = await prisma.$transaction(async (tx) => {
       // The final revision/doc check is protected by a row lock. The early
@@ -81,6 +88,9 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
           409,
           "Layout changed before it could be applied. Save or refresh, then apply again.",
         );
+      }
+      if (hasManagedLayoutMetadata(lockedLayout.document)) {
+        throw new ActiveLayoutApplyError(400, managedLayoutApplyError);
       }
 
       const assetIds = collectDocumentAssetIds(lockedLayout.document as MasterLayoutDocument);

@@ -3,6 +3,7 @@ import { SLIDE_CATALOG, DEFAULT_STARTER_SLIDE_KEYS } from "./ppt-slides";
 // Pure-data role definitions live in role-defaults.mjs so they can be
 // imported by `node --test` unit tests without dragging in @prisma/client.
 import { DEFAULT_ROLES as DEFAULT_ROLES_DATA, missingDefaultRoles } from "./role-defaults";
+import { planManagedStarterLayouts } from "./ppt/managed-starter-layouts";
 
 type DisplayMode = "ROLE_TITLE" | "COMPANY_INFO" | "MEMBER_NAME";
 
@@ -115,7 +116,105 @@ export async function seedDefaultSlides(prisma: PrismaTransactionClient, chapter
         isCustom: false,
         config: {},
       })),
+      skipDuplicates: true,
     });
+
+    const slides = await prisma.slideDefinition.findMany({
+      where: { chapterId },
+      select: {
+        id: true,
+        slideKey: true,
+        templateKey: true,
+        masterLayoutId: true,
+        appliedLayoutSnapshot: true,
+        isArchived: true,
+      },
+    });
+
+    const roleMappings = await prisma.roleSlideMapping.findMany({
+      where: { chapterId },
+      select: {
+        slideId: true,
+        templateKey: true,
+      },
+    });
+
+    const planned = planManagedStarterLayouts({
+      slides,
+      roleMappings,
+    });
+
+    if (planned.length > 0) {
+      await prisma.masterLayout.createMany({
+        data: planned.map((plan) => ({
+          chapterId,
+          name: plan.name,
+          document: plan.document as unknown as Prisma.InputJsonValue,
+          schemaVersion: 1,
+        })),
+        skipDuplicates: true,
+      });
+
+      const fetchedLayouts = await prisma.masterLayout.findMany({
+        where: {
+          chapterId,
+          name: { in: planned.map((p) => p.name) },
+          isArchived: false,
+        },
+        select: {
+          id: true,
+          chapterId: true,
+          name: true,
+          document: true,
+          isArchived: true,
+        },
+      });
+
+      for (const plan of planned) {
+        const matchingLayout = fetchedLayouts.find((l) => l.name === plan.name);
+        if (!matchingLayout) {
+          continue;
+        }
+
+        if (!isJsonEqual(matchingLayout.document, plan.document)) {
+          // Name collision or modified existing document must remain untouched/unlinked.
+          continue;
+        }
+
+        const eligibleSlideKeys = [
+          ...new Set(
+            slides
+              .filter(
+                (s) =>
+                  plan.slideKeys.includes(s.slideKey) &&
+                  !s.isArchived &&
+                  s.masterLayoutId === null &&
+                  s.appliedLayoutSnapshot === null,
+              )
+              .map((s) => s.slideKey),
+          ),
+        ];
+
+        if (eligibleSlideKeys.length === 0) {
+          continue;
+        }
+
+        await prisma.slideDefinition.updateMany({
+          where: {
+            chapterId,
+            slideKey: { in: eligibleSlideKeys },
+            masterLayoutId: null,
+            appliedLayoutSnapshot: { equals: Prisma.DbNull },
+            isArchived: false,
+          },
+          data: {
+            masterLayoutId: matchingLayout.id,
+            appliedLayoutSnapshot: plan.document as unknown as Prisma.InputJsonValue,
+          },
+        });
+      }
+    }
+
     return;
   }
 
@@ -163,4 +262,27 @@ export async function seedDefaultSlides(prisma: PrismaTransactionClient, chapter
  */
 function defaultEnabledForNewSlide(templateKey: string): boolean {
   return templateKey !== "video" && templateKey !== "traffic_lights" && templateKey !== "blank";
+}
+
+function isJsonEqual(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (a === null || b === null || typeof a !== "object" || typeof b !== "object") return false;
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
+  if (Array.isArray(a) && Array.isArray(b)) {
+    if (a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) {
+      if (!isJsonEqual(a[i], b[i])) return false;
+    }
+    return true;
+  }
+  const objA = a as Record<string, unknown>;
+  const objB = b as Record<string, unknown>;
+  const keysA = Object.keys(objA);
+  const keysB = Object.keys(objB);
+  if (keysA.length !== keysB.length) return false;
+  for (const key of keysA) {
+    if (!Object.prototype.hasOwnProperty.call(objB, key)) return false;
+    if (!isJsonEqual(objA[key], objB[key])) return false;
+  }
+  return true;
 }

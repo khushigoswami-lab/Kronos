@@ -2,7 +2,7 @@ import type { MasterLayoutDocument, LayoutElement } from "./master-layout";
 import { SLIDE_W_INCHES, SLIDE_H_INCHES } from "./master-layout";
 import { defaultLayoutDocument } from "./layout-defaults";
 import { resolveSlideBackground } from "./resolve-slide-background";
-import { resolveManagedLayoutGeometry } from "./managed-layout-geometry";
+import { managedLayoutHasTimerBinding, resolveManagedLayoutGeometry } from "./managed-layout-geometry";
 
 // Structural subset of the ChapterTheme fields this module reads — narrower
 // than @prisma/client's ChapterTheme so both the server (real Prisma rows)
@@ -137,9 +137,17 @@ export function mergeChapterThemeIntoDocument(
         headerEnabled: theme?.headerEnabled,
         headerHeightIn: theme?.headerHeightIn,
         headerText: theme?.headerText,
+        headerTextXIn: theme?.headerTextXIn,
+        headerTextYIn: theme?.headerTextYIn,
         footerEnabled: theme?.footerEnabled,
         footerHeightIn: theme?.footerHeightIn,
         footerText: theme?.footerText,
+        footerTextXIn: theme?.footerTextXIn,
+        footerTextYIn: theme?.footerTextYIn,
+        timerEnabled: theme?.timerEnabled,
+        timerXIn: theme?.timerXIn,
+        timerYIn: theme?.timerYIn,
+        timerSizeIn: theme?.timerSizeIn,
         logos: theme ? normalizeLogos(theme) : [],
         assetDimensions,
       })
@@ -252,7 +260,9 @@ export function mergeChapterThemeIntoDocument(
   });
 
   const docHasTimer = geometricallyResolvedDocument?.elements?.some((e) => (e.type as string) === "timer" || e.id?.includes("timer")) ?? false;
-  const shouldRenderTimer = theme.timerEnabled === true || docHasTimer || Boolean(options?.showTimer);
+  const shouldRenderTimer = doc?.meta?.managedLayout
+    ? theme.timerEnabled === true && !managedLayoutHasTimerBinding(doc)
+    : theme.timerEnabled === true || docHasTimer || Boolean(options?.showTimer);
   if (shouldRenderTimer) {
     const size = theme.timerSizeIn ?? DEFAULT_TIMER_SIZE_IN;
     const x = theme.timerXIn ?? DEFAULT_TIMER_X_IN;
