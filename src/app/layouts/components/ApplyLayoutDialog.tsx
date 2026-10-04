@@ -38,12 +38,13 @@ export function ApplyLayoutDialog({
 
   return (
     <Modal
-      title={`Apply "${layoutName}" to matching slides?`}
+      title={`Apply "${layoutName}" in this chapter?`}
       onClose={onClose}
       width={440}
     >
       <p style={{ margin: 0, color: "var(--text-secondary)", lineHeight: 1.5 }}>
-        This applies the saved layout to matching slides in this chapter.
+        Category layouts apply to matching slides in this chapter.
+        Applying a general custom layout switches the chapter&apos;s PPT Layout Option to Custom.
         Changes you save later need to be applied again before they appear in your deck.
       </p>
       {error ? (
