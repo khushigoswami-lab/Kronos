@@ -25,6 +25,7 @@ vi.mock("@/lib/ppt/interleave-positions.mjs", () => ({ computeInterleavedPositio
 vi.mock("@/lib/ppt/generators/birthdays.mjs", () => ({ generateBirthdaySlides: vi.fn() }));
 
 import { prisma } from "@/lib/prisma";
+import { computeInterleavedPositions } from "@/lib/ppt/interleave-positions.mjs";
 import { buildRulesBasedSlides } from "../generators/rules-based";
 import type { MemberForSlide, SlideData } from "../types";
 
@@ -85,6 +86,53 @@ describe("weekly Referrals & Testimonials month selection", () => {
     expect(prisma.rawActivityData.findMany).toHaveBeenCalledWith(expect.objectContaining({
       where: expect.objectContaining({ chapterId: CHAPTER_A, reportType: "MONTHLY", reportMonth: "2026-09" }),
     }));
+  });
+
+  it("opts ordinary Weekly and R&T cards into their reference countdowns", async () => {
+    const slides: Record<string, SlideData> = {};
+
+    await buildRulesBasedSlides(slides, CHAPTER_A, [MEMBER_A], { meetingDate: "2026-10-03" }, [MEMBER_A]);
+
+    const weeklyCard = (slides.slide_46_weekly_presentation as {
+      _cards: Array<Record<string, unknown>>;
+    })._cards[0];
+    const referralCard = (slides.slide_66_referrals_testimonials as {
+      _cards: Array<Record<string, unknown>>;
+    })._cards[0];
+
+    expect(weeklyCard).toMatchObject({ timer: "30", show_timer: true });
+    expect(referralCard).toMatchObject({ timer: "15", show_timer: true });
+  });
+
+  it("keeps interleaved Power Slot and FFF cards free of presentation timers", async () => {
+    vi.mocked(prisma.slideDefinition.findUnique).mockResolvedValue({
+      isEnabled: true,
+      config: { power_slots: [{ order: 1, title: "Power Slot", media_path: "/tmp/power.mp4", media_type: "video/mp4" }] },
+    } as never);
+    vi.mocked(prisma.chapterDesignation.findMany).mockResolvedValue([{
+      order: 1,
+      member: MEMBER_A,
+    }] as never);
+    vi.mocked(computeInterleavedPositions).mockReturnValue([1]);
+    const slides: Record<string, SlideData> = {};
+
+    await buildRulesBasedSlides(slides, CHAPTER_A, [MEMBER_A], { meetingDate: "2026-10-03" }, [MEMBER_A]);
+
+    const weeklyCards = (slides.slide_46_weekly_presentation as {
+      _cards: Array<Record<string, unknown>>;
+    })._cards;
+    const referralCards = (slides.slide_66_referrals_testimonials as {
+      _cards: Array<Record<string, unknown>>;
+    })._cards;
+    const weeklyMember = weeklyCards.find((card) => card.__unit !== "power_slot");
+    const powerSlot = weeklyCards.find((card) => card.__unit === "power_slot");
+    const referralMember = referralCards.find((card) => card.__unit !== "fff");
+    const fff = referralCards.find((card) => card.__unit === "fff");
+
+    expect(weeklyMember).toMatchObject({ timer: "30", show_timer: true });
+    expect(referralMember).toMatchObject({ timer: "15", show_timer: true });
+    expect(powerSlot).not.toHaveProperty("show_timer");
+    expect(fff).not.toHaveProperty("show_timer");
   });
 
   it("does not pass a malformed mixed approved-media record to the renderer", async () => {
