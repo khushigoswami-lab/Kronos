@@ -552,7 +552,15 @@ export async function buildRulesBasedSlides(
     },
   });
 
-  type ClubMember = { memberId: string; name: string; subtitle: string; count: number; photo: string };
+  type ClubMember = {
+    memberId: string;
+    name: string;
+    subtitle: string;
+    company: string;
+    category: string;
+    count: number;
+    photo: string;
+  };
 
   // Build lifetime count per member
   const memberLifetimeCounts: ClubMember[] = [];
@@ -566,6 +574,12 @@ export async function buildRulesBasedSlides(
       memberId: row.memberId,
       name: `${row.member.firstName} ${row.member.lastName}`,
       subtitle: companyLine(row.member),
+      company: (row.member.profile?.companyName || row.member.company || "").trim(),
+      category: resolveCategorySubtitle({
+        presentingCategory: row.member.profile?.presentingCategory,
+        bniCategory: row.member.profile?.bniCategory,
+        memberCategory: row.member.category,
+      }),
       count: lifetime,
       photo: resolvePhotoPath(row.member.profile?.memberPhotoUrl),
     });
@@ -602,6 +616,8 @@ export async function buildRulesBasedSlides(
         .map((member) => ({
           name: member.name,
           role: member.subtitle,
+          company: member.company,
+          category: member.category,
           photo: member.photo,
         })),
     };
@@ -659,6 +675,12 @@ async function buildConsecutiveGreenSlide(
     people: qualifying.map((q) => ({
       name: `${q.member.firstName} ${q.member.lastName}`,
       role: companyLine(q.member),
+      company: (q.member.profile?.companyName || q.member.company || "").trim(),
+      category: resolveCategorySubtitle({
+        presentingCategory: q.member.profile?.presentingCategory,
+        bniCategory: q.member.profile?.bniCategory,
+        memberCategory: q.member.category,
+      }),
       photo: resolvePhotoPath(q.member.profile?.memberPhotoUrl),
     })),
   };

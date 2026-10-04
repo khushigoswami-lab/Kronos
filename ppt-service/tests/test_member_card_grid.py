@@ -1,4 +1,4 @@
-﻿"""Atomic member-card grid contract tests.
+"""Atomic member-card grid contract tests.
 
 A selected `multi_person` master can opt into this path with one
 `member_card_grid` slot.  Legacy `photos`/`names` layouts deliberately retain
@@ -16,7 +16,7 @@ if str(PPT_SERVICE) not in sys.path:
 from slide_templates import build_full_presentation
 
 
-def _member_card_frame_policy(detail_mode: str, capacity: int):
+def _member_card_frame_policy(detail_mode: str, capacity: int, *, member_identity: bool = False):
     """A serialized member_card_grid.v1 internal policy.
 
     The renderer must use these relative frames directly.  They deliberately
@@ -29,6 +29,7 @@ def _member_card_frame_policy(detail_mode: str, capacity: int):
         "coordinateSpace": "card_fraction",
         "detailMode": detail_mode,
         "capacity": capacity,
+        **({"contentProfile": "member_identity"} if member_identity else {}),
         "portrait": {"frame": {"x": .05, "y": .10, "w": .32, "h": .70}, "crop": "cover"},
         "name": {
             "field": "name",
@@ -41,7 +42,7 @@ def _member_card_frame_policy(detail_mode: str, capacity: int):
     }
     if detail_mode != "name_only":
         policy["primaryDetail"] = {
-            "field": detail_mode,
+            "field": "category" if member_identity else detail_mode,
             "frame": {"x": .43, "y": .40, "w": .50, "h": .24},
             "fit": {
                 "maxLines": 2, "preferredFontSizePt": 12, "minFontSizePt": 8,
@@ -60,7 +61,7 @@ def _member_card_frame_policy(detail_mode: str, capacity: int):
     return policy
 
 
-def _member_card_document(*, capacity: int, detail_mode: str):
+def _member_card_document(*, capacity: int, detail_mode: str, member_identity: bool = False):
     return {
         "templateKey": "multi_person",
         "background": {"type": "color", "value": "#FFFFFF"},
@@ -72,7 +73,9 @@ def _member_card_document(*, capacity: int, detail_mode: str):
                 "bbox": {"x": 0.66665, "y": 1.35, "w": 11.9997, "h": 4.95},
                 "capacity": capacity,
                 "detailMode": detail_mode,
-                "framePolicy": _member_card_frame_policy(detail_mode, capacity),
+                "framePolicy": _member_card_frame_policy(
+                    detail_mode, capacity, member_identity=member_identity
+                ),
             }
         ],
         "elements": [],
@@ -103,7 +106,9 @@ def test_selected_assignment_grid_paginates_five_members_as_four_plus_one():
             "_origin_id": "assignment-grid",
             "data": {"title": "Membership Team", "people": _people(5)},
         }],
-        resolved_layouts={"assignment-grid": _member_card_document(capacity=4, detail_mode="assignment")},
+        resolved_layouts={"assignment-grid": _member_card_document(
+            capacity=4, detail_mode="assignment", member_identity=True
+        )},
         linked_layout_keys=["assignment-grid"],
     )
 
@@ -113,6 +118,46 @@ def test_selected_assignment_grid_paginates_five_members_as_four_plus_one():
         "Member 1", "Member 2", "Member 3", "Member 4"
     ]
     assert [text for text in _texts(deck.slides[1]) if text.startswith("Member ")] == ["Member 5"]
+
+
+def test_member_identity_grid_renders_category_and_company_without_assignment():
+    output = build_full_presentation(
+        [{
+            "template": "multi_person",
+            "_origin_id": "member-identity-grid",
+            "data": {"title": "Membership Team", "people": _people(1)},
+        }],
+        resolved_layouts={"member-identity-grid": _member_card_document(
+            capacity=4, detail_mode="assignment", member_identity=True
+        )},
+        linked_layout_keys=["member-identity-grid"],
+    )
+
+    texts = _texts(Presentation(output).slides[0])
+    assert "Member 1" in texts
+    assert "Category 1" in texts
+    assert "Company 1" in texts
+    assert "Assignment 1" not in texts
+
+
+def test_legacy_unmarked_assignment_card_renders_assignment_and_company():
+    output = build_full_presentation(
+        [{
+            "template": "multi_person",
+            "_origin_id": "legacy-assignment-hero",
+            "data": {"title": "Membership Team", "people": _people(1)},
+        }],
+        resolved_layouts={"legacy-assignment-hero": _member_card_document(
+            capacity=1, detail_mode="assignment"
+        )},
+        linked_layout_keys=["legacy-assignment-hero"],
+    )
+
+    texts = _texts(Presentation(output).slides[0])
+    assert "Member 1" in texts
+    assert "Assignment 1" in texts
+    assert "Company 1" in texts
+    assert "Category 1" not in texts
 
 import pytest
 from linked_bindings import get_bindings
@@ -205,7 +250,9 @@ def test_member_card_grid_centers_a_single_card_and_uses_its_serialized_relative
             "_origin_id": "policy-driven-cards",
             "data": {"title": "Policy", "people": _people(1)},
         }],
-        resolved_layouts={"policy-driven-cards": _member_card_document(capacity=4, detail_mode="assignment")},
+        resolved_layouts={"policy-driven-cards": _member_card_document(
+            capacity=4, detail_mode="assignment", member_identity=True
+        )},
         linked_layout_keys=["policy-driven-cards"],
     )
 
@@ -216,10 +263,10 @@ def test_member_card_grid_centers_a_single_card_and_uses_its_serialized_relative
         if abs(shape.top / 914400 - expected_card_top) < .03 and shape.width / 914400 > 4
     )
     name = next(shape for shape in slide.shapes if shape.has_text_frame and shape.text == "Member 1")
-    assignment = next(shape for shape in slide.shapes if shape.has_text_frame and shape.text == "Assignment 1")
+    category = next(shape for shape in slide.shapes if shape.has_text_frame and shape.text == "Category 1")
     assert abs(name.left / 914400 - (card.left / 914400 + card.width / 914400 * .43)) < .002
     assert abs(name.top / 914400 - (card.top / 914400 + card.height / 914400 * .12)) < .002
-    assert abs(assignment.top / 914400 - (card.top / 914400 + card.height / 914400 * .40)) < .002
+    assert abs(category.top / 914400 - (card.top / 914400 + card.height / 914400 * .40)) < .002
 
 
 def test_member_card_grid_registers_each_photo_name_detail_stack_as_one_card():
@@ -283,7 +330,7 @@ def test_member_card_grid_consumes_schema_valid_optional_detail_frames_as_writte
     from linked_layout import render_linked_template
     from theme import THEME_PATH
 
-    document = _member_card_document(capacity=4, detail_mode="assignment")
+    document = _member_card_document(capacity=4, detail_mode="assignment", member_identity=True)
     document["slots"][0]["framePolicy"].pop("primaryDetail")
     document["slots"][0]["framePolicy"].pop("secondaryDetail")
     presentation = Presentation(THEME_PATH)
@@ -293,7 +340,7 @@ def test_member_card_grid_consumes_schema_valid_optional_detail_frames_as_writte
     ) is True
     texts = _texts(presentation.slides[0])
     assert "Member 1" in texts
-    assert "Assignment 1" not in texts
+    assert "Category 1" not in texts
     assert "Company 1" not in texts
 
 

@@ -54,7 +54,7 @@ describe("member-card geometry", () => {
     ))).toBe(true);
     expect(page.cards[0]).toMatchObject({
       name: { field: "name", fit: { maxLines: 2, overflow: "shrink_then_clamp" } },
-      primaryDetail: { field: "assignment", fit: { maxLines: 2 } },
+      primaryDetail: { field: "category", fit: { maxLines: 2 } },
       secondaryDetail: { field: "company", fit: { maxLines: 2 } },
     });
   });
@@ -108,7 +108,7 @@ describe("member-card geometry", () => {
       capacity: 4,
       portrait: { crop: "cover" },
       name: { field: "name", fit: { maxLines: 2, overflow: "shrink_then_clamp" } },
-      primaryDetail: { field: "assignment", fit: { maxLines: 2 } },
+      primaryDetail: { field: "category", fit: { maxLines: 2 } },
       secondaryDetail: { field: "company", fit: { maxLines: 2 } },
     });
     for (const frame of [policy.portrait, policy.name, policy.primaryDetail, policy.secondaryDetail]) {
