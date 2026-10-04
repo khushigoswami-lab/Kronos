@@ -329,6 +329,54 @@ const sizeSchema = z.object({
 // re-exported from template-slots.ts but we don't want it pulled in here.
 const templateKeyStringSchema = z.string().min(1).max(64);
 
+const managedLayoutIdSchema = z
+  .string()
+  .min(1)
+  .max(64)
+  .regex(/^[a-z][a-z0-9-]*$/, "Use a lowercase catalog identifier");
+
+const managedLayoutSchema = z.object({
+  catalogId: managedLayoutIdSchema,
+  category: z.enum(["titles", "images", "video", "members", "recognition", "tables"]),
+  variant: managedLayoutIdSchema,
+  chromeMode: z.enum(["reserved", "none"]),
+  contentBounds: bboxSchema,
+}).superRefine((managedLayout, context) => {
+  const { contentBounds } = managedLayout;
+  if (contentBounds.w <= 0 || contentBounds.h <= 0) {
+    context.addIssue({
+      code: "custom",
+      path: ["contentBounds"],
+      message: "Managed content bounds must have positive width and height",
+    });
+  }
+  if (
+    contentBounds.x < 0 ||
+    contentBounds.y < 0 ||
+    contentBounds.x + contentBounds.w > SLIDE_W_INCHES ||
+    contentBounds.y + contentBounds.h > SLIDE_H_INCHES
+  ) {
+    context.addIssue({
+      code: "custom",
+      path: ["contentBounds"],
+      message: "Managed content bounds must stay inside the 16:9 slide",
+    });
+  }
+  if (
+    managedLayout.chromeMode === "none" &&
+    (contentBounds.x !== 0 ||
+      contentBounds.y !== 0 ||
+      contentBounds.w !== SLIDE_W_INCHES ||
+      contentBounds.h !== SLIDE_H_INCHES)
+  ) {
+    context.addIssue({
+      code: "custom",
+      path: ["contentBounds"],
+      message: "Chrome-free managed layouts must reserve the whole slide",
+    });
+  }
+});
+
 export const masterLayoutDocumentSchema = z.object({
   version: z.literal(1),
   // Optional: which templateKey this layout is designed to render for.
@@ -346,6 +394,8 @@ export const masterLayoutDocumentSchema = z.object({
       notes: z.string().max(2000).optional(),
       /** Reconstructed masters replace source static shapes after exact binding. */
       sourceStaticMode: z.enum(["overlay", "replace"]).optional(),
+      /** Optional catalog provenance and responsive content contract for managed layouts. */
+      managedLayout: managedLayoutSchema.optional(),
     })
     .optional(),
 }).superRefine((document, context) => {

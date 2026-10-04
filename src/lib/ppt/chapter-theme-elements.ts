@@ -2,6 +2,7 @@ import type { MasterLayoutDocument, LayoutElement } from "./master-layout";
 import { SLIDE_W_INCHES, SLIDE_H_INCHES } from "./master-layout";
 import { defaultLayoutDocument } from "./layout-defaults";
 import { resolveSlideBackground } from "./resolve-slide-background";
+import { managedLayoutHasTimerBinding, resolveManagedLayoutGeometry } from "./managed-layout-geometry";
 
 // Structural subset of the ChapterTheme fields this module reads — narrower
 // than @prisma/client's ChapterTheme so both the server (real Prisma rows)
@@ -131,7 +132,35 @@ export function mergeChapterThemeIntoDocument(
   // "truly blank, no chrome at all" (resolveEffectiveLayout's contract); a
   // chapter with no branding enabled must not have that turned into a
   // fabricated blank document just because a merge function touched it.
-  if (!theme) return doc;
+  const geometry = doc
+    ? resolveManagedLayoutGeometry(doc, {
+        headerEnabled: theme?.headerEnabled,
+        headerHeightIn: theme?.headerHeightIn,
+        headerText: theme?.headerText,
+        headerTextXIn: theme?.headerTextXIn,
+        headerTextYIn: theme?.headerTextYIn,
+        footerEnabled: theme?.footerEnabled,
+        footerHeightIn: theme?.footerHeightIn,
+        footerText: theme?.footerText,
+        footerTextXIn: theme?.footerTextXIn,
+        footerTextYIn: theme?.footerTextYIn,
+        timerEnabled: theme?.timerEnabled,
+        timerXIn: theme?.timerXIn,
+        timerYIn: theme?.timerYIn,
+        timerSizeIn: theme?.timerSizeIn,
+        logos: theme ? normalizeLogos(theme) : [],
+        assetDimensions,
+      })
+    : null;
+
+  // `chromeMode: none` is an explicit full-slide media contract. It must not
+  // inherit even a timer or a background while passing through the normal
+  // chapter theme composer. The PPT renderer receives this same metadata and
+  // applies the matching no-chrome behavior at export time.
+  if (geometry?.suppressChapterChrome) return geometry.document;
+
+  const geometricallyResolvedDocument = geometry?.document ?? doc;
+  if (!theme) return geometricallyResolvedDocument;
 
   const brandElements: LayoutElement[] = [];
 
@@ -230,8 +259,10 @@ export function mergeChapterThemeIntoDocument(
     });
   });
 
-  const docHasTimer = doc?.elements?.some((e) => (e.type as string) === "timer" || e.id?.includes("timer")) ?? false;
-  const shouldRenderTimer = theme.timerEnabled === true || docHasTimer || Boolean(options?.showTimer);
+  const docHasTimer = geometricallyResolvedDocument?.elements?.some((e) => (e.type as string) === "timer" || e.id?.includes("timer")) ?? false;
+  const shouldRenderTimer = doc?.meta?.managedLayout
+    ? theme.timerEnabled === true && !managedLayoutHasTimerBinding(doc)
+    : theme.timerEnabled === true || docHasTimer || Boolean(options?.showTimer);
   if (shouldRenderTimer) {
     const size = theme.timerSizeIn ?? DEFAULT_TIMER_SIZE_IN;
     const x = theme.timerXIn ?? DEFAULT_TIMER_X_IN;
@@ -268,13 +299,13 @@ export function mergeChapterThemeIntoDocument(
     });
   }
 
-  const base = doc ?? defaultLayoutDocument();
+  const base = geometricallyResolvedDocument ?? defaultLayoutDocument();
   const resolvedBackground = resolveSlideBackground(base.background, theme);
   const backgroundChanged =
     JSON.stringify(resolvedBackground) !== JSON.stringify(base.background);
 
   if (brandElements.length === 0 && !backgroundChanged) {
-    return doc;
+    return geometricallyResolvedDocument;
   }
 
   return {

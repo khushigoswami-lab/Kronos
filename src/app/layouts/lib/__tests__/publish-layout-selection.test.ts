@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { publishSavedLayoutSelection } from "../publish-layout-selection";
+import { createManagedLayoutDocument } from "@/lib/ppt/managed-layout-catalog";
 
 describe("publishSavedLayoutSelection", () => {
   const layout = { id: "layout-42", updatedAt: "2026-10-04T07:00:00.000Z" };
@@ -46,6 +47,13 @@ describe("publishSavedLayoutSelection", () => {
       selectedSlideKeys: keys,
     });
     expect(applyDefault).not.toHaveBeenCalled();
+  });
+
+  it("routes a category master ALL choice to compatible targets and preserves the chapter default", async () => {
+    const result=await publishSavedLayoutSelection({layout:{...layout,document:createManagedLayoutDocument("bni-video-centred")},selection:{scope:"ALL",selectedSlideKeys:[]},applyDefault,applyTargets});
+    expect(result).toBe("TARGETS");
+    expect(applyDefault).not.toHaveBeenCalled();
+    expect(applyTargets).toHaveBeenCalledWith({masterLayoutId:layout.id,expectedUpdatedAt:layout.updatedAt,scope:"ALL",selectedSlideKeys:[]});
   });
 
   it("publishes MEMBER_SLIDES preset to targets without chapter default", async () => {

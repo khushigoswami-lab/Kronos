@@ -13,6 +13,8 @@ export interface SlideDefinition {
   slideType: "STATIC" | "DATA_DRIVEN" | "DESIGNATION" | "RULES_BASED";
   section: string;
   templateKey: string;
+  /** Chapter role mapping resolved by the owned server query; stored definition remains unchanged. */
+  effectiveTemplateKey?: string | null;
   displayOrder: number;
   isEnabled: boolean;
   isCustom: boolean;

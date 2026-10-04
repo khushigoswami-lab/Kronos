@@ -8,7 +8,7 @@ import {
   buildNumberingFromCache,
   parseCachedDeckNumbering,
 } from "@/lib/ppt/deck-numbering-from-cache";
-import { SLIDE_SECTIONS } from "@/lib/ppt-slides";
+import { SLIDE_SECTIONS, SLIDE_TEMPLATE_MAP } from "@/lib/ppt-slides";
 import { resolveEditHistory } from "@/lib/slide-manager/resolve-edit-history";
 import { z } from "zod";
 
@@ -118,6 +118,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
       select: {
         slideId: true,
         roleDefinitionId: true,
+        templateKey: true,
         updatedAt: true,
         updatedBy: true,
       },
@@ -184,6 +185,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
       return userNameById.get(id) ?? null;
     }
 
+    const templateBySlideKey = new Map(allMappings.map((mapping) => [mapping.slideId, mapping.templateKey]));
     const slidesWithHistory = slides.map((s) => {
       const candidates = [
         { updatedAt: s.updatedAt, updatedBy: nameFor(s.updatedBy) },
@@ -207,6 +209,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
       const history = resolveEditHistory(candidates);
       return {
         ...s,
+        effectiveTemplateKey: templateBySlideKey.get(s.slideKey)?.trim() || s.templateKey?.trim() || SLIDE_TEMPLATE_MAP[s.slideKey] || null,
         // Strip the raw User.id from the wire — the client only needs the
         // resolved display name. Keeps the response payload tighter and
         // avoids leaking ids that aren't otherwise referenceable from the

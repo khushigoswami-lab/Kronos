@@ -1,6 +1,7 @@
 import { describe, test, expect } from "vitest";
 import { mergeChapterThemeIntoDocument } from "../chapter-theme-elements";
 import { defaultLayoutDocument } from "../layout-defaults";
+import { createManagedLayoutDocument } from "../managed-layout-catalog";
 import { SLIDE_H_INCHES, SLIDE_W_INCHES } from "@/lib/ppt/master-layout";
 import type { ChapterTheme } from "@prisma/client";
 
@@ -77,9 +78,88 @@ function baseTheme(overrides: Partial<ChapterTheme> = {}): ChapterTheme {
 }
 
 describe("mergeChapterThemeIntoDocument", () => {
+  test("managed typed timer stays the single owner even with a chapter timer enabled", () => {
+    const doc = createManagedLayoutDocument("bni-weekly-presentation-standard");
+    const result = mergeChapterThemeIntoDocument(doc, baseTheme({ timerEnabled: true }), {});
+    expect(result!.slots.some(slot => slot.name === "timer")).toBe(true);
+    expect(result!.elements.some(element => element.id.startsWith("chapter-theme-timer"))).toBe(false);
+  });
+
+  test("managed composition reserves the real movable header and edge timer coordinates", () => {
+    const doc = createManagedLayoutDocument("bni-video-centred");
+    const result = mergeChapterThemeIntoDocument(doc, baseTheme({
+      headerText: "Owned fixture header", headerHeightIn: 0.6, headerTextYIn: 0.5,
+      timerEnabled: true, timerXIn: 0, timerYIn: 3, timerSizeIn: 1,
+    }), {});
+    const header = result!.elements.find(element => element.id === "chapter-theme-header-text");
+    expect(header && "bbox" in header ? header.bbox.y : null).toBe(0.5);
+    const title = result!.slots.find(slot => slot.name === "title")!;
+    expect(title.bbox.y).toBeGreaterThanOrEqual(1.1);
+    expect(title.bbox.x).toBeGreaterThanOrEqual(1);
+    expect(result!.elements.some(element => element.id === "chapter-theme-timer-text")).toBe(true);
+  });
   test("returns the document unchanged when theme is null", () => {
     const doc = defaultLayoutDocument();
     expect(mergeChapterThemeIntoDocument(doc, null, {})).toBe(doc);
+  });
+
+  test("fits opt-in managed content even when no chapter theme is available", () => {
+    const doc = defaultLayoutDocument();
+    doc.elements.push({
+      id: "managed-title",
+      type: "text",
+      bbox: { x: 1, y: 1, w: 10, h: 1 },
+      text: "Title",
+      font: { family: "Calibri", size: 32, weight: 700, color: "#000000" },
+      align: "left",
+      verticalAlign: "middle",
+    });
+    doc.meta = {
+      managedLayout: {
+        catalogId: "bni-titles",
+        category: "titles",
+        variant: "centered",
+        chromeMode: "reserved",
+        contentBounds: { x: 1, y: 1, w: 10, h: 5 },
+      },
+    };
+
+    const result = mergeChapterThemeIntoDocument(doc, null, {});
+    const title = result!.elements[0];
+
+    expect(result).not.toBe(doc);
+    expect(title.type === "text" ? title.bbox : null).toEqual({ x: 0, y: 0, w: 13.333, h: 1.5 });
+  });
+
+  test("returns a chrome-free managed document without background, logo, header, footer, or timer synthesis", () => {
+    const doc = defaultLayoutDocument("video");
+    doc.meta = {
+      managedLayout: {
+        catalogId: "bni-video",
+        category: "video",
+        variant: "full-slide",
+        chromeMode: "none",
+        contentBounds: { x: 0, y: 0, w: 13.333, h: 7.5 },
+      },
+    };
+    const theme = baseTheme({
+      logoAssetId: "logo",
+      headerEnabled: true,
+      headerAssetId: "header",
+      footerEnabled: true,
+      footerAssetId: "footer",
+      bgEnabled: true,
+      bgAssetId: "background",
+      timerEnabled: true,
+    });
+
+    const result = mergeChapterThemeIntoDocument(doc, theme, {
+      logo: { width: 100, height: 100 },
+    });
+
+    expect(result).toBe(doc);
+    expect(result!.background).toEqual({ type: "theme" });
+    expect(result!.elements).toEqual(doc.elements);
   });
 
   test("returns the document unchanged when nothing is enabled", () => {

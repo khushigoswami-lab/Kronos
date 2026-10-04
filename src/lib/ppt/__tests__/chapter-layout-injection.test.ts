@@ -339,6 +339,43 @@ describe("resolveChapterSlideLayouts", () => {
     expect(result.assetLookup["logo-asset-1"]).toBeTruthy();
   });
 
+  it("merges managed reference layouts while retaining the legacy reference bypass", () => {
+    const kronosId = "kronos-managed";
+    const managedDocument: MasterLayoutDocument = {
+      ...blankDoc,
+      meta: {
+        managedLayout: {
+          catalogId: "bni-video",
+          category: "video",
+          variant: "branded-large",
+          chromeMode: "reserved",
+          contentBounds: { x: 0, y: 0, w: 13.333, h: 7.5 },
+        },
+      },
+    };
+    const theme = {
+      ...logoOnlyTheme(),
+      logoAssetId: null,
+      headerEnabled: true,
+      headerAssetId: "header-asset",
+      headerHeightIn: 0.8,
+    };
+    const result = resolveChapterSlideLayouts(
+      makeContext({
+        chapterId: kronosId,
+        isReferenceChapter: true,
+        activeLayoutSnapshot: null,
+        slideDefs: [{ slideKey: "slide_a", templateKey: "video", label: "Video", masterLayoutId: "managed-layout" }],
+        masterLayouts: [{ id: "managed-layout", name: "Managed video", document: managedDocument }],
+      }),
+      [{ id: "header-asset", chapterId: kronosId, filename: "header.png" }],
+      { chapterTheme: theme },
+    );
+
+    expect(result.resolvedLayouts.slide_a?.elements.some((element) => element.id === "chapter-theme-header")).toBe(true);
+    expect(result.assetLookup["header-asset"]).toBeTruthy();
+  });
+
   it("keeps a reference chapter without a selected layout on its baked base", () => {
     const kronosId = "kronos-1";
     const result = resolveChapterSlideLayouts(

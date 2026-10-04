@@ -9,7 +9,14 @@ import imageio_ffmpeg
 from PIL import Image
 from pptx.util import Inches
 
-from master_layout import _render_text, render_chrome
+from master_layout import (
+    _render_text,
+    is_chapter_theme_element,
+    is_managed_full_slide_video_document,
+    render_chrome,
+    render_elements,
+    suppress_managed_full_slide_chrome,
+)
 from theme import _set_video_autoplay
 
 
@@ -163,6 +170,10 @@ def render_linked_template(prs, template_key, data, *, resolved_layout, asset_lo
     if empty_state is not None and (not isinstance(empty_state, dict) or empty_state.get("type") != "solid" or not isinstance(empty_state.get("color"), str)):
         raise ValueError("invalid linked media empty state")
     doc = copy.deepcopy(resolved_layout)
+    managed_full_slide = (
+        template_key == "video"
+        and is_managed_full_slide_video_document(doc)
+    )
     if template_key == "video" and media:
         # Exact old seeded orphan, replaced by the explicit dynamic media slot.
         # Other static media (including supplied video.mp4 assets) remains intact.
@@ -176,18 +187,21 @@ def render_linked_template(prs, template_key, data, *, resolved_layout, asset_lo
                 os.path.join(os.path.dirname(__file__), "..", "public", "video.mp4"),
                 os.path.join(os.path.dirname(__file__), "..", "public", "videos", "video.mp4"))))]
     slide = prs.slides.add_slide(prs.slide_layouts[11])
-    render_chrome(slide, doc, asset_lookup=asset_lookup)
-    title_fallback = {"bbox": {"x": .5, "y": .15, "w": 12.333, "h": .9},
-                      "defaultFont": {"size": 40, "weight": 700, "color": "#C8102E"}}
-    if template_key == "title_only":
-        title_fallback["bbox"] = {"x": 1, "y": .8 if data.get("subtitle") else 1.5, "w": 11, "h": 1.5}
-    _text(slide, data.get("title"), title, title_fallback)
-    _text(slide, data.get("subtitle"), subtitle,
-          {"bbox": {"x": 1, "y": 2.5, "w": 11, "h": 1.5}, "defaultFont": {"size": 38, "color": "#C8102E"}})
-    for name, kind in (("body", "body"), ("name", "names")):
-        bound = _slot(resolved_layout, name, kind)
-        if bound:
-            _text(slide, data.get(name), bound, bound)
+    if managed_full_slide:
+        suppress_managed_full_slide_chrome(slide)
+    else:
+        render_chrome(slide, doc, asset_lookup=asset_lookup)
+        title_fallback = {"bbox": {"x": .5, "y": .15, "w": 12.333, "h": .9},
+                          "defaultFont": {"size": 40, "weight": 700, "color": "#C8102E"}}
+        if template_key == "title_only":
+            title_fallback["bbox"] = {"x": 1, "y": .8 if data.get("subtitle") else 1.5, "w": 11, "h": 1.5}
+        _text(slide, data.get("title"), title, title_fallback)
+        _text(slide, data.get("subtitle"), subtitle,
+              {"bbox": {"x": 1, "y": 2.5, "w": 11, "h": 1.5}, "defaultFont": {"size": 38, "color": "#C8102E"}})
+        for name, kind in (("body", "body"), ("name", "names")):
+            bound = _slot(resolved_layout, name, kind)
+            if bound:
+                _text(slide, data.get(name), bound, bound)
     if template_key == "video":
         raw_full_bleed = data.get("full_bleed")
         full_bleed = not bool(data.get("title")) if raw_full_bleed is None else str(raw_full_bleed).lower() in ("true", "1", "yes")
@@ -205,4 +219,21 @@ def render_linked_template(prs, template_key, data, *, resolved_layout, asset_lo
             _video(slide, path, box, fit, autoplay, empty_state)
         else:
             _image(slide, path, box, fit, empty_state)
+    if managed_full_slide:
+        # No fallback boxes are allowed in a chrome-free full-slide layout:
+        # text appears only when the saved managed document contains its own
+        # typed slot, and deliberate non-brand overlays remain above media.
+        if title:
+            _text(slide, data.get("title"), title, title)
+        if subtitle:
+            _text(slide, data.get("subtitle"), subtitle, subtitle)
+        for name, kind in (("body", "body"), ("name", "names")):
+            bound = _slot(resolved_layout, name, kind)
+            if bound:
+                _text(slide, data.get(name), bound, bound)
+        render_elements(
+            slide,
+            [element for element in doc.get("elements", []) if not is_chapter_theme_element(element)],
+            asset_lookup,
+        )
     return True

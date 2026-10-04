@@ -1,0 +1,140 @@
+import { defaultLayoutDocument } from "./layout-defaults";
+import { SLIDE_H_INCHES, SLIDE_W_INCHES, type LayoutBBox, type LayoutSlot, type MasterLayoutDocument } from "./master-layout";
+import type { TemplateKey } from "./template-slots";
+
+export type ManagedLayoutCategory = NonNullable<NonNullable<MasterLayoutDocument["meta"]>["managedLayout"]>["category"];
+export const MANAGED_LAYOUT_CATEGORIES: readonly { id: ManagedLayoutCategory; label: string }[] = [
+  { id: "titles", label: "Opening & sections" },
+  { id: "images", label: "Images" },
+  { id: "video", label: "Video" },
+  { id: "members", label: "Members & presenters" },
+  { id: "recognition", label: "Clubs & recognition" },
+  { id: "tables", label: "Lists & numbers" },
+];
+
+export interface ManagedLayoutCatalogEntry {
+  id: string;
+  category: ManagedLayoutCategory;
+  templateKey: TemplateKey;
+  variant: string;
+  name: string;
+  description: string;
+}
+
+function entry(templateKey: TemplateKey, category: ManagedLayoutCategory, name: string, variant = "standard", description = "Ready positions for this slide's content. Chapter branding is added automatically."): ManagedLayoutCatalogEntry {
+  return { id: `bni-${templateKey.replaceAll("_", "-")}-${variant}`, templateKey, category, variant, name, description };
+}
+
+/** Reusable source designs; these contain no chapter IDs, member data or owned asset references. */
+export const MANAGED_LAYOUT_CATALOG: readonly ManagedLayoutCatalogEntry[] = [
+  entry("welcome", "titles", "Meeting welcome"),
+  entry("title_only", "titles", "Section title"),
+  entry("text_content", "titles", "Title & content"),
+  entry("quote", "titles", "Quote"),
+  entry("ethics", "titles", "Code of ethics"),
+  entry("core_values", "titles", "Core values"),
+  entry("image_slide", "images", "Title & image", "centred"),
+  entry("image_slide", "images", "Large branded image", "branded-large"),
+  entry("image_slide", "images", "Image & caption", "split"),
+  entry("video", "video", "Title & centred video", "centred"),
+  entry("video", "video", "Full-slide video", "full-slide", "Video fills the slide. Chapter header, footer and logos are hidden."),
+  entry("video", "video", "Large branded video", "branded-large"),
+  entry("video", "video", "Video & text", "split"),
+  entry("single_person", "members", "Member portrait"),
+  entry("side_by_side", "members", "Photo & introduction"),
+  entry("multi_person", "members", "Member group"),
+  entry("presenter_card", "members", "Presenter card"),
+  entry("weekly_presentation", "members", "Weekly presenter"),
+  entry("referrals_testimonials", "members", "Referrals & testimonials"),
+  entry("mentor_card", "members", "Mentor card"),
+  entry("visitor_welcome", "members", "Visitor welcome"),
+  entry("champion", "recognition", "Champion portrait"),
+  entry("champions_auto", "recognition", "Champions group"),
+  entry("sponsor_card", "recognition", "Club member"),
+  entry("sponsor", "recognition", "Sponsor"),
+  entry("stats", "tables", "Chapter statistics"),
+  entry("member_stats", "tables", "Member statistics"),
+  entry("person_stats", "tables", "Portrait & statistics"),
+  entry("big_value", "tables", "Headline number"),
+  entry("speaker_rotation", "tables", "Speaker schedule"),
+  entry("renewal_columns", "tables", "Renewal columns"),
+  entry("investment_card", "tables", "Investment comparison"),
+];
+
+export function managedLayoutsForTemplate(templateKey?: string | null): readonly ManagedLayoutCatalogEntry[] {
+  return templateKey ? MANAGED_LAYOUT_CATALOG.filter(choice => choice.templateKey === templateKey) : MANAGED_LAYOUT_CATALOG;
+}
+
+const box = (x: number, y: number, w: number, h: number): LayoutBBox => ({ x, y, w, h });
+const TITLE = box(0.55, 0.3, 12.233, 0.65);
+const FULL = box(0, 0, SLIDE_W_INCHES, SLIDE_H_INCHES);
+
+function mediaPositions(choice: ManagedLayoutCatalogEntry): Record<string, LayoutBBox> {
+  const mediaName = choice.templateKey === "video" ? "video_path" : "image";
+  if (choice.variant === "full-slide") return { [mediaName]: FULL };
+  if (choice.variant === "split") return {
+    title: TITLE, [mediaName]: box(0.55, 1.2, 7.5, 5.65), subtitle: box(8.4, 1.2, 4.383, 5.65),
+  };
+  if (choice.variant === "branded-large") return {
+    title: TITLE, [mediaName]: box(0.55, 1.15, 12.233, 5.55), subtitle: box(0.55, 6.9, 12.233, 0.35),
+  };
+  return { title: TITLE, [mediaName]: box(1.6665, 1.15, 10, 5.625), subtitle: box(0.55, 6.95, 12.233, 0.35) };
+}
+
+function contentPositions(choice: ManagedLayoutCatalogEntry, slots: LayoutSlot[]): Record<string, LayoutBBox> {
+  if (choice.templateKey === "video" || choice.templateKey === "image_slide") return mediaPositions(choice);
+  const positions: Record<string, LayoutBBox> = { title: TITLE, chapter_name: TITLE };
+  if (choice.templateKey === "welcome") return { ...positions, meeting_details: box(0.9, 2, 11.533, 2.7), tagline: box(0.9, 5.2, 11.533, 0.8) };
+  if (choice.templateKey === "title_only") return { title: box(0.9, 2.25, 11.533, 1.1), subtitle: box(0.9, 3.65, 11.533, 1.1) };
+  if (choice.templateKey === "renewal_columns") {
+    for (let col = 1; col <= 3; col++) {
+      const x = 0.55 + (col - 1) * 4.13;
+      positions[`col${col}_header`] = box(x, 1.5, 3.95, 0.6);
+      positions[`col${col}_names`] = box(x, 2.3, 3.95, 4.6);
+    }
+    positions.subtitle = box(0.55, 1.05, 12.233, 0.3);
+    return positions;
+  }
+  if (choice.templateKey === "investment_card") return { ...positions,
+    left_header: box(0.55, 1.4, 5.95, 0.6), right_header: box(6.833, 1.4, 5.95, 0.6),
+    left_items: box(0.55, 2.2, 5.95, 4.6), right_items: box(6.833, 2.2, 5.95, 4.6),
+  };
+  if (["multi_person", "champions_auto", "mentor_card"].includes(choice.templateKey)) return { ...positions,
+    photos: box(0.55, 1.25, 12.233, 3.75), names: box(0.55, 5.15, 12.233, 0.8),
+    subtitles: box(0.55, 6.1, 12.233, 0.8), subtitle: box(0.55, 6.1, 12.233, 0.4), company: box(0.55, 6.65, 12.233, 0.4),
+  };
+  const hasPhoto = slots.some(slot => slot.name === "photo");
+  const richMember = ["weekly_presentation", "referrals_testimonials"].includes(choice.templateKey);
+  if (hasPhoto) positions.photo = box(0.55, 1.3, 3.3, 4.7);
+  const content = slots.filter(slot => !["title", "chapter_name", "photo", "video_path", "member_intro_media", "company_logo", "logo", "next_presenter", "timer"].includes(slot.name ?? ""));
+  const availableH = 5.65;
+  const gap = 0.18;
+  const rowH = Math.min(content.length <= 2 ? 2.65 : 0.75, (availableH - gap * Math.max(0, content.length - 1)) / Math.max(1, content.length));
+  content.forEach((slot, index) => {
+    positions[slot.name!] = box(hasPhoto ? 4.3 : 0.55, 1.3 + index * (rowH + gap), hasPhoto ? (richMember ? 4.4 : 8.483) : 12.233, rowH);
+  });
+  positions.video_path = box(9.15, 1.3, 3.6, 2.025);
+  positions.member_intro_media = box(9.15, 3.55, 3.6, 2.025);
+  positions.company_logo = box(9.15, 5.85, 2.1, 0.85);
+  positions.logo = box(9.15, 5.85, 2.1, 0.85);
+  positions.next_presenter = box(0.55, 7, 10.8, 0.3);
+  positions.timer = box(11.8, 7, 0.9, 0.3);
+  return positions;
+}
+
+export function createManagedLayoutDocument(id: string): MasterLayoutDocument {
+  const choice = MANAGED_LAYOUT_CATALOG.find(value => value.id === id);
+  if (!choice) throw new Error("Unknown slide master choice");
+  const base = defaultLayoutDocument(choice.templateKey);
+  const fullSlide = choice.variant === "full-slide";
+  const baseSlots = fullSlide ? base.slots.filter(slot => slot.name === "video_path") : base.slots;
+  const positions = contentPositions(choice, baseSlots);
+  const slots = baseSlots.map(slot => ({ ...slot, bbox: { ...positions[slot.name!] },
+    ...(slot.kind === "photo_grid" && (choice.templateKey === "video" || choice.templateKey === "image_slide")
+      ? { mediaFit: fullSlide ? "cover" as const : "contain" as const } : {}),
+  }));
+  return { ...base, background: fullSlide ? { type: "color", value: "#000000" } : { type: "color", value: "#FFFFFF" },
+    elements: fullSlide ? [] : [{ id: "bni-title-accent", type: "rect", bbox: box(0.55, 1.025, 1.1, 0.055), fill: { type: "solid", color: "#CF2030" } }],
+    slots, meta: { sourceStaticMode: "replace", managedLayout: { catalogId: choice.id, category: choice.category, variant: choice.variant, chromeMode: fullSlide ? "none" : "reserved", contentBounds: { ...FULL } } },
+  };
+}

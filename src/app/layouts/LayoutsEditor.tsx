@@ -25,6 +25,7 @@ import { nextDuplicateLayoutName } from "./lib/duplicate-layout-name";
 import { parseTemplateKeyFromName } from "./lib/template-key-parse";
 import { openDraftPreviewWindow } from "./open-draft-preview-window";
 import { publishSavedLayoutSelection } from "./lib/publish-layout-selection";
+import { managedLayoutCompatibleSlides, managedLayoutInitialSelection } from "./lib/managed-layout-selection";
 import {
   initialSlideManagerTargetSelection,
   resolveSlideManagerOrigin,
@@ -752,6 +753,7 @@ function LayoutSession({
   const targetLayoutMutation = useTargetLayout(chapterId);
   const { data: slideDefsResp } = useSlideDefinitions(chapterId);
   const slides = useMemo(() => slideDefsResp?.data ?? [], [slideDefsResp?.data]);
+  const compatibleSlides = useMemo(() => managedLayoutCompatibleSlides(docState.doc, slides), [docState.doc, slides]);
   const resolvedSlideManagerOrigin = useMemo(
     () =>
       resolveSlideManagerOrigin({
@@ -791,6 +793,16 @@ function LayoutSession({
       return;
     }
     appliedOriginSelectionRef.current = null;
+    const managedSelection = managedLayoutInitialSelection(activeFull.document, resolvedSlideManagerOrigin, slides);
+    if (managedSelection) {
+      const alreadyApplied = slides.filter((slide) =>
+        managedSelection.selectedSlideKeys.includes(slide.slideKey) && slide.masterLayoutId === activeFull.id,
+      );
+      setTargetSelection(alreadyApplied.length && !resolvedSlideManagerOrigin
+        ? { scope: "CUSTOM", selectedSlideKeys: alreadyApplied.map((slide) => slide.slideKey) }
+        : managedSelection);
+      return;
+    }
     const targetedKeys = slides
       .filter((s) => s.masterLayoutId === activeFull.id)
       .map((s) => s.slideKey);
@@ -820,7 +832,7 @@ function LayoutSession({
       // Default to ALL if no specific override set
       setTargetSelection({ scope: "ALL", selectedSlideKeys: slides.map((s) => s.slideKey) });
     }
-  }, [activeFull.id, initialOriginSelection, initialOriginSelectionKey, slides]);
+  }, [activeFull.id, activeFull.document, initialOriginSelection, initialOriginSelectionKey, resolvedSlideManagerOrigin, slides]);
 
   const handleTargetSelectionChange = (newSel: SlideTargetSelection) => {
     setTargetSelection(newSel);
@@ -983,16 +995,16 @@ function LayoutSession({
   );
 
   const previewSlide = useMemo(() => {
-    if (resolvedSlideManagerOrigin?.isActiveLayout) {
+    if (resolvedSlideManagerOrigin && compatibleSlides.some(slide => slide.id === resolvedSlideManagerOrigin.slide.id)) {
       return resolvedSlideManagerOrigin.slide;
     }
     const templateKey = activeFull.document.templateKey ?? parseTemplateKeyFromName(activeFull.name);
     return (
-      slides.find((slide) => slide.masterLayoutId === activeFull.id) ??
-      slides.find((slide) => templateKey !== null && slide.templateKey === templateKey) ??
+      compatibleSlides.find((slide) => slide.masterLayoutId === activeFull.id) ??
+      compatibleSlides.find((slide) => templateKey !== null && (slide.effectiveTemplateKey || slide.templateKey) === templateKey) ??
       null
     );
-  }, [activeFull.document.templateKey, activeFull.id, activeFull.name, resolvedSlideManagerOrigin, slides]);
+  }, [activeFull.document.templateKey, activeFull.id, activeFull.name, resolvedSlideManagerOrigin, compatibleSlides]);
   const resolvedOriginBack = resolvedSlideManagerOrigin
     ? () => window.location.assign(resolvedSlideManagerOrigin.returnHref)
     : onBack;
@@ -1035,14 +1047,16 @@ function LayoutSession({
 
   const matchingDocument = (snapshot: MasterLayoutDocument | null | undefined) =>
     snapshot != null && JSON.stringify(snapshot) === JSON.stringify(activeFull.document);
-  const selectedTargets = slides.filter((slide) =>
-    targetSelection.scope === "MEMBER_SLIDES"
+  const selectedTargets = compatibleSlides.filter((slide) =>
+    targetSelection.scope === "ALL"
+      ? true
+      : targetSelection.scope === "MEMBER_SLIDES"
       ? slide.slideType !== "STATIC"
       : targetSelection.scope === "STATIC_SLIDES"
         ? slide.slideType === "STATIC"
         : targetSelection.selectedSlideKeys.includes(slide.slideKey),
   );
-  const savedDocumentIsApplied = targetSelection.scope === "ALL"
+  const savedDocumentIsApplied = targetSelection.scope === "ALL" && !activeFull.document.meta?.managedLayout
     ? currentPptLayoutIsCustom && publishedLayoutId === activeFull.id && matchingDocument(publishedDocument)
     : selectedTargets.length > 0 && selectedTargets.every((slide) =>
         slide.masterLayoutId === activeFull.id && matchingDocument(slide.appliedLayoutSnapshot),
@@ -1078,7 +1092,7 @@ function LayoutSession({
         onSelectTool={onSelectTool}
         targetScope={targetSelection.scope === "CUSTOM" ? "ALL" : targetSelection.scope}
         onTargetScopeChange={(scope) => handleTargetSelectionChange({ scope, selectedSlideKeys: [] })}
-        slides={slides}
+        slides={compatibleSlides}
         targetSelection={targetSelection}
         onTargetSelectionChange={handleTargetSelectionChange}
         workspaceMode={workspaceMode}
@@ -1114,6 +1128,7 @@ function LayoutSession({
           activeId={activeFull.id}
           onSelect={handleSelectLayoutWithAutoSave}
           canApplyToAllSlides={Boolean(chapterId) && canEditLayouts}
+          creationTemplateKey={resolvedSlideManagerOrigin?.slide.effectiveTemplateKey || resolvedSlideManagerOrigin?.slide.templateKey}
           readOnly={!canEditLayouts}
           collapsed={leftRailCollapsed}
           onToggleCollapse={onToggleLeftRail}
@@ -1132,8 +1147,15 @@ function LayoutSession({
               const saved = id === activeFull.id && docState.isDirty
                 ? await onSave()
                 : await library.ensureLoaded(id);
-              await applyLayout.mutateAsync({ masterLayoutId: id, expectedUpdatedAt: saved.updatedAt, activateCustom: true });
-              toast.success(`"${name}" is now the chapter default.`);
+              const result = await publishSavedLayoutSelection({
+                layout: saved,
+                selection: { scope: "ALL", selectedSlideKeys: [] },
+                applyDefault: (request) => applyLayout.mutateAsync(request),
+                applyTargets: (request) => targetLayoutMutation.mutateAsync(request),
+              });
+              toast.success(result === "CHAPTER_DEFAULT"
+                ? `"${name}" is now the chapter default.`
+                : `"${name}" applied to its compatible slides.`);
             },
             onArchive: async (id) => {
               await library.archive(id);

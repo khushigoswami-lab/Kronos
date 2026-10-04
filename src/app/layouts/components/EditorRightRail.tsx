@@ -9,6 +9,7 @@ import type {
   LayoutSlot,
   LayoutFontSpec,
   LayoutBackground,
+  MasterLayoutDocument,
   PhotoShape,
   TableElement,
 } from "@/lib/ppt/master-layout";
@@ -22,6 +23,8 @@ import { useResolvedAssetUrl } from "../lib/seed-assets";
 import type { ChapterThemeData, ThemeSaveStatus } from "../hooks/useChapterTheme";
 import type { EditorTool } from "../hooks/useEditorTool";
 import { getMaxGap } from "../lib/arrange-photos";
+import { normalizeLogos } from "@/lib/ppt/chapter-theme-elements";
+import { createManagedLayoutCanvasState } from "../lib/managed-layout-canvas-state";
 
 // MR-2a: simplified right rail. Members aren't IT/PowerPoint experts, so
 // we hide developer-y UI (tabs, tools strip, layers, asset library, IDs,
@@ -67,6 +70,41 @@ export function EditorRightRail({
   onToggleCollapse?: () => void;
 }) {
   const [rightTab, setRightTab] = useState<"edit" | "theme" | "uploads">("edit");
+  const { assets: chapterAssets } = useChapterAssets();
+  const assetDimensions = useMemo(
+    () => Object.fromEntries(chapterAssets.map((asset) => [asset.id, { width: asset.width, height: asset.height }])),
+    [chapterAssets],
+  );
+  const managedTheme = useMemo(
+    () => ({
+      headerEnabled: chapterTheme?.headerEnabled,
+      headerHeightIn: chapterTheme?.headerHeightIn,
+      headerText: chapterTheme?.headerText,
+      headerTextXIn: chapterTheme?.headerTextXIn,
+      headerTextYIn: chapterTheme?.headerTextYIn,
+      footerEnabled: chapterTheme?.footerEnabled,
+      footerHeightIn: chapterTheme?.footerHeightIn,
+      footerText: chapterTheme?.footerText,
+      footerTextXIn: chapterTheme?.footerTextXIn,
+      footerTextYIn: chapterTheme?.footerTextYIn,
+      timerEnabled: chapterTheme?.timerEnabled,
+      timerXIn: chapterTheme?.timerXIn,
+      timerYIn: chapterTheme?.timerYIn,
+      timerSizeIn: chapterTheme?.timerSizeIn,
+      logos: chapterTheme ? normalizeLogos(chapterTheme) : [],
+      assetDimensions,
+    }),
+    [assetDimensions, chapterTheme],
+  );
+  const managedCanvas = useMemo(
+    () => createManagedLayoutCanvasState(document.doc, managedTheme),
+    [document.doc, managedTheme],
+  );
+  const managedGeometryAlert = managedCanvas.error ? (
+    <div role="alert" style={{ margin: "10px 12px 0", padding: "8px 10px", border: "1px solid #D97706", borderRadius: 4, background: "#FFFBEB", color: "#78350F", fontSize: 11, lineHeight: 1.4 }}>
+      {managedCanvas.error}
+    </div>
+  ) : null;
 
   // While the Image tool is active, the rail's job is picking an asset —
   // takes over regardless of the edit/theme tab so it's impossible to miss.
@@ -124,6 +162,7 @@ export function EditorRightRail({
             </button>
           ) : null}
         </div>
+        {managedGeometryAlert}
         <div style={{ flex: 1, padding: 16, overflow: "auto" }}>
           <UploadsPanel chapterId={chapterId} onPick={onInsertImage} />
         </div>
@@ -195,6 +234,8 @@ export function EditorRightRail({
         ) : null}
       </div>
 
+      {managedGeometryAlert}
+
       {rightTab === "uploads" ? (
         <UploadsTab chapterId={chapterId} document={document} />
       ) : rightTab === "theme" && showThemeTab ? (
@@ -221,6 +262,9 @@ export function EditorRightRail({
           ) : null}
           <PropertiesBody
             document={document}
+            displayDocument={managedCanvas.displayDocument}
+            toBaseElementPartial={managedCanvas.toBaseElementPartial}
+            toBaseSlotPartial={managedCanvas.toBaseSlotPartial}
             previewCount={previewCount}
             onPreviewCountChange={onPreviewCountChange}
             chapterId={chapterId}
@@ -326,23 +370,29 @@ function TimerSection({
 
 function PropertiesBody({
   document,
+  displayDocument,
+  toBaseElementPartial,
+  toBaseSlotPartial,
   previewCount,
   onPreviewCountChange,
   chapterId,
 }: {
   document: LayoutDocumentState;
+  displayDocument: MasterLayoutDocument;
+  toBaseElementPartial: (partial: Partial<LayoutElement>) => Partial<LayoutElement>;
+  toBaseSlotPartial: (partial: Partial<LayoutSlot>) => Partial<LayoutSlot>;
   previewCount: number;
   onPreviewCountChange: (n: number) => void;
   chapterId: string | null;
 }) {
-  const selected = findSelected(document);
+  const selected = findSelected(document, displayDocument);
   if (!selected) return <BackgroundInspector document={document} chapterId={chapterId} />;
   if (selected.kind === "element") {
     return (
       <ElementInspector
         element={selected.element}
         chapterId={chapterId}
-        onUpdate={(partial) => document.updateElement(selected.element.id, partial)}
+        onUpdate={(partial) => document.updateElement(selected.element.id, toBaseElementPartial(partial))}
         onDelete={() => {
           document.removeElement(selected.element.id);
           document.setSelection(null);
@@ -358,20 +408,20 @@ function PropertiesBody({
       onPreviewCountChange={onPreviewCountChange}
       chapterId={chapterId}
       onUpdate={(partial) =>
-        document.updateSlot(selected.slot.id, partial as Partial<LayoutSlot>)
+        document.updateSlot(selected.slot.id, toBaseSlotPartial(partial as Partial<LayoutSlot>))
       }
     />
   );
 }
 
-function findSelected(d: LayoutDocumentState):
+function findSelected(d: LayoutDocumentState, displayDocument: MasterLayoutDocument = d.doc):
   | { kind: "element"; element: LayoutElement }
   | { kind: "slot"; slot: LayoutSlot }
   | null {
   if (!d.selectionId) return null;
-  const el = d.doc.elements.find((e) => e.id === d.selectionId);
+  const el = displayDocument.elements.find((e) => e.id === d.selectionId);
   if (el) return { kind: "element", element: el };
-  const slot = d.doc.slots.find((s) => s.id === d.selectionId);
+  const slot = displayDocument.slots.find((s) => s.id === d.selectionId);
   if (slot) return { kind: "slot", slot };
   return null;
 }

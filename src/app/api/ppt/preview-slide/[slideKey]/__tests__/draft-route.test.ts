@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest, NextResponse } from "next/server";
 import { RoleSlideLinkError } from "@/lib/ppt/role-slide-link-preview";
+import { createManagedLayoutDocument } from "@/lib/ppt/managed-layout-catalog";
 
 const mocks = vi.hoisted(() => ({
   auth: vi.fn(),
@@ -69,6 +70,37 @@ function request(body: Record<string, unknown>, pathKey = "welcome") {
 }
 
 describe("POST /api/ppt/preview-slide/[slideKey]", () => {
+  it.each(["bni-video-branded-large", "bni-video-full-slide"])("resolves managed %s for an unsaved reference-chapter preview", async id => {
+    mocks.findChapter.mockResolvedValueOnce({isReferenceChapter:true,name:"Chapter A",tagline:"Grow",meetingDay:"WEDNESDAY"});
+    mocks.findSlide.mockResolvedValueOnce({slideKey:"welcome",slideType:"STATIC",isArchived:false,isCustom:true,templateKey:"video",label:"Video",config:{title:"Meeting video"}});
+    mocks.findTheme.mockResolvedValueOnce({headerEnabled:false,headerHeightIn:1,headerText:"Chapter header",footerEnabled:false,footerHeightIn:0.5,footerText:"Chapter footer"});
+    const render = vi.fn<(url:RequestInfo|URL,init?:RequestInit)=>Promise<Response>>().mockResolvedValue(new Response(new ArrayBuffer(3),{status:200}));
+    vi.stubGlobal("fetch",render);
+    const draft = createManagedLayoutDocument(id);
+    const response = await POST(request({chapterId:"chapter-a",slideId:"slide-owned",previewMode:"draft",document:draft}),{params:Promise.resolve({slideKey:"welcome"})});
+    expect(response.status).toBe(200);
+    const resolved = JSON.parse(render.mock.calls[0][1]!.body as string).resolved_layouts.welcome;
+    const video = resolved.slots.find((slot:{name:string})=>slot.name==="video_path");
+    if (id.endsWith("full-slide")) {
+      expect(resolved.elements).toEqual([]);
+      expect(video.bbox).toEqual({x:0,y:0,w:13.333,h:7.5});
+      expect(resolved.background).toEqual({type:"color",value:"#000000"});
+    } else {
+      expect(resolved.elements.some((element:{id:string})=>element.id==="chapter-theme-header-text")).toBe(true);
+      expect(video.bbox.y).toBeGreaterThanOrEqual(1);
+      expect(video.bbox.y+video.bbox.h).toBeLessThanOrEqual(7);
+    }
+  });
+
+  it("refuses impossible managed branding before rendering an unsaved preview", async () => {
+    mocks.findSlide.mockResolvedValueOnce({slideKey:"welcome",slideType:"STATIC",isArchived:false,isCustom:true,templateKey:"video",label:"Video",config:{}});
+    mocks.findTheme.mockResolvedValueOnce({headerEnabled:true,headerHeightIn:4,footerEnabled:true,footerHeightIn:4});
+    const render=vi.fn();vi.stubGlobal("fetch",render);
+    const response=await POST(request({chapterId:"chapter-a",slideId:"slide-owned",previewMode:"draft",document:createManagedLayoutDocument("bni-video-centred")}),{params:Promise.resolve({slideKey:"welcome"})});
+    expect(response.status).toBe(400);
+    expect((await response.json()).error).toMatch(/content area|header|footer/i);
+    expect(render).not.toHaveBeenCalled();
+  });
   it("renders a new role's owned effective template with empty data, without a persisted role or member lookup", async () => {
     mocks.findSlide.mockResolvedValue({ slideKey: "welcome", slideType: "DESIGNATION", isArchived: false, isCustom: true, templateKey: "single_person", label: "Owned designation", config: {} });
     mocks.findSlides.mockResolvedValue([{ slideKey: "welcome", slideType: "DESIGNATION", isArchived: false }]); mocks.findMappings.mockResolvedValue([]);
