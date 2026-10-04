@@ -25,6 +25,11 @@ import { nextDuplicateLayoutName } from "./lib/duplicate-layout-name";
 import { parseTemplateKeyFromName } from "./lib/template-key-parse";
 import { openDraftPreviewWindow } from "./open-draft-preview-window";
 import { publishSavedLayoutSelection } from "./lib/publish-layout-selection";
+import {
+  initialSlideManagerTargetSelection,
+  resolveSlideManagerOrigin,
+  type SlideManagerOrigin,
+} from "./lib/slide-manager-context";
 import { useChapterContext } from "@/contexts/ChapterContext";
 import { useChapter } from "@/hooks/useChapters";
 import { actorCacheScope } from "@/lib/authorization/cache-scope";
@@ -81,11 +86,13 @@ export function LayoutsEditor({
   currentUser,
   initialSlideLabel,
   initialLayoutId,
+  slideManagerOrigin,
   onBack,
 }: {
   currentUser: CurrentUser;
   initialSlideLabel?: string;
   initialLayoutId?: string;
+  slideManagerOrigin?: SlideManagerOrigin | null;
   onBack?: () => void;
 }) {
   const isSuperAdmin = currentUser.role === "SUPER_ADMIN";
@@ -549,7 +556,7 @@ export function LayoutsEditor({
         }}
       >
         <LayoutSession
-          key={`${activeFull.id}:${resetCounter}`}
+          key={`${chapterId ?? "none"}:${activeFull.id}:${resetCounter}`}
           activeFull={activeFull}
           theme={theme}
           onToggleTheme={toggleTheme}
@@ -562,6 +569,11 @@ export function LayoutsEditor({
           library={library}
           onResetActiveSession={() => setResetCounter((n) => n + 1)}
           chapterId={chapterId}
+          chapterSlug={
+            chapterQuery.data?.data.id === chapterId
+              ? chapterQuery.data.data.slug
+              : null
+          }
           chapterName={selectedChapter?.name ?? null}
           currentPptLayoutLabel={currentPptLayoutLabel}
           currentPptLayoutIsCustom={currentPptLayoutIsCustom}
@@ -580,6 +592,7 @@ export function LayoutsEditor({
           onExpandLeftRail={() => setLeftRailCollapsed(false)}
           onExpandRightRail={() => setRightRailCollapsed(false)}
           onBack={onBack}
+          slideManagerOrigin={slideManagerOrigin}
           canEditLayouts={canEditLayouts}
         />
       </div>
@@ -678,6 +691,7 @@ function LayoutSession({
   library,
   onResetActiveSession,
   chapterId,
+  chapterSlug,
   chapterName,
   currentPptLayoutLabel,
   currentPptLayoutIsCustom,
@@ -696,6 +710,7 @@ function LayoutSession({
   onExpandLeftRail,
   onExpandRightRail,
   onBack,
+  slideManagerOrigin,
   canEditLayouts = true,
 }: {
   activeFull: LayoutFull;
@@ -710,6 +725,7 @@ function LayoutSession({
   library: LayoutLibrary;
   onResetActiveSession: () => void;
   chapterId: string | null;
+  chapterSlug: string | null;
   chapterName: string | null;
   currentPptLayoutLabel: string;
   currentPptLayoutIsCustom: boolean;
@@ -728,22 +744,53 @@ function LayoutSession({
   onExpandLeftRail?: () => void;
   onExpandRightRail?: () => void;
   onBack?: () => void;
+  slideManagerOrigin?: SlideManagerOrigin | null;
   canEditLayouts?: boolean;
 }) {
   const docState = useLayoutDocument(activeFull.document);
   const applyLayout = useApplyActiveLayout(chapterId);
   const targetLayoutMutation = useTargetLayout(chapterId);
   const { data: slideDefsResp } = useSlideDefinitions(chapterId);
-  const slides = slideDefsResp?.data ?? [];
+  const slides = useMemo(() => slideDefsResp?.data ?? [], [slideDefsResp?.data]);
+  const resolvedSlideManagerOrigin = useMemo(
+    () =>
+      resolveSlideManagerOrigin({
+        origin: slideManagerOrigin,
+        currentChapterId: chapterId,
+        currentChapterSlug: chapterSlug,
+        slides,
+        layoutIds: library.layouts.map((layout) => layout.id),
+        activeLayoutId: activeFull.id,
+      }),
+    [activeFull.id, chapterId, chapterSlug, library.layouts, slideManagerOrigin, slides],
+  );
+  const initialOriginSelection = useMemo(
+    () => initialSlideManagerTargetSelection(resolvedSlideManagerOrigin),
+    [resolvedSlideManagerOrigin],
+  );
+  const initialOriginSelectionKey = initialOriginSelection
+    ? `${chapterId}:${activeFull.id}:${resolvedSlideManagerOrigin?.slide.id}:${resolvedSlideManagerOrigin?.slide.slideKey}`
+    : null;
+  const appliedOriginSelectionRef = useRef<string | null>(null);
 
   const [targetSelection, setTargetSelection] = useState<SlideTargetSelection>({
     scope: "ALL",
     selectedSlideKeys: [],
   });
 
-  // Hydrate targetSelection from database slide definitions when loaded or layout changes
+  // A valid Slide Manager launch focuses its one originating owned slide once.
+  // This only changes editor state; Save and Apply remain explicit user actions.
+  // Ordinary library navigation keeps the persisted target-scope behavior below.
   useEffect(() => {
     if (!slides.length) return;
+    if (initialOriginSelection && initialOriginSelectionKey) {
+      if (appliedOriginSelectionRef.current !== initialOriginSelectionKey) {
+        setTargetSelection(initialOriginSelection);
+        appliedOriginSelectionRef.current = initialOriginSelectionKey;
+      }
+      return;
+    }
+    appliedOriginSelectionRef.current = null;
     const targetedKeys = slides
       .filter((s) => s.masterLayoutId === activeFull.id)
       .map((s) => s.slideKey);
@@ -773,7 +820,7 @@ function LayoutSession({
       // Default to ALL if no specific override set
       setTargetSelection({ scope: "ALL", selectedSlideKeys: slides.map((s) => s.slideKey) });
     }
-  }, [slides, activeFull.id]);
+  }, [activeFull.id, initialOriginSelection, initialOriginSelectionKey, slides]);
 
   const handleTargetSelectionChange = (newSel: SlideTargetSelection) => {
     setTargetSelection(newSel);
@@ -936,13 +983,19 @@ function LayoutSession({
   );
 
   const previewSlide = useMemo(() => {
+    if (resolvedSlideManagerOrigin?.isActiveLayout) {
+      return resolvedSlideManagerOrigin.slide;
+    }
     const templateKey = activeFull.document.templateKey ?? parseTemplateKeyFromName(activeFull.name);
     return (
       slides.find((slide) => slide.masterLayoutId === activeFull.id) ??
       slides.find((slide) => templateKey !== null && slide.templateKey === templateKey) ??
       null
     );
-  }, [activeFull.document.templateKey, activeFull.id, activeFull.name, slides]);
+  }, [activeFull.document.templateKey, activeFull.id, activeFull.name, resolvedSlideManagerOrigin, slides]);
+  const resolvedOriginBack = resolvedSlideManagerOrigin
+    ? () => window.location.assign(resolvedSlideManagerOrigin.returnHref)
+    : onBack;
 
   const previewDraft = useCallback(async () => {
     if (!chapterId || !previewSlide) return;
@@ -1053,7 +1106,7 @@ function LayoutSession({
             : undefined
         }
         onPreviewDraft={chapterId && previewSlide ? previewDraft : undefined}
-        onBack={onBack}
+        onBack={resolvedOriginBack}
       />
       <div style={{ flex: 1, display: "flex", overflow: "hidden", minHeight: 0, position: "relative" }}>
         <EditorLeftRail
