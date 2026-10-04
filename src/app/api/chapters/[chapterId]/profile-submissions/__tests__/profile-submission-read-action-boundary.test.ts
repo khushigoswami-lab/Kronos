@@ -34,6 +34,13 @@ const CHAPTER_ID = "chapter-a";
 const params = { params: Promise.resolve({ chapterId: CHAPTER_ID }) };
 const detailParams = { params: Promise.resolve({ chapterId: CHAPTER_ID, id: "submission-a" }) };
 
+type ProfileSubmissionLookupArgs = {
+  where?: {
+    id?: string;
+    memberProfile?: { is?: { member?: { is?: { chapterId?: string } } } };
+  };
+};
+
 const actor = { userId: "live-actor" };
 
 function deny(status: number) {
@@ -108,6 +115,31 @@ describe("profile submission GET action boundaries", () => {
       CHAPTER_ID,
       "member.read",
     );
+  });
+
+  it("does not materialize a foreign nested submission while resolving the requested chapter", async () => {
+    mockPrisma.profileSubmission.findFirst.mockImplementation(
+      async (args: ProfileSubmissionLookupArgs) => {
+        const scopedChapterId = args.where?.memberProfile?.is?.member?.is?.chapterId;
+        if (scopedChapterId !== CHAPTER_ID) {
+          throw new Error("foreign submission detail query was not chapter-scoped");
+        }
+        return null;
+      },
+    );
+
+    const response = await getDetail(
+      new NextRequest(`http://localhost/api/chapters/${CHAPTER_ID}/profile-submissions/submission-b`),
+      { params: Promise.resolve({ chapterId: CHAPTER_ID, id: "submission-b" }) },
+    );
+
+    expect(response.status).toBe(404);
+    expect(mockPrisma.profileSubmission.findFirst).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({
+        id: "submission-b",
+        memberProfile: { is: { member: { is: { chapterId: CHAPTER_ID } } } },
+      }),
+    }));
   });
 
   it("keeps an authorized own-chapter request for a missing nested submission opaque", async () => {

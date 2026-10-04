@@ -23,7 +23,10 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
   if (!authorization.ok) return authorization.response;
 
   const submission = await prisma.profileSubmission.findFirst({
-    where: { id },
+    where: {
+      id,
+      memberProfile: { is: { member: { is: { chapterId } } } },
+    },
     include: {
       memberProfile: {
         include: {
