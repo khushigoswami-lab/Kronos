@@ -78,13 +78,13 @@ describe("categorized chapter slide masters", () => {
     const onSubmit = vi.fn(async (input: {name:string;document?:MasterLayoutDocument}) => { void input; });
     render(<NewLayoutDialog templateKey="multi_person" onSubmit={onSubmit} onClose={() => {}} />);
 
-    expect(screen.getByRole("button", {name:"Recognition grid - category"})).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", {name:"Recognition grid - company"}));
+    expect(screen.getByRole("button", {name:"Recognition grid — category"})).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", {name:"Recognition grid — company"}));
     fireEvent.click(screen.getByRole("button", {name:"Create Layout"}));
 
     await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
     expect(onSubmit.mock.calls[0][0]).toMatchObject({
-      name: "Recognition grid - company",
+      name: "Recognition grid — company",
       document: {
         templateKey: "multi_person",
         slots: [expect.objectContaining({

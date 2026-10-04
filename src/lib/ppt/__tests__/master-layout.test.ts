@@ -733,7 +733,7 @@ describe("template-slots compatibility", () => {
   it("missingRequiredSlots: reports the named-contract requireds", () => {
     const empty = minimalDoc([]);
     const missing = missingRequiredSlots(empty, "weekly_presentation");
-    // Order doesn't matter for compatibility - sort for stable assert.
+    // Order doesn't matter for compatibility — sort for stable assert.
     expect([...missing].sort()).toEqual(["names", "photo_grid"]);
   });
 
@@ -760,7 +760,7 @@ describe("template-slots compatibility", () => {
     expect(compat.has("stats")).toBe(false); // needs title + body
     expect(compat.has("welcome")).toBe(false); // needs body
     // After MR-2b weekly_presentation requires photo_grid + names (not 4 body
-    // slots) - and this layout supplies both, so it IS compatible now.
+    // slots) — and this layout supplies both, so it IS compatible now.
     expect(compat.has("weekly_presentation")).toBe(true);
   });
 });

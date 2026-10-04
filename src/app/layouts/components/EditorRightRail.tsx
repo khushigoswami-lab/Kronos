@@ -67,7 +67,7 @@ export function EditorRightRail({
   onThemeUpdate: (patch: Partial<ChapterThemeData>) => void;
   onThemeSave: () => void;
   showThemeTab: boolean;
-  // Insert-tool wiring (image tool has no drag-to-create preview - picking
+  // Insert-tool wiring (image tool has no drag-to-create preview — picking
   // or uploading an asset here inserts the element directly).
   activeTool: EditorTool;
   onInsertImage: (assetId: string) => void;
@@ -111,7 +111,7 @@ export function EditorRightRail({
     </div>
   ) : null;
 
-  // While the Image tool is active, the rail's job is picking an asset -
+  // While the Image tool is active, the rail's job is picking an asset —
   // takes over regardless of the edit/theme tab so it's impossible to miss.
   if (activeTool === "image") {
     return (
@@ -366,7 +366,7 @@ function TimerSection({
               onChange={(v) => onUpdate({ timerDirection: v })}
             />
           </Row>
-          <Hint>Click the timer on the slide � drag to move � handles to resize.</Hint>
+          <Hint>Click the timer on the slide · drag to move · handles to resize.</Hint>
         </>
       )}
     </Section>
@@ -431,7 +431,7 @@ function findSelected(d: LayoutDocumentState, displayDocument: MasterLayoutDocum
   return null;
 }
 
-// ?? Inspectors ?????????????????????????????????????????????????????????????
+// ── Inspectors ─────────────────────────────────────────────────────────────
 
 function BackgroundInspector({
   document,
@@ -559,7 +559,7 @@ function BackgroundInspector({
                   />
                 ) : (
                   <span style={{ fontSize: 11 }}>
-                    {uploading ? "Uploading." : "Upload image"}
+                    {uploading ? "Uploading…" : "Upload image"}
                   </span>
                 )}
               </button>
@@ -608,7 +608,7 @@ function BackgroundInspector({
 
 // Module-level monotonic counter for new slot ids. Stable, side-effect
 // free at render time (the bumper is only invoked from event handlers,
-// never during render - keeps the React compiler / ESLint happy).
+// never during render — keeps the React compiler / ESLint happy).
 let _slotIdSeq = 0;
 const nextSlotIdSeq = () => {
   _slotIdSeq += 1;
@@ -616,11 +616,11 @@ const nextSlotIdSeq = () => {
 };
 
 // Add-field shortcuts. When the layout has a templateKey set, lists the
-// canonical TEMPLATE_FIELDS for that template - every entry stays listed
+// canonical TEMPLATE_FIELDS for that template — every entry stays listed
 // even after being placed, since repeats are allowed (admins can add the
-// same field, e.g. "Title", more than once). When templateKey is missing -
-// the truly-blank flow where admins design free-form layouts - shows a
-// generic curated list of common fields, plus a "Custom name." button so
+// same field, e.g. "Title", more than once). When templateKey is missing —
+// the truly-blank flow where admins design free-form layouts — shows a
+// generic curated list of common fields, plus a "Custom name…" button so
 // admins can always drop a slot with a free-form canonical name.
 const COMMON_FIELDS = [
   { name: "title", kind: "title", required: false, label: "Title" },
@@ -648,7 +648,7 @@ function AddFieldsSection({ document }: { document: LayoutDocumentState }) {
 
   const onAdd = (field: { name: string; kind: string; label: string }) => {
     const id = `slot-${field.name}-${nextSlotIdSeq()}`;
-    // Default-positioned drop in the body safe zone - admins move/resize
+    // Default-positioned drop in the body safe zone — admins move/resize
     // after. Different kinds get different starter sizes.
     const SAFE_LEFT = 0.5;
     const SAFE_TOP = 1.35;
@@ -720,7 +720,7 @@ function AddFieldsSection({ document }: { document: LayoutDocumentState }) {
 
   if (fields.length === 0) {
     // Reachable only when a template's field list is entirely logo entries
-    // (filtered out above) - repeats are otherwise always allowed, so this
+    // (filtered out above) — repeats are otherwise always allowed, so this
     // is no longer a "you've placed everything" state.
     return <Hint>Click any text or photo on the slide to edit it.</Hint>;
   }
@@ -737,7 +737,7 @@ function AddFieldsSection({ document }: { document: LayoutDocumentState }) {
           lineHeight: 1.5,
         }}
       >
-        Click to drop a labeled box on the slide - click again to add another copy of the same field. Move and style each one after.
+        Click to drop a labeled box on the slide — click again to add another copy of the same field. Move and style each one after.
       </p>
       {hasPurposeLedMemberCards ? (
         <Hint>
@@ -811,7 +811,7 @@ function ElementInspector({
       );
       if (res.ok) {
         const data = await res.json();
-        const cleanName = element.text.replace(/^??\s*Click to open\s*/i, "").trim();
+        const cleanName = element.text.replace(/^▶?\s*Click to open\s*/i, "").trim();
         const found = data.assets?.find(
           (a: { originalName?: string; url?: string }) =>
             a.originalName === cleanName ||
@@ -820,7 +820,7 @@ function ElementInspector({
         );
         if (found?.url) {
           window.open(found.url, "_blank");
-          toast.success(`Opening ${found.originalName || "PowerPoint presentation"}.`);
+          toast.success(`Opening ${found.originalName || "PowerPoint presentation"}…`);
           return;
         }
       }
@@ -915,7 +915,7 @@ function ElementInspector({
               boxShadow: "0 2px 4px rgba(0,0,0,0.15)",
             }}
           >
-            ? Open PowerPoint Presentation File
+            ▶ Open PowerPoint Presentation File
           </button>
         </Section>
       ) : null}
@@ -1035,7 +1035,7 @@ function ElementInspector({
         </Section>
       )}
 
-      {/* ?? Image element: upload / replace / remove photo ?? */}
+      {/* ── Image element: upload / replace / remove photo ── */}
       {element.type === "image" && (
         <ImageAssetEditor
           assetId={element.assetId ?? null}
@@ -1047,7 +1047,7 @@ function ElementInspector({
 
       <Hint>Drag the element on the slide to move or resize it.</Hint>
 
-      {/* ?? Delete element ?? */}
+      {/* ── Delete element ── */}
       {onDelete && (
         <div style={{ padding: "8px 12px 12px" }}>
           <button
@@ -1080,7 +1080,7 @@ function ElementInspector({
   );
 }
 
-// ?? Image asset editor - upload / replace / clear ?????????????????????????
+// ── Image asset editor — upload / replace / clear ─────────────────────────
 function ImageAssetEditor({
   assetId,
   chapterId,
@@ -1159,7 +1159,7 @@ function ImageAssetEditor({
               <Upload size={18} color="var(--text-muted)" />
             )}
             <span style={{ fontSize: 11, color: "var(--text-muted)" }}>
-              {uploading ? "Uploading." : chapterId ? "Click or drag to upload" : "No chapter selected"}
+              {uploading ? "Uploading…" : chapterId ? "Click or drag to upload" : "No chapter selected"}
             </span>
           </div>
         )}
@@ -1336,7 +1336,7 @@ function SlotInspector({
   onUpdate: (partial: Partial<LayoutSlot>) => void;
 }) {
   const friendlyTitle = humanizeSlotKind(slot.kind);
-  // Canonical name picker - surfaced from TEMPLATE_FIELDS for the active
+  // Canonical name picker — surfaced from TEMPLATE_FIELDS for the active
   // templateKey. Filters to the current slot.kind so admins only see
   // sensible options (e.g. a `body` slot won't list "photo"). Custom names
   // are still allowed via the free-text input.
@@ -1370,7 +1370,7 @@ function SlotInspector({
               lineHeight: 1.4,
             }}
           >
-            Sample text only - the real content is filled in automatically
+            Sample text only — the real content is filled in automatically
             when slides are generated.
           </p>
         </Section>
@@ -1404,9 +1404,9 @@ function SlotInspector({
                   { value: "", label: "(unnamed)" },
                   ...fieldOptions.map((f) => ({
                     value: f.name,
-                    label: `${f.label} - ${f.name}`,
+                    label: `${f.label} — ${f.name}`,
                   })),
-                  { value: "__custom__", label: "Custom." },
+                  { value: "__custom__", label: "Custom…" },
                 ]}
                 onChange={(v) => {
                   if (v === "__custom__") {
@@ -1801,7 +1801,7 @@ function WholeNumberInput({
   );
 }
 
-// ?? Reusable editors ??????????????????????????????????????????????????????
+// ── Reusable editors ──────────────────────────────────────────────────────
 
 function FontEditor({
   font,
@@ -1873,7 +1873,7 @@ const FONT_OPTIONS = [
   "Consolas",
 ];
 
-// ?? Form primitives ???????????????????????????????????????????????????????
+// ── Form primitives ───────────────────────────────────────────────────────
 
 function Row({
   label,
@@ -2501,7 +2501,7 @@ function UploadsTab({
         const h = vid.videoHeight;
         const shorter = Math.min(w, h);
         if (shorter < 1080) {
-          toast.warning(`Video resolution is ${w}�${h}. For best quality on large screens, minimum 1080p is recommended.`, { duration: 6000 });
+          toast.warning(`Video resolution is ${w}×${h}. For best quality on large screens, minimum 1080p is recommended.`, { duration: 6000 });
         }
         resolve();
       };
@@ -2664,9 +2664,9 @@ function UploadsTab({
         <Upload size={18} />
         <span style={{ fontWeight: 600 }}>
           {uploading
-            ? "Uploading."
+            ? "Uploading…"
             : uploadError
-            ? "Upload failed - try again"
+            ? "Upload failed — try again"
             : `Upload ${activeCategory === "photos" ? "Photo" : activeCategory === "videos" ? "Video" : activeCategory === "icons" ? "Icon" : "PPT File"}`}
         </span>
       </button>
@@ -2684,7 +2684,7 @@ function UploadsTab({
       />
 
       {loading ? (
-        <Hint>Loading uploaded {activeCategory}.</Hint>
+        <Hint>Loading uploaded {activeCategory}…</Hint>
       ) : filteredAssets.length === 0 ? (
         <Hint>No {activeCategory} uploaded yet. Click above to upload one!</Hint>
       ) : (
@@ -2794,7 +2794,7 @@ function UploadsTab({
                       fontSize: 20,
                     }}
                   >
-                    ??
+                    🎬
                   </div>
                 ) : (
                   <img

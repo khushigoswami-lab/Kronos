@@ -40,8 +40,8 @@ describe("reusable managed master catalog", () => {
     const expected = [
       { id: "bni-multi-person-assignment-hero", name: "Assignment hero", detailMode: "assignment", capacity: 1, primaryDetail: "assignment", secondaryDetail: "company" },
       { id: "bni-multi-person-assignment-grid", name: "Role & assignment team", detailMode: "assignment", capacity: 4, primaryDetail: "assignment", secondaryDetail: "company" },
-      { id: "bni-multi-person-recognition-grid", name: "Recognition grid - category", detailMode: "category", capacity: 6, primaryDetail: "category" },
-      { id: "bni-multi-person-recognition-company-grid", name: "Recognition grid - company", detailMode: "company", capacity: 6, primaryDetail: "company" },
+      { id: "bni-multi-person-recognition-grid", name: "Recognition grid — category", detailMode: "category", capacity: 6, primaryDetail: "category" },
+      { id: "bni-multi-person-recognition-company-grid", name: "Recognition grid — company", detailMode: "company", capacity: 6, primaryDetail: "company" },
       { id: "bni-multi-person-name-only-roster", name: "Name-only roster", detailMode: "name_only", capacity: 8 },
       { id: "bni-multi-person-profile-hero", name: "Member profile hero", detailMode: "company", capacity: 1 },
     ];
@@ -103,8 +103,8 @@ describe("reusable managed master catalog", () => {
 
   it("makes the category and company six-card recognition masters selectable from the multi-person catalog", () => {
     expect(managedLayoutsForTemplate("multi_person").map(({ id, name }) => ({ id, name }))).toEqual(expect.arrayContaining([
-      { id: "bni-multi-person-recognition-grid", name: "Recognition grid - category" },
-      { id: "bni-multi-person-recognition-company-grid", name: "Recognition grid - company" },
+      { id: "bni-multi-person-recognition-grid", name: "Recognition grid — category" },
+      { id: "bni-multi-person-recognition-company-grid", name: "Recognition grid — company" },
     ]));
   });
 

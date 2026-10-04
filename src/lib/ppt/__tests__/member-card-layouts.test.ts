@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+﻿import { describe, expect, it } from "vitest";
 import {
   MEMBER_CARD_SAFE_CONTENT_BOUNDS,
   NORMAL_CHROME_CONTENT_AREA_NORMALIZED,

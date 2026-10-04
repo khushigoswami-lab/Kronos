@@ -1,7 +1,7 @@
 /**
  * Pure reference geometry for the BNI member-card families.
  *
- * These coordinates are inches on the 13.333 × 7.5 reference deck. The
+ * These coordinates are inches on the 13.333 Ã— 7.5 reference deck. The
  * module owns no schema, renderer, catalog, or persisted document behaviour:
  * consumers can serialize the exported card-frame policy and use the resolved
  * output to build those layers without recreating geometry rules.

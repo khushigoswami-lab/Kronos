@@ -2,7 +2,7 @@ import type { SlotKind } from "./master-layout";
 import type { TemplateKey } from "./template-slots";
 
 // ============================================================================
-// TEMPLATE_FIELDS - canonical field names per templateKey
+// TEMPLATE_FIELDS — canonical field names per templateKey
 //
 // Each layout slot carries a `name` (lowercase, slug-cased) that Python's
 // builders look up to fill in data. The user-given pretty name from the old
@@ -10,7 +10,7 @@ import type { TemplateKey } from "./template-slots";
 // shows with friendly labels).
 //
 // Names are case-insensitive and slugified at the boundary (POST/PATCH) so
-// admins can type "Company Name" and the server stores "company_name" - they
+// admins can type "Company Name" and the server stores "company_name" — they
 // never have to remember the canonical form.
 //
 // Per-templateKey contract published below. Phase B's Python cutover reads
@@ -34,7 +34,7 @@ export type FieldSpec = Readonly<{
 // suggested display order in the inspector dropdown.
 
 export const TEMPLATE_FIELDS: Readonly<Record<TemplateKey, ReadonlyArray<FieldSpec>>> = {
-  // ?? Photo + name templates ????????????????????????????????????????????????
+  // ── Photo + name templates ────────────────────────────────────────────────
 
   multi_person: [
     { name: "member_cards", kind: "member_card_grid", required: false, label: "Member cards", hint: "Keeps each member portrait, name, category, and company together in one responsive card; six-card masters select one detail and eight-card masters show names only." },
@@ -106,7 +106,7 @@ export const TEMPLATE_FIELDS: Readonly<Record<TemplateKey, ReadonlyArray<FieldSp
     { name: "logo", kind: "logo", required: false, label: "Logo" },
   ],
 
-  // ?? Stats / number templates ??????????????????????????????????????????????
+  // ── Stats / number templates ──────────────────────────────────────────────
 
   stats: [
     { name: "stats", kind: "body", required: true, label: "Stats" },
@@ -128,7 +128,7 @@ export const TEMPLATE_FIELDS: Readonly<Record<TemplateKey, ReadonlyArray<FieldSp
     { name: "value", kind: "body", required: true, label: "Value" },
   ],
 
-  // ?? Content / text templates ??????????????????????????????????????????????
+  // ── Content / text templates ──────────────────────────────────────────────
 
   welcome: [
     { name: "chapter_name", kind: "title", required: false, label: "Chapter name" },
@@ -183,9 +183,9 @@ export const TEMPLATE_FIELDS: Readonly<Record<TemplateKey, ReadonlyArray<FieldSp
     { name: "title", kind: "title", required: false, label: "Title" },
   ],
 
-  // ?? Bespoke (multiple body slots, indexed) ????????????????????????????????
+  // ── Bespoke (multiple body slots, indexed) ────────────────────────────────
 
-  // Weekly presentation - one slide per presenter at the meeting. Photo
+  // Weekly presentation — one slide per presenter at the meeting. Photo
   // left, member info stacked on the right (mirrors templates_weekly.py).
   weekly_presentation: [
     { name: "business_type", kind: "body", required: false, label: "Business type" },
@@ -199,7 +199,7 @@ export const TEMPLATE_FIELDS: Readonly<Record<TemplateKey, ReadonlyArray<FieldSp
     { name: "title", kind: "title", required: false, label: "Title" },
     { name: "video_path", kind: "photo_grid", required: false, label: "Video path" },
   ],
-  // Referrals & testimonials - photo + member info on the left, three
+  // Referrals & testimonials — photo + member info on the left, three
   // stat boxes (Referrals / 1-2-1s / CEUs) stacked on the right.
   referrals_testimonials: [
     { name: "business_type", kind: "body", required: false, label: "Business type" },
@@ -216,7 +216,7 @@ export const TEMPLATE_FIELDS: Readonly<Record<TemplateKey, ReadonlyArray<FieldSp
     { name: "video_path", kind: "photo_grid", required: false, label: "Video path" },
   ],
 
-  // ?? Tier C - chrome only ??????????????????????????????????????????????????
+  // ── Tier C — chrome only ──────────────────────────────────────────────────
 
   external_pptx: [
 

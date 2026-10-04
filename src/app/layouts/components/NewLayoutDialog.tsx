@@ -356,7 +356,7 @@ export function NewLayoutDialog({
         <ModalActions>
           <ModalButton onClick={onClose}>Cancel</ModalButton>
           <ModalButton type="submit" primary disabled={submitting || (!isCustomBlank && !selectedChoice)}>
-            {submitting ? "Creating Layout." : "Create Layout"}
+            {submitting ? "Creating Layout…" : "Create Layout"}
           </ModalButton>
         </ModalActions>
       </form>
@@ -422,7 +422,7 @@ export function CopyLayoutDialog({
         <ModalActions>
           <ModalButton onClick={onClose}>Cancel</ModalButton>
           <ModalButton type="submit" primary disabled={submitting || !name.trim()}>
-            {submitting ? "Copying." : "Duplicate"}
+            {submitting ? "Copying…" : "Duplicate"}
           </ModalButton>
         </ModalActions>
       </form>

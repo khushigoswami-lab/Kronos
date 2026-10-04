@@ -19,7 +19,7 @@ import { buildChampionPagePlan } from "../champion-pages.mjs";
 
 // Line-2 label for rules-based slides: returns the company name. Falls back
 // to the resolved category when company is blank so cards still have a
-// visible subtitle. Never joins company + category - that was the old bug
+// visible subtitle. Never joins company + category — that was the old bug
 // (slides rendered "Acme Inc - Construction" on one line).
 function companyLine(member: {
   company: string;
@@ -54,7 +54,7 @@ export async function buildRulesBasedSlides(
   // is an empty object so the original query semantics are preserved.
   const importedAtFilter = cutoff ? { importedAt: { lt: cutoff } } : {};
 
-  // ?? Weekly Presentation slides ??
+  // ── Weekly Presentation slides ──
   // seatingMembers is pre-loaded by the caller (auto-generate/route.ts) to avoid
   // a duplicate DB round-trip. If not provided, load here.
   const resolvedSeatingMembers = seatingMembers !== undefined
@@ -67,8 +67,8 @@ export async function buildRulesBasedSlides(
   ).members;
 
   if (weeklyMembers.length > 0) {
-    // Build a memberId ? photo_ring_color hex lookup for the PREVIOUS-month
-    // MonthlyScore of every presenting member. Absent score ? null (renders
+    // Build a memberId → photo_ring_color hex lookup for the PREVIOUS-month
+    // MonthlyScore of every presenting member. Absent score ⇒ null (renders
     // the legacy 2pt #BFBFBF grey border on the main photo).
     const weeklyMemberIds = weeklyMembers.map((m) => m.id).filter((v): v is string => Boolean(v));
     const ringPrevMonth = prevMonthKeyFromMeetingDate(body.meetingDate);
@@ -83,7 +83,7 @@ export async function buildRulesBasedSlides(
       ringColorByMemberId.set(r.memberId, colorStatusToHex(r.colorStatus));
     }
 
-    // Look up chapter soundtrack - filePath is the absolute on-disk path that
+    // Look up chapter soundtrack — filePath is the absolute on-disk path that
     // Python's FFmpeg mix step needs (not the stream URL).
     const audioTrack = await prisma.chapterAudioTrack.findUnique({
       where: { chapterId },
@@ -97,7 +97,7 @@ export async function buildRulesBasedSlides(
       const approvedMedia = normalizeApprovedWeeklyMedia(profile ?? {});
       const approvedVideo = approvedMedia.video ? resolveUploadPath(approvedMedia.video) : "";
       const approvedPhotos = approvedMedia.photos.map(resolveUploadPath).filter(Boolean);
-      // C8 (2026-05-03): no wrap-around - last slide gets no next_presenter.
+      // C8 (2026-05-03): no wrap-around — last slide gets no next_presenter.
       // Python's `if next_pres:` check then skips rendering the line entirely.
       const nextMember = weeklyMembers[i + 1] ?? null;
       const nextMemberName = nextMember ? fullName(nextMember) : "";
@@ -129,7 +129,7 @@ export async function buildRulesBasedSlides(
         audio_file: audioTrack?.filePath ?? null,
       });
     }
-    // ?? C18: Power Slot interleave into weekly cards ??
+    // ── C18: Power Slot interleave into weekly cards ──
     // Load slide_46a_power_slots config from DB. If enabled + has slots,
     // splice them into weeklyCards at evenly-spaced positions and rewire
     // next_presenter on the surrounding cards.
@@ -149,7 +149,7 @@ export async function buildRulesBasedSlides(
       // Insert from the end so earlier indices don't shift
       for (let k = positions.length - 1; k >= 0; k--) {
         const ps = powerSlots[k];
-        const insertIdx = positions[k] - 1; // convert 1-based ? 0-based
+        const insertIdx = positions[k] - 1; // convert 1-based → 0-based
         const cardBeforeIdx = insertIdx - 1;
         const nextWeeklyName = (weeklyCards[insertIdx] as Record<string, unknown>)?.name as string ?? "";
         const psTitle = (ps.title?.trim()) ? ps.title.trim() : `Power Slot ${k + 1}`;
@@ -171,7 +171,7 @@ export async function buildRulesBasedSlides(
 
     slides["slide_46_weekly_presentation"] = { _cards: weeklyCards };
 
-    // ?? Referrals & Testimonials (15s timer + slips data) ??
+    // ── Referrals & Testimonials (15s timer + slips data) ──
     const latestRaw = await prisma.rawActivityData.findFirst({
       where: { chapterId, reportType: "MONTHLY", ...importedAtFilter },
       orderBy: { reportMonth: "desc" },
@@ -205,7 +205,7 @@ export async function buildRulesBasedSlides(
       const approvedVideo = approvedMedia.video ? resolveUploadPath(approvedMedia.video) : "";
       const approvedPhotos = approvedMedia.photos.map(resolveUploadPath).filter(Boolean);
       const slips = member.id ? slipsMap.get(member.id) : undefined;
-      // C8 (2026-05-03): no wrap-around - last slide gets no next_presenter.
+      // C8 (2026-05-03): no wrap-around — last slide gets no next_presenter.
       // Python's `if next_pres:` check then skips rendering the line entirely.
       const nextMember = weeklyMembers[i + 1] ?? null;
       const nextMemberName = nextMember ? fullName(nextMember) : "";
@@ -237,7 +237,7 @@ export async function buildRulesBasedSlides(
         photo_ring_color: ringColor,
       });
     }
-    // ?? C19: Fastest Finger First interleave into R&T cards ??
+    // ── C19: Fastest Finger First interleave into R&T cards ──
     // Load active FFF designations ordered by display order. Each gets their
     // own single_person slide (MEMBER_NAME mode: name + photo, no role text)
     // spliced evenly into the R&T card array using the same formula as C18.
@@ -256,7 +256,7 @@ export async function buildRulesBasedSlides(
       // Insert from end so earlier indices don't shift
       for (let k = fffPositions.length - 1; k >= 0; k--) {
         const assignment = fffAssignments[k];
-        const insertIdx = fffPositions[k] - 1; // convert 1-based ? 0-based
+        const insertIdx = fffPositions[k] - 1; // convert 1-based → 0-based
         const cardBeforeIdx = insertIdx - 1;
         const nextRtName = (rtCards[insertIdx] as Record<string, unknown>)?.name as string ?? "";
 
@@ -279,7 +279,7 @@ export async function buildRulesBasedSlides(
     slides["slide_66_referrals_testimonials"] = { _cards: rtCards };
   }
 
-  // ?? slide_58: previous-calendar-month PALMS referralsGiven sum (ACTIVE members) ??
+  // ── slide_58: previous-calendar-month PALMS referralsGiven sum (ACTIVE members) ──
   const prevMonth = previousCalendarMonth();
 
   const palmsRows = await prisma.rawActivityData.findMany({
@@ -301,7 +301,7 @@ export async function buildRulesBasedSlides(
     };
   }
 
-  // ?? Weekly stat sums (slides 83-86) - latest SLIPS_AUDIT snapshot per ACTIVE member ??
+  // ── Weekly stat sums (slides 83-86) — latest SLIPS_AUDIT snapshot per ACTIVE member ──
   const activeIds = (
     await prisma.member.findMany({
       where: { chapterId, status: "ACTIVE" },
@@ -402,7 +402,7 @@ export async function buildRulesBasedSlides(
   // TODO: When we extract card-building logic, reuse loadRulesBasedCounts from
   // ../rules-based-counts to guarantee health diagnostic matches generator output.
 
-  // ?? Champions of the Month - 4 auto-generated PALMS-based category slides ??
+  // ── Champions of the Month — 4 auto-generated PALMS-based category slides ──
   // Source: previous calendar month PALMS, ACTIVE members only.
   // Categories: Most Referrals, Most 1-2-1s, Most Visitors, Most TYFCB.
   // Skip a category if the top value is 0. Ties: join all tied names with " & "
@@ -514,7 +514,7 @@ export async function buildRulesBasedSlides(
     }
   }
 
-  // ?? C20: Birthday Announcement - upcoming birthdays in meeting window ??
+  // ── C20: Birthday Announcement — upcoming birthdays in meeting window ──
   // Window: day after meetingDate through chapter's next meeting day (inclusive).
   // Uses chapter.meetingDay to find the next occurrence. Returns null when no
   // birthdays fall in the window, which prevents the slide from appearing.
@@ -530,13 +530,13 @@ export async function buildRulesBasedSlides(
     });
   }
 
-  // ?? Green Smiley Members - GREEN in 3 consecutive months EXCLUDING current month ??
+  // ── Green Smiley Members — GREEN in 3 consecutive months EXCLUDING current month ──
   await buildConsecutiveGreenSlide(slides, chapterId, latestMonth.month, {
     slideKey: "slide_21_green_smiley",
     requiredMonths: 3,
   });
 
-  // ?? Club Tiers (Silver/Gold/Vilfredo/Diamond) from lifetime sponsor data ??
+  // ── Club Tiers (Silver/Gold/Vilfredo/Diamond) from lifetime sponsor data ──
   // Read lifetimeSponsorships from rawRowData of the latest RawActivityData per member
   const latestRawData = await prisma.rawActivityData.findMany({
     where: { chapterId, reportMonth: latestMonth.month, reportType: "MONTHLY", ...importedAtFilter },
@@ -605,7 +605,7 @@ export async function buildRulesBasedSlides(
     if (!tier.slideKey) {
       console.warn(
         `[ppt/rules-based] ${tierMembersList.length} member(s) qualify for "${tier.label}" ` +
-          `but no Python slide config exists - add one in ppt-service/meeting_config.py to render.`
+          `but no Python slide config exists — add one in ppt-service/meeting_config.py to render.`
       );
       continue;
     }

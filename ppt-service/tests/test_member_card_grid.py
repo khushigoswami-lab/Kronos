@@ -222,8 +222,8 @@ def test_member_card_grid_keeps_each_long_caption_inside_its_own_card():
 
     deck = Presentation(output)
     slide = deck.slides[0]
-    name_box = next(shape for shape in slide.shapes if shape.has_text_frame and shape.text.endswith(".") and shape.text.startswith("Name"))
-    detail_box = next(shape for shape in slide.shapes if shape.has_text_frame and shape.text.endswith(".") and shape.text.startswith("Company"))
+    name_box = next(shape for shape in slide.shapes if shape.has_text_frame and shape.text.endswith("…") and shape.text.startswith("Name"))
+    detail_box = next(shape for shape in slide.shapes if shape.has_text_frame and shape.text.endswith("…") and shape.text.startswith("Company"))
     # Both labels are bounded below their source portrait and inside the first
     # member-card rectangle, never in an independently transformed aggregate.
     first_card = next(shape for shape in slide.shapes if abs(shape.left / 914400 - .66665) < .03 and abs(shape.top / 914400 - 1.35) < .03)
