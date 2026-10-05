@@ -11,7 +11,7 @@ import sys
 
 import imageio_ffmpeg
 from pptx import Presentation
-from pptx.enum.shapes import MSO_SHAPE_TYPE
+from pptx.enum.shapes import MSO_SHAPE, MSO_SHAPE_TYPE
 from pptx.util import Inches
 import pytest
 
@@ -497,3 +497,46 @@ def test_timer_uses_the_exact_slot_when_it_is_already_square(template):
     media = _timer_slot_media(template, (10.2, 6.2, 1.3, 1.3))
     assert len(media) == 1
     assert _inches(media[0]) == (10.2, 6.2, 1.3, 1.3)
+
+
+def _master_with_photo_shape(template, shape):
+    master = _member_master(template)
+    next(slot for slot in master["slots"] if slot["name"] == "photo")["photoShape"] = shape
+    return master
+
+
+def _portrait_geometry(slide):
+    from pptx.oxml.ns import qn
+    picture = next(shape for shape in slide.shapes if shape.shape_type == MSO_SHAPE_TYPE.PICTURE)
+    geom = picture._element.spPr.find(qn("a:prstGeom"))
+    adjustments = [(gd.get("name"), gd.get("fmla")) for gd in geom.iter(qn("a:gd"))]
+    return geom.get("prst"), adjustments
+
+
+@pytest.mark.parametrize("template", ["weekly_presentation", "referrals_testimonials"])
+@pytest.mark.parametrize(
+    "shape_name, prst, adjustments",
+    [("rect", "rect", []), ("circle", "ellipse", []), ("pill", "roundRect", [("adj", "val 50000")])],
+)
+def test_selected_member_master_honours_the_photo_shape(tmp_path, template, shape_name, prst, adjustments):
+    photo = tmp_path / "member.png"
+    Image.new("RGB", (400, 500), color="teal").save(photo)
+    data = {"name": "Shape Member", "photo": str(photo), "business_type": "Software", "company": "Shape Co",
+            "next_presenter": "", "show_timer": False}
+    if template == "referrals_testimonials":
+        data.update({"referrals": "1", "one_to_ones": "1", "ceus": "1"})
+    deck = _deck(template, data, _master_with_photo_shape(template, shape_name))
+    assert _portrait_geometry(deck.slides[0]) == (prst, adjustments)
+
+
+def test_apply_photo_shape_maps_every_supported_master_shape():
+    from master_layout import apply_photo_shape
+    from pptx.oxml.ns import qn
+    prs = Presentation()
+    slide = prs.slides.add_slide(prs.slide_layouts[5])
+    expected = {"pill": "roundRect", "rect": "rect", "circle": "ellipse", "rounded_rect": "roundRect",
+                "hexagon": "hexagon", "octagon": "octagon", "diamond": "diamond", "arch": "arc", "star": "star5"}
+    for name, prst in expected.items():
+        shape = slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, 0, 0, Inches(2), Inches(2))
+        apply_photo_shape(shape, name)
+        assert shape._element.spPr.find(qn("a:prstGeom")).get("prst") == prst, name

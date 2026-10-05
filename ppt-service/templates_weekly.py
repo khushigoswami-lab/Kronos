@@ -17,7 +17,7 @@ from theme import (
     fit_font_size,
 )
 from member_intro_media import prepare_intro_media, prepare_intro_poster
-from master_layout import _hex_to_rgb, _render_text, render_chrome
+from master_layout import _hex_to_rgb, _render_text, apply_photo_shape, render_chrome
 from linked_bindings import bind_new_shapes, register_shape
 
 log = logging.getLogger(__name__)
@@ -211,6 +211,8 @@ def render_selected_member_master(prs, template_key, data, document, asset_looku
         Inches(photo_box["w"]), Inches(photo_box["h"]), ring_color_hex=data.get("photo_ring_color"), ring_pt=6,
         crop_x=data.get("photo_crop_x"), crop_y=data.get("photo_crop_y"), crop_zoom=data.get("photo_crop_zoom"),
     )
+    if picture is not None:
+        apply_photo_shape(picture, photo.get("photoShape", "pill"), photo.get("cornerRadius"))
     if picture and photo.get("borderColor"):
         picture.line.color.rgb = _hex_to_rgb(photo["borderColor"])
     if picture and photo.get("borderWidth") is not None:
