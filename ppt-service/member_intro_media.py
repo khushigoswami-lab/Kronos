@@ -134,6 +134,7 @@ def prepare_intro_media(
 
     Precedence: video (if the file exists on disk) wins over photos.
     """
+    fit = fit if isinstance(fit, str) and fit in ("contain", "cover") else "contain"
     os.makedirs(cache_dir, exist_ok=True)
 
     video = _existing(product_service_video)

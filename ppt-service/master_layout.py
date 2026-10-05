@@ -524,20 +524,22 @@ def _render_movie(slide, bbox: dict, path: str, *, poster_path: Optional[str] = 
 
 
 def _render_image(slide, el: dict, asset_lookup: Dict[str, str]) -> None:
-    bbox = el["bbox"]
-    asset_id = el["assetId"]
-    
+    bbox = el.get("bbox")
+    asset_id = el.get("assetId")
+    if not isinstance(bbox, dict):
+        logger.warning("skipping layout image with invalid bbox: %r", el.get("id"))
+        return
+    if not isinstance(asset_id, str) or not asset_id.strip():
+        logger.warning("skipping layout image without assetId: %r", el.get("id"))
+        return
+
     if asset_id == "_seed/bni-logo":
         from theme import BNI_LOGO
         path = BNI_LOGO
     else:
         path = asset_lookup.get(asset_id)
     if not path or not os.path.exists(path):
-        # Asset missing (stale assetId, or missing upload).
-        # Skip placeholder for synthetic chapter branding elements.
-        if el.get("id", "").startswith("chapter-theme-"):
-            return
-        _render_missing_asset_placeholder(slide, bbox)
+        logger.warning("skipping layout image with unavailable asset %r", asset_id)
         return
     if _is_video_asset(path):
         # Older layouts saved uploaded MP4s as generic image elements. Keep

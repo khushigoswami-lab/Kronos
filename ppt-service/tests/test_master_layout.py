@@ -13,6 +13,7 @@ Covers:
 Run:
     python -m pytest ppt-service/tests/test_master_layout.py -v
 """
+import logging
 import os
 import sys
 
@@ -240,10 +241,8 @@ def test_render_chrome_with_unknown_element_type_skips_silently():
     assert len(slide.shapes) == 2
 
 
-def test_render_chrome_image_with_missing_asset_draws_placeholder():
-    """An assetId not present in the lookup renders a visible placeholder
-    instead of silently vanishing -- so admins notice a missing upload
-    instead of an inexplicably blank slide."""
+def test_render_chrome_image_with_missing_asset_is_skipped_with_warning(caplog):
+    """A stale optional layout image must not block the rest of the deck."""
     prs = Presentation()
     prs.slide_width = Emu(int(13.333 * 914400))
     prs.slide_height = Emu(int(7.5 * 914400))
@@ -263,10 +262,12 @@ def test_render_chrome_image_with_missing_asset_draws_placeholder():
         ],
         "slots": [],
     }
-    render_chrome(slide, doc, asset_lookup={})
+    with caplog.at_level(logging.WARNING):
+        render_chrome(slide, doc, asset_lookup={})
 
-    # Background rect + placeholder rect + placeholder label textbox = 3
-    assert len(slide.shapes) == 3
+    # The background remains; the unavailable optional image adds no placeholder.
+    assert len(slide.shapes) == 1
+    assert "skipping layout image" in caplog.text
 
 
 def test_render_background_image_missing_asset_draws_placeholder():
