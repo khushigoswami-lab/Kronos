@@ -134,7 +134,9 @@ def apply_bound_layout(slide, doc, asset_lookup):
                 shape.width = round(shape.width * w / width)
                 shape.height = round(shape.height * h / height)
                 # A resized portrait must be cropped for its final frame.
-                from theme import refit_portrait_crop
+                from theme import refit_portrait_crop, renormalise_person_photo
+                # Rect mode only: a near-square slot narrows the person photo to aspect 0.90 first.
+                renormalise_person_photo(slide, shape)
                 refit_portrait_crop(slide, shape)
             if not shape.has_text_frame:
                 continue

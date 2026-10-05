@@ -145,6 +145,13 @@ export function buildChapterThemePayload(effective: EffectiveChapterTheme): Chap
     background: theme.colorBackground ?? null,
   };
   payload.fontFamily = settings.fontFamily;
+  payload.photoShape = settings.photoShape ?? null;
+  payload.keepOutZones = (settings.keepOutZones ?? []).map((zone) => ({
+    xIn: zone.xIn,
+    yIn: zone.yIn,
+    widthIn: zone.widthIn,
+    heightIn: zone.heightIn,
+  }));
 
   const pageNumber = settings.pageNumber;
   payload.pageNumber =

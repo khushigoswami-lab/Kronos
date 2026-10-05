@@ -283,6 +283,11 @@ def apply_photo_shape(picture, shape_name, corner_radius=None) -> None:
     """
     from pptx.oxml.ns import qn
     from lxml import etree
+    from theme import photo_rect_mode
+    if photo_rect_mode():
+        # BASE_LAYOUT theme asked for plain rectangular portraits: a slot's pill / circle / rounded_rect
+        # (or any other preset) must never re-round a person photo.
+        return
     prst = _PHOTO_SHAPE_PRESETS.get(shape_name)
     if prst is None:
         return

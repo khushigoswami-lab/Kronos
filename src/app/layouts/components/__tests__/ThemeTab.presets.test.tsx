@@ -256,6 +256,36 @@ describe("ThemeTab editing a preset", () => {
     expect(callsTo(state, "PUT", "/theme")).toHaveLength(0);
   });
 
+  it("saving a preset round-trips photoShape and keepOutZones, and edits to them reach the preset", async () => {
+    const zone = { xIn: 0.2, yIn: 0.1, widthIn: 4.4, heightIn: 1.3 };
+    state.presets[1].brand = {
+      ...state.presets[1].brand,
+      settings: { chromeMode: "BASE_LAYOUT", photoShape: "rect", keepOutZones: [zone] },
+    };
+    installThemeApi(state);
+    renderThemeTab();
+    await waitForBar();
+    await choosePreset("p20");
+    await waitFor(() => expect(screen.getByLabelText("Person photos")).toHaveValue("rect"));
+    expect(screen.getByLabelText("Keep-out area 1 width (in)")).toHaveValue(4.4);
+
+    // an unrelated edit must not drop either setting
+    fireEvent.change(screen.getByPlaceholderText(HEADER_PLACEHOLDER), { target: { value: "Edited in LT20" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save Theme" }));
+    await waitFor(() => expect(callsTo(state, "PATCH", "/theme-presets/p20")).toHaveLength(1));
+    const first = callsTo(state, "PATCH", "/theme-presets/p20")[0].body as { brand: { settings: Record<string, unknown> } };
+    expect(first.brand.settings).toMatchObject({ chromeMode: "BASE_LAYOUT", photoShape: "rect", keepOutZones: [zone] });
+
+    // and an edit to the zones is what the preset stores
+    fireEvent.click(screen.getByRole("button", { name: "Add area" }));
+    fireEvent.change(screen.getByLabelText("Person photos"), { target: { value: "" } });
+    fireEvent.click(screen.getByRole("button", { name: /^(Save Theme|Saved)$/ }));
+    await waitFor(() => expect(callsTo(state, "PATCH", "/theme-presets/p20")).toHaveLength(2));
+    const second = callsTo(state, "PATCH", "/theme-presets/p20")[1].body as { brand: { settings: Record<string, unknown> } };
+    expect(second.brand.settings.photoShape).toBeNull();
+    expect(second.brand.settings.keepOutZones).toEqual([zone, { xIn: 0, yIn: 0, widthIn: 4, heightIn: 1 }]);
+  });
+
   it("autosaves preset edits after the debounce", async () => {
     installThemeApi(state);
     renderThemeTab();

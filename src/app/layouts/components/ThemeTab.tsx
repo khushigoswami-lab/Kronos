@@ -13,13 +13,23 @@ import { COLOR_PRESETS } from "../lib/theme-presets";
 import { extractDominantColors } from "../lib/extract-colors";
 import { ROW_THEME_ID, useThemePresetEditor } from "../hooks/useThemePresetEditor";
 import { listLayouts } from "../lib/api-client";
-import { parseThemeSettings, type ChapterThemeSettings, type PageNumberSettings } from "@/lib/ppt/chapter-theme-settings";
+import {
+  MAX_KEEP_OUT_ZONES,
+  parseThemeSettings,
+  type ChapterThemeSettings,
+  type KeepOutZone,
+  type PageNumberSettings,
+} from "@/lib/ppt/chapter-theme-settings";
 import {
   FONT_SUGGESTIONS,
+  PHOTO_SHAPE_OPTIONS,
   TIMER_FONTS,
   TIMER_SHAPE_OPTIONS,
+  addKeepOutZone,
+  mergeKeepOutZone,
   mergePageNumber,
   patchStoredSettings,
+  removeKeepOutZone,
   withPageNumberIcon,
   withoutPageNumberIcon,
 } from "../lib/theme-settings-form";
@@ -868,6 +878,9 @@ export function ThemeTab({
     onUpdate({ settings: patchStoredSettings(t.settings, patch) as StoredThemeSettings });
   const patchPageNumber = (patch: Partial<PageNumberSettings>) =>
     patchSettings({ pageNumber: mergePageNumber(pageNumber, patch) });
+  const keepOutZones = settings.keepOutZones;
+  const patchKeepOutZone = (index: number, patch: Partial<KeepOutZone>) =>
+    patchSettings({ keepOutZones: mergeKeepOutZone(keepOutZones, index, patch) });
   const overrideIds = Object.keys(settings.layoutOverrides);
   const masterLayouts = useQuery({
     queryKey: ["theme-tab-master-layouts", chapterId],
@@ -982,6 +995,62 @@ export function ThemeTab({
                 ))}
               </datalist>
               <p style={hintStyle}>Empty keeps the fonts of the slides. Used with the theme picture on every slide.</p>
+            </div>
+
+            {/* ----------------------------------------------------- */}
+            {/* Person photos and areas kept clear of text */}
+            {/* ----------------------------------------------------- */}
+            <div style={sectionBox}>
+              <div style={{ ...labelStyle, marginBottom: 6 }}>Person photos</div>
+              <select
+                aria-label="Person photos"
+                value={settings.photoShape ?? ""}
+                onChange={(e) => patchSettings({ photoShape: e.target.value === "rect" ? "rect" : null })}
+                style={{ ...smallInputStyle, width: "100%" }}
+              >
+                {PHOTO_SHAPE_OPTIONS.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+              <p style={hintStyle}>Used with the theme picture on every slide.</p>
+            </div>
+
+            <div style={sectionBox}>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: keepOutZones.length > 0 ? 8 : 0 }}>
+                <span style={labelStyle}>Keep text out of these areas</span>
+                <button
+                  type="button"
+                  onClick={() => patchSettings({ keepOutZones: addKeepOutZone(keepOutZones) })}
+                  disabled={keepOutZones.length >= MAX_KEEP_OUT_ZONES}
+                  style={{ ...barButton, opacity: keepOutZones.length >= MAX_KEEP_OUT_ZONES ? 0.5 : 1 }}
+                >
+                  Add area
+                </button>
+              </div>
+              {keepOutZones.map((zone, index) => (
+                <div key={index} style={{ display: "flex", flexDirection: "column", gap: 4, marginBottom: 8 }}>
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+                    <span style={{ fontSize: 11, color: "var(--text-secondary)" }}>Area {index + 1} (inches)</span>
+                    <button
+                      type="button"
+                      aria-label={`Remove keep-out area ${index + 1}`}
+                      onClick={() => patchSettings({ keepOutZones: removeKeepOutZone(keepOutZones, index) })}
+                      style={{ ...barButton, color: "var(--danger, #dc2626)" }}
+                    >
+                      Remove
+                    </button>
+                  </div>
+                  <div style={fieldGrid}>
+                    <NumberField label={`Keep-out area ${index + 1} X (in)`} caption="X" value={zone.xIn} min={0} max={13.333} step={0.01} onCommit={(v) => patchKeepOutZone(index, { xIn: v })} />
+                    <NumberField label={`Keep-out area ${index + 1} Y (in)`} caption="Y" value={zone.yIn} min={0} max={7.5} step={0.01} onCommit={(v) => patchKeepOutZone(index, { yIn: v })} />
+                    <NumberField label={`Keep-out area ${index + 1} width (in)`} caption="Width" value={zone.widthIn} min={0.01} max={13.333} step={0.01} onCommit={(v) => patchKeepOutZone(index, { widthIn: v })} />
+                    <NumberField label={`Keep-out area ${index + 1} height (in)`} caption="Height" value={zone.heightIn} min={0.01} max={7.5} step={0.01} onCommit={(v) => patchKeepOutZone(index, { heightIn: v })} />
+                  </div>
+                </div>
+              ))}
+              <p style={hintStyle}>Text boxes that touch an area are narrowed to stay clear of it (up to {MAX_KEEP_OUT_ZONES} areas). Used with the theme picture on every slide.</p>
             </div>
 
             <div style={sectionBox}>

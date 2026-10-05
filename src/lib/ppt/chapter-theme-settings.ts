@@ -35,12 +35,26 @@ export interface PageNumberSettings {
  * `from` is rendered from master `to`; the result is never looked up again, so a
  * chain (A -> B, B -> C) renders A from B. Self-maps (A -> A) are rejected.
  */
+export interface KeepOutZone {
+  xIn: number;
+  yIn: number;
+  widthIn: number;
+  heightIn: number;
+}
+
+/** Person-photo shape forced by the theme; null lets each layout / builder decide. */
+export type PhotoShape = "rect";
+
 export interface ChapterThemeSettings {
   chromeMode: ChromeMode;
   fontFamily: string | null;
   pageNumber: PageNumberSettings | null;
   replaceBackgroundAssetIds: string[];
   layoutOverrides: Record<string, string>;
+  /** BASE_LAYOUT only: 'rect' makes every person photo a plain rectangle. null = as each layout says. */
+  photoShape: PhotoShape | null;
+  /** BASE_LAYOUT only: areas (inches on the 13.333 x 7.5 slide) that slide text is kept clear of. */
+  keepOutZones: KeepOutZone[];
 }
 
 /** Read-only view of {@link ChapterThemeSettings}, as exposed by the frozen default constant. */
@@ -50,6 +64,8 @@ export interface ReadonlyChapterThemeSettings {
   readonly pageNumber: Readonly<PageNumberSettings> | null;
   readonly replaceBackgroundAssetIds: readonly string[];
   readonly layoutOverrides: Readonly<Record<string, string>>;
+  readonly photoShape: PhotoShape | null;
+  readonly keepOutZones: readonly Readonly<KeepOutZone>[];
 }
 
 /** The shared, deeply frozen LEGACY defaults. Use {@link defaultThemeSettings} when you need a mutable copy. */
@@ -59,6 +75,8 @@ export const DEFAULT_THEME_SETTINGS: ReadonlyChapterThemeSettings = Object.freez
   pageNumber: null,
   replaceBackgroundAssetIds: Object.freeze([] as string[]),
   layoutOverrides: Object.freeze({} as Record<string, string>),
+  photoShape: null,
+  keepOutZones: Object.freeze([] as KeepOutZone[]),
 });
 
 /** A fresh, mutable copy of the LEGACY defaults (never shares containers with other callers). */
@@ -69,12 +87,15 @@ export function defaultThemeSettings(): ChapterThemeSettings {
     pageNumber: null,
     replaceBackgroundAssetIds: [],
     layoutOverrides: {},
+    photoShape: null,
+    keepOutZones: [],
   };
 }
 
 const SLIDE_WIDTH_IN = 13.333;
 const SLIDE_HEIGHT_IN = 7.5;
 const MAX_LIST_ENTRIES = 50;
+export const MAX_KEEP_OUT_ZONES = 10;
 
 const hexColor = z.string().regex(/^#[0-9a-fA-F]{6}$/, "Expected a #RRGGBB colour");
 const xIn = z.number().finite().min(0).max(SLIDE_WIDTH_IN);
@@ -130,6 +151,18 @@ const pageNumberSchema = pageNumberObjectSchema
     path: ["iconHeightIn"],
   });
 
+const keepOutZoneSchema = z
+  .object({ xIn, yIn, widthIn, heightIn })
+  .strict()
+  .refine((z) => z.xIn + z.widthIn <= SLIDE_WIDTH_IN + EXTENT_EPSILON, {
+    message: "Keep-out area extends past the right edge of the slide",
+    path: ["widthIn"],
+  })
+  .refine((z) => z.yIn + z.heightIn <= SLIDE_HEIGHT_IN + EXTENT_EPSILON, {
+    message: "Keep-out area extends past the bottom edge of the slide",
+    path: ["heightIn"],
+  });
+
 // Kept as a plain shape so parseThemeSettings can validate (and salvage) key by key.
 const settingsShape = {
   chromeMode: z.enum(CHROME_MODES).default("LEGACY"),
@@ -148,6 +181,11 @@ const settingsShape = {
       message: "A layout cannot be overridden with itself",
     })
     .default(() => ({})),
+  photoShape: z.literal("rect").nullable().default(null),
+  keepOutZones: z
+    .array(keepOutZoneSchema)
+    .max(MAX_KEEP_OUT_ZONES)
+    .default(() => []),
 };
 
 /** Strict (unknown keys rejected); partial input allowed, defaults are filled. */

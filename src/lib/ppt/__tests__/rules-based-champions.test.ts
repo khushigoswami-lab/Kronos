@@ -211,7 +211,12 @@ describe("HF10 champions category title formatting", () => {
     expect(slides.slide_37_champions).toBeDefined();
     expect(slides.slide_37_champions__2).toBeDefined();
 
-    const expectedTitle = `Most Referrals - ${prevMonth}`;
+    const [prevYear, prevMonthNumber] = prevMonth.split("-").map(Number);
+    const monthName = [
+      "January", "February", "March", "April", "May", "June",
+      "July", "August", "September", "October", "November", "December",
+    ][prevMonthNumber - 1];
+    const expectedTitle = `Most Referrals - ${monthName} ${prevYear}`;
 
     // Plain category/month title without Page on each page
     expect(slides.slide_37_champions.title).toBe(expectedTitle);

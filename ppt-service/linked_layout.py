@@ -25,8 +25,8 @@ from master_layout import (
     render_elements,
     suppress_managed_full_slide_chrome,
 )
-from theme import _add_rounded_photo, _set_video_autoplay
-from reference_member_cards import reference_card_geometry
+from theme import _add_rounded_photo, _set_video_autoplay, photo_rect_mode
+from reference_member_cards import lt20_card_width, reference_card_geometry
 
 
 SUPPORTED_TEMPLATES = frozenset({
@@ -348,6 +348,55 @@ def _reference_member_value(person, field, mode):
     return person.get(field) or ""
 
 
+# LT20 (BASE_LAYOUT rect mode) captions: Arial 16 bold name, Arial 12 detail unless the slot says otherwise.
+_LT20_NAME_PT = 16
+_LT20_DETAIL_PT = 12
+_LT20_HERO_NAME_COLOR = "#595959"
+
+
+def _caption_measure_family(declared):
+    """The font a caption is measured with: the theme font when the BASE_LAYOUT theme replaces fonts, else the slot's."""
+    from theme_runtime import current_chapter_theme
+    chapter_theme = current_chapter_theme()
+    return (chapter_theme or {}).get("fontFamily") or declared
+
+
+def _lt20_caption_style(slot, field):
+    """``(is_name, font spec, bold)`` of a caption field in LT20 rect mode."""
+    is_name = field == "name"
+    font = slot.get("nameFont" if is_name else "detailFont") or {}
+    return is_name, font, font.get("weight", 700 if is_name else 400) >= 600
+
+
+def _lt20_caption_plan(chunk, fields, data, slot, card_width):
+    """Lines (1 or 2) reserved for the name and each detail of EVERY card on this slide.
+
+    A line that cannot fit one line at the documented floor size for any member makes every card on the slide
+    reserve two lines for that line, so the portraits shrink uniformly. Nothing is ever truncated.
+    """
+    from templates_weekly import _MIN_MEMBER_FONT_PT, _member_width_in
+    lines = []
+    for field in ["name"] + list(fields):
+        _, font, bold = _lt20_caption_style(slot, field)
+        family = _caption_measure_family(font.get("family", "Arial"))
+        needs_two = any(
+            (text := str(_reference_member_value(person, field, data.get("roleDisplayMode"))))
+            and _member_width_in(text, _MIN_MEMBER_FONT_PT, family, bold) > card_width
+            for person in chunk
+        )
+        lines.append(2 if needs_two else 1)
+    return lines
+
+
+def _lt20_caption_size(text, caption, family, bold):
+    """Largest size <= the caption's maximum at which its text fits (one line; wrapped inside the box when it must)."""
+    from templates_weekly import _fit_member_size
+    box = caption["bbox"]
+    height = box["h"] if (caption.get("hero") or caption.get("lines", 1) > 1) else None
+    return _fit_member_size(text, caption["max_pt"], box["w"], caption["field"],
+                            font_family=family, bold=bold, slot_height_in=height)
+
+
 def _render_reference_member_cards(prs, data, document, asset_lookup, slot, people):
     """Source-style portraits and paired captions, using the actual page count.
 
@@ -372,14 +421,30 @@ def _render_reference_member_cards(prs, data, document, asset_lookup, slot, peop
             register_shape(slide, "title", shape)
         if not chunk:
             continue
-        geometry = reference_card_geometry(len(chunk), fields, slot["bbox"])
+        rect_mode = photo_rect_mode()
+        if rect_mode:
+            # LT20: plain 0.90 portrait rectangles; 1 person is the hero layout. The caption plan fixes how
+            # many lines every card reserves BEFORE the portraits are sized.
+            lt20_args = {}
+            if len(chunk) > 1:
+                lt20_args = {
+                    "name_pt": (slot.get("nameFont") or {}).get("size", _LT20_NAME_PT),
+                    "detail_pt": (slot.get("detailFont") or {}).get("size", _LT20_DETAIL_PT),
+                    "caption_lines": _lt20_caption_plan(chunk, fields, data, slot,
+                                                        lt20_card_width(len(chunk), slot["bbox"])),
+                }
+            geometry = reference_card_geometry(len(chunk), fields, slot["bbox"], style="lt20", **lt20_args)
+        else:
+            geometry = reference_card_geometry(len(chunk), fields, slot["bbox"])
         for card, person in zip(geometry["cards"], chunk):
             start = len(slide.shapes)
             portrait = _add_rounded_photo(slide, _path(person.get("photo"), asset_lookup),
                                *_coords(card["portrait"]["bbox"]),
                                crop_x=person.get("photo_crop_x"), crop_y=person.get("photo_crop_y"),
                                crop_zoom=person.get("photo_crop_zoom"))
-            if portrait is not None and hasattr(portrait, "image"):
+            # Rect mode: the placeholder (no ``image``) and the picture are already plain rectangles with no
+            # outline, and a slot's photoShape / border must not re-round or re-frame either of them.
+            if not rect_mode and portrait is not None and hasattr(portrait, "image"):
                 shape_name = slot.get("photoShape", "pill")
                 if shape_name != "pill":
                     apply_photo_shape(portrait, shape_name)
@@ -389,6 +454,28 @@ def _render_reference_member_cards(prs, data, document, asset_lookup, slot, peop
                     from pptx.util import Pt
                     portrait.line.width = Pt(slot["borderWidth"])
             for caption in card["text"]:
+                if rect_mode:
+                    is_name, font, bold = _lt20_caption_style(slot, caption["field"])
+                    text = str(_reference_member_value(person, caption["field"], data.get("roleDisplayMode")))
+                    family = font.get("family", "Arial")
+                    size = _lt20_caption_size(text, caption, _caption_measure_family(family), bold)
+                    if caption.get("hero"):
+                        # Hero: fixed LT20 sizes; name in grey, company in the primary colour, role in text colour.
+                        if is_name:
+                            color = _LT20_HERO_NAME_COLOR
+                        elif caption["field"] == "company":
+                            color = (slot.get("nameFont") or {}).get("color", "#C8102E")
+                        else:
+                            color = font.get("color", "#222222")
+                    else:
+                        color = font.get("color", "#C8102E" if is_name else "#222222")
+                    shape = _card_textbox(
+                        slide, text, caption["bbox"], font_size=size, color=_hex_to_rgb(color), bold=bold,
+                        family=family, align="left" if caption.get("hero") else "center",
+                        vertical_align="middle" if caption.get("hero") else "top",
+                    )
+                    shape.text_frame.auto_size = MSO_AUTO_SIZE.TEXT_TO_FIT_SHAPE
+                    continue
                 is_name = caption["field"] == "name"
                 font = slot.get("nameFont" if is_name else "detailFont") or {}
                 size = font.get("size", (32 if is_name else 26) if len(chunk) == 1 else (18 if is_name else 16))
