@@ -99,11 +99,13 @@ export function EditorCanvas({
     () => ({
       headerEnabled: chapterTheme?.headerEnabled,
       headerHeightIn: chapterTheme?.headerHeightIn,
+      headerAssetId: chapterTheme?.headerAssetId,
       headerText: chapterTheme?.headerText,
       headerTextXIn: chapterTheme?.headerTextXIn,
       headerTextYIn: chapterTheme?.headerTextYIn,
       footerEnabled: chapterTheme?.footerEnabled,
       footerHeightIn: chapterTheme?.footerHeightIn,
+      footerAssetId: chapterTheme?.footerAssetId,
       footerText: chapterTheme?.footerText,
       footerTextXIn: chapterTheme?.footerTextXIn,
       footerTextYIn: chapterTheme?.footerTextYIn,

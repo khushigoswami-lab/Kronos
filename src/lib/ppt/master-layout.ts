@@ -485,6 +485,10 @@ const bodySlotSchema = z.object({
   ...slotBase,
   kind: z.literal("body"),
   defaultFont: fontSpecSchema.optional(),
+  /** Font for the secondary line of a two-line body (a stat's label under its value). */
+  labelFont: fontSpecSchema.optional(),
+  align: hAlign.optional(),
+  verticalAlign: vAlign.optional(),
   /** Optional sample text to preview font/color/alignment choices. Not real
    * exported content — the PPT generation pipeline fills slots with actual
    * per-meeting data at generation time (once that pipeline is wired up). */

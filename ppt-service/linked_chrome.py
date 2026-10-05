@@ -1,10 +1,23 @@
 """Selected master composition for explicitly registered source-template families."""
+import logging
+
 from linked_bindings import apply_bound_layout, get_bindings, validate_bound_layout_geometry
 from master_layout import render_chrome
 
 
 # Enable a family only after its source bindings and representative output have
 # been tested. These names are a contract, not inference from shape text/order.
+logger = logging.getLogger(__name__)
+
+
+class BoundPlacementUnavailable(ValueError):
+    """The selected master binds shapes the builder's output cannot supply.
+
+    Raised before any slide mutation, so the caller may keep the builder's own
+    output for that slide instead of failing the whole deck.
+    """
+
+
 BOUND_TEMPLATE_CAPABILITIES = {
     "single_person": frozenset({"title", "photo", "name", "role", "category", "company"}),
     "side_by_side": frozenset({"title", "photo", "name", "role"}),
@@ -180,7 +193,7 @@ def validate_bound_layout(template_key, doc, *, source_bindings=None, defer_sour
             bindings = source_bindings or {}
             names, roles = bindings.get("names", ()), bindings.get("roles", ())
             if len(names) != 1 or len(roles) != 1 or names[0]._element is roles[0]._element:
-                raise ValueError("multi_person roles placement requires a distinct single-card role shape")
+                raise BoundPlacementUnavailable("multi_person roles placement requires a distinct single-card role shape")
     if member_cards_seen and seen.intersection({"photos", "names", "roles"}):
         raise ValueError("member-card grid cannot mix with legacy multi-person slots")
     return mode

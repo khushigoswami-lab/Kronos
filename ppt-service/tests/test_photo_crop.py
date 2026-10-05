@@ -7,9 +7,9 @@ Covers two layers:
   2) _add_rounded_photo(): integration — when crop_x/y/zoom args are
      provided, the inserted picture has matching crop_* attributes.
 
-Default behaviour (no crop args) is byte-identical to the previous
-implementation — verified by checking that crop_left/top/right/bottom
-all equal 0 when the args are omitted.
+Default behaviour (no crop args) cover-crops the image to the destination
+box so a portrait is never stretched; ``fit='stretch'`` keeps the legacy
+uncropped placement.
 """
 import sys
 from pathlib import Path
@@ -126,18 +126,66 @@ def _photo_pic(slide):
 
 
 class TestAddRoundedPhotoCrop:
-    def test_default_no_crop_args_leaves_pic_uncropped(self):
-        """Default behaviour preserved — crop_left/top/right/bottom all 0."""
+    @staticmethod
+    def _sample(tmp_path, size, name="sample.png"):
+        from PIL import Image
+        path = tmp_path / name
+        Image.new("RGB", size, color=(120, 80, 40)).save(path)
+        return str(path)
+
+    @staticmethod
+    def _visible_aspect(pic, src_size):
+        src_w, src_h = src_size
+        visible_w = (1.0 - pic.crop_left - pic.crop_right) * src_w
+        visible_h = (1.0 - pic.crop_top - pic.crop_bottom) * src_h
+        return visible_w / visible_h
+
+    @pytest.mark.parametrize("src_size", [(800, 1000), (1200, 800), (1000, 1000), (400, 1600)])
+    def test_default_cover_crop_preserves_aspect(self, tmp_path, src_size):
+        """No crop args -> cover-crop to the box so the image is never stretched."""
         prs = Presentation()
         slide = prs.slides.add_slide(prs.slide_layouts[5])
-        _add_rounded_photo(slide, SAMPLE_PHOTO,
-                           Inches(1), Inches(1), Inches(2), Inches(2))
+        _add_rounded_photo(slide, self._sample(tmp_path, src_size),
+                           Inches(1), Inches(1), Inches(3.8), Inches(4.5))
         pic = _photo_pic(slide)
         assert pic is not None
-        assert pic.crop_left == pytest.approx(0.0, abs=1e-6)
-        assert pic.crop_top == pytest.approx(0.0, abs=1e-6)
-        assert pic.crop_right == pytest.approx(0.0, abs=1e-6)
-        assert pic.crop_bottom == pytest.approx(0.0, abs=1e-6)
+        assert self._visible_aspect(pic, src_size) == pytest.approx(3.8 / 4.5, abs=1e-3)
+
+    def test_default_cover_crop_is_biased_towards_the_top_for_tall_sources(self, tmp_path):
+        prs = Presentation()
+        slide = prs.slides.add_slide(prs.slide_layouts[5])
+        _add_rounded_photo(slide, self._sample(tmp_path, (400, 1600)),
+                           Inches(1), Inches(1), Inches(3.8), Inches(4.5))
+        pic = _photo_pic(slide)
+        assert pic.crop_bottom > pic.crop_top >= 0.0
+
+    def test_image_already_at_box_aspect_gets_zero_crop(self, tmp_path):
+        prs = Presentation()
+        slide = prs.slides.add_slide(prs.slide_layouts[5])
+        _add_rounded_photo(slide, self._sample(tmp_path, (760, 900)),
+                           Inches(1), Inches(1), Inches(3.8), Inches(4.5))
+        pic = _photo_pic(slide)
+        for side in (pic.crop_left, pic.crop_top, pic.crop_right, pic.crop_bottom):
+            assert side == pytest.approx(0.0, abs=1e-6)
+
+    def test_fit_stretch_keeps_the_legacy_uncropped_picture(self, tmp_path):
+        prs = Presentation()
+        slide = prs.slides.add_slide(prs.slide_layouts[5])
+        _add_rounded_photo(slide, self._sample(tmp_path, (1200, 800)),
+                           Inches(1), Inches(1), Inches(3.8), Inches(4.5), fit="stretch")
+        pic = _photo_pic(slide)
+        for side in (pic.crop_left, pic.crop_top, pic.crop_right, pic.crop_bottom):
+            assert side == pytest.approx(0.0, abs=1e-6)
+
+    def test_explicit_member_crop_wins_over_the_default_cover_crop(self, tmp_path):
+        prs = Presentation()
+        slide = prs.slides.add_slide(prs.slide_layouts[5])
+        _add_rounded_photo(slide, self._sample(tmp_path, (400, 1600)),
+                           Inches(1), Inches(1), Inches(3.8), Inches(4.5),
+                           crop_x=0.5, crop_y=0.5, crop_zoom=1.0)
+        pic = _photo_pic(slide)
+        # Member-centred crop (y=0.5) is symmetric, unlike the top-biased default.
+        assert pic.crop_top == pytest.approx(pic.crop_bottom, abs=1e-3)
 
     def test_crop_args_apply_to_pic_crop_attrs(self):
         """When crop_x/y/zoom are passed, the inserted Picture has matching

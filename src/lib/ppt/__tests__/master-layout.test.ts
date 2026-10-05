@@ -571,6 +571,39 @@ describe("masterLayoutDocumentSchema", () => {
     }
   });
 
+  it("lets a body slot carry align, verticalAlign and a label font", () => {
+    const body = {
+      id: "stat",
+      kind: "body",
+      bbox: { x: 9.3, y: 1.5, w: 3, h: 1.15 },
+      defaultFont: { family: "Calibri", size: 38, weight: 700, color: "#C8102E" },
+      labelFont: { family: "Calibri", size: 14, weight: 400, color: "#333333" },
+      align: "center",
+      verticalAlign: "top",
+    };
+    const result = masterLayoutDocumentSchema.safeParse(minimalDoc([body as MasterLayoutDocument["slots"][number]]));
+    expect(result.success).toBe(true);
+    if (result.success) {
+      expect(result.data.slots[0]).toMatchObject({
+        align: "center",
+        verticalAlign: "top",
+        labelFont: { family: "Calibri", size: 14, weight: 400, color: "#333333" },
+      });
+    }
+  });
+
+  it("rejects an invalid body slot verticalAlign", () => {
+    const result = masterLayoutDocumentSchema.safeParse(minimalDoc([
+      {
+        id: "stat",
+        kind: "body",
+        bbox: { x: 1, y: 1, w: 3, h: 1 },
+        verticalAlign: "baseline",
+      } as unknown as MasterLayoutDocument["slots"][number],
+    ]));
+    expect(result.success).toBe(false);
+  });
+
   it("preserves admin-given slot label", () => {
     const doc = minimalDoc([
       {

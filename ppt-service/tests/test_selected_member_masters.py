@@ -11,8 +11,8 @@ import sys
 
 import imageio_ffmpeg
 from pptx import Presentation
-from pptx.enum.shapes import MSO_SHAPE_TYPE
-from pptx.util import Inches
+from pptx.enum.shapes import MSO_SHAPE, MSO_SHAPE_TYPE
+from pptx.util import Inches, Pt
 import pytest
 
 PPT_SERVICE = Path(__file__).resolve().parents[1]
@@ -461,3 +461,219 @@ def test_direct_member_master_no_unrelated_member_leakage(tmp_path):
         media_shapes = [s for s in slide.shapes if s.shape_type == MSO_SHAPE_TYPE.MEDIA]
         assert len(media_shapes) == 1, f"slide {i} media count mismatch"
         assert _inches(media_shapes[0]) == (11.55, 6.0, .9, .9), f"slide {i} timer bbox mismatch"
+
+
+def _timer_slot_media(template, bbox):
+    master = _member_master(template)
+    next(slot for slot in master["slots"] if slot["name"] == "timer")["bbox"] = dict(
+        zip(("x", "y", "w", "h"), bbox)
+    )
+    data = {
+        "name": "Timer Member", "photo": "", "business_type": "Software", "company": "Timer Co",
+        "next_presenter": "Next", "show_timer": True, "timer": 3,
+    }
+    if template == "referrals_testimonials":
+        data.update({"referrals": "1", "one_to_ones": "1", "ceus": "1"})
+    deck = _deck(template, data, master)
+    return [shape for shape in deck.slides[0].shapes if shape.shape_type == MSO_SHAPE_TYPE.MEDIA]
+
+
+@pytest.mark.parametrize("template", ["weekly_presentation", "referrals_testimonials"])
+def test_timer_is_square_and_centred_inside_a_non_square_slot(template):
+    media = _timer_slot_media(template, (10.2, 5.973, 1.3, 1.127))
+    assert len(media) == 1
+    movie = media[0]
+    slot_left, slot_top = Inches(10.2), Inches(5.973)
+    slot_w, slot_h = Inches(1.3), Inches(1.127)
+    # The countdown asset is square: it must fit the short side, never stretch.
+    assert abs(movie.width - slot_h) <= 2
+    assert abs(movie.height - slot_h) <= 2
+    assert abs(movie.left - (slot_left + (slot_w - movie.width) // 2)) <= 2
+    assert abs(movie.top - slot_top) <= 2
+
+
+@pytest.mark.parametrize("template", ["weekly_presentation", "referrals_testimonials"])
+def test_timer_uses_the_exact_slot_when_it_is_already_square(template):
+    media = _timer_slot_media(template, (10.2, 6.2, 1.3, 1.3))
+    assert len(media) == 1
+    assert _inches(media[0]) == (10.2, 6.2, 1.3, 1.3)
+
+
+def _master_with_photo_shape(template, shape):
+    master = _member_master(template)
+    next(slot for slot in master["slots"] if slot["name"] == "photo")["photoShape"] = shape
+    return master
+
+
+def _portrait_geometry(slide):
+    from pptx.oxml.ns import qn
+    picture = next(shape for shape in slide.shapes if shape.shape_type == MSO_SHAPE_TYPE.PICTURE)
+    geom = picture._element.spPr.find(qn("a:prstGeom"))
+    adjustments = [(gd.get("name"), gd.get("fmla")) for gd in geom.iter(qn("a:gd"))]
+    return geom.get("prst"), adjustments
+
+
+@pytest.mark.parametrize("template", ["weekly_presentation", "referrals_testimonials"])
+@pytest.mark.parametrize(
+    "shape_name, prst, adjustments",
+    [("rect", "rect", []), ("circle", "ellipse", []), ("pill", "roundRect", [("adj", "val 50000")])],
+)
+def test_selected_member_master_honours_the_photo_shape(tmp_path, template, shape_name, prst, adjustments):
+    photo = tmp_path / "member.png"
+    Image.new("RGB", (400, 500), color="teal").save(photo)
+    data = {"name": "Shape Member", "photo": str(photo), "business_type": "Software", "company": "Shape Co",
+            "next_presenter": "", "show_timer": False}
+    if template == "referrals_testimonials":
+        data.update({"referrals": "1", "one_to_ones": "1", "ceus": "1"})
+    deck = _deck(template, data, _master_with_photo_shape(template, shape_name))
+    assert _portrait_geometry(deck.slides[0]) == (prst, adjustments)
+
+
+def test_apply_photo_shape_maps_every_supported_master_shape():
+    from master_layout import apply_photo_shape
+    from pptx.oxml.ns import qn
+    prs = Presentation()
+    slide = prs.slides.add_slide(prs.slide_layouts[5])
+    expected = {"pill": "roundRect", "rect": "rect", "circle": "ellipse", "rounded_rect": "roundRect",
+                "hexagon": "hexagon", "octagon": "octagon", "diamond": "diamond", "arch": "arc", "star": "star5"}
+    for name, prst in expected.items():
+        shape = slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, 0, 0, Inches(2), Inches(2))
+        apply_photo_shape(shape, name)
+        assert shape._element.spPr.find(qn("a:prstGeom")).get("prst") == prst, name
+
+
+def _set_slot(master, name, **fields):
+    slot = next(slot for slot in master["slots"] if slot["name"] == name)
+    slot.update(fields)
+    return slot
+
+
+def _first_run(shape, paragraph=0):
+    return shape.text_frame.paragraphs[paragraph].runs[0]
+
+
+def test_master_text_styles_are_applied_to_the_runs_not_only_paragraph_defaults():
+    from pptx.enum.dml import MSO_COLOR_TYPE
+    master = _member_master("weekly_presentation")
+    _set_slot(master, "name", defaultFont={"family": "Georgia", "size": 31, "weight": 700, "color": "#123456"})
+    _set_slot(master, "company", defaultFont={"family": "Verdana", "size": 19, "weight": 400, "color": "#654321",
+                                              "italic": True})
+    deck = _deck("weekly_presentation", {
+        "name": "Styled Name", "photo": "", "business_type": "Software", "company": "Styled Co",
+        "next_presenter": "", "show_timer": False,
+    }, master)
+    slide = deck.slides[0]
+    run = _first_run(_shape_with(slide, "Styled Name"))
+    assert run.font.name == "Georgia"
+    assert run.font.size == Pt(31)
+    assert run.font.bold is True
+    assert run.font.color.type == MSO_COLOR_TYPE.RGB and str(run.font.color.rgb) == "123456"
+    company = _first_run(_shape_with(slide, "Styled Co"))
+    assert (company.font.name, company.font.size, company.font.bold, company.font.italic) == (
+        "Verdana", Pt(19), False, True)
+    assert str(company.font.color.rgb) == "654321"
+
+
+def test_stat_slot_renders_value_and_label_with_their_own_fonts_and_frame():
+    from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
+    master = _member_master("referrals_testimonials")
+    _set_slot(
+        master, "referrals",
+        defaultFont={"family": "Georgia", "size": 40, "weight": 700, "color": "#AA0000"},
+        labelFont={"family": "Arial", "size": 13, "weight": 400, "color": "#333333"},
+        align="center", verticalAlign="top",
+        textFrame={"marginLeft": 0.1, "marginRight": 0.1, "marginTop": 0.05, "marginBottom": 0.02, "unit": "in"},
+    )
+    deck = _deck("referrals_testimonials", {
+        "name": "Stat Member", "photo": "", "business_type": "Software", "company": "Stat Co",
+        "next_presenter": "", "referrals": "7", "one_to_ones": "2", "ceus": "1", "show_timer": False,
+    }, master)
+    shape = _shape_with(deck.slides[0], "7\nReferrals")
+    assert _inches(shape) == (9.2, 1.5, 2.5, .8)
+    frame = shape.text_frame
+    assert [p.text for p in frame.paragraphs] == ["7", "Referrals"]
+    value, label = _first_run(shape, 0), _first_run(shape, 1)
+    assert (value.font.name, value.font.size, value.font.bold, str(value.font.color.rgb)) == (
+        "Georgia", Pt(40), True, "AA0000")
+    assert (label.font.name, label.font.size, label.font.bold, str(label.font.color.rgb)) == (
+        "Arial", Pt(13), False, "333333")
+    assert all(p.alignment == PP_ALIGN.CENTER for p in frame.paragraphs)
+    assert frame.vertical_anchor == MSO_ANCHOR.TOP
+    assert (frame.margin_left, frame.margin_top, frame.margin_bottom) == (Inches(.1), Inches(.05), Inches(.02))
+
+
+def test_stat_slot_without_fonts_keeps_the_existing_fallback_for_both_lines():
+    deck = _deck("referrals_testimonials", {
+        "name": "Plain Stat", "photo": "", "business_type": "Software", "company": "Plain Co",
+        "next_presenter": "", "referrals": "3", "one_to_ones": "2", "ceus": "1", "show_timer": False,
+    }, _member_master("referrals_testimonials"))
+    shape = _shape_with(deck.slides[0], "3\nReferrals")
+    for index in (0, 1):
+        run = _first_run(shape, index)
+        assert (run.font.name, run.font.size) == ("Calibri", Pt(24))
+
+
+def _lt19_weekly_master(name_pt=44):
+    master = _member_master("weekly_presentation")
+    _set_slot(master, "name", bbox={"x": 4.7, "y": 1.55, "w": 8.3, "h": .95},
+              defaultFont={"family": "Calibri", "size": name_pt, "weight": 700, "color": "#C8102E"})
+    for name, y, h in (("business_type", 2.6, 1.1), ("company", 3.75, 1.3), ("next_presenter", 5.1, .85)):
+        _set_slot(master, name, bbox={"x": 4.7, "y": y, "w": 8.3, "h": h})
+    return master
+
+
+def _name_run_size(data_name, master):
+    deck = _deck("weekly_presentation", {
+        "name": data_name, "photo": "", "business_type": "Software", "company": "Fit Co",
+        "next_presenter": "", "show_timer": False,
+    }, master)
+    return _first_run(_shape_with(deck.slides[0], data_name)).font.size
+
+
+def test_long_member_name_shrinks_to_fit_the_lt19_name_slot_and_short_names_keep_the_slot_size():
+    long_name = "Abhishek Mandhania Venkataraman Subramaniam Narayan Iyer Rao"
+    assert len(long_name) == 60
+    # Same ladder as the legacy Weekly builder: (70 chars, 22 pt).
+    assert _name_run_size(long_name, _lt19_weekly_master()) == Pt(22)
+    assert _name_run_size("Ravi Rao", _lt19_weekly_master()) == Pt(44)
+
+
+def test_member_text_ladder_scales_with_the_slot_font_size():
+    from templates_weekly import _fit_member_size
+    long_name = "x" * 60
+    # A 22 pt slot is half of the 44 pt reference, so every rung halves and
+    # the character thresholds double: 60 chars lands on the (35 -> 70) rung.
+    assert _fit_member_size(long_name, 22, 8.3, "name", "weekly_presentation") == 14
+    assert _fit_member_size("Ravi Rao", 22, 8.3, "name", "weekly_presentation") == 22
+
+
+def test_member_text_ladder_scales_with_the_slot_width():
+    from templates_weekly import _fit_member_size
+    # R&T name column is 4.0 in wide: its legacy ladder steps 14 chars to 38 pt.
+    assert _fit_member_size("x" * 14, 44, 4.0, "name", "referrals_testimonials") == 38
+    # The same text in the 8.3 in Weekly column still fits at the cap.
+    assert _fit_member_size("x" * 14, 44, 8.3, "name", "weekly_presentation") == 44
+    # A slot narrower than the reference column must shrink sooner.
+    assert _fit_member_size("x" * 14, 44, 2.0, "name", "weekly_presentation") < 44
+
+
+def test_long_company_category_and_next_presenter_shrink_on_selected_masters():
+    # Title-cased words so the renderer's own casing leaves the text unchanged.
+    category = " ".join(["Alpha"] * 10)       # 59 chars
+    company = " ".join(["Alpha"] * 13)        # 77 chars
+    next_presenter = " ".join(["Alpha"] * 11)  # 65 chars (+17 for the prefix = 82)
+    deck = _deck("weekly_presentation", {
+        "name": "Fit Member", "photo": "", "business_type": category,
+        "company": company, "next_presenter": next_presenter, "show_timer": False,
+    }, _lt19_weekly_master())
+    slide = deck.slides[0]
+    category_pt = _first_run(_shape_with(slide, category)).font.size
+    company_pt = _first_run(_shape_with(slide, company)).font.size
+    next_pt = _first_run(_shape_with(slide, "Next Presenter – " + next_presenter)).font.size
+    # Slots without a font fall back to the existing 24 pt body size and the
+    # legacy ladders scale to it: category 60 chars -> 34 pt rung * 24/40,
+    # company 80 chars -> 34 pt rung * 24/48 (width scaled), next 82 chars ->
+    # 14 pt rung * 24/20.
+    assert category_pt == Pt(20)
+    assert company_pt == Pt(17)
+    assert next_pt == Pt(17)

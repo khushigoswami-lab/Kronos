@@ -8,6 +8,8 @@ const mocks = vi.hoisted(() => ({
   updateSequence: vi.fn(),
   deleteSequence: vi.fn(),
   findSlides: vi.fn(),
+  updateManySequences: vi.fn(),
+  transaction: vi.fn(),
 }));
 
 vi.mock("@/lib/auth", () => ({ auth: mocks.auth }));
@@ -22,8 +24,10 @@ vi.mock("@/lib/prisma", () => ({
       findFirst: mocks.findSequence,
       update: mocks.updateSequence,
       delete: mocks.deleteSequence,
+      updateMany: mocks.updateManySequences,
     },
     slideDefinition: { findMany: mocks.findSlides },
+    $transaction: mocks.transaction,
   },
 }));
 
@@ -43,6 +47,9 @@ describe("PPT sequence item live authority", () => {
       actor: { userId: "live-editor", chapterId, capabilities: ["ppt.edit"] },
     });
     mocks.findSequence.mockResolvedValue({ id: sequenceId, chapterId });
+    mocks.transaction.mockImplementation(async (fn: (tx: unknown) => unknown) => fn({
+      pptSequence: { updateMany: mocks.updateManySequences, update: mocks.updateSequence },
+    }));
   });
 
   it("denies a revoked super-admin before looking up or deleting a sequence", async () => {
@@ -86,5 +93,40 @@ describe("PPT sequence item live authority", () => {
 
     expect(response.status).toBe(404);
     expect(mocks.updateSequence).not.toHaveBeenCalled();
+  });
+
+  it("makes a deck the default by clearing the other defaults in one transaction", async () => {
+    mocks.updateSequence.mockResolvedValue({ id: sequenceId, isDefault: true });
+
+    const response = await PATCH(new NextRequest("http://localhost/private", {
+      method: "PATCH",
+      body: JSON.stringify({ isDefault: true }),
+    }), params);
+
+    expect(response.status).toBe(200);
+    expect(mocks.transaction).toHaveBeenCalledTimes(1);
+    expect(mocks.updateManySequences).toHaveBeenCalledWith({
+      where: { chapterId, isDefault: true, NOT: { id: sequenceId } },
+      data: { isDefault: false },
+    });
+    expect(mocks.updateSequence).toHaveBeenCalledWith(expect.objectContaining({
+      where: { id: sequenceId },
+      data: expect.objectContaining({ isDefault: true, updatedBy: "live-editor" }),
+    }));
+    expect(mocks.updateManySequences.mock.invocationCallOrder[0]).toBeLessThan(
+      mocks.updateSequence.mock.invocationCallOrder[0],
+    );
+  });
+
+  it("leaves other defaults alone when a patch does not set isDefault true", async () => {
+    mocks.updateSequence.mockResolvedValue({ id: sequenceId, isDefault: false });
+
+    const response = await PATCH(new NextRequest("http://localhost/private", {
+      method: "PATCH",
+      body: JSON.stringify({ isDefault: false }),
+    }), params);
+
+    expect(response.status).toBe(200);
+    expect(mocks.updateManySequences).not.toHaveBeenCalled();
   });
 });

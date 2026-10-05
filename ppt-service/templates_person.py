@@ -832,6 +832,10 @@ def build_multi_person_slide(prs, data=None):
     title = data.get('title', '')
     people = data.get('people', [])
     people = [p for p in people if p.get('name') or p.get('photo') or p.get('role')]
+    # Name-only / blank modes carry no caption line: the legacy `role` field
+    # of older payloads repeated the member name, which printed it twice.
+    if str(data.get('roleDisplayMode') or '').upper() in ('MEMBER_NAME', 'BLANK'):
+        people = [{**p, 'role': ''} for p in people]
     tc_str = str(data.get('title_color', '')).lower()
     title_color = BLACK if tc_str == 'black' else None
 
