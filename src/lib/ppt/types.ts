@@ -121,6 +121,19 @@ export function resolveSubtitle(
   }
 }
 
+/**
+ * Category caption for a member: the author-entered Display Category when set,
+ * else the leaf of the BNI taxonomy path (never the full "A > B > C" path),
+ * else the Member table value.
+ */
+function memberCategoryLeaf(m: MemberForSlide): string {
+  return resolveCategorySubtitle({
+    presentingCategory: m.profile?.presentingCategory,
+    bniCategory: m.profile?.bniCategory,
+    memberCategory: m.category,
+  });
+}
+
 export function buildSlideData(
   templateKey: string,
   members: MemberForSlide[],
@@ -154,7 +167,7 @@ export function buildSlideData(
         : (m.profile?.companyName || m.company || "").trim();
       const category = (isNameOnly || isCompanyOnly || isBlank || isRoleTitle)
         ? ""
-        : (m.profile?.presentingCategory || m.profile?.bniCategory || m.category || "").trim();
+        : memberCategoryLeaf(m);
       // ROLE_TITLE mode carries the role explicitly so the Python template
       // can render the 4-row layout (Role / Name / Category / Company).
       // Other modes leave role empty — Python falls through to the 3-row
@@ -181,7 +194,7 @@ export function buildSlideData(
           // render time. Keep all source facts distinct here instead of
           // deriving them later from the display-mode-specific legacy role.
           const company = (m.profile?.companyName || m.company || "").trim();
-          const category = (m.profile?.presentingCategory || m.profile?.bniCategory || m.category || "").trim();
+          const category = memberCategoryLeaf(m);
           const assignment = resolveRoleSubtitle(roleName, m.subRoleTitle);
           return {
             name: fullName(m),
@@ -235,7 +248,7 @@ export function buildSlideData(
         : (m.profile?.companyName || m.company || "").trim();
       const category = (isNameOnly || isCompanyOnly || isBlank || isRoleTitle)
         ? ""
-        : (m.profile?.presentingCategory || m.profile?.bniCategory || m.category || "").trim();
+        : memberCategoryLeaf(m);
       const role = isRoleTitle
         ? resolveRoleSubtitle(roleName, m.subRoleTitle)
         : "";
@@ -255,7 +268,7 @@ export function buildSlideData(
       // BLANK: suppress company + category (name + photo only). Mirrors single_person.
       const isBlank = displayMode === "BLANK";
       const companyName = isBlank ? "" : (m.profile?.companyName || m.company || "");
-      const category = isBlank ? "" : (m.profile?.presentingCategory || m.profile?.bniCategory || m.category || "");
+      const category = isBlank ? "" : memberCategoryLeaf(m);
       return {
         name: fullName(m),
         photo: photo(m),
