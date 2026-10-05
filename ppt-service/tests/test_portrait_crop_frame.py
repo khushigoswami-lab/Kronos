@@ -169,27 +169,24 @@ def _photo_bound_templates():
     }
 
 
+@pytest.mark.parametrize("template", sorted(_photo_bound_templates()))
 @pytest.mark.parametrize("size", [(790, 1000), (1000, 750), (500, 500)])
-def test_no_member_portrait_is_distorted_in_each_resolved_people_template_deck(tmp_path, size):
+def test_no_member_portrait_is_distorted_in_each_resolved_people_template_deck(tmp_path, size, template):
     """The saved deck's final member ``p:pic`` frames preserve source aspect."""
     photo = _photo(tmp_path, size)
     cases = _people_template_data(photo)
     assert set(cases) == _photo_bound_templates(), "register new photo templates in this deck fixture"
 
-    layouts = {name: _resolved_people_layout(name) for name in cases}
-    items = [
-        {"template": name, "data": data, "_origin_id": name}
-        for name, data in cases.items()
-    ]
+    layout = _resolved_people_layout(template)
     deck = Presentation(build_full_presentation(
-        items, chapter_id="other-chapter", kronos_chapter_id="kronos",
-        resolved_layouts=layouts, linked_layout_keys=layouts.keys(),
+        [{"template": template, "data": cases[template], "_origin_id": template}],
+        chapter_id="other-chapter", kronos_chapter_id="kronos",
+        resolved_layouts={template: layout}, linked_layout_keys=[template],
     ))
     pictures = [
         pic for slide in deck.slides for pic in member_pictures(slide, photo)
         if pic._element.tag.endswith("}pic")
     ]
-    assert pictures, "deck fixture must emit member p:pic frames"
-    assert len(pictures) >= len(cases), "every people template must emit its member portrait"
+    assert pictures, f"{template}: deck fixture must emit member p:pic frames"
     for pic in pictures:
         assert distortion(pic) < .01
