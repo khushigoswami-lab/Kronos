@@ -14,6 +14,7 @@ from theme import (
     SLIDE_W, SLIDE_H, BNI_LOGO, ASSETS_DIR,
     _add_rounded_photo,
     _add_video_with_black_bg, _set_video_autoplay,
+    _video_contain_rect, _video_display_size,
     generate_countdown_video, _generate_countdown_poster,
     fit_font_size,
 )
@@ -760,10 +761,14 @@ def _add_slot_movie(slide, path, bbox, poster_path):
     black.fill.solid()
     black.fill.fore_color.rgb = BLACK
     black.line.fill.background()
+    movie_x, movie_y, movie_w, movie_h = _video_contain_rect(
+        bbox["x"], bbox["y"], bbox["w"], bbox["h"],
+        *(_video_display_size(path) or (0, 0)),
+    )
     movie = slide.shapes.add_movie(
         path,
-        left=Inches(bbox["x"]), top=Inches(bbox["y"]),
-        width=Inches(bbox["w"]), height=Inches(bbox["h"]),
+        left=Inches(movie_x), top=Inches(movie_y),
+        width=Inches(movie_w), height=Inches(movie_h),
         mime_type="video/mp4",
         poster_frame_image=str(poster_path) if poster_path else None,
     )
