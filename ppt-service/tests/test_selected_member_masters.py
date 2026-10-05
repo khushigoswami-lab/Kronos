@@ -182,6 +182,46 @@ def test_complete_weekly_master_uses_its_explicit_member_media_slot(tmp_path):
     assert _inches(movie) == (8.9, 4.1, 3.0, 1.2)
 
 
+def test_complete_referral_master_renders_approved_product_photos_in_a_wide_named_media_slot(tmp_path):
+    product_photo = tmp_path / "product.png"
+    Image.new("RGB", (320, 180), color="purple").save(product_photo)
+    master = _member_master("referrals_testimonials")
+    positions = {
+        "photo": (.75, 1.65, 2.65, 3.1),
+        "name": (3.65, 1.65, 2.65, .9),
+        "business_type": (3.65, 2.78, 2.65, .75),
+        "company": (3.65, 3.75, 2.65, 1.0),
+        "referrals": (.75, 5.0, 1.68, 1.1),
+        "one_to_ones": (2.62, 5.0, 1.68, 1.1),
+        "ceus": (4.49, 5.0, 1.68, 1.1),
+        "next_presenter": (6.75, 5.0, 5.833333333333333, .75),
+        "timer": (10.2, 6.2, 1.3, 1.3),
+    }
+    for slot in master["slots"]:
+        if slot["name"] in positions:
+            slot["bbox"] = dict(zip(("x", "y", "w", "h"), positions[slot["name"]]))
+    master["slots"].append(_slot("member_intro_media", "photo_grid", (6.75, 1.65, 5.833333333333333, 3.28125)))
+
+    deck = _deck("referrals_testimonials", {
+        "name": "Product Media Referral", "photo": "", "business_type": "Software", "company": "Product Co",
+        "next_presenter": "Next Referral", "referrals": "5", "one_to_ones": "4", "ceus": "3",
+        "productPhotos": [str(product_photo)], "show_timer": True,
+    }, master)
+    slide = deck.slides[0]
+
+    assert _inches(_shape_with(slide, "Product Media Referral")) == (3.65, 1.65, 2.65, .9)
+    assert _inches(_shape_with(slide, "Software")) == (3.65, 2.78, 2.65, .75)
+    assert _inches(_shape_with(slide, "Product Co")) == (3.65, 3.75, 2.65, 1.0)
+    assert _inches(_shape_with(slide, "5\nReferrals")) == (.75, 5.0, 1.68, 1.1)
+    assert _inches(_shape_with(slide, "4\n1-2-1s")) == (2.62, 5.0, 1.68, 1.1)
+    assert _inches(_shape_with(slide, "3\nCEUs")) == (4.49, 5.0, 1.68, 1.1)
+    assert _inches(_shape_with(slide, "Next Presenter \u2013 Next Referral")) == (6.75, 5.0, 5.833, .75)
+
+    media_boxes = {_inches(shape) for shape in slide.shapes if shape.shape_type == MSO_SHAPE_TYPE.MEDIA}
+    assert (6.75, 1.65, 5.833, 3.281) in media_boxes
+    assert (10.2, 6.2, 1.3, 1.3) in media_boxes
+
+
 def test_direct_member_master_omits_unresolved_optional_media_without_a_broken_placeholder():
     master = _member_master("referrals_testimonials")
     master["slots"].append(_slot("member_intro_media", "photo_grid", (8.9, 4.1, 3.0, 1.2)))

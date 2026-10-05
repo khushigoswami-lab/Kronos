@@ -55,8 +55,10 @@ export const MANAGED_LAYOUT_CATALOG: readonly ManagedLayoutCatalogEntry[] = [
   entry("multi_person", "members", "Member profile hero", "profile-hero", "One member card with portrait, name and company."),
   entry("presenter_card", "members", "Presenter card"),
   entry("weekly_presentation", "members", "Weekly presenter"),
+  entry("weekly_presentation", "members", "Weekly presenter + product media", "presenter-product-media", "Presenter identity with approved product photos or video."),
   entry("referrals_testimonials", "members", "Referral & testimonial scorecard"),
   entry("referrals_testimonials", "members", "Fastest Finger First", "fastest-finger-first", "One member and the next presenter."),
+  entry("referrals_testimonials", "members", "Referral & testimonial + product media", "presenter-product-media", "Presenter identity, scorecard and approved product photos or video."),
   entry("mentor_card", "members", "Mentor card"),
   entry("visitor_welcome", "members", "Visitor welcome"),
   entry("champion", "recognition", "Champion portrait"),
@@ -152,10 +154,12 @@ function cardSlot(choice: ManagedLayoutCatalogEntry, preset: MemberCardPreset): 
 
 function dailyMemberSlotNames(choice: ManagedLayoutCatalogEntry): readonly string[] | undefined {
   if (choice.templateKey === "weekly_presentation") {
-    return ["title", "photo", "name", "business_type", "company", "next_presenter", "timer"];
+    return ["title", "photo", "name", "business_type", "company", "next_presenter", "timer",
+      ...(choice.variant === "presenter-product-media" ? ["member_intro_media"] : [])];
   }
-  if (choice.templateKey === "referrals_testimonials" && choice.variant === "standard") {
-    return ["title", "photo", "name", "business_type", "company", "next_presenter", "timer", "referrals", "one_to_ones", "ceus"];
+  if (choice.templateKey === "referrals_testimonials" && ["standard", "presenter-product-media"].includes(choice.variant)) {
+    return ["title", "photo", "name", "business_type", "company", "next_presenter", "timer", "referrals", "one_to_ones", "ceus",
+      ...(choice.variant === "presenter-product-media" ? ["member_intro_media"] : [])];
   }
   if (choice.templateKey === "referrals_testimonials" && choice.variant === "fastest-finger-first") {
     return ["title", "photo", "name", "next_presenter"];
@@ -182,6 +186,26 @@ function dailyMemberPositions(choice: ManagedLayoutCatalogEntry): Record<string,
       ? "fastest_finger_first"
       : "referral";
   const geometry = resolveSingleMemberPresentationGeometry(family);
+  if (choice.variant === "presenter-product-media") {
+    const positions: Record<string, LayoutBBox> = {
+      title: copyBox(geometry.title),
+      photo: box(0.75, 1.65, 2.65, 3.1),
+      name: box(3.65, 1.65, 2.65, 0.9),
+      business_type: box(3.65, 2.78, 2.65, 0.75),
+      company: box(3.65, 3.75, 2.65, 1),
+      member_intro_media: box(6.75, 1.65, 5.833333333333333, 3.28125),
+      timer: copyBox(geometry.timer!),
+    };
+    if (choice.templateKey === "weekly_presentation") {
+      positions.next_presenter = box(0.75, 5, 11.833333333333334, 0.75);
+      return positions;
+    }
+    positions.referrals = box(0.75, 5, 1.68, 1.1);
+    positions.one_to_ones = box(2.62, 5, 1.68, 1.1);
+    positions.ceus = box(4.49, 5, 1.68, 1.1);
+    positions.next_presenter = box(6.75, 5, 5.833333333333333, 0.75);
+    return positions;
+  }
   const positions: Record<string, LayoutBBox> = {
     title: copyBox(geometry.title),
     photo: copyBox(geometry.portrait.bbox),
@@ -252,10 +276,14 @@ export function createManagedLayoutDocument(id: string): MasterLayoutDocument {
         ? base.slots.filter(slot => dailySlots.includes(slot.name ?? ""))
         : base.slots;
   const positions = contentPositions(choice, baseSlots);
-  const slots = preset ? [cardSlot(choice, preset)] : baseSlots.map(slot => ({ ...slot, bbox: { ...positions[slot.name!] },
-    ...(slot.kind === "photo_grid" && (choice.templateKey === "video" || choice.templateKey === "image_slide")
-      ? { mediaFit: fullSlide ? "cover" as const : "contain" as const } : {}),
-  }));
+  const slots = preset ? [cardSlot(choice, preset)] : baseSlots.map(slot => {
+    const mediaFit = slot.name === "member_intro_media" && choice.variant === "presenter-product-media"
+      ? "contain" as const
+      : slot.kind === "photo_grid" && (choice.templateKey === "video" || choice.templateKey === "image_slide")
+        ? fullSlide ? "cover" as const : "contain" as const
+        : undefined;
+    return { ...slot, bbox: { ...positions[slot.name!] }, ...(mediaFit ? { mediaFit } : {}) };
+  });
   const externalPresentation = choice.templateKey === "external_pptx";
   const contentBounds = preset ? MEMBER_CARD_SAFE_CONTENT_BOUNDS : FULL;
   return { ...base, background: fullSlide ? { type: "color", value: "#000000" } : (preset || dailySlots) ? { type: "theme" } : { type: "color", value: "#FFFFFF" },

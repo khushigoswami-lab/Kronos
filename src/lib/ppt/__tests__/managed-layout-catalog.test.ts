@@ -132,6 +132,113 @@ describe("reusable managed master catalog", () => {
     expect(embedded).toMatchObject({ templateKey: "external_pptx", slots: [], meta: { sourceStaticMode: "overlay" } });
   });
 
+  it("adds opt-in presenter product-media masters without changing the established daily masters", () => {
+    const productMediaChoices = [
+      {
+        id: "bni-weekly-presentation-presenter-product-media",
+        name: "Weekly presenter + product media",
+        templateKey: "weekly_presentation",
+        expectedSlots: {
+          photo: { x: 0.75, y: 1.65, w: 2.65, h: 3.1 },
+          name: { x: 3.65, y: 1.65, w: 2.65, h: 0.9 },
+          business_type: { x: 3.65, y: 2.78, w: 2.65, h: 0.75 },
+          company: { x: 3.65, y: 3.75, w: 2.65, h: 1 },
+          member_intro_media: { x: 6.75, y: 1.65, w: 5.833333333333333, h: 3.28125 },
+          next_presenter: { x: 0.75, y: 5, w: 11.833333333333334, h: 0.75 },
+          timer: { x: 10.2, y: 6.2, w: 1.3, h: 1.3 },
+        },
+      },
+      {
+        id: "bni-referrals-testimonials-presenter-product-media",
+        name: "Referral & testimonial + product media",
+        templateKey: "referrals_testimonials",
+        expectedSlots: {
+          photo: { x: 0.75, y: 1.65, w: 2.65, h: 3.1 },
+          name: { x: 3.65, y: 1.65, w: 2.65, h: 0.9 },
+          business_type: { x: 3.65, y: 2.78, w: 2.65, h: 0.75 },
+          company: { x: 3.65, y: 3.75, w: 2.65, h: 1 },
+          member_intro_media: { x: 6.75, y: 1.65, w: 5.833333333333333, h: 3.28125 },
+          referrals: { x: 0.75, y: 5, w: 1.68, h: 1.1 },
+          one_to_ones: { x: 2.62, y: 5, w: 1.68, h: 1.1 },
+          ceus: { x: 4.49, y: 5, w: 1.68, h: 1.1 },
+          next_presenter: { x: 6.75, y: 5, w: 5.833333333333333, h: 0.75 },
+          timer: { x: 10.2, y: 6.2, w: 1.3, h: 1.3 },
+        },
+      },
+    ] as const;
+
+    expect(managedLayoutsForTemplate("weekly_presentation").map(choice => choice.id)).toEqual([
+      "bni-weekly-presentation-standard",
+      "bni-weekly-presentation-presenter-product-media",
+    ]);
+    expect(managedLayoutsForTemplate("referrals_testimonials").map(choice => choice.id)).toEqual([
+      "bni-referrals-testimonials-standard",
+      "bni-referrals-testimonials-fastest-finger-first",
+      "bni-referrals-testimonials-presenter-product-media",
+    ]);
+
+    for (const choice of productMediaChoices) {
+      expect(MANAGED_LAYOUT_CATALOG).toContainEqual(expect.objectContaining({
+        id: choice.id,
+        name: choice.name,
+        templateKey: choice.templateKey,
+        variant: "presenter-product-media",
+      }));
+      const document = createManagedLayoutDocument(choice.id);
+      const slots = new Map(document.slots.map(slot => [slot.name, slot]));
+      expect([...slots.keys()].sort()).toEqual(["title", ...Object.keys(choice.expectedSlots)].sort());
+      for (const [name, bbox] of Object.entries(choice.expectedSlots)) {
+        expect(slots.get(name)?.bbox, `${choice.id}:${name}`).toEqual(bbox);
+      }
+      expect(slots.get("member_intro_media")).toMatchObject({ kind: "photo_grid", mediaFit: "contain" });
+      expect(slots.has("video_path")).toBe(false);
+      expect(slots.get("member_intro_media")!.bbox.w / slots.get("member_intro_media")!.bbox.h).toBeCloseTo(16 / 9, 12);
+      expect(document.meta?.managedLayout?.chromeMode).toBe("reserved");
+      expect([...collectDocumentAssetIds(document)]).toEqual([]);
+
+      const boxes = document.slots.map(slot => ({ name: slot.name!, bbox: slot.bbox }));
+      for (const [index, current] of boxes.entries()) {
+        for (const other of boxes.slice(index + 1)) {
+          const overlaps = current.bbox.x < other.bbox.x + other.bbox.w
+            && current.bbox.x + current.bbox.w > other.bbox.x
+            && current.bbox.y < other.bbox.y + other.bbox.h
+            && current.bbox.y + current.bbox.h > other.bbox.y;
+          expect(overlaps, `${choice.id}: ${current.name} overlaps ${other.name}`).toBe(false);
+        }
+      }
+
+      const fitted = resolveManagedLayoutGeometry(document, {
+        headerEnabled: true,
+        headerHeightIn: 1,
+        footerEnabled: true,
+        footerHeightIn: 0.8,
+      });
+      for (const slot of fitted.document.slots) {
+        expect(slot.bbox.x).toBeGreaterThanOrEqual(fitted.contentBounds.x);
+        expect(slot.bbox.y).toBeGreaterThanOrEqual(fitted.contentBounds.y);
+        expect(slot.bbox.x + slot.bbox.w).toBeLessThanOrEqual(fitted.contentBounds.x + fitted.contentBounds.w);
+        expect(slot.bbox.y + slot.bbox.h).toBeLessThanOrEqual(fitted.contentBounds.y + fitted.contentBounds.h);
+      }
+      const fittedBoxes = fitted.document.slots.map(slot => ({ name: slot.name!, bbox: slot.bbox }));
+      for (const [index, current] of fittedBoxes.entries()) {
+        for (const other of fittedBoxes.slice(index + 1)) {
+          const overlaps = current.bbox.x < other.bbox.x + other.bbox.w
+            && current.bbox.x + current.bbox.w > other.bbox.x
+            && current.bbox.y < other.bbox.y + other.bbox.h
+            && current.bbox.y + current.bbox.h > other.bbox.y;
+          expect(overlaps, `${choice.id}: fitted ${current.name} overlaps ${other.name}`).toBe(false);
+        }
+      }
+    }
+
+    expect(createManagedLayoutDocument("bni-weekly-presentation-standard").slots.map(slot => slot.name)).toEqual([
+      "title", "photo", "name", "company", "business_type", "next_presenter", "timer",
+    ]);
+    expect(createManagedLayoutDocument("bni-referrals-testimonials-standard").slots.map(slot => slot.name)).toEqual([
+      "title", "photo", "name", "company", "business_type", "next_presenter", "timer", "referrals", "one_to_ones", "ceus",
+    ]);
+  });
+
   it("serializes the reference-deck one-member field positions for weekly, scorecard and Fastest Finger First masters", () => {
     const slotsByName = (id: string) => new Map(createManagedLayoutDocument(id).slots.map(slot => [slot.name, slot]));
 
