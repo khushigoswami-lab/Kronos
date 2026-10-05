@@ -182,7 +182,7 @@ def test_complete_weekly_master_uses_its_explicit_member_media_slot(tmp_path):
     assert _inches(movie) == (8.9, 4.1, 3.0, 1.2)
 
 
-def test_complete_referral_master_renders_approved_product_photos_in_a_wide_named_media_slot(tmp_path):
+def test_complete_referral_master_ignores_approved_product_media_in_a_named_media_slot(tmp_path):
     product_photo = tmp_path / "product.png"
     Image.new("RGB", (320, 180), color="purple").save(product_photo)
     master = _member_master("referrals_testimonials")
@@ -218,7 +218,7 @@ def test_complete_referral_master_renders_approved_product_photos_in_a_wide_name
     assert _inches(_shape_with(slide, "Next Presenter \u2013 Next Referral")) == (6.75, 5.0, 5.833, .75)
 
     media_boxes = {_inches(shape) for shape in slide.shapes if shape.shape_type == MSO_SHAPE_TYPE.MEDIA}
-    assert (6.75, 1.65, 5.833, 3.281) in media_boxes
+    assert (6.75, 1.65, 5.833, 3.281) not in media_boxes
     assert (10.2, 6.2, 1.3, 1.3) in media_boxes
 
 

@@ -307,9 +307,15 @@ def _stitch_photos(photos: list, timer: int, out: Path, width: int, height: int,
     for p in photos:
         cmd.extend(["-framerate", str(SLIDESHOW_FPS), "-loop", "1", "-t", f"{input_len:.3f}", "-i", p])
 
-    chains = [
-        f"[{i}:v]{filter_expression},fps={SLIDESHOW_FPS},format=yuv420p[v{i}]" for i in range(n)
-    ]
+    chains = []
+    for i in range(n):
+        chain = f"[{i}:v]{filter_expression},fps={SLIDESHOW_FPS},format=yuv420p"
+        if not crossfade:
+            # The concat filter otherwise retains the extra source frame used
+            # as input slack.  Trim every segment before concatenation so
+            # every photo owns exactly ``timer / n`` seconds.
+            chain += f",trim=duration={per:.9f},setpts=PTS-STARTPTS"
+        chains.append(f"{chain}[v{i}]")
     if crossfade:
         prev = "v0"
         for k in range(n - 1):

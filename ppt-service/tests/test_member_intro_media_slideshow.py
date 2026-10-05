@@ -106,15 +106,19 @@ def test_xfade_graph_chains_crossfades_and_covers_the_timer(tmp_path, monkeypatc
 
 
 @pytest.mark.parametrize("count", range(2, 9))
-def test_concat_graph_is_used_when_the_binary_has_no_xfade(tmp_path, monkeypatch, count):
+def test_concat_graph_gives_each_photo_an_equal_timed_segment(tmp_path, monkeypatch, count):
     captured = _capture(monkeypatch, set())
     mim._stitch_photos(_photos(tmp_path, count), 30, tmp_path / "out.mp4", 1280, 720, "contain")
     cmd = captured[0]
     graph = _option_values(cmd, "-filter_complex")[0]
     assert "xfade" not in graph
     assert f"concat=n={count}:v=1:a=0" in graph
-    lengths = [float(v) for v in _option_values(cmd, "-t")[:count]]
-    assert sum(lengths) >= 30 - 1e-6
+    segment_durations = [
+        float(value)
+        for value in re.findall(r"trim=duration=([0-9.]+)", graph)
+    ]
+    assert segment_durations == pytest.approx([30 / count] * count)
+    assert sum(segment_durations) == pytest.approx(30)
     assert _option_values(cmd, "-t")[-1] == "30"
 
 
