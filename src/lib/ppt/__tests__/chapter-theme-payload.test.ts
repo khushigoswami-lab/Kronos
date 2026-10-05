@@ -112,8 +112,41 @@ describe("buildChapterThemePayload", () => {
         icon: { assetId: "icon-1", xIn: 12.688, yIn: 6.66, widthIn: 0.253, heightIn: 0.333 },
       },
       timer: { bgColor: "#3B48AE", textColor: "#FFFFFF", shape: "snip-top-left", fontFamily: "Arial" },
+      photoShape: null,
+      keepOutZones: [],
     });
     expect(chapterThemeAssetIds(payload).sort()).toEqual(["bg-1", "footer-1", "header-1", "icon-1", "logo-1", "logo-2"]);
+  });
+
+  it("BASE_LAYOUT carries photoShape and keepOutZones, copied from the settings", () => {
+    const zones = [
+      { xIn: 0.1, yIn: 0.1, widthIn: 4, heightIn: 1.2 },
+      { xIn: 9, yIn: 0.1, widthIn: 4, heightIn: 1 },
+    ];
+    const payload = buildChapterThemePayload(
+      effective(rowTheme({}, { chromeMode: "BASE_LAYOUT", photoShape: "rect", keepOutZones: zones })),
+    );
+    expect(payload.photoShape).toBe("rect");
+    expect(payload.keepOutZones).toEqual(zones);
+    // a copy, so a later mutation of the payload cannot leak into the stored settings
+    expect(payload.keepOutZones).not.toBe(zones);
+  });
+
+  it("BASE_LAYOUT without the new settings sends photoShape null and no zones", () => {
+    const payload = buildChapterThemePayload(effective(rowTheme({}, { chromeMode: "BASE_LAYOUT" })));
+    expect(payload.photoShape).toBeNull();
+    expect(payload.keepOutZones).toEqual([]);
+  });
+
+  it("LEGACY never carries photoShape or keepOutZones, even when the settings hold them", () => {
+    const zones = [{ xIn: 0.1, yIn: 0.1, widthIn: 4, heightIn: 1.2 }];
+    const payload = buildChapterThemePayload(
+      effective(rowTheme({}, { chromeMode: "LEGACY", photoShape: "rect", keepOutZones: zones })),
+    );
+    expect(payload).toStrictEqual({ id: "chapter-theme", name: "Chapter theme", chromeMode: "LEGACY" });
+    expect(Object.keys(payload).sort()).toEqual(["chromeMode", "id", "name"]);
+    expect("photoShape" in payload).toBe(false);
+    expect("keepOutZones" in payload).toBe(false);
   });
 
   it("BASE_LAYOUT honours explicit heights, opacities and cover fit, and migrates the legacy logo scalars", () => {
