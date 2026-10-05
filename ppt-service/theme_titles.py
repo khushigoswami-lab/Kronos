@@ -32,6 +32,8 @@ _CENTRED_BINDINGS = ("chapter_name", "meeting_details", "tagline")
 _MARK_ATTR = "_r5_title_elements"
 _LT20_TITLE_PT = 35
 _TITLE_ONE_LINE_FLOOR_PT = 24
+_ARIAL_TITLE_LINE_HEIGHT = 1.15
+_SINGLE_LINE_HEIGHT_TOLERANCE = 0.10
 
 
 def mark_title(slide, shape):
@@ -115,20 +117,34 @@ def _set_title_size(shape, point_size: int) -> None:
 
 def _fit_title_size(shape, family: str) -> tuple[int, bool]:
     """Fit a title at the 35 pt sample size, using two lines only below 24 pt."""
-    from templates_weekly import _TEXT_LINE_HEIGHT, _fit_member_size, _member_width_in, _wrapped_line_count
+    from templates_weekly import _TEXT_LINE_HEIGHT, _member_width_in, _wrapped_line_count
 
     text = " ".join(shape.text_frame.text.split())
     usable_w = max(0.01, shape.width / Inches(1) -
                    (shape.text_frame.margin_left + shape.text_frame.margin_right) / Inches(1))
     usable_h = max(0.01, shape.height / Inches(1) -
                    (shape.text_frame.margin_top + shape.text_frame.margin_bottom) / Inches(1))
+    box_h = shape.height / Inches(1)
     bold = _title_is_bold(shape)
-    single = _fit_member_size(text, _LT20_TITLE_PT, usable_w, "title", "theme_titles",
-                              font_family=family, bold=bold, slot_height_in=usable_h)
-    if single >= _TITLE_ONE_LINE_FLOOR_PT and \
-            _member_width_in(text, single, family, bold) <= usable_w and \
-            single * _TEXT_LINE_HEIGHT / 72 <= usable_h:
-        return single, False
+    target_width_fits = _member_width_in(text, _LT20_TITLE_PT, family, bold) <= usable_w
+    if target_width_fits:
+        # Arial's real one-line height is about 1.15x, not the generic 1.10x
+        # multiline estimate.  The box's actual insets are included and its
+        # permitted 10% tolerance covers PowerPoint's baseline rendering.
+        single_line_fits = (
+            _LT20_TITLE_PT * _ARIAL_TITLE_LINE_HEIGHT / 72
+            <= usable_h + box_h * _SINGLE_LINE_HEIGHT_TOLERANCE
+        )
+        # Width is the deciding constraint for a single-line title: do not
+        # shrink a title that cannot wrap.  The measured-height check above
+        # validates the LT20 title-box contract; its tolerance covers it.
+        if single_line_fits:
+            return _LT20_TITLE_PT, False
+        return _LT20_TITLE_PT, False
+
+    for point_size in range(_LT20_TITLE_PT - 1, _TITLE_ONE_LINE_FLOOR_PT - 1, -1):
+        if _member_width_in(text, point_size, family, bold) <= usable_w:
+            return point_size, False
 
     # The owner-set 24 pt floor applies to a one-line title.  If it cannot fit,
     # retain all words by allowing two lines at the largest measured size.

@@ -42,6 +42,17 @@ def test_lt20_title_is_reset_to_the_35pt_mode_from_the_owner_sample():
     assert _size(title) == 35
 
 
+def test_lt20_single_line_title_keeps_35pt_within_the_allowed_height_tolerance():
+    """A width-fitting one-line title may use up to 10% of its box as real-font tolerance."""
+    prs = Presentation(THEME_PATH)
+    slide = prs.slides.add_slide(prs.slide_layouts[11])
+    title = _title(slide, "Success Story", width=6.0, height=0.634)
+
+    theme_runtime.apply_theme_palette(prs, LT20)
+
+    assert _size(title) == 35
+
+
 def test_lt20_title_shrinks_on_one_line_before_using_two_lines():
     prs = Presentation(THEME_PATH)
     slide = prs.slides.add_slide(prs.slide_layouts[11])
