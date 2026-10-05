@@ -902,7 +902,11 @@ export function ThemeTab({
               <Loader2 size={12} className="animate-spin" />
               <span>Loading theme&hellip;</span>
             </div>
-          ) : null}
+          ) : (
+            <button type="button" onClick={presets.retryLoad} style={{ ...barButton, alignSelf: "flex-start" }}>
+              Try again
+            </button>
+          )}
         </div>
       </div>
     );

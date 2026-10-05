@@ -312,6 +312,46 @@ describe("ThemeTab editing a preset", () => {
     expect(callsTo(state, "PATCH", "/theme-presets/p19")).toHaveLength(0);
   });
 
+  it("saves a waiting preset edit when the Theme tab is closed", async () => {
+    installThemeApi(state);
+    const { unmount } = renderThemeTab();
+    await waitForBar();
+    await choosePreset("p20");
+    const headerInput = await waitFor(() => {
+      const el = screen.getByPlaceholderText(HEADER_PLACEHOLDER) as HTMLInputElement;
+      expect(el.value).toBe("Welcome to LT20");
+      return el;
+    });
+
+    fireEvent.change(headerInput, { target: { value: "Typed just before closing" } });
+    unmount();
+
+    await waitFor(() => expect(callsTo(state, "PATCH", "/theme-presets/p20")).toHaveLength(1));
+    const brand = (callsTo(state, "PATCH", "/theme-presets/p20")[0].body as { brand: Record<string, unknown> }).brand;
+    expect(brand.headerText).toBe("Typed just before closing");
+  });
+
+  it("offers a retry when the preset could not be loaded", async () => {
+    const api = installThemeApi(state);
+    renderThemeTab();
+    await waitForBar();
+    const base = api.getMockImplementation()!;
+    let failures = 1;
+    api.mockImplementation(async (input, init) => {
+      if (String(input).endsWith("/theme-presets/p20") && !init?.method && failures-- > 0) {
+        return new Response(JSON.stringify({ error: "boom" }), { status: 500 });
+      }
+      return base(input, init);
+    });
+
+    await choosePreset("p20");
+    expect(await screen.findByRole("alert")).toHaveTextContent(/could not load/i);
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() =>
+      expect((screen.getByPlaceholderText(HEADER_PLACEHOLDER) as HTMLInputElement).value).toBe("Welcome to LT20"),
+    );
+  });
+
   it("shows a reload message and reloads the preset when it changed elsewhere (409)", async () => {
     installThemeApi(state);
     renderThemeTab();

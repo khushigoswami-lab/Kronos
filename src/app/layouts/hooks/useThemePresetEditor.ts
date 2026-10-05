@@ -136,7 +136,7 @@ export function useThemePresetEditor({ chapterId, flushActive, reloadActive }: O
         applyDetail(detail);
       } catch {
         if (seq !== loadSeqRef.current) return;
-        setNotice({ kind: "error", text: "Could not load that theme. Pick it again to retry." });
+        setNotice({ kind: "error", text: "Could not load that theme." });
       } finally {
         if (seq === loadSeqRef.current) setLoadingDraft(false);
       }
@@ -268,8 +268,9 @@ export function useThemePresetEditor({ chapterId, flushActive, reloadActive }: O
         }
         const detail = unwrapApiData<ThemePresetDetail>(await res.json());
         clearDraft();
-        if (detail?.brand) applyDetail(detail);
         setSelectedPick(detail.id);
+        if (detail.brand) applyDetail(detail);
+        else await loadDraft(detail.id);
         await refreshList();
         return true;
       } catch {
@@ -279,7 +280,7 @@ export function useThemePresetEditor({ chapterId, flushActive, reloadActive }: O
         setBusy(false);
       }
     },
-    [applyDetail, chapterId, clearDraft, flushAll, isEditingActive, refreshList, selected],
+    [applyDetail, chapterId, clearDraft, flushAll, isEditingActive, loadDraft, refreshList, selected],
   );
 
   const rename = useCallback(
@@ -373,12 +374,13 @@ export function useThemePresetEditor({ chapterId, flushActive, reloadActive }: O
     }
   }, [chapterId, clearDraft, refreshList, selected]);
 
+  // Closing the Theme tab must not drop an edit that is still waiting for its autosave.
   useEffect(() => {
     return () => {
-      if (autosaveTimerRef.current) clearTimeout(autosaveTimerRef.current);
+      if (autosaveTimerRef.current) void saveDraft();
       if (statusTimerRef.current) clearTimeout(statusTimerRef.current);
     };
-  }, []);
+  }, [saveDraft]);
 
   return {
     presets,
@@ -394,6 +396,10 @@ export function useThemePresetEditor({ chapterId, flushActive, reloadActive }: O
     draftStatus,
     notice,
     dismissNotice: () => setNotice(null),
+    /** Loads the selected non-active theme again (after a failed load). */
+    retryLoad: () => {
+      if (selected && !selected.isActive) void loadDraft(selected.id);
+    },
     busy,
     select,
     updateDraft,
