@@ -58,3 +58,18 @@ def test_well_separated_layouts_keep_their_boxes():
     assert round(shape.top / Inches(1), 3) == 2.2 and round(shape.height / Inches(1), 3) == 1.0
 
 
+
+
+def test_text_keeps_a_tenth_of_an_inch_clear_of_the_stat_beside_it():
+    """A text slot that runs up to a neighbouring stat is narrowed to stop 0.10 in short of it (R&T)."""
+    master = _rnt_master()
+    for slot in master["slots"]:
+        if slot["name"] == "company":
+            slot["bbox"].update(x=1.0 + 4.104, y=4.62, w=4.0, h=0.9)       # right edge 9.104; the CEUs stat starts at 8.75
+        if slot["name"] in ("referrals", "one_to_ones"):
+            slot["bbox"].update(y=0.1, h=0.2)                               # move the other stats away
+        if slot["name"] == "ceus":
+            slot["bbox"].update(x=7.0, y=4.62, w=1.5, h=1.1)
+    deck = _deck("referrals_testimonials", master, {"company": "Dream Buildcon Pvt Ltd Group"}, _theme())
+    shape = _shape(deck.slides[0], "Dream Buildcon Pvt Ltd Group")
+    assert shape.left / Inches(1) + shape.width / Inches(1) <= 7.0 - 0.10 + 1e-6
