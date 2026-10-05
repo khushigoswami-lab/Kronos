@@ -21,7 +21,7 @@ function parse<T>(schema: z.ZodType<T>, input: unknown): T {
   const parsed = schema.safeParse(input); if (!parsed.success) throw bad("Invalid role slide-link request", 400, parsed.error.issues); return parsed.data;
 }
 function roleOf(role: LockedRole): SuggestionRole {
-  return { id: role.id, name: role.name, slug: role.slug, defaultTemplateSlug: role.defaultTemplateSlug, isActive: role.isActive, mappingRevision: role.mappingRevision, updatedAt: role.updatedAt.toISOString(),
+  return { id: role.id, name: role.name, slug: role.slug, displayMode: role.displayMode, defaultTemplateSlug: role.defaultTemplateSlug, isActive: role.isActive, mappingRevision: role.mappingRevision, updatedAt: role.updatedAt.toISOString(),
     mappings: role.slideMappings.map((row) => ({ slideId: row.slideId, templateKey: row.templateKey, displayOrder: row.displayOrder, displayMode: row.displayMode })) };
 }
 function requireOwnedMappingRows(chapterId: string, roles: LockedRole[]) {

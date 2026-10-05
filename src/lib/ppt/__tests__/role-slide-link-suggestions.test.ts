@@ -63,4 +63,9 @@ describe("complete role-slide recommendations", () => {
     const result = suggestRoleSlideLinks(input({ roles: [role({ mappings: rows })] }))[0];
     expect(result.candidates.map((row) => row.compatible)).toEqual([true, true]);
   });
+  it("name-match links default to the role's display mode, not COMPANY_INFO", () => {
+    const vp = role({ id: "vp", name: "Vice President", slug: "vice-president", defaultTemplateSlug: null, displayMode: "MEMBER_NAME" });
+    const result = suggestRoleSlideLinks(input({ roles: [vp], slides: [slide("slide_67_vp_announcement", { name: "Vice President Announcement" })] }))[0];
+    expect(result.candidates[0]).toMatchObject({ displayMode: "MEMBER_NAME", needsTemplate: false });
+  });
 });
