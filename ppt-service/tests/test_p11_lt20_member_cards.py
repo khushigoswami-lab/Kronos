@@ -145,7 +145,7 @@ def test_hero_geometry_follows_the_sample_slides():
         assert entry["bbox"]["x"] + entry["bbox"]["w"] == pytest.approx(BBOX["x"] + BBOX["w"], abs=1e-3)
     assert name["bbox"]["y"] == pytest.approx(3.433, abs=1e-3) and name["max_pt"] == 45
     assert role["bbox"]["y"] == pytest.approx(4.128, abs=1e-3) and role["max_pt"] == 25
-    assert company["bbox"]["y"] == pytest.approx(4.738, abs=1e-3) and company["max_pt"] == 30
+    assert company["bbox"]["y"] == pytest.approx(4.771, abs=1e-3) and company["max_pt"] == 30
 
 
 def test_hero_photo_height_is_capped_by_a_short_body():

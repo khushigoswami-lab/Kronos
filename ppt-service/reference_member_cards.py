@@ -195,7 +195,7 @@ LT20_HERO_PHOTO_VERTICAL_MARGIN = 0.10
 LT20_HERO_TEXT_GAP = 0.755
 LT20_HERO_NAME = {"dy": 1.283, "h": 0.729, "pt": 45}
 # Detail lines in order: (offset from the slot top, box height). Size follows the field, not the position.
-LT20_HERO_DETAILS = ((1.978, 0.542), (2.588, 0.542))
+LT20_HERO_DETAILS = ((1.978, 0.542), (2.621, 0.542))
 LT20_HERO_DETAIL_PT = {"company": 30}
 LT20_HERO_DETAIL_PT_DEFAULT = 25
 
