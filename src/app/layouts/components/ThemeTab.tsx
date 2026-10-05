@@ -11,6 +11,7 @@ import { useResolvedAssetUrl, useUrlImage } from "../lib/seed-assets";
 import { useChapterAssets, type ChapterAsset } from "../lib/assets-context";
 import { COLOR_PRESETS } from "../lib/theme-presets";
 import { extractDominantColors } from "../lib/extract-colors";
+import { ROW_THEME_ID, useThemePresetEditor } from "../hooks/useThemePresetEditor";
 
 // Mini preview dimensions match a 16:9 slide thumbnail
 const PREVIEW_W = 228;
@@ -717,20 +718,35 @@ function ThemeAudioSection({ chapterId }: { chapterId: string | null }) {
 // Main ThemeTab component
 // ─────────────────────────────────────────────────────────────
 export function ThemeTab({
-  theme,
-  saveStatus,
+  theme: activeTheme,
+  saveStatus: activeSaveStatus,
   chapterId,
-  onUpdate,
-  onSave,
+  onUpdate: onUpdateActive,
+  onSave: onSaveActive,
+  onFlush,
+  onReload,
   onInsertImage,
 }: {
+  /** The chapter's ACTIVE theme (what `useChapterTheme` loads). */
   theme: ChapterThemeData | null;
   saveStatus: ThemeSaveStatus;
   chapterId: string | null;
   onUpdate: (patch: Partial<ChapterThemeData>) => void;
   onSave: (data?: Partial<Omit<ChapterThemeData, "id" | "chapterId">>) => void | Promise<void>;
+  /** Saves a waiting edit of the active theme right now (before the theme being edited changes). */
+  onFlush?: () => void | Promise<void>;
+  /** Re-reads the active theme (after another theme was activated). */
+  onReload?: () => void | Promise<void>;
   onInsertImage?: (assetId: string) => void;
 }) {
+  const presets = useThemePresetEditor({ chapterId, flushActive: onFlush, reloadActive: onReload });
+  // A non-active named theme is edited through its own working copy (PATCH to that theme); the
+  // active one keeps going through the chapter theme (PUT /theme) like before named themes existed.
+  const editingPreset = !presets.isEditingActive;
+  const theme = editingPreset ? presets.draft : activeTheme;
+  const saveStatus = editingPreset ? presets.draftStatus : activeSaveStatus;
+  const onUpdate = editingPreset ? presets.updateDraft : onUpdateActive;
+  const onSave = editingPreset ? presets.saveDraft : onSaveActive;
   const [copyFlash, setCopyFlash] = useState(false);
   const [pasteFlash, setPasteFlash] = useState(false);
 
@@ -838,10 +854,29 @@ export function ThemeTab({
   const saveBtnLabel =
     saveStatus === "saving" ? "Saving…" : saveStatus === "saved" ? "Saved" : saveStatus === "error" ? "Error" : "Save Theme";
 
+  if (editingPreset && !presets.draft) {
+    return (
+      <div style={{ flex: 1, minHeight: 0, overflow: "auto", padding: "10px 10px 12px" }}>
+        <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+          <ThemeBar editor={presets} />
+          {presets.loadingDraft ? (
+            <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 11, color: "var(--text-muted)" }}>
+              <Loader2 size={12} className="animate-spin" />
+              <span>Loading theme&hellip;</span>
+            </div>
+          ) : null}
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", overflow: "hidden" }}>
       <div style={{ flex: 1, minHeight: 0, overflow: "auto", padding: "10px 10px 12px" }}>
         <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+            {/* Named themes: pick, activate, copy, rename, delete */}
+            <ThemeBar editor={presets} />
+
             {/* Mini preview */}
             <SlidePreview theme={t} />
 
@@ -1399,6 +1434,206 @@ export function ThemeTab({
           {saveBtnLabel}
         </button>
       </div>
+    </div>
+  );
+}
+
+// ─────────────────────────────────────────────────────────────
+// Theme bar: named themes (switch, copy, rename, delete)
+// ─────────────────────────────────────────────────────────────
+type ThemeEditor = ReturnType<typeof useThemePresetEditor>;
+
+const barButton: React.CSSProperties = {
+  fontSize: 10,
+  fontWeight: 600,
+  padding: "3px 8px",
+  borderRadius: 4,
+  border: "1px solid var(--border-strong)",
+  background: "var(--raised)",
+  color: "var(--text-primary)",
+  cursor: "pointer",
+  fontFamily: "inherit",
+};
+
+function ThemeBar({ editor }: { editor: ThemeEditor }) {
+  const [nameMode, setNameMode] = useState<"create" | "rename" | null>(null);
+  const [name, setName] = useState("");
+  const { presets, selected, activePreset, busy } = editor;
+  const hasPresets = presets.length > 0;
+
+  const openNameForm = (mode: "create" | "rename") => {
+    setName(mode === "rename" ? (selected?.name ?? "") : "");
+    setNameMode(mode);
+  };
+
+  const trimmedName = name.trim();
+  const ownId = nameMode === "rename" ? selected?.id : null;
+  const nameTaken = presets.some((p) => p.name === trimmedName && p.id !== ownId);
+  const nameInvalid = trimmedName.length === 0 || trimmedName.length > 60 || nameTaken;
+
+  const submitName = async () => {
+    if (nameInvalid) return;
+    const ok = nameMode === "rename" ? await editor.rename(trimmedName) : await editor.create(trimmedName);
+    if (ok) setNameMode(null);
+  };
+
+  const statusText = !selected
+    ? "Editing the current theme."
+    : selected.isActive
+      ? `Editing ${selected.name} (the active theme).`
+      : `Editing ${selected.name} (not active). The chapter still uses ${activePreset?.name ?? "the current theme"}, and slides in the editor show that one.`;
+
+  return (
+    <div style={{ ...sectionBox, display: "flex", flexDirection: "column", gap: 6 }} data-testid="theme-bar">
+      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+        <label htmlFor="theme-select" style={labelStyle}>
+          Theme
+        </label>
+        {hasPresets ? (
+          <select
+            id="theme-select"
+            value={editor.selectedId}
+            disabled={busy}
+            onChange={(e) => void editor.select(e.target.value)}
+            style={{
+              flex: 1,
+              minWidth: 0,
+              fontSize: 12,
+              padding: "4px 6px",
+              borderRadius: 3,
+              border: "1px solid var(--border)",
+              background: "var(--raised)",
+              color: "var(--text-primary)",
+            }}
+          >
+            {activePreset === null ? <option value={ROW_THEME_ID}>Current theme · active</option> : null}
+            {presets.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.isActive ? `${p.name} · active` : p.name}
+              </option>
+            ))}
+          </select>
+        ) : (
+          <span style={{ fontSize: 12, fontWeight: 600, color: "var(--text-primary)" }}>Current theme</span>
+        )}
+      </div>
+
+      <div
+        data-testid="theme-editing-status"
+        style={{
+          fontSize: 10,
+          lineHeight: 1.35,
+          color: selected && !selected.isActive ? "var(--warning, #b45309)" : "var(--text-muted)",
+        }}
+      >
+        {statusText}
+      </div>
+
+      {nameMode ? (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            void submitName();
+          }}
+          style={{ display: "flex", flexDirection: "column", gap: 4 }}
+        >
+          <input
+            type="text"
+            aria-label="Theme name"
+            value={name}
+            maxLength={60}
+            autoFocus
+            placeholder={nameMode === "create" ? "Name for the new theme" : "New name"}
+            onChange={(e) => setName(e.target.value)}
+            style={{
+              fontSize: 12,
+              padding: "4px 6px",
+              borderRadius: 3,
+              border: "1px solid var(--border)",
+              background: "var(--raised)",
+              color: "var(--text-primary)",
+              width: "100%",
+              boxSizing: "border-box",
+            }}
+          />
+          {nameTaken ? (
+            <span style={{ fontSize: 10, color: "var(--danger, #dc2626)" }}>That name is already used.</span>
+          ) : null}
+          <div style={{ display: "flex", gap: 6 }}>
+            <button type="submit" disabled={busy || nameInvalid} style={barButton}>
+              {nameMode === "create" ? "Create" : "Rename theme"}
+            </button>
+            <button type="button" onClick={() => setNameMode(null)} style={barButton}>
+              Cancel
+            </button>
+          </div>
+        </form>
+      ) : (
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+          {selected && !selected.isActive ? (
+            <button
+              type="button"
+              disabled={busy}
+              style={{ ...barButton, background: "var(--selection)", color: "#fff", border: "none" }}
+              onClick={() => {
+                if (window.confirm(`Switch the chapter to ${selected.name}? New decks will use it.`)) {
+                  void editor.activate();
+                }
+              }}
+            >
+              Activate
+            </button>
+          ) : null}
+          <button type="button" disabled={busy} style={barButton} onClick={() => openNameForm("create")}>
+            Save as new…
+          </button>
+          {selected ? (
+            <>
+              <button type="button" disabled={busy} style={barButton} onClick={() => openNameForm("rename")}>
+                Rename
+              </button>
+              <button
+                type="button"
+                disabled={busy || selected.isActive}
+                title={selected.isActive ? "The active theme cannot be deleted" : undefined}
+                style={{ ...barButton, color: selected.isActive ? "var(--text-muted)" : "var(--danger, #dc2626)" }}
+                onClick={() => {
+                  if (window.confirm(`Delete "${selected.name}"? This cannot be undone.`)) {
+                    void editor.remove();
+                  }
+                }}
+              >
+                Delete
+              </button>
+            </>
+          ) : null}
+        </div>
+      )}
+
+      {editor.notice ? (
+        <div
+          role={editor.notice.kind === "error" ? "alert" : "status"}
+          style={{
+            display: "flex",
+            alignItems: "flex-start",
+            justifyContent: "space-between",
+            gap: 6,
+            fontSize: 10,
+            lineHeight: 1.35,
+            color: editor.notice.kind === "error" ? "var(--danger, #dc2626)" : "var(--text-secondary)",
+          }}
+        >
+          <span>{editor.notice.text}</span>
+          <button
+            type="button"
+            onClick={editor.dismissNotice}
+            aria-label="Dismiss message"
+            style={{ background: "transparent", border: "none", cursor: "pointer", color: "inherit", padding: 0 }}
+          >
+            ×
+          </button>
+        </div>
+      ) : null}
     </div>
   );
 }

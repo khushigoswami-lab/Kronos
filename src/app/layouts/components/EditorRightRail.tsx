@@ -52,6 +52,8 @@ export function EditorRightRail({
   themeSaveStatus,
   onThemeUpdate,
   onThemeSave,
+  onThemeFlush,
+  onThemeReload,
   showThemeTab,
   activeTool,
   onInsertImage,
@@ -66,6 +68,8 @@ export function EditorRightRail({
   themeSaveStatus: ThemeSaveStatus;
   onThemeUpdate: (patch: Partial<ChapterThemeData>) => void;
   onThemeSave: () => void;
+  onThemeFlush?: () => void | Promise<void>;
+  onThemeReload?: () => void | Promise<void>;
   showThemeTab: boolean;
   // Insert-tool wiring (image tool has no drag-to-create preview — picking
   // or uploading an asset here inserts the element directly).
@@ -252,6 +256,8 @@ export function EditorRightRail({
           chapterId={chapterId}
           onUpdate={onThemeUpdate}
           onSave={onThemeSave}
+          onFlush={onThemeFlush}
+          onReload={onThemeReload}
           onInsertImage={onInsertImage}
         />
       ) : (
