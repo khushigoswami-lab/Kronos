@@ -47,26 +47,30 @@ def _parent_segment(parent, parent_data, cards):
 def _expand_card_segments(parent, data):
     cards = data.get("_cards")
     if not isinstance(cards, list):
-        return [deepcopy(parent)]
+        return [parent]
 
     expanded = []
     ordinary_cards = []
+    found_static_unit = False
     for card in cards:
         static_config = _static_interlude_config(card)
         if static_config is None:
             ordinary_cards.append(card)
             continue
+        found_static_unit = True
         if ordinary_cards:
             expanded.append(_parent_segment(parent, data, ordinary_cards))
             ordinary_cards = []
         expanded.append(static_config)
+    if not found_static_unit:
+        return [parent]
     if ordinary_cards:
         expanded.append(_parent_segment(parent, data, ordinary_cards))
     return expanded
 
 
 def expand_interlude_units(slides_config):
-    """Return a copied config sequence with Weekly/R&T static units expanded.
+    """Return a config sequence with Weekly/R&T static units expanded.
 
     ``build_slides_config`` usually flattens ``_cards`` before rendering, while
     direct renderer callers can still supply the parent form. Supporting both
@@ -75,13 +79,13 @@ def expand_interlude_units(slides_config):
     expanded = []
     for slide_config in slides_config:
         if not isinstance(slide_config, dict):
-            expanded.append(deepcopy(slide_config))
+            expanded.append(slide_config)
             continue
 
         template = slide_config.get("template")
         data = slide_config.get("data")
         if template not in _ELIGIBLE_PARENT_TEMPLATES or not isinstance(data, dict):
-            expanded.append(deepcopy(slide_config))
+            expanded.append(slide_config)
             continue
 
         static_config = _static_interlude_config(data)

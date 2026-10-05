@@ -1,10 +1,15 @@
 """Focused contracts for static interludes in Weekly and R&T card streams."""
 import base64
 import copy
+import hashlib
 import os
+import subprocess
 import sys
+import zipfile
 
+import imageio_ffmpeg
 import pytest
+from PIL import Image
 from pptx.enum.shapes import MSO_SHAPE_TYPE
 from pptx.util import Inches
 
@@ -36,6 +41,61 @@ def _parent(template, cards, origin="parent-origin"):
         "_origin_id": origin,
         "parent_marker": "preserve-me",
     }
+
+
+def _slot(name, kind, bbox, **extra):
+    return {
+        "id": name,
+        "name": name,
+        "kind": kind,
+        "bbox": bbox,
+        "defaultFont": {"family": "Arial", "size": 23, "weight": 700, "color": "#123456"},
+        "align": "left",
+        **extra,
+    }
+
+
+def _complete_weekly_parent_doc(parent_chrome_box):
+    return {
+        "version": 1,
+        "templateKey": "weekly_presentation",
+        "background": {"type": "color", "value": "#FFFFFF"},
+        "meta": {"sourceStaticMode": "replace"},
+        "slots": [
+            _slot("title", "title", {"x": .4, "y": .2, "w": 12.4, "h": .75}),
+            _slot("photo", "photo_grid", {"x": .7, "y": 1.45, "w": 3.6, "h": 4.4}),
+            _slot("name", "names", {"x": 4.55, "y": 1.5, "w": 4.15, "h": .8}),
+            _slot("business_type", "body", {"x": 4.55, "y": 2.45, "w": 4.15, "h": .7}),
+            _slot("company", "body", {"x": 4.55, "y": 3.3, "w": 4.15, "h": .75}),
+            _slot("next_presenter", "body", {"x": 4.55, "y": 4.2, "w": 4.15, "h": .65}),
+            _slot("timer", "body", {"x": 11.55, "y": 6, "w": .9, "h": .9}),
+        ],
+        "elements": [{
+            "id": "parent-chrome",
+            "type": "rect",
+            "bbox": parent_chrome_box,
+            "fill": {"type": "solid", "color": "#FF0000"},
+        }],
+    }
+
+
+def _interlude_source_doc(template, media_slot, media_box):
+    return {
+        "version": 1,
+        "templateKey": template,
+        "background": {"type": "color", "value": "#EEEEEE"},
+        "slots": [
+            _slot("title", "title", {"x": .6, "y": .25, "w": 8, "h": .6}),
+            _slot(media_slot, "photo_grid", media_box, mediaFit="stretch"),
+        ],
+        "elements": [],
+    }
+
+
+def _bbox_inches(shape):
+    return tuple(round(value / 914400, 3) for value in (
+        shape.left, shape.top, shape.width, shape.height,
+    ))
 
 
 def test_hundred_card_stream_splits_at_static_units_without_duplicates():
@@ -182,7 +242,7 @@ def test_full_presentation_hook_keeps_source_origin_and_image_geometry(tmp_path)
             ),
         },
     ]
-    before = copy.deepcopy(source)
+    static_before = copy.deepcopy(source[1]["data"])
 
     deck = build_full_presentation(
         source,
@@ -191,7 +251,7 @@ def test_full_presentation_hook_keeps_source_origin_and_image_geometry(tmp_path)
         kronos_chapter_id="kronos-chapter",
     )
 
-    assert source == before
+    assert source[1]["data"] == static_before
     assert deck._origin_keys == ["weekly-source", "image-source"]
     assert any(
         shape.has_text_frame and shape.text == "Ordinary Member"
@@ -207,3 +267,71 @@ def test_full_presentation_hook_keeps_source_origin_and_image_geometry(tmp_path)
     assert abs(picture.height - Inches(5.0)) <= Inches(0.02)
     assert abs(picture.left - Inches((13.333333 - 5.0) / 2)) <= Inches(0.02)
     assert abs(picture.top - Inches(1.30)) <= Inches(0.02)
+
+
+@pytest.mark.parametrize(
+    ("static_template", "media_slot", "source_key", "source_box"),
+    [
+        ("image_slide", "image_path", "image-source", {"x": 7.1, "y": 1.8, "w": 3.2, "h": 2.4}),
+        ("video", "video_path", "video-source", {"x": 1.2, "y": 4.0, "w": 4.4, "h": 2.2}),
+    ],
+)
+def test_flattened_interlude_uses_its_own_selected_source_layout(
+    tmp_path, monkeypatch, static_template, media_slot, source_key, source_box,
+):
+    parent_key = "parent"
+    parent_chrome_box = {"x": 12.1, "y": .05, "w": .7, "h": .2}
+    monkeypatch.setattr(full_generation, "MEETING_SLIDES", [{
+        "id": parent_key,
+        "template": "weekly_presentation",
+        "fields": [],
+        "order": 1,
+    }])
+    if static_template == "image_slide":
+        media_path = tmp_path / "source.png"
+        Image.new("RGB", (160, 80), "blue").save(media_path)
+        props = {"title": "Image interlude", "image": str(media_path)}
+    else:
+        media_path = tmp_path / "source.mp4"
+        subprocess.run([
+            imageio_ffmpeg.get_ffmpeg_exe(), "-v", "error", "-f", "lavfi",
+            "-i", "color=c=red:s=160x80:r=10", "-t", "0.4", "-pix_fmt",
+            "yuv420p", "-y", str(media_path),
+        ], check=True, capture_output=True, timeout=20)
+        props = {"title": "Video interlude", "video_path": str(media_path), "full_bleed": False}
+
+    flattened = full_generation.build_slides_config({
+        "enabled": {parent_key: True},
+        "slides": {parent_key: {"_cards": [
+            _static_unit("owned-static", source_key, static_template, props),
+        ]}},
+    })
+    parent_doc = _complete_weekly_parent_doc(parent_chrome_box)
+    source_doc = _interlude_source_doc(static_template, media_slot, source_box)
+    assert source_doc["templateKey"] != parent_doc["templateKey"]
+
+    output = tmp_path / (static_template + ".pptx")
+    deck = build_full_presentation(
+        flattened,
+        str(output),
+        chapter_id="other-chapter",
+        kronos_chapter_id="kronos-chapter",
+        resolved_layouts={parent_key: parent_doc, source_key: source_doc},
+        linked_layout_keys=[parent_key, source_key],
+    )
+
+    assert deck._origin_keys == [source_key]
+    slide = deck.slides[0]
+    if static_template == "image_slide":
+        media_shape = next(shape for shape in slide.shapes if shape.shape_type == MSO_SHAPE_TYPE.PICTURE)
+        assert hashlib.sha256(media_shape.image.blob).digest() == hashlib.sha256(media_path.read_bytes()).digest()
+    else:
+        media_shape = next(shape for shape in slide.shapes if shape._element.xpath(".//a:videoFile"))
+        with zipfile.ZipFile(output) as deck_zip:
+            embedded = [deck_zip.read(name) for name in deck_zip.namelist() if name.startswith("ppt/media/")]
+        assert hashlib.sha256(media_path.read_bytes()).digest() in {
+            hashlib.sha256(blob).digest() for blob in embedded
+        }
+    assert _bbox_inches(media_shape) == tuple(source_box.values())
+    assert _bbox_inches(media_shape) != tuple(parent_chrome_box.values())
+    assert not any(_bbox_inches(shape) == tuple(parent_chrome_box.values()) for shape in slide.shapes)
