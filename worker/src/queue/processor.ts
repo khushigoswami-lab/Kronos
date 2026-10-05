@@ -295,6 +295,27 @@ export async function processJob(
 
             if (!submitResult.success) {
               overallSuccess = false;
+              results.set(reportType, {
+                ...downloadResult,
+                success: false,
+                error: submitResult.error,
+              });
+
+              await prisma.bniFetchHistory.create({
+                data: {
+                  chapterId: job.chapterId,
+                  jobId: job.id,
+                  reportType,
+                  reportMonth: job.reportMonth || getCurrentMonth(),
+                  success: false,
+                  errorMessage: submitResult.error,
+                  fileSize: downloadResult.fileBuffer?.length,
+                  startedAt: new Date(startTime),
+                  completedAt: new Date(),
+                  durationMs: Date.now() - startTime,
+                },
+              });
+
               logger.error("Main app rejected report submit — failing job (will not treat as success)", {
                 jobId: job.id,
                 reportType,
@@ -339,26 +360,71 @@ export async function processJob(
     const rosterResult = results.get("CHAPTER_ROSTER");
     const trainingResult = results.get("MEMBER_TRAINING");
 
-    if (rosterResult?.success || trainingResult?.success) {
+    // Only freshly downloaded HTML may be submitted. Retried reports with a
+    // latest successful history row use the "(already fetched)" placeholder.
+    const fetchedProfileReports = new Set(remainingReportTypes);
+    const rosterHtml =
+      fetchedProfileReports.has("CHAPTER_ROSTER") && rosterResult?.success
+        ? rosterResult.htmlContent
+        : undefined;
+    const trainingHtml =
+      fetchedProfileReports.has("MEMBER_TRAINING") && trainingResult?.success
+        ? trainingResult.htmlContent
+        : undefined;
+
+    if (rosterHtml || trainingHtml) {
       logger.info("Submitting profile data to main app", {
         jobId: job.id,
-        hasRoster: !!rosterResult?.htmlContent,
-        hasTraining: !!trainingResult?.htmlContent,
+        hasRoster: !!rosterHtml,
+        hasTraining: !!trainingHtml,
       });
 
+      const submitStartTime = Date.now();
       const profileSubmitResult = await submitProfileData(
         job.id,
         job.chapterId,
-        rosterResult?.htmlContent,
-        trainingResult?.htmlContent
+        rosterHtml,
+        trainingHtml
       );
 
       if (!profileSubmitResult.success) {
         overallSuccess = false;
+        const errorMessage = profileSubmitResult.error || "Profile data submit failed";
         logger.error("Profile data submit failed — failing job", {
           jobId: job.id,
-          error: profileSubmitResult.error,
+          error: errorMessage,
         });
+
+        const profileReportsSent: Array<{ reportType: BniReportType; result: DownloadResult }> = [];
+        if (rosterHtml && rosterResult) {
+          profileReportsSent.push({ reportType: "CHAPTER_ROSTER", result: rosterResult });
+        }
+        if (trainingHtml && trainingResult) {
+          profileReportsSent.push({ reportType: "MEMBER_TRAINING", result: trainingResult });
+        }
+
+        for (const { reportType, result } of profileReportsSent) {
+          results.set(reportType, {
+            ...result,
+            success: false,
+            error: errorMessage,
+          });
+
+          await prisma.bniFetchHistory.create({
+            data: {
+              chapterId: job.chapterId,
+              jobId: job.id,
+              reportType,
+              reportMonth: job.reportMonth || getCurrentMonth(),
+              success: false,
+              errorMessage,
+              fileSize: result.fileBuffer?.length,
+              startedAt: new Date(submitStartTime),
+              completedAt: new Date(),
+              durationMs: Date.now() - submitStartTime,
+            },
+          });
+        }
       } else {
         logger.info("Profile data submitted successfully", {
           jobId: job.id,
@@ -671,6 +737,8 @@ async function submitProfileData(
       refreshed?: number;
       skippedUnknown?: number;
       skippedAmbiguous?: number;
+      error?: string;
+      errors?: string[];
     };
 
     return {
@@ -678,6 +746,10 @@ async function submitProfileData(
       refreshed: result.refreshed,
       skippedUnknown: result.skippedUnknown,
       skippedAmbiguous: result.skippedAmbiguous,
+      error:
+        result.error ||
+        result.errors?.join("; ") ||
+        (result.success ? undefined : "Profile submit returned unsuccessful"),
     };
   } catch (error) {
     const errorMessage = error instanceof Error ? error.message : String(error);
