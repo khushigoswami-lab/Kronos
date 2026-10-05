@@ -25,8 +25,19 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { useChapterContext } from "@/contexts/ChapterContext";
 import { usePptAutoGenerate } from "@/hooks/usePptAutoGenerate";
+import { usePptSequences } from "@/hooks/usePptSequences";
+
+/** Select value for "no saved deck": generate from the current slide order. */
+const CURRENT_SLIDE_ORDER = "current";
 
 function toIsoDate(date: Date): string {
   const year = date.getFullYear();
@@ -56,6 +67,16 @@ export function GenerateDeckPanel({
   const isDateLocked = Boolean(lockedMeetingDate);
   const { selectedChapterId } = useChapterContext();
   const { progress, isGenerating, generate, resume, reset } = usePptAutoGenerate();
+  const { sequences, defaultSequence } = usePptSequences(selectedChapterId);
+  const [deckChoice, setDeckChoice] = useState<string | null>(null);
+  // The user's pick wins while it is still a valid option; otherwise the
+  // chapter default deck, otherwise the current slide order.
+  const selectedDeck =
+    deckChoice !== null &&
+    (deckChoice === CURRENT_SLIDE_ORDER || sequences.some((sequence) => sequence.id === deckChoice))
+      ? deckChoice
+      : (defaultSequence?.id ?? CURRENT_SLIDE_ORDER);
+  const hasSavedDecks = sequences.length > 0;
   const [downloadModalOpen, setDownloadModalOpen] = useState(false);
   const [loadingSlips, setLoadingSlips] = useState(false);
   const [slipsAuditInfo, setSlipsAuditInfo] = useState<SlipsAuditInfo | null>(null);
@@ -132,6 +153,10 @@ export function GenerateDeckPanel({
         meetingDate,
         weeklyMembers: [],
         chapterId: selectedChapterId,
+        // Without saved decks, leave the choice to the server (nothing to pick).
+        ...(hasSavedDecks
+          ? { sequenceId: selectedDeck === CURRENT_SLIDE_ORDER ? null : selectedDeck }
+          : {}),
       });
       await onGenerated?.();
       toast.success(`ZIP ready with ${result.slidesCount} slides`);
@@ -164,6 +189,32 @@ export function GenerateDeckPanel({
                 className="mt-1.5"
               />
             </div>
+
+            {hasSavedDecks && (
+              <div className="flex-shrink-0 w-full sm:w-56">
+                <Label htmlFor="generate-saved-deck" className="text-xs text-muted-foreground">
+                  Saved deck
+                </Label>
+                <Select
+                  value={selectedDeck}
+                  onValueChange={setDeckChoice}
+                  disabled={isGenerating}
+                >
+                  <SelectTrigger id="generate-saved-deck" className="mt-1.5">
+                    <SelectValue placeholder="Pick a deck" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={CURRENT_SLIDE_ORDER}>Current slide order</SelectItem>
+                    {sequences.map((sequence) => (
+                      <SelectItem key={sequence.id} value={sequence.id}>
+                        {sequence.name}
+                        {sequence.isDefault ? " (default)" : ""}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            )}
 
             <Button
               type="button"
