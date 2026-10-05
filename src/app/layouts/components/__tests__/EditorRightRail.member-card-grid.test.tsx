@@ -60,6 +60,12 @@ function renderRail(document: LayoutDocumentState) {
 }
 
 describe("EditorRightRail member-card grid guidance", () => {
+  it("shows the eight-member limit and assignment caption guidance for a reference master", () => {
+    const policy = { ...cardFramePolicy("assignment", 8), referenceLayout: true as const };
+    renderRail(memberCardDocument("assignment", 8, "member-cards", policy));
+    expect(screen.getByText("8 cards per slide. Safe maximum for this purpose: 8.")).toBeInTheDocument();
+    expect(screen.getByText("Portrait and name. Assignment settings select the subtitle.")).toBeInTheDocument();
+  });
   it("describes the selected purpose, bound fields, and safe card capacity without exposing raw binding controls", () => {
     renderRail(memberCardDocument("assignment", 4));
 

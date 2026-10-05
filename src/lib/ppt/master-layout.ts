@@ -327,6 +327,7 @@ const memberCardFramePolicySchema = z.object({
   // New defaults opt into member identity content without rewriting saved
   // layouts that users already selected for a chapter.
   contentProfile: z.literal("member_identity").optional(),
+  referenceLayout: z.literal(true).optional(),
   portrait: z.object({
     frame: memberCardRelativeFrameSchema,
     crop: z.literal("cover"),
@@ -359,7 +360,7 @@ const memberCardFramePolicySchema = z.object({
 
   const primaryField = policy.primaryDetail?.field;
   const secondaryField = policy.secondaryDetail?.field;
-  if (policy.detailMode === "assignment") {
+  if (policy.detailMode === "assignment" && !policy.referenceLayout) {
     const expectedPrimaryField = policy.contentProfile === "member_identity" ? "category" : "assignment";
     if (primaryField !== expectedPrimaryField) {
       context.addIssue({
@@ -386,7 +387,7 @@ const memberCardFramePolicySchema = z.object({
         message: "Company cards require a company primary detail",
       });
     }
-    if (policy.secondaryDetail) {
+    if (policy.secondaryDetail && !policy.referenceLayout) {
       context.addIssue({
         code: "custom",
         path: ["secondaryDetail"],
@@ -402,7 +403,7 @@ const memberCardFramePolicySchema = z.object({
         message: "Category cards require a category primary detail",
       });
     }
-    if (policy.secondaryDetail) {
+    if (policy.secondaryDetail && !policy.referenceLayout) {
       context.addIssue({
         code: "custom",
         path: ["secondaryDetail"],
@@ -647,7 +648,7 @@ export const masterLayoutDocumentSchema = z.object({
   }
   document.slots.forEach((slot, index) => {
     if (slot.kind !== "member_card_grid") return;
-    const maxCapacity = MEMBER_CARD_CAPACITY_LIMITS[slot.detailMode];
+    const maxCapacity = slot.framePolicy.referenceLayout ? 8 : MEMBER_CARD_CAPACITY_LIMITS[slot.detailMode];
     if (slot.capacity > maxCapacity) {
       context.addIssue({
         code: "custom",

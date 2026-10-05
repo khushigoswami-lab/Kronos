@@ -184,7 +184,8 @@ def render_selected_member_master(prs, template_key, data, document, asset_looku
     """Render a complete named Weekly/R&T master without source geometry.
 
     Returns ``False`` before creating a slide when the selected document is
-    partial or lacks a required media slot.  This is the guarded hand-off to
+    partial. Optional product media never changes a complete selected master.
+    This is the guarded hand-off to
     the exact legacy source renderer for recovered and incomplete masters.
     """
     asset_lookup = asset_lookup or {}
@@ -194,8 +195,6 @@ def render_selected_member_master(prs, template_key, data, document, asset_looku
     is_fff = template_key == "referrals_testimonials" and data.get("__unit") == "fff"
     has_requested_media = bool(data.get("productServiceVideo") or data.get("productPhotos") or data.get("video_path"))
     media_slot = slots["member_intro_media"] or slots["video_path"]
-    if has_requested_media and not is_fff and media_slot is None:
-        return False
 
     slide = prs.slides.add_slide(prs.slide_layouts[11])
     render_chrome(slide, document, asset_lookup)

@@ -25,6 +25,7 @@ from master_layout import (
     suppress_managed_full_slide_chrome,
 )
 from theme import _add_rounded_photo, _set_video_autoplay
+from reference_member_cards import reference_card_geometry
 
 
 SUPPORTED_TEMPLATES = frozenset({
@@ -208,6 +209,8 @@ def _render_member_card_grid(prs, data, document, asset_lookup, slot):
     people = [person for person in people if isinstance(person, dict) and any(
         person.get(field) for field in ("name", "photo", "assignment", "company", "category")
     )]
+    if slot["framePolicy"].get("referenceLayout") is True:
+        return _render_reference_member_cards(prs, data, document, asset_lookup, slot, people)
     box = slot["bbox"]
     capacity = slot["capacity"]
     columns = _MEMBER_CARD_COLUMNS[slot["detailMode"]]
@@ -318,6 +321,93 @@ def _render_member_card_grid(prs, data, document, asset_lookup, slot):
                 )
             # Every direct descendant created for this card is exclusive to it.
             register_shapes(slide, f"member_card_{offset + 1}", list(slide.shapes)[first_shape:])
+    return True
+
+
+def _reference_member_details(data, policy):
+    """An assignment's subtitle choice controls captions for the whole page.
+
+    Automatic recognition payloads have no assignment mode; their explicit
+    selected-master fields remain authoritative.
+    """
+    mode = data.get("roleDisplayMode")
+    if mode == "ROLE_TITLE":
+        return ["assignment"]
+    if mode in ("MEMBER_NAME", "BLANK"):
+        return []
+    if mode in ("COMPANY_INFO", "COMPANY_ONLY"):
+        return ["company"]
+    return [p["field"] for key in ("primaryDetail", "secondaryDetail")
+            if (p := policy.get(key)) is not None]
+
+
+def _reference_member_value(person, field, mode):
+    if field == "company" and mode == "COMPANY_INFO":
+        return person.get("company") or person.get("category") or ""
+    return person.get(field) or ""
+
+
+def _render_reference_member_cards(prs, data, document, asset_lookup, slot, people):
+    """Source-style portraits and paired captions, using the actual page count.
+
+    This is opt-in; existing saved v1 frame policies keep their exact geometry.
+    Full labels remain in the PPT text, and PowerPoint shrinks inside fixed
+    frames rather than moving captions outside their member's column.
+    """
+    policy = slot["framePolicy"]
+    fields = _reference_member_details(data, policy)
+    chunks = [people[i:i + slot["capacity"]] for i in range(0, len(people), slot["capacity"])] or [[]]
+    for chunk in chunks:
+        slide = prs.slides.add_slide(prs.slide_layouts[11])
+        render_chrome(slide, document, asset_lookup=asset_lookup)
+        title_slot = _slot(document, "title", "title")
+        title_default = {"bbox": {"x": .5, "y": .15, "w": 12.333, "h": .9},
+                         "defaultFont": {"size": 36, "weight": 700, "color": "#C8102E"}}
+        start = len(slide.shapes)
+        _text(slide, data.get("title"), title_slot, title_default)
+        for shape in list(slide.shapes)[start:]:
+            if shape.has_text_frame:
+                shape.text_frame.auto_size = MSO_AUTO_SIZE.TEXT_TO_FIT_SHAPE
+            register_shape(slide, "title", shape)
+        if not chunk:
+            continue
+        geometry = reference_card_geometry(len(chunk), fields, slot["bbox"])
+        for card, person in zip(geometry["cards"], chunk):
+            start = len(slide.shapes)
+            portrait = _add_rounded_photo(slide, _path(person.get("photo"), asset_lookup),
+                               *_coords(card["portrait"]["bbox"]),
+                               crop_x=person.get("photo_crop_x"), crop_y=person.get("photo_crop_y"),
+                               crop_zoom=person.get("photo_crop_zoom"))
+            if portrait is not None and hasattr(portrait, "image"):
+                from pptx.oxml.ns import qn
+                presets = {"rect": "rect", "circle": "ellipse", "rounded_rect": "roundRect",
+                           "hexagon": "hexagon", "octagon": "octagon", "diamond": "diamond",
+                           "arch": "arc", "star": "star5"}
+                shape_name = slot.get("photoShape", "pill")
+                if shape_name in presets:
+                    geom = portrait._element.spPr.find(qn("a:prstGeom"))
+                    if geom is not None:
+                        geom.set("prst", presets[shape_name])
+                        for child in list(geom):
+                            geom.remove(child)
+                if slot.get("borderColor"):
+                    portrait.line.color.rgb = _hex_to_rgb(slot["borderColor"])
+                if slot.get("borderWidth") is not None:
+                    from pptx.util import Pt
+                    portrait.line.width = Pt(slot["borderWidth"])
+            for caption in card["text"]:
+                is_name = caption["field"] == "name"
+                font = slot.get("nameFont" if is_name else "detailFont") or {}
+                size = font.get("size", (32 if is_name else 26) if len(chunk) == 1 else (18 if is_name else 16))
+                shape = _card_textbox(
+                    slide, str(_reference_member_value(person, caption["field"], data.get("roleDisplayMode"))),
+                    caption["bbox"], font_size=size,
+                    color=_hex_to_rgb(font.get("color", "#C8102E" if is_name else "#222222")),
+                    bold=font.get("weight", 700 if is_name else 400) >= 600,
+                    family=font.get("family", "Arial"), align="left" if len(chunk) == 1 else "center",
+                )
+                shape.text_frame.auto_size = MSO_AUTO_SIZE.TEXT_TO_FIT_SHAPE
+            register_shapes(slide, f"member_card_{card['index'] + 1}", list(slide.shapes)[start:])
     return True
 
 

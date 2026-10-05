@@ -38,8 +38,6 @@ import type { MasterLayoutDocument } from "@/lib/ppt/master-layout";
 import type { MeetingDay } from "@prisma/client";
 import { markAutoGenerateStep } from "@/lib/ppt/auto-generate-step";
 import { formatWelcomeSlideDate } from "@/lib/ppt/welcome-date";
-import { applyPresentationInterludes, readPresentationInterludes } from "@/lib/ppt/presentation-interludes";
-import { interludeAssetAvailable } from "@/lib/ppt/interlude-assets";
 
 const autoGenerateRequestSchema = z.object({
   deckType: z.enum(PPT_DECK_TYPES).optional(),
@@ -62,7 +60,6 @@ type ChapterWithCutoff = {
   activeLayoutSnapshot?: any;
   activeMasterLayoutId?: string | null;
   isReferenceChapter: boolean;
-  settings?: unknown;
 };
 
 async function getChapterById(chapterId: string): Promise<ChapterWithCutoff | null> {
@@ -80,7 +77,6 @@ async function getChapterById(chapterId: string): Promise<ChapterWithCutoff | nu
       activeLayoutSnapshot: true,
       activeMasterLayoutId: true,
       isReferenceChapter: true,
-      settings: true,
     },
   });
 }
@@ -397,7 +393,7 @@ export async function POST(request: NextRequest) {
     //      below needs to see the /uploads/ prefix to identify external-pptx
     //      slides; resolveAssetPathsDeep runs after that, just before forwarding.
     const slideDefsWithContent = await prisma.slideDefinition.findMany({
-      where: { chapterId, isEnabled: true, isArchived: false },
+      where: { chapterId, isEnabled: true },
       select: { slideKey: true, config: true },
     });
     markAutoGenerateStep("slideDefs-content", {
@@ -412,14 +408,12 @@ export async function POST(request: NextRequest) {
     // (which are NOT in meeting_config.MEETING_SLIDES). `isCustom=true` is set
     // by the POST /slide-definitions handler and by the clone endpoint.
     const allSlideDefs = await prisma.slideDefinition.findMany({
-      where: { chapterId, isArchived: false },
+      where: { chapterId },
       orderBy: { displayOrder: "asc" },
       select: {
         id: true,
         slideKey: true,
         templateKey: true,
-        slideType: true,
-        isArchived: true,
         label: true,
         section: true,
         isCustom: true,
@@ -598,16 +592,6 @@ export async function POST(request: NextRequest) {
         custom_slide_defs: unknown[];
       };
       markAutoGenerateStep("assets-resolved");
-
-      const interleaved = applyPresentationInterludes(
-        resolvedMeetingData.slides as Record<string, Record<string, unknown>>,
-        allSlideDefs,
-        readPresentationInterludes(chapter.settings),
-        resolvedMeetingData.enabled,
-        interludeAssetAvailable,
-      );
-      resolvedMeetingData.slides = interleaved.slides;
-      resolvedMeetingData.enabled = interleaved.enabled;
 
       // Round 7 M27 (C34/C36 regression after M26 narrowed M21):
       // Re-suppress standalone deck rendering of interleave-only slides AFTER

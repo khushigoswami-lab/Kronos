@@ -144,20 +144,22 @@ export function buildSlideData(
       // MEMBER_NAME: suppress company + category (name + photo only layout).
       // COMPANY_ONLY: suppress category but keep company (e.g. Title Sponsor).
       // BLANK: suppress everything — name + photo only, no subtitle/role/company/category.
+      // ROLE_TITLE: suppress company + category so they do not leak (role + name + photo layout).
+      const isRoleTitle = displayMode === "ROLE_TITLE";
       const isNameOnly = displayMode === "MEMBER_NAME";
       const isBlank = displayMode === "BLANK";
       const isCompanyOnly = displayMode === "COMPANY_ONLY";
-      const companyName = (isNameOnly || isBlank)
+      const companyName = (isNameOnly || isBlank || isRoleTitle)
         ? ""
         : (m.profile?.companyName || m.company || "").trim();
-      const category = (isNameOnly || isCompanyOnly || isBlank)
+      const category = (isNameOnly || isCompanyOnly || isBlank || isRoleTitle)
         ? ""
         : (m.profile?.presentingCategory || m.profile?.bniCategory || m.category || "").trim();
       // ROLE_TITLE mode carries the role explicitly so the Python template
       // can render the 4-row layout (Role / Name / Category / Company).
       // Other modes leave role empty — Python falls through to the 3-row
       // (Name / Category / Company) or legacy bottom-weighted layout.
-      const role = displayMode === "ROLE_TITLE"
+      const role = isRoleTitle
         ? resolveRoleSubtitle(roleName, m.subRoleTitle)
         : "";
       return {
@@ -173,13 +175,14 @@ export function buildSlideData(
     case "multi_person": {
       return {
         title: roleName,
+        roleDisplayMode: displayMode,
         people: members.map((m) => {
           // Atomic member-card masters choose one semantic detail field at
           // render time. Keep all source facts distinct here instead of
           // deriving them later from the display-mode-specific legacy role.
           const company = (m.profile?.companyName || m.company || "").trim();
           const category = (m.profile?.presentingCategory || m.profile?.bniCategory || m.category || "").trim();
-          const assignment = resolveRoleSubtitle(roleName, m.subRoleTitle) || roleName.trim();
+          const assignment = resolveRoleSubtitle(roleName, m.subRoleTitle);
           return {
             name: fullName(m),
             assignment,
@@ -219,16 +222,17 @@ export function buildSlideData(
     case "side_by_side": {
       const m = members[0];
       if (!m) return {};
+      const isRoleTitle = displayMode === "ROLE_TITLE";
       const isNameOnly = displayMode === "MEMBER_NAME";
       const isBlank = displayMode === "BLANK";
       const isCompanyOnly = displayMode === "COMPANY_ONLY";
-      const companyName = (isNameOnly || isBlank)
+      const companyName = (isNameOnly || isBlank || isRoleTitle)
         ? ""
         : (m.profile?.companyName || m.company || "").trim();
-      const category = (isNameOnly || isCompanyOnly || isBlank)
+      const category = (isNameOnly || isCompanyOnly || isBlank || isRoleTitle)
         ? ""
         : (m.profile?.presentingCategory || m.profile?.bniCategory || m.category || "").trim();
-      const role = displayMode === "ROLE_TITLE"
+      const role = isRoleTitle
         ? resolveRoleSubtitle(roleName, m.subRoleTitle)
         : "";
       return {

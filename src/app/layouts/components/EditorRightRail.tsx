@@ -1691,6 +1691,10 @@ const MEMBER_IDENTITY_CARD_PURPOSE = {
 };
 
 function memberCardPurpose(slot: MemberCardGridSlot): { label: string; fields: string } {
+  if (slot.framePolicy.referenceLayout) return {
+    label: "Member cards",
+    fields: "Portrait and name. Assignment settings select the subtitle.",
+  };
   return slot.detailMode === "assignment" && slot.framePolicy.contentProfile === "member_identity"
     ? MEMBER_IDENTITY_CARD_PURPOSE
     : MEMBER_CARD_PURPOSES[slot.detailMode];
@@ -1698,7 +1702,7 @@ function memberCardPurpose(slot: MemberCardGridSlot): { label: string; fields: s
 
 function MemberCardGridInspector({ slot }: { slot: MemberCardGridSlot }) {
   const purpose = memberCardPurpose(slot);
-  const safeMaximum = MEMBER_CARD_CAPACITY_LIMITS[slot.detailMode];
+  const safeMaximum = slot.framePolicy.referenceLayout ? 8 : MEMBER_CARD_CAPACITY_LIMITS[slot.detailMode];
 
   return (
     <Section title="Card purpose">

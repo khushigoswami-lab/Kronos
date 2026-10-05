@@ -39,9 +39,6 @@ import {
 } from "@/lib/ppt/draft-role-mapping-preview";
 import { RoleSlideLinkError } from "@/lib/ppt/role-slide-link-preview";
 import { proposedNewRoleSchema, validateNewRoleTemplatePreview } from "@/lib/ppt/new-role-template-preview";
-import { applyPresentationInterludes, isPresentationLane, readPresentationInterludes, selectPresentationPreview } from "@/lib/ppt/presentation-interludes";
-import { resolveAssetPathsDeep } from "@/lib/ppt/bundle";
-import { interludeAssetAvailable } from "@/lib/ppt/interlude-assets";
 
 const PPT_SERVICE_URL =
   process.env.PPT_SERVICE_URL ||
@@ -50,26 +47,6 @@ const PPT_SERVICE_URL =
 export const runtime = "nodejs";
 // LibreOffice cold-start can take ~15 s; warm runs are ~5 s.
 export const maxDuration = 120;
-
-async function preparePresentationPreview(chapterId: string, settings: unknown, slides: Record<string, Record<string, unknown>>, slideKey: string, page: number) {
-  if (!isPresentationLane(slideKey)) return null;
-  const definitions = await prisma.slideDefinition.findMany({
-    where: {chapterId, isArchived:false},
-    select: { id:true, slideKey:true, slideType:true, templateKey:true, label:true, isCustom:true, isEnabled:true, isArchived:true, config:true, masterLayoutId:true, appliedLayoutSnapshot:true },
-  });
-  applyGeneratedSlideDefinitionConfig(slides, definitions);
-  // Saved static content has no generated facts, so materialize it directly.
-  for (const definition of definitions) {
-    if (definition.slideType === 'STATIC' && definition.config && typeof definition.config === 'object' && !Array.isArray(definition.config)) {
-      slides[definition.slideKey] = {...definition.config as Record<string,unknown>, ...slides[definition.slideKey]};
-    }
-  }
-  const interleaved = applyPresentationInterludes(
-    resolveAssetPathsDeep(slides) as Record<string,Record<string,unknown>>, definitions, readPresentationInterludes(settings), {},
-    interludeAssetAvailable,
-  );
-  return {selected:selectPresentationPreview(interleaved.slides, slideKey, page), definitions};
-}
 
 export async function GET(
   request: NextRequest,
@@ -123,7 +100,6 @@ export async function GET(
         name: true,
         tagline: true,
         meetingDay: true,
-        settings: true,
       },
     }),
   ]);
@@ -133,8 +109,6 @@ export async function GET(
   }
 
   let data: Record<string, unknown> = {};
-  let renderingSlide = slide;
-  let renderingKey = slideKey;
   let customSlideDef: { template: string; label: string; fields: unknown[] } | null = null;
   const previewDataKey = page > 1 ? `${slideKey}__${page}` : slideKey;
 
@@ -153,16 +127,7 @@ export async function GET(
     try {
       const generated = await buildChapterGeneratedSlides(chapterId, {});
       applyGeneratedSlideDefinitionConfig(generated.slides, [slide]);
-      const presentation = await preparePresentationPreview(chapterId, chapter?.settings, generated.slides, slideKey, page);
-      if (presentation && !presentation.selected && page > 1) return NextResponse.json({error:'Preview page not found'},{status:404});
-      const slideEntry = presentation?.selected?.data ?? generated.slides[previewDataKey];
-      if (presentation?.selected?.template) {
-        const source = presentation.definitions.find(definition => definition.slideKey === presentation.selected!.sourceSlideKey);
-        if (!source) return NextResponse.json({error:'Slide not found'},{status:404});
-        renderingSlide = source;
-        renderingKey = source.slideKey;
-        customSlideDef = {template:presentation.selected.template,label:source.label,fields:[]};
-      }
+      const slideEntry = generated.slides[previewDataKey];
       if (slideEntry && typeof slideEntry === "object") data = slideEntry;
     } catch {
       // A data-source failure keeps the existing factual config fallback;
@@ -207,7 +172,7 @@ export async function GET(
         _is_preview: true,
         ...data,
       };
-    } else if (!data.title && !customSlideDef) {
+    } else if (!data.title) {
       data = {
         ...data,
         title: slide.label,
@@ -233,9 +198,9 @@ export async function GET(
     prisma.chapterTheme.findUnique({ where: { chapterId } }),
   ]);
   if (
-    renderingSlide.masterLayoutId &&
-    !renderingSlide.appliedLayoutSnapshot &&
-    !chapterMasterLayouts.some((layout) => layout.id === renderingSlide.masterLayoutId)
+    slide.masterLayoutId &&
+    !slide.appliedLayoutSnapshot &&
+    !chapterMasterLayouts.some((layout) => layout.id === slide.masterLayoutId)
   ) {
     // Keep missing and foreign layouts indistinguishable, and never send a
     // foreign document or its assets to the renderer.
@@ -253,12 +218,12 @@ export async function GET(
       activeLayoutSnapshot: chapter?.activeLayoutSnapshot as MasterLayoutDocument | null,
       activeMasterLayoutId: chapter?.activeMasterLayoutId,
       slideDefs: [{
-        slideKey: renderingKey,
-        templateKey: renderingSlide.templateKey,
+        slideKey,
+        templateKey: slide.templateKey,
         effectiveTemplateKey,
-        label: renderingSlide.label,
-        masterLayoutId: renderingSlide.masterLayoutId,
-        appliedLayoutSnapshot: renderingSlide.appliedLayoutSnapshot as MasterLayoutDocument | null,
+        label: slide.label,
+        masterLayoutId: slide.masterLayoutId,
+        appliedLayoutSnapshot: slide.appliedLayoutSnapshot as MasterLayoutDocument | null,
       }],
       masterLayouts: chapterMasterLayouts.map((layout) => ({
         id: layout.id,
@@ -272,7 +237,7 @@ export async function GET(
       assetDimensions: buildLayoutAssetDimensions(chapterLayoutAssets),
     },
   );
-  const resolvedDocument = layoutResolution.resolvedLayouts[renderingKey];
+  const resolvedDocument = layoutResolution.resolvedLayouts[slideKey];
   const referencedAssetIds = collectDocumentAssetIds(resolvedDocument)
     .filter((id) => !id.startsWith("_seed/"));
   const availableAssetIds = new Set(chapterLayoutAssets.map((asset) => asset.id));
@@ -281,7 +246,7 @@ export async function GET(
   }
   const previewPayload = injectChapterLayouts({
     body: {
-      slideKey: renderingKey,
+      slideKey,
       data,
       ...(customSlideDef ? { customSlideDef } : {}),
     },
@@ -291,7 +256,7 @@ export async function GET(
       ...layoutResolution,
       linkedLayoutKeys: expandLinkedLayoutKeys(
         layoutResolution.linkedLayoutKeys,
-        [renderingKey],
+        [slideKey],
       ),
     },
   });
@@ -416,7 +381,6 @@ export async function POST(
         meetingDay: true,
         pptLayoutOption: true,
         activeLayoutSnapshot: true,
-        settings: true,
       },
     }),
     prisma.chapterTheme.findUnique({ where: { chapterId } }),
@@ -569,8 +533,7 @@ export async function POST(
     try {
       const generated = await buildChapterGeneratedSlides(chapterId, {});
       applyGeneratedSlideDefinitionConfig(generated.slides, [slide]);
-      const presentation = await preparePresentationPreview(chapterId, chapter.settings, generated.slides, slideKey, 1);
-      const generatedData = presentation?.selected?.data ?? generated.slides[slideKey];
+      const generatedData = generated.slides[slideKey];
       if (generatedData && typeof generatedData === "object") data = generatedData;
     } catch {
       // Keep the saved factual config fallback below. This path never reads

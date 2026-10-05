@@ -21,6 +21,16 @@ if str(PPT_SERVICE) not in sys.path:
 
 from slide_templates import build_full_presentation
 from full_generation import build_slides_config
+from PIL import Image
+
+
+@pytest.fixture(autouse=True)
+def native_ffmpeg_path(monkeypatch):
+    # Production supplies /usr/bin/ffmpeg. Local Windows rendering uses the
+    # real bundled executable, with the same countdown/media generation.
+    import theme
+    if not Path(theme.FFMPEG).is_file():
+        monkeypatch.setattr(theme, "FFMPEG", imageio_ffmpeg.get_ffmpeg_exe())
 
 
 def _slot(name, kind, bbox):
@@ -270,3 +280,144 @@ def test_direct_selected_masters_keep_the_85_weekly_85_referral_and_two_fff_run_
     assert any(shape.has_text_frame and shape.text.casefold() == "fff 1" for shape in first_fff.shapes)
     assert any(shape.has_text_frame and shape.text.casefold() == "fff 2" for shape in last_fff.shapes)
     assert not any(shape.has_text_frame and shape.text == "3\nReferrals" for shape in first_fff.shapes)
+
+
+def test_direct_member_master_without_media_slot_renders_video_payload_on_chosen_master(tmp_path):
+    video = tmp_path / "member.mp4"
+    result = subprocess.run([
+        imageio_ffmpeg.get_ffmpeg_exe(), "-y", "-f", "lavfi", "-i", "color=c=0x203080:s=64x36:r=2:d=1",
+        "-an", "-c:v", "libx264", "-pix_fmt", "yuv420p", str(video),
+    ], capture_output=True, text=True, timeout=30)
+    assert result.returncode == 0
+
+    master = _member_master("weekly_presentation")
+    assert not any(slot["name"] in ("member_intro_media", "video_path") for slot in master["slots"])
+    data = {
+        "name": "Media No Slot Weekly", "photo": "", "business_type": "IT > Software",
+        "company": "Media Co", "next_presenter": "Next Weekly",
+        "video_path": str(video), "show_timer": True,
+    }
+    deck = _deck("weekly_presentation", data, master)
+    slide = deck.slides[0]
+    assert _inches(_shape_with(slide, data["name"])) == (4.55, 1.5, 4.15, .8)
+    assert _inches(_shape_with(slide, "Software")) == (4.55, 2.45, 4.15, .7)
+    assert _inches(_shape_with(slide, "Media Co")) == (4.55, 3.3, 4.15, .75)
+
+    media_shapes = [s for s in slide.shapes if s.shape_type == MSO_SHAPE_TYPE.MEDIA]
+    assert len(media_shapes) == 1
+    assert _inches(media_shapes[0]) == (11.55, 6.0, .9, .9)
+    texts = [s.text for s in slide.shapes if s.has_text_frame]
+    assert "No Photo" in texts
+    assert "Video unavailable" not in texts
+
+
+def test_direct_member_master_without_media_slot_renders_product_photos_on_chosen_master(tmp_path):
+    prod_photo = tmp_path / "product.png"
+    Image.new("RGB", (64, 64), color="blue").save(prod_photo)
+
+    master = _member_master("referrals_testimonials")
+    assert not any(slot["name"] in ("member_intro_media", "video_path") for slot in master["slots"])
+    data = {
+        "name": "Photos No Slot Referral", "photo": "", "business_type": "IT > Software",
+        "company": "Referral Co", "next_presenter": "Next Referral",
+        "referrals": "5", "one_to_ones": "4", "ceus": "3",
+        "productPhotos": [str(prod_photo)], "show_timer": True,
+    }
+    deck = _deck("referrals_testimonials", data, master)
+    slide = deck.slides[0]
+    assert _inches(_shape_with(slide, data["name"])) == (4.55, 1.5, 4.15, .8)
+    assert _inches(_shape_with(slide, "Software")) == (4.55, 2.45, 4.15, .7)
+    texts = [s.text for s in slide.shapes if s.has_text_frame]
+    assert "5\nReferrals" in texts
+    assert "Image not found" not in texts
+    assert "No Photo" in texts
+    media_shapes = [s for s in slide.shapes if s.shape_type == MSO_SHAPE_TYPE.MEDIA]
+    assert len(media_shapes) == 1
+    assert _inches(media_shapes[0]) == (11.55, 6.0, .9, .9)
+
+
+def test_selected_timer_bbox_identical_across_media_variants_and_missing_portrait(tmp_path):
+    portrait = tmp_path / "member_portrait.png"
+    Image.new("RGB", (100, 100), color="green").save(portrait)
+    prod_img = tmp_path / "prod.png"
+    Image.new("RGB", (80, 80), color="yellow").save(prod_img)
+    video = tmp_path / "sample.mp4"
+    res = subprocess.run([
+        imageio_ffmpeg.get_ffmpeg_exe(), "-y", "-f", "lavfi", "-i", "color=c=0x102030:s=32x32:r=2:d=1",
+        "-an", "-c:v", "libx264", "-pix_fmt", "yuv420p", str(video),
+    ], capture_output=True, text=True, timeout=30)
+    assert res.returncode == 0
+
+    master = _member_master("weekly_presentation")
+    variants = [
+        ("photo", {"name": "Photo Member", "photo": str(portrait), "business_type": "Software", "company": "Co", "show_timer": True}),
+        ("no_photo", {"name": "No Photo Member", "photo": "", "business_type": "Software", "company": "Co", "show_timer": True}),
+        ("missing_portrait_file", {"name": "Missing Portrait", "photo": str(tmp_path / "nonexistent.png"), "business_type": "Software", "company": "Co", "show_timer": True}),
+        ("video_payload", {"name": "Video Member", "photo": str(portrait), "business_type": "Software", "company": "Co", "video_path": str(video), "show_timer": True}),
+        ("photos_payload", {"name": "Photos Member", "photo": "", "business_type": "Software", "company": "Co", "productPhotos": [str(prod_img)], "show_timer": True}),
+    ]
+
+    expected_timer_box = (11.55, 6.0, .9, .9)
+    for variant_name, data in variants:
+        deck = _deck("weekly_presentation", data, master)
+        slide = deck.slides[0]
+        assert _inches(_shape_with(slide, data["name"])) == (4.55, 1.5, 4.15, .8), f"variant {variant_name} switched layout"
+        media_shapes = [s for s in slide.shapes if s.shape_type == MSO_SHAPE_TYPE.MEDIA]
+        assert len(media_shapes) == 1, f"variant {variant_name} should only have timer badge media"
+        assert _inches(media_shapes[0]) == expected_timer_box, f"variant {variant_name} timer bbox mismatch"
+        if variant_name in ("no_photo", "missing_portrait_file", "photos_payload"):
+            texts = [s.text for s in slide.shapes if s.has_text_frame]
+            assert "No Photo" in texts, f"variant {variant_name} missing honest no-photo fallback"
+
+
+def test_direct_member_master_no_unrelated_member_leakage(tmp_path):
+    video = tmp_path / "vid.mp4"
+    res = subprocess.run([
+        imageio_ffmpeg.get_ffmpeg_exe(), "-y", "-f", "lavfi", "-i", "color=c=0x401020:s=32x32:r=2:d=1",
+        "-an", "-c:v", "libx264", "-pix_fmt", "yuv420p", str(video),
+    ], capture_output=True, text=True, timeout=30)
+    assert res.returncode == 0
+    prod = tmp_path / "prod.png"
+    Image.new("RGB", (50, 50), "red").save(prod)
+
+    cards = [
+        {"name": "Alice Video", "photo": "", "business_type": "Security", "company": "Alice Co",
+         "video_path": str(video), "next_presenter": "Bob Photos", "show_timer": True},
+        {"name": "Bob Photos", "photo": "", "business_type": "Accounting", "company": "Bob Co",
+         "productPhotos": [str(prod)], "next_presenter": "Charlie Plain", "show_timer": True},
+        {"name": "Charlie Plain", "photo": "", "business_type": "Design", "company": "Charlie Co",
+         "next_presenter": "", "show_timer": True},
+    ]
+
+    master = _member_master("weekly_presentation")
+    items = [{"template": "weekly_presentation", "data": card, "_origin_id": "weekly"} for card in cards]
+    deck = Presentation(build_full_presentation(
+        items, chapter_id="kronos", kronos_chapter_id="kronos",
+        resolved_layouts={"weekly": master}, linked_layout_keys=["weekly"],
+    ))
+    assert len(deck.slides) == 3
+
+    slide1, slide2, slide3 = deck.slides
+    texts1 = {s.text for s in slide1.shapes if s.has_text_frame}
+    texts2 = {s.text for s in slide2.shapes if s.has_text_frame}
+    texts3 = {s.text for s in slide3.shapes if s.has_text_frame}
+
+    assert "Alice Video" in texts1
+    assert "Bob Photos" not in texts1
+    assert "Next Presenter \u2013 Bob Photos" in texts1
+    assert "Charlie Plain" not in texts1
+
+    assert "Bob Photos" in texts2
+    assert "Alice Video" not in texts2
+    assert "Next Presenter \u2013 Charlie Plain" in texts2
+    assert "Charlie Plain" not in texts2
+
+    assert "Charlie Plain" in texts3
+    assert "Alice Video" not in texts3
+    assert "Bob Photos" not in texts3
+    assert not any(t.startswith("Next Presenter") for t in texts3)
+
+    for i, slide in enumerate((slide1, slide2, slide3), start=1):
+        media_shapes = [s for s in slide.shapes if s.shape_type == MSO_SHAPE_TYPE.MEDIA]
+        assert len(media_shapes) == 1, f"slide {i} media count mismatch"
+        assert _inches(media_shapes[0]) == (11.55, 6.0, .9, .9), f"slide {i} timer bbox mismatch"

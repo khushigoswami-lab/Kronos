@@ -13,14 +13,14 @@ describe("categorized chapter slide masters", () => {
     fireEvent.click(screen.getByRole("button", { name: "Members & presenters" }));
 
     expect(screen.getByRole("button", { name: "Member identity group" })).toHaveAccessibleDescription(
-      "Up to four cards with portrait, name, category, and company.",
+      "Up to eight paired portraits and names; assignment settings control the selected details.",
     );
     expect(screen.getByRole("button", { name: "Role & assignment team" })).toHaveAccessibleDescription(
-      "Up to four cards with portrait, name, assignment, and company.",
+      "Up to eight paired portraits, names and assignment-selected subtitles.",
     );
   });
 
-  it("creates a four-card role and assignment team master with card-contained details", async () => {
+  it("creates an eight-card role and assignment team master with card-contained details", async () => {
     const onSubmit = vi.fn(async (input: {name:string;document?:MasterLayoutDocument}) => { void input; });
     render(<NewLayoutDialog templateKey="multi_person" onSubmit={onSubmit} onClose={() => {}} />);
 
@@ -36,7 +36,7 @@ describe("categorized chapter slide masters", () => {
           name: "member_cards",
           kind: "member_card_grid",
           detailMode: "assignment",
-          capacity: 4,
+          capacity: 8,
           framePolicy: expect.objectContaining({
             portrait: expect.anything(),
             name: expect.objectContaining({ field: "name" }),
@@ -74,7 +74,7 @@ describe("categorized chapter slide masters", () => {
     expect(screen.queryByRole("button", {name:/^Meeting welcome/})).toBeNull();
   });
 
-  it("lets an admin select the six-card recognition detail they need", async () => {
+  it("lets an admin select the eight-card recognition detail they need", async () => {
     const onSubmit = vi.fn(async (input: {name:string;document?:MasterLayoutDocument}) => { void input; });
     render(<NewLayoutDialog templateKey="multi_person" onSubmit={onSubmit} onClose={() => {}} />);
 
@@ -91,7 +91,7 @@ describe("categorized chapter slide masters", () => {
           name: "member_cards",
           kind: "member_card_grid",
           detailMode: "company",
-          capacity: 6,
+          capacity: 8,
           framePolicy: expect.objectContaining({ primaryDetail: expect.objectContaining({ field: "company" }) }),
         })],
       },

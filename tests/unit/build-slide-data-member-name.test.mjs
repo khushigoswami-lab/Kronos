@@ -35,11 +35,19 @@ test("single_person with COMPANY_INFO still passes company + category", () => {
   assert.equal(data.category, "Diamonds");
 });
 
-test("single_person with ROLE_TITLE still passes company + category for layout", () => {
+test("single_person with ROLE_TITLE suppresses business details and preserves intentional blank role", () => {
   const data = buildSlideData("single_person", [m], "President", "ROLE_TITLE");
-  assert.equal(data.company, "Beyond Karat");
-  assert.equal(data.category, "Diamonds");
+  assert.equal(data.company, "");
+  assert.equal(data.category, "");
   assert.equal(data.role, "");
+});
+
+test("single_person with ROLE_TITLE shows the configured assignment subtitle", () => {
+  const data = buildSlideData("single_person", [{ ...m, subRoleTitle: "President" }], "Leadership Team", "ROLE_TITLE");
+  assert.equal(data.name, "Gaurang Shah");
+  assert.equal(data.role, "President");
+  assert.equal(data.company, "");
+  assert.equal(data.category, "");
 });
 
 test("side_by_side with MEMBER_NAME suppresses company + category", () => {

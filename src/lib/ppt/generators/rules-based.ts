@@ -481,7 +481,7 @@ export async function buildRulesBasedSlides(
     for (const page of championPlan.pages) {
       slides[page.key] = {
         _template_key: "champions_auto",
-        title: `${page.category}${page.month ? ` - ${page.month}` : ""} (Page ${page.categoryPageIndex}/${page.categoryPageCount})`,
+        title: `${page.category}${page.month ? ` - ${page.month}` : ""}`,
         members: page.members,
       };
     }

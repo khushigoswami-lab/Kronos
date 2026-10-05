@@ -39,9 +39,9 @@ describe("reusable managed master catalog", () => {
   it("offers the purpose-named card masters with one serialized atomic card policy", () => {
     const expected = [
       { id: "bni-multi-person-assignment-hero", name: "Assignment hero", detailMode: "assignment", capacity: 1, primaryDetail: "assignment", secondaryDetail: "company" },
-      { id: "bni-multi-person-assignment-grid", name: "Role & assignment team", detailMode: "assignment", capacity: 4, primaryDetail: "assignment", secondaryDetail: "company" },
-      { id: "bni-multi-person-recognition-grid", name: "Recognition grid — category", detailMode: "category", capacity: 6, primaryDetail: "category" },
-      { id: "bni-multi-person-recognition-company-grid", name: "Recognition grid — company", detailMode: "company", capacity: 6, primaryDetail: "company" },
+      { id: "bni-multi-person-assignment-grid", name: "Role & assignment team", detailMode: "assignment", capacity: 8, primaryDetail: "assignment", secondaryDetail: "company" },
+      { id: "bni-multi-person-recognition-grid", name: "Recognition grid — category", detailMode: "category", capacity: 8, primaryDetail: "category" },
+      { id: "bni-multi-person-recognition-company-grid", name: "Recognition grid — company", detailMode: "company", capacity: 8, primaryDetail: "company" },
       { id: "bni-multi-person-name-only-roster", name: "Name-only roster", detailMode: "name_only", capacity: 8 },
       { id: "bni-multi-person-profile-hero", name: "Member profile hero", detailMode: "company", capacity: 1 },
     ];
@@ -78,7 +78,7 @@ describe("reusable managed master catalog", () => {
     expect(MANAGED_LAYOUT_CATALOG).toContainEqual(expect.objectContaining({
       id: "bni-multi-person-standard",
       name: "Member identity group",
-      description: "Up to four cards with portrait, name, category, and company.",
+      description: "Up to eight paired portraits and names; assignment settings control the selected details.",
     }));
     const document = createManagedLayoutDocument("bni-multi-person-standard");
 
@@ -86,12 +86,12 @@ describe("reusable managed master catalog", () => {
       name: "member_cards",
       kind: "member_card_grid",
       detailMode: "assignment",
-      capacity: 4,
+      capacity: 8,
       bbox: { x: 0.66665, y: 1.35, w: 11.9997, h: 4.95 },
       framePolicy: expect.objectContaining({
         version: "member_card_grid.v1",
         detailMode: "assignment",
-        capacity: 4,
+        capacity: 8,
         contentProfile: "member_identity",
         primaryDetail: expect.objectContaining({ field: "category" }),
         secondaryDetail: expect.objectContaining({ field: "company" }),
@@ -101,7 +101,7 @@ describe("reusable managed master catalog", () => {
     expect(isLayoutCompatible(document, "multi_person")).toBe(true);
   });
 
-  it("makes the category and company six-card recognition masters selectable from the multi-person catalog", () => {
+  it("makes the category and company eight-card recognition masters selectable from the multi-person catalog", () => {
     expect(managedLayoutsForTemplate("multi_person").map(({ id, name }) => ({ id, name }))).toEqual(expect.arrayContaining([
       { id: "bni-multi-person-recognition-grid", name: "Recognition grid — category" },
       { id: "bni-multi-person-recognition-company-grid", name: "Recognition grid — company" },
