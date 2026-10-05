@@ -71,6 +71,27 @@ JOB03_LINKED_TITLES = {
     },
 }
 
+JOB03_SHORT_TITLE_REPLAY = {
+    "slides": {
+        "slide_03_success_story": {"name": "Krunal Machchhar", "title": "Success Story"},
+    },
+    "enabled": {"slide_03_success_story": True},
+}
+
+JOB03_SHORT_TITLE_LAYOUT = {
+    "slide_03_success_story": {
+        "templateKey": "single_person",
+        "slots": [{
+            "name": "title", "kind": "title",
+            "bbox": {"x": 0.8, "y": 1.4, "w": 11.2, "h": 0.55},
+            "defaultFont": {"family": "Arial", "size": 35, "weight": 700},
+            "textFrame": {"marginLeft": 0.1, "marginRight": 0.1,
+                          "marginTop": 0.05, "marginBottom": 0.05,
+                          "unit": "in", "wordWrap": True},
+        }],
+    },
+}
+
 
 def _title(slide, text, left=0.5, width=12.333, height=0.9):
     shape = slide.shapes.add_textbox(Inches(left), Inches(0.15), Inches(width), Inches(height))
@@ -143,6 +164,24 @@ def test_lt20_width_fitting_title_diagnoses_a_box_too_short_for_35pt(caplog):
         theme_runtime.apply_theme_palette(prs, LT20)
 
     assert _size(title) == 35
+    assert "too short for a 35 pt one-line title" in caplog.text
+
+
+def test_job03_short_bound_title_warns_without_logging_payload_text(caplog):
+    """The real 0.55-in job03 bound-title path stays generable and redacts its text."""
+    configs = build_slides_config(copy.deepcopy(JOB03_SHORT_TITLE_REPLAY))
+    with caplog.at_level(logging.WARNING, logger="theme_titles"):
+        prs = Presentation(build_full_presentation(
+            configs,
+            chapter_theme=LT20,
+            resolved_layouts=JOB03_SHORT_TITLE_LAYOUT,
+            linked_layout_keys=set(JOB03_SHORT_TITLE_LAYOUT),
+        ))
+
+    title = _shape_with_text(prs, "Success Story")
+    assert title.height == Inches(0.55)
+    assert _size(title) == 35
+    assert "Success Story" not in caplog.text
     assert "too short for a 35 pt one-line title" in caplog.text
 
 

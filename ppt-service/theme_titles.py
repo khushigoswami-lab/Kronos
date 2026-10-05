@@ -143,9 +143,9 @@ def _fit_title_size(shape, family: str) -> tuple[int, bool]:
         if single_line_fits:
             return _LT20_TITLE_PT, False
         log.warning(
-            "LT20 title box is too short for a 35 pt one-line title: %r has %.3f in "
-            "usable height; needs %.3f in; retaining 35 pt because width-only fitting applies",
-            text, usable_h, _LT20_TITLE_PT * _ARIAL_TITLE_LINE_HEIGHT / 72,
+            "LT20 title box is too short for a 35 pt one-line title: %.3f in usable "
+            "height; needs %.3f in; retaining 35 pt because width-only fitting applies",
+            usable_h, _LT20_TITLE_PT * _ARIAL_TITLE_LINE_HEIGHT / 72,
         )
         return _LT20_TITLE_PT, False
 
