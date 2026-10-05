@@ -17,6 +17,7 @@ the BNI logo picture's axis (layout slot data can sit 0.17 in off it).
 """
 from __future__ import annotations
 
+import logging
 import re
 from typing import Any, Iterator, List, Optional
 
@@ -34,6 +35,7 @@ _LT20_TITLE_PT = 35
 _TITLE_ONE_LINE_FLOOR_PT = 24
 _ARIAL_TITLE_LINE_HEIGHT = 1.15
 _SINGLE_LINE_HEIGHT_TOLERANCE = 0.10
+log = logging.getLogger(__name__)
 
 
 def mark_title(slide, shape):
@@ -140,6 +142,11 @@ def _fit_title_size(shape, family: str) -> tuple[int, bool]:
         # validates the LT20 title-box contract; its tolerance covers it.
         if single_line_fits:
             return _LT20_TITLE_PT, False
+        log.warning(
+            "LT20 title box is too short for a 35 pt one-line title: %r has %.3f in "
+            "usable height; needs %.3f in; retaining 35 pt because width-only fitting applies",
+            text, usable_h, _LT20_TITLE_PT * _ARIAL_TITLE_LINE_HEIGHT / 72,
+        )
         return _LT20_TITLE_PT, False
 
     for point_size in range(_LT20_TITLE_PT - 1, _TITLE_ONE_LINE_FLOOR_PT - 1, -1):

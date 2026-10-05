@@ -1,5 +1,6 @@
 """R6 item 3: all BASE_LAYOUT titles use the 35 pt owner-sample size or fit below it."""
 import copy
+import logging
 import os
 import sys
 
@@ -130,6 +131,19 @@ def test_lt20_single_line_title_keeps_35pt_within_the_allowed_height_tolerance()
     theme_runtime.apply_theme_palette(prs, LT20)
 
     assert _size(title) == 35
+
+
+def test_lt20_width_fitting_title_diagnoses_a_box_too_short_for_35pt(caplog):
+    """A width-valid one-line title logs its invalid box instead of silently accepting it."""
+    prs = Presentation(THEME_PATH)
+    slide = prs.slides.add_slide(prs.slide_layouts[11])
+    title = _title(slide, "Success Story", width=6.0, height=0.50)
+
+    with caplog.at_level(logging.WARNING, logger="theme_titles"):
+        theme_runtime.apply_theme_palette(prs, LT20)
+
+    assert _size(title) == 35
+    assert "too short for a 35 pt one-line title" in caplog.text
 
 
 def test_lt20_title_shrinks_on_one_line_before_using_two_lines():
