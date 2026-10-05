@@ -317,7 +317,9 @@ function assertMemberCardGridFits(slot: MemberCardGridSlot, bounds: LayoutBBox):
   if (!Number.isFinite(gap) || gap < 0) {
     throw new Error("Managed layout member-card grid has an invalid gap");
   }
-  const columns = slot.detailMode === "assignment" ? 2 : slot.detailMode === "name_only" ? 4 : 3;
+  const columns = slot.framePolicy.referenceLayout
+    ? Math.min(slot.capacity, 4)
+    : slot.detailMode === "assignment" ? 2 : slot.detailMode === "name_only" ? 4 : 3;
   const minimumWidth = 0.75 * columns + gap * (columns - 1);
   const minimumHeight = 1.05 * 2 + gap;
   if (bounds.w < minimumWidth || bounds.h < minimumHeight) {

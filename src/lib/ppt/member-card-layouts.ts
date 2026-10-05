@@ -67,6 +67,8 @@ export type MemberCardFramePolicy = Readonly<{
   capacity: number;
   /** New all-chapter four-card masters expose category and company together. */
   contentProfile?: "member_identity";
+  /** Opt-in reference arrangement; legacy saved card documents retain their geometry. */
+  referenceLayout?: true;
   portrait: MemberCardPortraitFramePolicy;
   name: MemberCardTextFramePolicy;
   primaryDetail?: MemberCardTextFramePolicy;
@@ -365,6 +367,59 @@ export function resolveMemberCardPageGeometry(
     cardFramePolicy: spec.framePolicy,
     cards,
   };
+}
+
+export type ReferenceMemberCard = Readonly<{
+  index: number;
+  bbox: MemberCardBounds;
+  portrait: Readonly<{ bbox: MemberCardBounds }>;
+  text: readonly Readonly<{ field: MemberCardTextField; bbox: MemberCardBounds }>[];
+}>;
+
+/** Reference portraits and their own captions, resolved against the actual safe body. */
+export function resolveReferenceMemberCardPageGeometry(
+  count: number,
+  fields: readonly Exclude<MemberCardTextField, "name">[],
+  contentBounds: MemberCardBounds = MEMBER_CARD_SAFE_CONTENT_BOUNDS,
+): Readonly<{ rows: readonly number[]; cards: readonly ReferenceMemberCard[] }> {
+  if (!Number.isInteger(count) || count < 1 || count > 8) throw new Error("Reference member count must be between 1 and 8");
+  if (fields.length > 2 || new Set(fields).size !== fields.length) throw new Error("Reference captions require up to two distinct details");
+  if (![contentBounds.x, contentBounds.y, contentBounds.w, contentBounds.h].every(Number.isFinite) || contentBounds.w <= 0 || contentBounds.h <= 0) throw new Error("Reference body must have positive finite bounds");
+  const cards: ReferenceMemberCard[] = [];
+  if (count === 1) {
+    const photoHeight = Math.min(contentBounds.h, contentBounds.w * 0.33 / 0.8);
+    const photoWidth = photoHeight * 0.8;
+    const photo = bounds(contentBounds.x, contentBounds.y + (contentBounds.h - photoHeight) / 2, photoWidth, photoHeight);
+    const textX = photo.x + photo.w + 0.45;
+    const textWidth = contentBounds.x + contentBounds.w - textX;
+    const textHeight = 0.82 + fields.length * 0.84;
+    const textY = contentBounds.y + Math.max(0, (contentBounds.h - textHeight) / 2);
+    const text = [{ field: "name" as const, bbox: bounds(textX, textY, textWidth, 0.82) }, ...fields.map((field, index) => ({field, bbox: bounds(textX, textY + 0.94 + index * 0.84, textWidth, 0.72)}))];
+    return { rows: [1], cards: [{ index: 0, bbox: { ...contentBounds }, portrait: { bbox: photo }, text }] };
+  }
+  const columns = count <= 4 ? count : count <= 6 ? 3 : 4;
+  const rowCounts = count <= 4 ? [count] : [columns, count - columns];
+  const gap = 0.18;
+  const cardWidth = (contentBounds.w - gap * (columns - 1)) / columns;
+  const cardHeight = (contentBounds.h - gap * (rowCounts.length - 1)) / rowCounts.length;
+  const captionHeight = (fields.length + 1) * 0.28 + fields.length * 0.035;
+  const photoHeight = Math.min(cardHeight - captionHeight - 0.07, cardWidth * 0.88 / 0.8);
+  if (photoHeight <= 0 || cardWidth <= 0) throw new Error("Reference cards do not fit the selected body");
+  const photoWidth = photoHeight * 0.8;
+  rowCounts.forEach((rowCount, row) => {
+    const rowWidth = rowCount * cardWidth + (rowCount - 1) * gap;
+    const x = contentBounds.x + (contentBounds.w - rowWidth) / 2;
+    const y = contentBounds.y + row * (cardHeight + gap);
+    for (let column = 0; column < rowCount; column++) {
+      const card = bounds(x + column * (cardWidth + gap), y, cardWidth, cardHeight);
+      const groupY = card.y + Math.max(0, (card.h - photoHeight - captionHeight - 0.07) / 2);
+      const portrait = bounds(card.x + (card.w - photoWidth) / 2, groupY, photoWidth, photoHeight);
+      const captionY = portrait.y + portrait.h + 0.07;
+      const text = ["name" as const, ...fields].map((field, index) => ({ field, bbox: bounds(card.x, captionY + index * 0.315, card.w, 0.28) }));
+      cards.push({ index: cards.length, bbox: card, portrait: { bbox: portrait }, text });
+    }
+  });
+  return { rows: rowCounts, cards };
 }
 
 export type MemberRunFamily = "weekly" | "referral" | "fastest_finger_first";
