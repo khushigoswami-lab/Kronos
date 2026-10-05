@@ -22,9 +22,12 @@ from __future__ import annotations
 
 import contextlib
 import contextvars
+import dataclasses
+import hashlib
 import logging
 import os
 import re
+import subprocess
 from typing import Any, Iterator, List, Mapping, Optional
 
 from lxml import etree
@@ -482,3 +485,121 @@ def add_page_numbers(prs, chapter_theme: Any, asset_lookup: Optional[Mapping[str
             picture.name = "Page Number Icon"
         count += 1
     return count
+
+
+# ── P5: countdown timer style ───────────────────────────────────────────────
+
+COUNTDOWN_PX_HEIGHT = 240           # the movie is always rendered 240 px tall
+# Snip of the LT20 timer: "Rectangle: Single Corner Snipped" (snip1Rect) on slide 10
+# of BNI PPT_05_OCT.pptx uses adj = 40466, applied to the short side.
+SNIP_TOP_LEFT_RATIO = 0.40466
+_TIMER_NUMBER_EM = 0.7              # number font size = 0.7 x the movie's short side
+_DEJAVU_BOLD_FILE = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
+_FONT_FILE_CACHE: dict = {}         # family -> resolved bold font file (a pure memo of fc-match)
+_PRESET_GEOMETRY = {"rect": "rect", "rounded": "roundRect", "circle": "ellipse"}
+
+
+@dataclasses.dataclass(frozen=True)
+class CountdownStyle:
+    """Every input of a styled countdown movie / poster (all of it is in the cache key)."""
+    width: int                      # px
+    height: int                     # px
+    bg: str                         # "0xRRGGBB" (ffmpeg colour)
+    fg: str
+    font_file: Optional[str]
+
+    def token(self) -> str:
+        raw = f"{self.width}x{self.height}|{self.bg}|{self.fg}|{self.font_file or ''}"
+        return hashlib.sha1(raw.encode("utf-8")).hexdigest()[:10]
+
+
+def resolve_bold_font_file(family: Optional[str]) -> Optional[str]:
+    """Bold font file for ``family`` via ``fc-match``; DejaVu Sans Bold; else ``None``
+    (ffmpeg then uses its own default font)."""
+    key = family or None
+    if key in _FONT_FILE_CACHE:
+        return _FONT_FILE_CACHE[key]
+    found: Optional[str] = None
+    try:
+        result = subprocess.run(
+            ["fc-match", "-f", "%{file}", f"{family or 'sans'}:bold"],
+            capture_output=True, text=True, timeout=10)
+        candidate = (result.stdout or "").strip() if result.returncode == 0 else ""
+        if candidate and os.path.isfile(candidate):
+            found = candidate
+    except (OSError, subprocess.SubprocessError):
+        pass
+    if found is None and os.path.isfile(_DEJAVU_BOLD_FILE):
+        found = _DEJAVU_BOLD_FILE
+    _FONT_FILE_CACHE[key] = found
+    return found
+
+
+def _ffmpeg_colour(value: Any) -> Optional[str]:
+    match = _HEX_RE.match(value) if isinstance(value, str) else None
+    return "0x" + match.group(1).upper() if match else None
+
+
+def _timer_settings(chapter_theme: Any) -> Optional[dict]:
+    if not is_base_layout(chapter_theme):
+        return None
+    timer = chapter_theme.get("timer")
+    return timer if isinstance(timer, dict) else None
+
+
+def timer_shape(chapter_theme: Any) -> str:
+    """The theme's timer shape (``rect`` when the theme names none or an unknown one)."""
+    timer = _timer_settings(chapter_theme) or {}
+    shape = timer.get("shape")
+    return shape if shape in ("rect", "rounded", "circle", "snip-top-left") else "rect"
+
+
+def countdown_style(chapter_theme: Any, width_emu: Any, height_emu: Any) -> Optional[CountdownStyle]:
+    """Style for the countdown movie in a ``width_emu`` x ``height_emu`` slot, or
+    ``None`` (today's black square movie) outside BASE_LAYOUT or without ``timer``."""
+    timer = _timer_settings(chapter_theme)
+    if timer is None:
+        return None
+    palette = chapter_theme.get("palette")
+    primary = palette.get("primary") if isinstance(palette, dict) else None
+    bg = _ffmpeg_colour(timer.get("bgColor")) or _ffmpeg_colour(primary) or "0x000000"
+    fg = _ffmpeg_colour(timer.get("textColor")) or "0xFFFFFF"
+
+    height = COUNTDOWN_PX_HEIGHT
+    width = COUNTDOWN_PX_HEIGHT
+    w, h = _num(width_emu, 0.0), _num(height_emu, 0.0)
+    if timer_shape(chapter_theme) != "circle" and w > 0 and h > 0:
+        width = max(2, int(round(COUNTDOWN_PX_HEIGHT * w / h / 2.0)) * 2)     # even width
+
+    family = timer.get("fontFamily") or chapter_theme.get("fontFamily") or None
+    return CountdownStyle(width=width, height=height, bg=bg, fg=fg,
+                          font_file=resolve_bold_font_file(family))
+
+
+def apply_timer_shape(movie_shape, shape: str) -> None:
+    """Give the countdown movie's ``p:pic`` the theme shape (never a flip: that mirrors the video)."""
+    sp_pr = movie_shape._element.spPr
+    prst = sp_pr.find(qn("a:prstGeom"))
+    if shape in _PRESET_GEOMETRY:
+        if prst is not None:
+            prst.set("prst", _PRESET_GEOMETRY[shape])
+        return
+    if shape != "snip-top-left":
+        return
+    w, h = int(movie_shape.width), int(movie_shape.height)
+    snip = int(round(min(w, h) * SNIP_TOP_LEFT_RATIO))
+    custom = etree.fromstring(
+        f'<a:custGeom {_NS_DECL}><a:avLst/><a:gdLst/><a:ahLst/><a:cxnLst/>'
+        '<a:rect l="0" t="0" r="r" b="b"/><a:pathLst>'
+        f'<a:path w="{w}" h="{h}">'
+        f'<a:moveTo><a:pt x="{snip}" y="0"/></a:moveTo>'
+        f'<a:lnTo><a:pt x="{w}" y="0"/></a:lnTo>'
+        f'<a:lnTo><a:pt x="{w}" y="{h}"/></a:lnTo>'
+        f'<a:lnTo><a:pt x="0" y="{h}"/></a:lnTo>'
+        f'<a:lnTo><a:pt x="0" y="{snip}"/></a:lnTo>'
+        "<a:close/></a:path></a:pathLst></a:custGeom>"
+    )
+    if prst is not None:
+        sp_pr.replace(prst, custom)
+    else:
+        sp_pr.insert(1, custom)

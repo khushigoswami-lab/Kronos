@@ -19,6 +19,9 @@ from theme import (
 from member_intro_media import prepare_intro_media, prepare_intro_poster
 from master_layout import _hex_to_rgb, _render_text, apply_photo_shape, render_chrome
 from linked_bindings import bind_new_shapes, register_shape
+from theme_runtime import (
+    apply_timer_shape, countdown_style, current_chapter_theme, timer_shape,
+)
 
 log = logging.getLogger(__name__)
 
@@ -469,21 +472,35 @@ def _add_countdown_badge(slide, timer, left, top, width, height,
       When set and audio_mode='silent', the track is trimmed/padded to the
       timer duration and mixed into the video. Has no effect when audio_mode
       is 'trailing' (trailing mode controls its own audio cues).
+
+    BASE_LAYOUT themes with timer settings (``theme_runtime.countdown_style``)
+    style the movie: the theme's colours / bold font, rendered at the timer
+    slot's own aspect and filling the slot exactly, in the theme's shape. A
+    ``circle`` timer keeps the square fit. LEGACY is exactly the black square.
     """
     from lxml import etree
 
-    # The countdown asset is a square (240x240). A non-square slot must never
-    # stretch it: fit the short side and centre inside the slot.
-    side = min(int(width), int(height))
-    left = int(left) + (int(width) - side) // 2
-    top = int(top) + (int(height) - side) // 2
-    width = height = side
+    chapter_theme = current_chapter_theme()
+    style = countdown_style(chapter_theme, width, height) if chapter_theme else None
+    shape_name = timer_shape(chapter_theme) if style is not None else None
+    style_kwargs = {"style": style} if style is not None else {}
+
+    # The legacy countdown asset is a square (240x240). A non-square slot must
+    # never stretch it: fit the short side and centre inside the slot. A styled
+    # movie is rendered at the slot's aspect, so it fills the slot as it is
+    # (circle excepted: a circle needs the square).
+    if style is None or shape_name == "circle":
+        side = min(int(width), int(height))
+        left = int(left) + (int(width) - side) // 2
+        top = int(top) + (int(height) - side) // 2
+        width = height = side
 
     try:
         countdown_path = generate_countdown_video(
             duration=timer, size=240, audio_mode=audio_mode, audio_file=audio_file,
+            **style_kwargs,
         )
-        poster_path = _generate_countdown_poster(duration=timer, size=240)
+        poster_path = _generate_countdown_poster(duration=timer, size=240, **style_kwargs)
 
         # Embed countdown video
         movie_shape = slide.shapes.add_movie(
@@ -493,6 +510,8 @@ def _add_countdown_badge(slide, timer, left, top, width, height,
             mime_type='video/mp4',
             poster_frame_image=poster_path,
         )
+        if style is not None:
+            apply_timer_shape(movie_shape, shape_name)
 
         # Navigation-safe autoplay: plays on slide entry, prev/next still work,
         # does NOT auto-advance — stays at 0 until presenter clicks next.
@@ -574,7 +593,8 @@ def _add_countdown_badge(slide, timer, left, top, width, height,
             width=int(width), height=int(height),
         )
         badge.fill.solid()
-        badge.fill.fore_color.rgb = RGBColor(0x00, 0x00, 0x00)
+        badge.fill.fore_color.rgb = (
+            RGBColor.from_string(style.bg[2:]) if style is not None else RGBColor(0x00, 0x00, 0x00))
         badge.line.fill.background()
         badge.adjustments[0] = 0.5
         tf = badge.text_frame
@@ -583,7 +603,7 @@ def _add_countdown_badge(slide, timer, left, top, width, height,
         p = tf.paragraphs[0]
         p.text = str(timer)
         p.font.size = Pt(44)
-        p.font.color.rgb = WHITE
+        p.font.color.rgb = RGBColor.from_string(style.fg[2:]) if style is not None else WHITE
         p.font.bold = True
         p.font.name = 'Calibri'
         p.alignment = PP_ALIGN.CENTER
