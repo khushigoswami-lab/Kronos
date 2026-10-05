@@ -19,6 +19,8 @@ from pptx.enum.text import PP_ALIGN, MSO_ANCHOR
 from pptx.enum.shapes import MSO_SHAPE
 from pptx.oxml.ns import qn
 
+from theme_titles import mark_title
+
 
 # Pre-pass A: split "PREFIX.NAME" at the dot, regardless of case.
 # e.g. "DR.BINNY" -> "DR. BINNY", "CA.Saharsh" -> "CA. Saharsh".
@@ -735,6 +737,7 @@ def _add_title(slide, text, font_size=38, color=RED, top=0.35, bold=True, italic
     p.font.bold = bold
     p.font.italic = italic
     p.alignment = PP_ALIGN.CENTER
+    mark_title(slide, txBox)        # R5: BASE_LAYOUT restyles every title from this mark
     return txBox
 
 

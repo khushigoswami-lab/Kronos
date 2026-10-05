@@ -4,15 +4,22 @@ A theme can name rectangles of the slide that its background artwork occupies
 (logos, a tagline) as ``chapter_theme["keepOutZones"]`` (inches).  After the deck
 is built and re-fonted, :func:`apply_keepout_zones` walks every slide and, for each
 top-level text-bearing shape (autoshape, text box or placeholder -- never pictures,
-tables, charts or groups) whose box intersects a zone:
+tables, charts or groups), measures the text INK with the FINAL font (line widths by
+alignment, line heights by anchor).  Only a shape whose ink would come within
+``INK_MARGIN_IN`` (0.10 in) of a zone is touched; a full-width title box that merely
+overlaps a zone while its text stays clear is left exactly as built.  A touched shape:
 
-1. clips the box horizontally to the widest zone-free span inside the box over the
-   box's vertical extent (``y`` and height are kept);
-2. keeps the paragraph alignment (so a centred title is centred in the free span);
-3. measured-fits the text into the new box with the FINAL font: the largest size
-   <= the current one, on one line when the text was on one line per hard line,
-   otherwise wrapped inside the box height.  The documented 8 pt floor applies;
-   below it the text is wrapped (never truncated), down to 1 pt.
+1. centred text keeps its centre and shrinks to the symmetric span around it (so a
+   slide-centred title stays slide-centred), down to ``SYMMETRIC_MIN_SCALE`` (85 %) of
+   its size but not below ``SYMMETRIC_MIN_PT`` (28 pt);
+2. otherwise (left / right text, or the symmetric span is too small) the box is clipped
+   horizontally to the widest zone-free span inside the box over the box's vertical
+   extent (``y`` and height are kept) and the paragraph alignment is kept, so a centred
+   title is centred in the free span;
+3. the text is measured-fitted into the new box: the largest size <= the current one,
+   on one line when the text was on one line per hard line, otherwise wrapped inside
+   the box height.  The documented 8 pt floor applies; below it the text is wrapped
+   (never truncated), down to 1 pt.
 
 If no free span of at least ``MIN_FREE_SPAN_IN`` exists the shape is left unchanged
 and a warning is logged.  The text measurement is the round-3 measured-fit helper
@@ -30,6 +37,10 @@ log = logging.getLogger(__name__)
 
 EMU_PER_INCH = 914400
 MIN_FREE_SPAN_IN = 1.0
+INK_MARGIN_IN = 0.10            # text ink never comes closer than this to a zone
+SYMMETRIC_MIN_SCALE = 0.85      # a slide-centred shrink keeps at least 85 % of the size ...
+SYMMETRIC_MIN_PT = 28.0         # ... and never goes below this size (smaller text is not shrunk below itself)
+_LINE_HEIGHT_EM = 1.2           # ink band per line (a little taller than the glyphs: conservative)
 _DEFAULT_SIZE_PT = 18.0
 _DEFAULT_INSETS_EMU = (91440, 45720, 91440, 45720)      # l, t, r, b
 _ALIGN_FALLBACK_FAMILY = "Arial"
@@ -239,6 +250,10 @@ def _widest_word_in(words) -> float:
     return max((_member_width_in(w, s, f, b) for w, s, b, f in words), default=0.0)
 
 
+def _was_single_line(lines, largest: float, width_in: float, wrap: bool) -> bool:
+    return all(_wrapped_lines(_line_words(line, largest, largest), width_in, wrap) == 1 for line in lines)
+
+
 def fit_text(lines, width_in: float, height_in: float, orig_width_in: float, wrap: bool):
     """Choose the largest size scale that fits; returns ``(target_pt, wrapped)``.
 
@@ -250,8 +265,7 @@ def fit_text(lines, width_in: float, height_in: float, orig_width_in: float, wra
     sizes = [run.size for line in lines for run in line]
     largest = max(sizes)
     # one line per hard line stays one line; a text that already wrapped may wrap.
-    was_single = all(_wrapped_lines(_line_words(line, largest, largest), orig_width_in, wrap) == 1
-                     for line in lines)
+    was_single = _was_single_line(lines, largest, orig_width_in, wrap)
 
     def candidates(low):
         low = int(math.floor(low))
@@ -288,6 +302,116 @@ def fit_text(lines, width_in: float, height_in: float, orig_width_in: float, wra
     return float(_ABSOLUTE_MIN_MEMBER_FONT_PT), True
 
 
+# ── ink measurement ─────────────────────────────────────────────────────────
+
+_ALIGN_NAMES = {"ctr": "center", "r": "right"}
+
+
+def _wrapped_widths(words, width_in, wrap) -> List[float]:
+    """Widths (inches) of the rendered lines of one hard line (greedy wrap)."""
+    from templates_weekly import _member_width_in
+    if not words:
+        return [0.0]
+    widths: List[float] = []
+    used = 0.0
+    for word, size, bold, family in words:
+        w = _member_width_in(word, size, family, bold)
+        space = _member_width_in(" ", size, family, bold)
+        if used == 0.0:
+            used = w
+        elif wrap and used + space + w > width_in:
+            widths.append(used)
+            used = w
+        else:
+            used += space + w
+    widths.append(used)
+    return widths
+
+
+def _alignment(body, sources) -> str:
+    """``left`` / ``center`` / ``right`` of the first paragraph that carries text."""
+    for paragraph in body.findall(qn("a:p")):
+        if not any((t.text or "").strip() for t in paragraph.iter(qn("a:t"))):
+            continue
+        p_pr = paragraph.find(qn("a:pPr"))
+        algn = p_pr.get("algn") if p_pr is not None else None
+        if algn is None:
+            level = int(p_pr.get("lvl")) + 1 if p_pr is not None and p_pr.get("lvl", "").isdigit() else 1
+            for source in sources:
+                ppr = source.find(qn("a:lvl%dpPr" % level)) if source is not None else None
+                if ppr is not None and ppr.get("algn"):
+                    algn = ppr.get("algn")
+                    break
+        return _ALIGN_NAMES.get(algn, "left")
+    return "left"
+
+
+def measure_ink(lines, largest, box, insets, wrap, align, anchor):
+    """Ink rectangles ``(x0, x1, y0, y1)`` in inches of the rendered lines.
+
+    ``box`` is ``(left, top, width, height)`` in inches; ``insets`` is ``(l, t, r, b)``.
+    The vertical band of a line is its font size x ``_LINE_HEIGHT_EM`` (a little taller
+    than the glyphs, so the check errs on the safe side).
+    """
+    left, top, width, height = box
+    text_w = max(0.0, width - insets[0] - insets[2])
+    rows = []       # (width, height)
+    for line in lines:
+        words = _line_words(line, largest, largest)
+        size = max((run.size for run in line), default=largest)
+        for w in _wrapped_widths(words, text_w, wrap):
+            rows.append((w, size * _LINE_HEIGHT_EM / 72))
+    total = sum(h for _, h in rows)
+    inner_top, inner_bottom = top + insets[1], top + height - insets[3]
+    if anchor == "ctr":
+        y = (inner_top + inner_bottom) / 2 - total / 2
+    elif anchor == "b":
+        y = inner_bottom - total
+    else:
+        y = inner_top
+    centre = left + insets[0] + text_w / 2
+    rects = []
+    for w, h in rows:
+        if w > 0:
+            if align == "center":
+                x0 = centre - w / 2
+            elif align == "right":
+                x0 = left + width - insets[2] - w
+            else:
+                x0 = left + insets[0]
+            rects.append((x0, x0 + w, y, y + h))
+        y += h
+    return rects
+
+
+def ink_hits_zone(rects, zones, margin: float = INK_MARGIN_IN) -> bool:
+    for x0, x1, y0, y1 in rects:
+        for z_left, z_top, z_right, z_bottom in zones:
+            if (x0 - margin < z_right / EMU_PER_INCH and x1 + margin > z_left / EMU_PER_INCH
+                    and y0 - margin < z_bottom / EMU_PER_INCH and y1 + margin > z_top / EMU_PER_INCH):
+                return True
+    return False
+
+
+def symmetric_half_width(left: int, right: int, band_top: float, band_bottom: float, centre: int, zones):
+    """Half width (EMU) of the widest span centred on ``centre`` that is free of every zone
+    reaching the ink band (inches) inside ``[left, right]``; ``None`` if ``centre`` is in a zone."""
+    lo, hi = left, right
+    for z_left, z_top, z_right, z_bottom in zones:
+        if not (z_top / EMU_PER_INCH < band_bottom + INK_MARGIN_IN
+                and z_bottom / EMU_PER_INCH > band_top - INK_MARGIN_IN
+                and z_left < right and z_right > left):
+            continue
+        if z_left <= centre < z_right:
+            return None
+        if z_right <= centre:
+            lo = max(lo, z_right)
+        else:
+            hi = min(hi, z_left)
+    half = min(centre - lo, hi - centre)
+    return half if half > 0 else None
+
+
 # ── the pass ────────────────────────────────────────────────────────────────
 
 def _text_bearing(shape) -> bool:
@@ -300,6 +424,17 @@ def _text_bearing(shape) -> bool:
     return any((t.text or "").strip() for t in body.iter(qn("a:t")))
 
 
+def _set_sizes(runs, target: float, largest: float) -> None:
+    if target >= largest:
+        return
+    for run in runs:
+        r_pr = run.element.find(qn("a:rPr"))
+        if r_pr is None:
+            r_pr = run.element.makeelement(qn("a:rPr"), {})
+            run.element.insert(0, r_pr)
+        r_pr.set("sz", str(int(round(_scaled(run.size, target, largest) * 100))))
+
+
 def _apply_to_shape(shape, zones, theme_font) -> bool:
     try:
         left, top, width, height = (int(shape.left), int(shape.top), int(shape.width), int(shape.height))
@@ -309,6 +444,32 @@ def _apply_to_shape(shape, zones, theme_font) -> bool:
         return False
     if getattr(shape, "rotation", 0):
         return False
+
+    body = shape._element.find(qn("p:txBody"))
+    body_pr = body.find(qn("a:bodyPr"))
+    sources = _inherited_sources(shape)
+    lines, runs = _collect_lines(body, sources, theme_font)
+    runs_with_text = [r for r in runs if r.text.strip()]
+    if not runs_with_text:
+        return False
+    largest = max(r.size for r in runs_with_text)
+    insets = _insets_in(body_pr)
+    wrap = not (body_pr is not None and body_pr.get("wrap") == "none")
+    orig_width_in = max(0.0, width / EMU_PER_INCH - insets[0] - insets[2])
+    height_in = max(0.0, height / EMU_PER_INCH - insets[1] - insets[3])
+    align = _alignment(body, sources)
+    anchor = (body_pr.get("anchor") if body_pr is not None else None) or "t"
+
+    # R5: act only when the measured ink would come within 0.10 in of a zone
+    ink = measure_ink(lines, largest, (left / EMU_PER_INCH, top / EMU_PER_INCH, width / EMU_PER_INCH,
+                                       height / EMU_PER_INCH), insets, wrap, align, anchor)
+    if not ink_hits_zone(ink, zones):
+        return False
+
+    if align == "center" and _fit_symmetric(shape, zones, ink, lines, runs, largest, insets, wrap,
+                                           orig_width_in, height_in, (left, top, width, height), body_pr):
+        return True
+
     span = widest_free_span(left, left + width, top, top + height, zones)
     if span is None:
         return False
@@ -317,30 +478,46 @@ def _apply_to_shape(shape, zones, theme_font) -> bool:
                     "leaving it unchanged", MIN_FREE_SPAN_IN, shape.name, shape.shape_id)
         return False
 
-    body = shape._element.find(qn("p:txBody"))
-    body_pr = body.find(qn("a:bodyPr"))
-    lines, runs = _collect_lines(body, _inherited_sources(shape), theme_font)
-    runs_with_text = [r for r in runs if r.text.strip()]
-    insets = _insets_in(body_pr)
-    wrap = not (body_pr is not None and body_pr.get("wrap") == "none")
-    orig_width_in = max(0.0, width / EMU_PER_INCH - insets[0] - insets[2])
-    new_width_in = max(0.0, (span[1] - span[0]) / EMU_PER_INCH - insets[0] - insets[2])
-    height_in = max(0.0, height / EMU_PER_INCH - insets[1] - insets[3])
+    # a side bounded by a zone (not by the box) also keeps the 0.10 in ink margin
+    extra = 0.0
+    if span[0] > left:
+        extra += max(0.0, INK_MARGIN_IN - insets[0])
+    if span[1] < left + width:
+        extra += max(0.0, INK_MARGIN_IN - insets[2])
+    new_width_in = max(0.0, (span[1] - span[0]) / EMU_PER_INCH - insets[0] - insets[2] - extra)
 
     # geometry: set all four so a placeholder's inherited frame becomes explicit
     shape.left, shape.top, shape.width, shape.height = span[0], top, span[1] - span[0], height
 
-    if not runs_with_text:
-        return True
-    largest = max(r.size for r in runs_with_text)
     target, wrapped = fit_text(lines, new_width_in, height_in, orig_width_in, wrap)
-    if target < largest:
-        for run in runs:
-            r_pr = run.element.find(qn("a:rPr"))
-            if r_pr is None:
-                r_pr = run.element.makeelement(qn("a:rPr"), {})
-                run.element.insert(0, r_pr)
-            r_pr.set("sz", str(int(round(_scaled(run.size, target, largest) * 100))))
+    _set_sizes(runs, target, largest)
+    if wrapped and body_pr is not None and body_pr.get("wrap") == "none":
+        body_pr.set("wrap", "square")
+    return True
+
+
+def _fit_symmetric(shape, zones, ink, lines, runs, largest, insets, wrap, orig_width_in, height_in,
+                   box, body_pr) -> bool:
+    """Keep a centred shape centred and shrink it to the symmetric free span (R5 item 12)."""
+    left, top, width, height = box
+    centre = left + width // 2
+    band_top = min(r[2] for r in ink)
+    band_bottom = max(r[3] for r in ink)
+    half = symmetric_half_width(left, left + width, band_top, band_bottom, centre, zones)
+    if half is None or half * 2 / EMU_PER_INCH < MIN_FREE_SPAN_IN:
+        return False
+    half_in = half / EMU_PER_INCH
+    avail = min(2 * half_in - insets[0] - insets[2], 2 * (half_in - INK_MARGIN_IN))
+    if avail <= 0:
+        return False
+    floor = max(SYMMETRIC_MIN_SCALE * largest, min(SYMMETRIC_MIN_PT, largest))
+    target, wrapped = fit_text(lines, avail, height_in, orig_width_in, wrap)
+    if target < floor - 1e-9:
+        return False
+    if wrapped and _was_single_line(lines, largest, orig_width_in, wrap):
+        return False        # it would have to wrap where it did not before: use the fallback
+    shape.left, shape.top, shape.width, shape.height = centre - half, top, 2 * half, height
+    _set_sizes(runs, target, largest)
     if wrapped and body_pr is not None and body_pr.get("wrap") == "none":
         body_pr.set("wrap", "square")
     return True
