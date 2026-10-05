@@ -6,7 +6,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { SLIDE_CATALOG, SLIDE_SPEC_MAP } from "../../src/lib/ppt-slides.ts";
+import { SLIDE_CATALOG, SLIDE_SPEC_MAP, SLIDE_TEMPLATE_MAP, CANONICAL_DESIGNATION_TEMPLATES } from "../../src/lib/ppt-slides.ts";
 
 test("slide_78_event_announcement is DESIGNATION with no templateKey", () => {
   const spec = SLIDE_SPEC_MAP.get("slide_78_event_announcement");
@@ -53,3 +53,17 @@ test("slide_63c and slide_63d positioned between slide_63b and slide_64", () => 
     `expected order ${idx63b} (63b) < ${idx63c} (63c) < ${idx63d} (63d) < ${idx64} (64)`,
   );
 });
+
+for (const [slideId, template] of [
+  ["slide_67_vp_announcement", "single_person"],
+  ["slide_21c_one_plus", "multi_person"],
+]) {
+  test(`${slideId} is a role-linked DESIGNATION slide with canonical ${template} template`, () => {
+    const spec = SLIDE_SPEC_MAP.get(slideId);
+    assert.ok(spec, `${slideId} must exist in catalog`);
+    assert.equal(spec.type, "DESIGNATION");
+    assert.equal(spec.templateKey, undefined);
+    assert.equal(CANONICAL_DESIGNATION_TEMPLATES[slideId], template);
+    assert.equal(SLIDE_TEMPLATE_MAP[slideId], template);
+  });
+}

@@ -92,7 +92,7 @@ export const SLIDE_CATALOG: SlideSpec[] = [
   { id: "slide_20b_four_diamonds_club", label: "Four Diamonds Club Members (24+ lifetime sponsors)", type: "RULES_BASED", section: "Clubs & Recognition", templateKey: "multi_person" },
   { id: "slide_21_green_smiley", label: "Green Smiley Members", type: "RULES_BASED", section: "Clubs & Recognition", templateKey: "multi_person" },
   { id: "slide_21b_5_consecutive_months", label: "5 Consecutive Green Months", type: "RULES_BASED", section: "Clubs & Recognition", templateKey: "multi_person" },
-  { id: "slide_21c_one_plus", label: "One Plus", type: "DATA_DRIVEN", section: "Clubs & Recognition", templateKey: "multi_person" },
+  { id: "slide_21c_one_plus", label: "One Plus", type: "DESIGNATION", section: "Clubs & Recognition" },
 
   // ══════════════════════════════════════════════════════════════
   // Mentors
@@ -195,7 +195,7 @@ export const SLIDE_CATALOG: SlideSpec[] = [
   // ══════════════════════════════════════════════════════════════
   // Reports & Closing
   // ══════════════════════════════════════════════════════════════
-  { id: "slide_67_vp_announcement", label: "Vice President Announcement", type: "DATA_DRIVEN", section: "Reports & Closing", templateKey: "single_person" },
+  { id: "slide_67_vp_announcement", label: "Vice President Announcement", type: "DESIGNATION", section: "Reports & Closing" },
   { id: "slide_68_president_announcement_11", label: "President Announcement", type: "DESIGNATION", section: "Reports & Closing" },
   { id: "slide_69_welcome_visitors_2", label: "Welcome Visitors", type: "DATA_DRIVEN", section: "Reports & Closing", templateKey: "visitor_welcome" },
   { id: "slide_69b_visitor_experience", label: "Visitor\u2019s Experience Sharing", type: "DATA_DRIVEN", section: "Reports & Closing", templateKey: "title_only" },
@@ -299,6 +299,7 @@ export const CANONICAL_DESIGNATION_TEMPLATES: Record<string, string> = {
   "slide_48_president_announcement_9": "single_person",
   "slide_49_silver_sponsor_announce": "multi_person",
   "slide_49b_silver_sponsor_video": "video",
+  "slide_21c_one_plus": "multi_person",
   "slide_62_feature_presentor_1": "presenter_card",
   "slide_62c_feature_presentor_2": "presenter_card",
   "slide_63_launchpad": "presenter_card",
@@ -306,6 +307,7 @@ export const CANONICAL_DESIGNATION_TEMPLATES: Record<string, string> = {
   "slide_63d_go_green_announcement": "multi_person",
   "slide_64_president_announcement_10": "single_person",
   "slide_60a_fastest_finger_first": "single_person",
+  "slide_67_vp_announcement": "single_person",
   "slide_68_president_announcement_11": "single_person",
   "slide_70_st_report_2": "title_only",
   "slide_75_president_announcement_12": "single_person",
