@@ -38,7 +38,6 @@ from templates_blank import build_blank_slide
 from templates_sponsors import build_sponsor_unit
 from templates_sponsor_card import build_sponsor_card_slide
 from templates_champions import build_champions_auto_slide
-from interlude_units import expand_interlude_units
 
 TEMPLATE_MAP = {
     'welcome': build_welcome_slide,
@@ -136,7 +135,6 @@ def build_full_presentation(slides_config, output_path=None, chapter_id=None,
     # FFF, multi-card variants) get the same origin repeated.
     origin_keys = []
 
-    slides_config = expand_interlude_units(slides_config)
     for slide_cfg in slides_config:
         template_name = slide_cfg.get('template', 'welcome')
         data = slide_cfg.get('data', {})
