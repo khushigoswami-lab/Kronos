@@ -36,3 +36,36 @@ Recurring class of bugs: templates hard-code layout constants and some put conte
 - Template layout code should declare intent ("image fills body", "title fills header") rather than pixel coordinates, and the theme builder resolves those to real coordinates per theme.
 
 **Key insight:** guardrails need to be *structural* (theme-declared constants consumed by templates and validated at render time), not conventional (comments saying "stay inside 6.41"). Convention keeps failing because every new template author reinvents the constants.
+
+## Named themes and chrome modes (2026-10)
+
+Phase 1 of the LT20 theme. The decisions are recorded in [docs/plans/2026-10-05-lt20-theme-phase1-design.md](../plans/2026-10-05-lt20-theme-phase1-design.md); this section describes what the server code does. LT19 stays active (and `LEGACY`) until the LT20 preview is approved.
+
+### Presets: named, switchable themes
+
+- `ChapterThemePreset` stores named snapshots of a theme (`brand` = the `PUT /theme` body shape, including `settings`). At most one preset per chapter is active (partial unique index). The existing `ChapterTheme` row stays the **materialised active theme**, so every reader that predates presets keeps working unchanged.
+- API (`src/app/api/chapters/[chapterId]/theme-presets/`): `GET` list (active first, then name), `POST` create (copies `fromPresetId`, else the current row, else defaults; never activates), `GET|PATCH|DELETE /:presetId` (PATCH is optimistic via `expectedUpdatedAt`; the active preset cannot be deleted), `POST /:presetId/activate`. Reads need `ppt.read`, everything else `ppt.edit`; a preset of another chapter is a 404.
+- **One write path** (`src/lib/ppt/theme-presets.ts`): activation, `PATCH` of the active preset and `PUT /theme` all validate asset ownership (including `settings.pageNumber.iconAssetId` and `settings.replaceBackgroundAssetIds`), check that `settings.layoutOverrides` targets are live masters of the chapter (400 otherwise) and promote the primary logo to `PUBLIC_CHAPTER_BRANDING`. Activation and `PATCH` materialise the brand as a **full replace** (a field the brand does not mention is reset to null / its column default, `settings` to the LEGACY defaults); `PUT /theme` keeps its partial-merge semantics and then **writes through** to the active preset in the same transaction.
+- Previewing without switching: generation accepts `themePresetId` (`auto-generate` body, `preview-slide` `?themePresetId=` and the draft `POST` body field). The preset is rendered in memory from its brand; nothing is written. An unknown id or another chapter's preset is a 404. `generate-bundle` always uses the active theme.
+
+### Settings and chrome modes
+
+`ChapterTheme.settings` (and `brand.settings`) is `ChapterThemeSettings` (`src/lib/ppt/chapter-theme-settings.ts`): `chromeMode`, `fontFamily`, `pageNumber`, `replaceBackgroundAssetIds`, `layoutOverrides`. Reads are tolerant (`parseThemeSettings`: invalid input falls back to defaults with a warning); writes are strict. When `PUT /theme` or a preset `PATCH` sends `settings` it replaces the stored settings wholesale; `null` or omitted leaves them alone.
+
+- `LEGACY` (default): rendering is exactly what it was before this work. Every behaviour below is gated on `baseLayoutSettings(...) !== null`, and the tests pin LEGACY output with deep-equal fixtures.
+- `BASE_LAYOUT`: header, footer, logos and background are painted into the base slide layout of the deck by the renderer, so every slide inherits them.
+
+### BASE_LAYOUT resolution rules (server side)
+
+- `mergeChapterThemeIntoDocument` emits no header / footer / logo / background / header-text / footer-text elements; the timer is handled as before. A slide that defers to the theme background stays `{ type: "theme" }` (`resolveSlideBackground(..., { baseLayout: true })`); explicit colour and own-image backgrounds are kept.
+- **Old LT19 rasters**: a layout background image whose asset id is in `replaceBackgroundAssetIds` becomes `{ type: "theme" }`; image elements with those ids, plus the seed chrome `_seed/kronos-bg`, `_seed/kronos-header`, `_seed/kronos-footer`, are dropped (`applyBaseLayoutDocumentRules`).
+- **Layout overrides**: a slide whose definition uses master `from` renders from the **current** document of master `to = layoutOverrides[from]`, snapshotted by `buildAppliedLayoutSnapshot` (the same rule Apply uses for `appliedLayoutSnapshot`, so managed masters are validated identically). One hop only (a chain A to B to C renders A from B). A missing, archived, other-chapter or invalid target is ignored with a warning. Linked-layout keys come out as for any explicit layout.
+- Managed-layout band reservation is unchanged (it reserves header/footer bands only when the theme draws them). The reference-chapter merge skip stays for LEGACY and does not apply to BASE_LAYOUT.
+
+### Generation payload
+
+Every generation entry point (`auto-generate`, `generate-bundle`, `preview-slide` GET and draft POST) sends a top-level `chapter_theme` (`ChapterThemePayload`, `src/lib/ppt/chapter-theme-payload-types.ts`), even when no slide resolved a layout. It is built from the effective theme (`resolveEffectiveChapterTheme` then `buildChapterThemePayload`):
+
+- `LEGACY`: exactly `{ id, name, chromeMode: "LEGACY" }`; nothing else in the request changes, including `asset_lookup`.
+- `BASE_LAYOUT`: also `background`, `header`, `footer`, `logos`, `palette` (`colorPrimary` to primary, `colorText` to text, `colorSecondary` to muted, `colorAccent` to accent, `colorBackground` to background), `fontFamily`, `pageNumber` (only when enabled) and `timer`. Defaults: header height 0.6, footer height 0.4, opacity 1, background fit `stretch` unless the row says `cover`. Every asset the payload references is added to `asset_lookup` (`attachChapterThemeToPayload`; seed ids resolve as before).
+- The job fingerprint hashes the whole payload, so changing the theme (or previewing another preset) is a different job.

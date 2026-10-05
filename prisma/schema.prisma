@@ -119,6 +119,7 @@ model Chapter {
   entitlementAudits            SubscriptionEntitlementAudit[]
   moduleSubscriptions          ChapterModuleSubscription[]
   chapterTheme                 ChapterTheme?
+  chapterThemePresets          ChapterThemePreset[]
   importBatches                ImportBatch[]
   layoutAssets                 LayoutAsset[]
   masterLayouts                MasterLayout[]
@@ -1034,10 +1035,32 @@ model ChapterTheme {
   footerTextItalic   Boolean  @default(false)
   footerTextXIn      Float?
   footerTextYIn      Float?
+  /// Structured theme settings (chromeMode, fontFamily, pageNumber, layoutOverrides, ...).
+  /// Shape: ChapterThemeSettings in src/lib/ppt/chapter-theme-settings.ts. Null = defaults (LEGACY chrome).
+  settings           Json?
   updatedAt          DateTime @updatedAt
   updatedBy          String?
   chapter            Chapter  @relation(fields: [chapterId], references: [id], onDelete: Cascade)
 
+  @@index([chapterId])
+}
+
+/// Named, switchable snapshot of a chapter's theme. The ChapterTheme row stays the materialised active theme;
+/// activating a preset copies its brand into ChapterTheme. At most one active preset per chapter (partial unique index).
+model ChapterThemePreset {
+  id        String   @id @default(uuid())
+  chapterId String
+  chapter   Chapter  @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+  name      String
+  isActive  Boolean  @default(false)
+  /// ChapterThemeBrand: exactly the PUT /theme body shape incl. settings
+  brand     Json
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  createdBy String?
+  updatedBy String?
+
+  @@unique([chapterId, name])
   @@index([chapterId])
 }
 

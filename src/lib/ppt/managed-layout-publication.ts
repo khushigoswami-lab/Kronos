@@ -78,6 +78,16 @@ export function parseManagedLayoutDocument(document: unknown): MasterLayoutDocum
   return parsed.data;
 }
 
+/**
+ * The document stored as a slide's `appliedLayoutSnapshot` when a master is applied: a managed
+ * (opt-in) document is the schema-validated base, anything else is the stored document as is.
+ * The Apply route and `planManagedLayoutPublication` store exactly this; a theme layout override
+ * renders the target master through it so both paths agree.
+ */
+export function buildAppliedLayoutSnapshot(document: unknown): MasterLayoutDocument {
+  return parseManagedLayoutDocument(document) ?? (document as MasterLayoutDocument);
+}
+
 export function validateManagedLayoutGeometry(
   document: MasterLayoutDocument,
   theme?: ManagedLayoutThemeGeometry,
