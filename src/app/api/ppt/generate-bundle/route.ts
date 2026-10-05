@@ -36,6 +36,12 @@ import {
   resolvePrivateLayoutAssetUrlsDeep,
 } from "@/lib/ppt/private-layout-assets";
 import type { MasterLayoutDocument } from "@/lib/ppt/master-layout";
+import {
+  attachChapterThemeToPayload,
+  buildChapterThemePayload,
+  resolveEffectiveChapterTheme,
+  type EffectiveChapterTheme,
+} from "@/lib/ppt/chapter-theme-payload";
 
 export const runtime = "nodejs";
 
@@ -220,6 +226,14 @@ export async function POST(request: NextRequest) {
 
     let chapterName: string | null = null;
     let payloadToSubmit: Record<string, unknown> = resolvedPayload;
+    let themeAssetRows: Array<{ id: string; chapterId: string; filename: string }> = [];
+    // The chapter's active theme (named presets are previewed through auto-generate / preview-slide).
+    let effectiveTheme: EffectiveChapterTheme = { source: "none", presetId: null, name: "No theme", theme: null };
+    try {
+      effectiveTheme = await resolveEffectiveChapterTheme(prisma, chapterId);
+    } catch (error) {
+      console.warn("[generate-bundle] chapter theme lookup failed:", error);
+    }
     try {
       const chapter = await prisma.chapter.findUnique({
         where: { id: chapterId },
@@ -245,9 +259,8 @@ export async function POST(request: NextRequest) {
             select: { id: true, chapterId: true, filename: true, width: true, height: true },
           })
         : [];
-      const chapterTheme = prisma.chapterTheme?.findUnique
-        ? await prisma.chapterTheme.findUnique({ where: { chapterId } })
-        : null;
+      themeAssetRows = layoutAssets;
+      const chapterTheme = effectiveTheme.theme;
       const layoutResolution = resolveChapterSlideLayouts(
         {
           chapterId,
@@ -298,6 +311,12 @@ export async function POST(request: NextRequest) {
     } catch {
       // Non-fatal if chapter lookup fails or is unmocked
     }
+    // Always sent (also when no slide resolved a layout); LEGACY adds nothing else to the payload.
+    payloadToSubmit = attachChapterThemeToPayload(
+      payloadToSubmit,
+      buildChapterThemePayload(effectiveTheme),
+      themeAssetRows,
+    );
 
     const fingerprint = createPptJobFingerprint({
       chapterId,

@@ -30,6 +30,7 @@ import type { EditorTool } from "../hooks/useEditorTool";
 import { getMaxGap } from "../lib/arrange-photos";
 import { normalizeLogos } from "@/lib/ppt/chapter-theme-elements";
 import { createManagedLayoutCanvasState } from "../lib/managed-layout-canvas-state";
+import { TIMER_FONTS, TIMER_SHAPE_OPTIONS } from "../lib/theme-settings-form";
 
 // MR-2a: simplified right rail. Members aren't IT/PowerPoint experts, so
 // we hide developer-y UI (tabs, tools strip, layers, asset library, IDs,
@@ -52,6 +53,8 @@ export function EditorRightRail({
   themeSaveStatus,
   onThemeUpdate,
   onThemeSave,
+  onThemeFlush,
+  onThemeReload,
   showThemeTab,
   activeTool,
   onInsertImage,
@@ -66,6 +69,8 @@ export function EditorRightRail({
   themeSaveStatus: ThemeSaveStatus;
   onThemeUpdate: (patch: Partial<ChapterThemeData>) => void;
   onThemeSave: () => void;
+  onThemeFlush?: () => void | Promise<void>;
+  onThemeReload?: () => void | Promise<void>;
   showThemeTab: boolean;
   // Insert-tool wiring (image tool has no drag-to-create preview — picking
   // or uploading an asset here inserts the element directly).
@@ -252,6 +257,8 @@ export function EditorRightRail({
           chapterId={chapterId}
           onUpdate={onThemeUpdate}
           onSave={onThemeSave}
+          onFlush={onThemeFlush}
+          onReload={onThemeReload}
           onInsertImage={onInsertImage}
         />
       ) : (
@@ -282,7 +289,6 @@ export function EditorRightRail({
   );
 }
 
-const TIMER_FONTS = ["Calibri", "Arial", "Georgia", "Poppins", "JetBrains Mono"];
 
 function TimerSection({
   theme,
@@ -344,10 +350,7 @@ function TimerSection({
           <Row label="Shape">
             <Select
               value={theme?.timerShape ?? "rect"}
-              options={[
-                { value: "rect", label: "Square" },
-                { value: "circle", label: "Circle" },
-              ]}
+              options={TIMER_SHAPE_OPTIONS.map((o) => ({ value: o.value, label: o.label }))}
               onChange={(v) => onUpdate({ timerShape: v })}
             />
           </Row>

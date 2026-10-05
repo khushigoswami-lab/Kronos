@@ -6,6 +6,15 @@ export type SlideBackgroundTheme = {
   bgFit?: string | null;
 } | null | undefined;
 
+export interface ResolveSlideBackgroundOptions {
+  /**
+   * BASE_LAYOUT chrome: the theme's background is painted into the base slide layout, so a slide
+   * that defers to the theme stays `{ type: "theme" }` instead of getting the theme image (or the
+   * LT19 sunburst fallback) as its own background.
+   */
+  baseLayout?: boolean;
+}
+
 /**
  * Per-slide background wins. The chapter Theme bgAssetId (including the
  * built-in BNI starburst _seed/kronos-bg) is used when the slide has no
@@ -14,6 +23,7 @@ export type SlideBackgroundTheme = {
 export function resolveSlideBackground(
   slideBackground: LayoutBackground,
   theme: SlideBackgroundTheme,
+  options?: ResolveSlideBackgroundOptions,
 ): LayoutBackground {
   if (slideBackground.type === "color") {
     return slideBackground;
@@ -26,6 +36,7 @@ export function resolveSlideBackground(
   }
 
   // type === "theme" or undefined — delegate to chapter theme background.
+  if (options?.baseLayout) return { type: "theme" };
   if (theme?.bgAssetId && theme.bgEnabled !== false) {
     const fit =
       theme.bgFit === "fill" || theme.bgFit === "contain" || theme.bgFit === "cover"

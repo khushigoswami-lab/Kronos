@@ -62,6 +62,8 @@ beforeEach(() => {
   mocks.transaction.mockImplementation(async (callback: (tx: unknown) => Promise<unknown>) => callback({
     chapterTheme: { findUnique: mocks.findTheme, upsert: mocks.upsertTheme },
     layoutAsset: { findMany: mocks.findAssets, updateMany: mocks.updateAssets },
+    // No active named preset in these fixtures (write-through is covered by the theme-presets tests).
+    chapterThemePreset: { findFirst: async () => null },
   }));
 });
 

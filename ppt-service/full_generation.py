@@ -219,6 +219,8 @@ def generate_full_deck(payload: Mapping[str, Any], output_path: str) -> Generati
         kwargs['asset_lookup'] = payload['asset_lookup']
     if 'linked_layout_keys' in payload:
         kwargs['linked_layout_keys'] = payload['linked_layout_keys']
+    if 'chapter_theme' in payload:
+        kwargs['chapter_theme'] = payload['chapter_theme']
     presentation = build_full_presentation(slides_config, output_path, **kwargs)
     slide_keys = [
         key.split('__', 1)[0] if isinstance(key, str) and '__' in key else key
