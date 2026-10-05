@@ -1200,7 +1200,7 @@ export default function SlideManagerPage() {
       <GenerateDeckPanel />
       <SequencesPanel
         chapterId={selectedChapterId}
-        enabledSlideIds={slides.filter((s) => s.isEnabled).map((s) => s.id)}
+        slides={slides.map((s) => ({ id: s.id, isEnabled: s.isEnabled }))}
       />
 
       {/* Stats Bar */}

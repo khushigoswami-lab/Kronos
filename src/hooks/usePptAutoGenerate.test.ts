@@ -80,4 +80,43 @@ describe("usePptAutoGenerate", () => {
 
     expect(JSON.parse(String(fetchSpy.mock.calls[0][1]?.body)).weeklyMembers).toEqual([]);
   });
+
+  it("omits sequenceId from the request body when the caller does not choose a deck", async () => {
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(new Response(JSON.stringify(readyAdmission()), {
+        status: 202,
+        headers: { "Content-Type": "application/json" },
+      }));
+    const { result } = renderHook(() => usePptAutoGenerate());
+
+    await act(() =>
+      result.current.generate({ meetingDate: "2026-05-13", chapterId: "chapter-7" }),
+    );
+
+    expect(JSON.parse(String(fetchSpy.mock.calls[0][1]?.body))).not.toHaveProperty("sequenceId");
+  });
+
+  it.each([
+    ["a saved deck id", "44444444-4444-4444-8444-444444444444"],
+    ["null (current slide order)", null],
+  ])("forwards sequenceId for %s", async (_label, sequenceId) => {
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(new Response(JSON.stringify(readyAdmission()), {
+        status: 202,
+        headers: { "Content-Type": "application/json" },
+      }));
+    const { result } = renderHook(() => usePptAutoGenerate());
+
+    await act(() =>
+      result.current.generate({
+        meetingDate: "2026-05-13",
+        chapterId: "chapter-7",
+        sequenceId,
+      }),
+    );
+
+    expect(JSON.parse(String(fetchSpy.mock.calls[0][1]?.body)).sequenceId).toBe(sequenceId);
+  });
 });

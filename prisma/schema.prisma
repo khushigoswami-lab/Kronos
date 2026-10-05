@@ -767,6 +767,9 @@ model PptSequence {
   name                      String
   deckType                  String   @default("DEFAULT_MEETING_SEQUENCE")
   orderedSlideDefinitionIds Json     @default("[]")
+  // One default deck per chapter, enforced by a partial unique index in SQL
+  // (PptSequence_chapterId_default_key) that Prisma cannot express.
+  isDefault                 Boolean  @default(false)
   createdAt                 DateTime @default(now())
   updatedAt                 DateTime @updatedAt
   createdBy                 String?
