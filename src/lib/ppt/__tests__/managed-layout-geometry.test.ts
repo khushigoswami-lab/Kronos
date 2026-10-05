@@ -124,6 +124,57 @@ describe("resolveManagedLayoutGeometry", () => {
     expect(memberCards(resolved.document).bbox).toEqual(MEMBER_CARD_SAFE_CONTENT_BOUNDS);
   });
 
+  it("does not reserve default header/footer bands that draw nothing", () => {
+    const doc = createManagedLayoutDocument("bni-weekly-presentation-standard");
+
+    const resolved = resolveManagedLayoutGeometry(doc, {
+      headerEnabled: true,
+      headerHeightIn: null,
+      headerAssetId: null,
+      footerEnabled: true,
+      footerHeightIn: null,
+      footerAssetId: null,
+    });
+
+    expect(resolved.contentBounds).toEqual({ x: 0, y: 0, w: SLIDE_W_INCHES, h: SLIDE_H_INCHES });
+    expect(resolved.document).toBe(doc);
+    const timer = resolved.document.slots.find((slot) => slot.name === "timer");
+    expect(timer?.bbox).toEqual({ x: 10.2, y: 6.2, w: 1.3, h: 1.3 });
+  });
+
+  it("still reserves a band that has an asset, an explicit height, or text", () => {
+    const doc = () => createManagedLayoutDocument("bni-weekly-presentation-standard");
+
+    const withAsset = resolveManagedLayoutGeometry(doc(), {
+      headerEnabled: true,
+      headerHeightIn: null,
+      headerAssetId: "asset-header",
+      footerEnabled: false,
+    });
+    expect(withAsset.contentBounds.y).toBeCloseTo(0.6, 6);
+
+    const withFooterAsset = resolveManagedLayoutGeometry(doc(), {
+      footerEnabled: true,
+      footerHeightIn: null,
+      footerAssetId: "asset-footer",
+    });
+    expect(withFooterAsset.contentBounds.h).toBeCloseTo(SLIDE_H_INCHES - 0.4, 6);
+
+    const withHeight = resolveManagedLayoutGeometry(doc(), {
+      headerEnabled: true,
+      headerHeightIn: 1,
+      headerAssetId: null,
+    });
+    expect(withHeight.contentBounds.y).toBe(1);
+
+    const withText = resolveManagedLayoutGeometry(doc(), {
+      headerEnabled: false,
+      headerText: "Chapter header",
+      headerHeightIn: null,
+    });
+    expect(withText.contentBounds.y).toBeCloseTo(0.6, 6);
+  });
+
   it("clips a recognition card grid to a restrictive but usable chapter reservation", () => {
     const resolved = resolveManagedLayoutGeometry(recognitionGrid(), {
       headerEnabled: true,

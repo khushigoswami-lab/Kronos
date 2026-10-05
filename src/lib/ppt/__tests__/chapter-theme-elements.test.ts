@@ -85,6 +85,21 @@ describe("mergeChapterThemeIntoDocument", () => {
     expect(result!.elements.some(element => element.id.startsWith("chapter-theme-timer"))).toBe(false);
   });
 
+  test("leaves a managed Weekly master geometry untouched for the empty default theme", () => {
+    const doc = createManagedLayoutDocument("bni-weekly-presentation-standard");
+    const result = mergeChapterThemeIntoDocument(
+      doc,
+      baseTheme({ headerEnabled: true, footerEnabled: true }),
+      {},
+    );
+    for (const slot of doc.slots) {
+      const merged = result!.slots.find((candidate) => candidate.id === slot.id);
+      expect(merged?.bbox).toEqual(slot.bbox);
+    }
+    const timer = result!.slots.find((slot) => slot.name === "timer")!;
+    expect(timer.bbox).toEqual({ x: 10.2, y: 6.2, w: 1.3, h: 1.3 });
+  });
+
   test("managed composition reserves the real movable header and edge timer coordinates", () => {
     const doc = createManagedLayoutDocument("bni-video-centred");
     const result = mergeChapterThemeIntoDocument(doc, baseTheme({

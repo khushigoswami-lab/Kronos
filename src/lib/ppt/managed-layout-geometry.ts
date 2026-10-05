@@ -24,11 +24,13 @@ export interface ManagedLayoutAssetDimensions {
 export interface ManagedLayoutThemeGeometry {
   headerEnabled?: boolean;
   headerHeightIn?: number | null;
+  headerAssetId?: string | null;
   headerText?: string | null;
   headerTextXIn?: number | null;
   headerTextYIn?: number | null;
   footerEnabled?: boolean;
   footerHeightIn?: number | null;
+  footerAssetId?: string | null;
   footerText?: string | null;
   footerTextXIn?: number | null;
   footerTextYIn?: number | null;
@@ -78,8 +80,14 @@ function reserveBand(
   height: number | null | undefined,
   fallback: number,
   label: "header" | "footer",
+  assetId?: string | null,
 ): number {
-  if (!enabled && !hasText(text)) return 0;
+  // A band is reserved only when something is drawn in it: chapter text, or an
+  // enabled band with an asset or an explicit height. The ChapterTheme flags
+  // default to enabled, so an unbranded chapter must not lose 1.0 in of slide.
+  const drawsText = hasText(text);
+  const drawsBand = Boolean(enabled) && (height != null || Boolean(assetId));
+  if (!drawsText && !drawsBand) return 0;
   const resolved = height ?? fallback;
   if (!Number.isFinite(resolved) || resolved <= 0 || resolved > SLIDE_H_INCHES) {
     throw new Error(`Managed layout cannot reserve the ${label}: use a positive height inside the slide`);
@@ -392,6 +400,7 @@ export function resolveManagedLayoutGeometry(
     theme.headerHeightIn,
     DEFAULT_HEADER_HEIGHT_IN,
     "header",
+    theme.headerAssetId,
   );
   const footerHeight = reserveBand(
     theme.footerEnabled,
@@ -399,6 +408,7 @@ export function resolveManagedLayoutGeometry(
     theme.footerHeightIn,
     DEFAULT_FOOTER_HEIGHT_IN,
     "footer",
+    theme.footerAssetId,
   );
   const targetBounds: LayoutBBox = {
     x: 0,
