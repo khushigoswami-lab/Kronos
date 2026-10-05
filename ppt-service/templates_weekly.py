@@ -163,55 +163,106 @@ def _selected_member_master_slots(template_key, document):
     return slots
 
 
-# Legacy (LT19) fit ladders, as (max_chars, pt) rungs, keyed by
-# (template, field).  Each entry is (reference size cap, rungs, reference
-# column width in inches): the exact ladders the legacy builders use at
-# their own geometry.  A selected master scales them to its own slot size
-# and width, so no new styling constants are introduced.
-_MEMBER_FIT_LADDERS = {
-    ("weekly_presentation", "name"): (
-        44, [(16, 44), (20, 38), (26, 32), (35, 28), (50, 24), (70, 22), (90, 20)], 8.3),
-    ("weekly_presentation", "business_type"): (
-        40, [(28, 40), (40, 34), (54, 28), (68, 24), (80, 22), (94, 20), (110, 18)], 8.3),
-    ("weekly_presentation", "company"): (
-        48, [(24, 48), (36, 40), (48, 34), (60, 28), (72, 24), (86, 22), (100, 20)], 8.3),
-    ("weekly_presentation", "next_presenter"): (
-        20, [(30, 20), (40, 18), (55, 17), (70, 16), (90, 15), (120, 14)], 8.3),
-    ("referrals_testimonials", "name"): (
-        44, [(12, 44), (14, 38), (18, 32), (24, 28), (30, 24), (50, 20), (80, 18)], 4.0),
-    ("referrals_testimonials", "business_type"): (
-        40, [(12, 40), (20, 34), (28, 28), (38, 24), (52, 20), (66, 18), (84, 16)], 4.0),
-    ("referrals_testimonials", "company"): (
-        48, [(10, 48), (16, 40), (24, 34), (34, 28), (46, 24), (60, 20), (76, 18)], 4.0),
-    ("referrals_testimonials", "next_presenter"): (
-        20, [(22, 20), (30, 18), (45, 16), (60, 14), (80, 13), (100, 12)], 4.0),
+# Direct member slots never render smaller than this. At the floor a value may
+# wrap, but it is kept in the slot rather than being truncated.
+_MIN_MEMBER_FONT_PT = 8
+_TEXT_LINE_HEIGHT = 1.10
+
+# Approximate glyph advances in em. The tables deliberately cover the two
+# built-in families supplied by the master editor; unsupported families use
+# Arial. These are advances, not character counts, so a wide M/W and a narrow
+# i/l are measured differently before a size is selected.
+_BASE_GLYPH_ADVANCE = {
+    " ": .25, ".": .20, ",": .20, "'": .16, "’": .16, "-": .28, "/": .30,
+    "0": .55, "1": .55, "2": .55, "3": .55, "4": .55, "5": .55,
+    "6": .55, "7": .55, "8": .55, "9": .55,
+    "A": .65, "B": .65, "C": .70, "D": .65, "E": .75, "F": .60,
+    "G": .75, "H": .70, "I": .28, "J": .45, "K": .60, "L": .55,
+    "M": .95, "N": .70, "O": .75, "P": .70, "Q": .75, "R": .70,
+    "S": .55, "T": .60, "U": .70, "V": .65, "W": .92, "X": .65,
+    "Y": .65, "Z": .60,
+    "a": .45, "b": .50, "c": .40, "d": .50, "e": .70, "f": .30,
+    "g": .65, "h": .45, "i": .20, "j": .20, "k": .45, "l": .25,
+    "m": .90, "n": .45, "o": .65, "p": .50, "q": .50, "r": .30,
+    "s": .40, "t": .30, "u": .50, "v": .45, "w": .65, "x": .45,
+    "y": .50, "z": .45,
 }
 
-_MIN_MEMBER_FONT_PT = 8
+
+def _scaled_widths(scale):
+    return {char: width * scale for char, width in _BASE_GLYPH_ADVANCE.items()}
 
 
-def _fit_member_size(text, max_pt, slot_width_in, field, template_key="weekly_presentation"):
+_MEMBER_FONT_WIDTHS = {
+    ("calibri", False): _scaled_widths(1.00),
+    ("calibri", True): _scaled_widths(1.00),
+    ("arial", False): _scaled_widths(1.04),
+    ("arial", True): _scaled_widths(1.07),
+}
+
+
+def _member_width_in(text, point_size, family, bold):
+    family_key = (family or "Arial").strip().lower()
+    widths = _MEMBER_FONT_WIDTHS.get((family_key, bool(bold)))
+    if widths is None:
+        widths = _MEMBER_FONT_WIDTHS[("arial", bool(bold))]
+    advance = sum(widths.get(char, .55) for char in str(text))
+    return advance * point_size / 72
+
+
+def _wrapped_line_count(text, point_size, width_in, family, bold):
+    """Estimate normal word wrapping without breaking a word or truncating it."""
+    if not text:
+        return 1
+    lines = 1
+    current = ""
+    for word in str(text).split(" "):
+        candidate = word if not current else current + " " + word
+        if current and _member_width_in(candidate, point_size, family, bold) > width_in:
+            lines += 1
+            current = word
+        else:
+            current = candidate
+    return lines
+
+
+def _slot_insets(text_frame):
+    if not isinstance(text_frame, dict) or text_frame.get("unit") != "in":
+        return 0, 0, 0, 0
+    return tuple(float(text_frame.get(name, 0) or 0) for name in (
+        "marginLeft", "marginRight", "marginTop", "marginBottom",
+    ))
+
+
+def _fit_member_size(text, max_pt, slot_width_in, field, template_key="weekly_presentation",
+                     *, font_family="Arial", bold=False, slot_height_in=None,
+                     text_frame=None):
     """Return the largest point size (<= ``max_pt``) at which ``text`` fits.
 
-    Reuses the legacy ladder for ``field``, normalised from its reference
-    size and column width to this slot's ``max_pt`` and ``slot_width_in``.
-    Text is never truncated: a long value just gets a smaller size.  Fields
-    without a ladder keep ``max_pt``.
+    Measured advances use the slot's font family and boldness rather than a
+    character-count ladder. Insets are removed before fitting. If the text
+    cannot fit on one line at the documented floor, the floor is retained so
+    PowerPoint wraps it within the available slot height instead of truncating.
     """
-    entry = _MEMBER_FIT_LADDERS.get((template_key, field))
-    if entry is None:
+    if not text or slot_width_in is None or slot_width_in <= 0 or max_pt <= 0:
         return max_pt
-    ref_pt, rungs, ref_width = entry
-    scale_pt = max_pt / ref_pt
-    if slot_width_in is None or slot_width_in <= 0 or scale_pt <= 0:
-        return max_pt
-    # Text width ~ chars * pt.  A rung that fits ref_width at pt p holds
-    # chars * (slot_width / ref_width) / scale_pt characters at pt * scale_pt.
-    char_scale = (slot_width_in / ref_width) / scale_pt
-    for max_chars, pt in rungs:
-        if len(text) <= max_chars * char_scale:
-            return max(_MIN_MEMBER_FONT_PT, round(pt * scale_pt))
-    return max(_MIN_MEMBER_FONT_PT, round(rungs[-1][1] * scale_pt))
+    left, right, top, bottom = _slot_insets(text_frame)
+    available_width = max(0, slot_width_in - left - right)
+    if available_width <= 0:
+        return max(_MIN_MEMBER_FONT_PT, min(int(max_pt), _MIN_MEMBER_FONT_PT))
+    largest = max(_MIN_MEMBER_FONT_PT, int(round(max_pt)))
+    for point_size in range(largest, _MIN_MEMBER_FONT_PT - 1, -1):
+        if _member_width_in(text, point_size, font_family, bold) <= available_width:
+            return point_size
+    # A floor-size value may wrap. Keep the floor (never truncate) when that
+    # wrapped text fits its usable height; malformed/impossibly small slots
+    # still retain the full text at the floor rather than dropping characters.
+    if slot_height_in is not None:
+        available_height = max(0, slot_height_in - top - bottom)
+        max_lines = max(1, int(available_height / (_MIN_MEMBER_FONT_PT * _TEXT_LINE_HEIGHT / 72)))
+        if _wrapped_line_count(text, _MIN_MEMBER_FONT_PT, available_width, font_family, bold) <= max_lines:
+            return _MIN_MEMBER_FONT_PT
+    return _MIN_MEMBER_FONT_PT
 
 
 def _render_direct_member_text(slide, binding_name, value, slot, fallback_font, *, prefix="",
@@ -227,6 +278,8 @@ def _render_direct_member_text(slide, binding_name, value, slot, fallback_font, 
         font = dict(font)
         font["size"] = _fit_member_size(
             text, font.get("size", 16), slot["bbox"]["w"], fit[1], fit[0],
+            font_family=font.get("family", "Arial"), bold=font.get("weight", 400) >= 600,
+            slot_height_in=slot["bbox"].get("h"), text_frame=slot.get("textFrame"),
         )
     payload = {
         "bbox": slot["bbox"],
