@@ -35,7 +35,16 @@ vi.mock("./AddressField", () => ({
 // Stub MediaPreviewCard so the form renders without trying to mount FileUpload
 // (which has its own browser-only behaviour we don't need to test here).
 vi.mock("./MediaPreviewCard", () => ({
-  MediaPreviewCard: () => null,
+  MediaPreviewCard: ({ category, values, onChangeMulti }: {
+    category?: string;
+    values?: string[];
+    onChangeMulti?: (next: string[]) => void;
+  }) => category === "product" ? (
+    <div>
+      <span data-testid="product-media-values">{values?.join(",")}</span>
+      <button type="button" onClick={() => onChangeMulti?.(["/uploads/local-product.jpg"])}>Set local product media</button>
+    </div>
+  ) : null,
 }));
 
 // Stub DatePicker — the real component pulls in a calendar UI that's noisy in
@@ -856,9 +865,19 @@ describe("ProfileForm — sealed draft reconciliation", () => {
     expect(screen.queryByRole("button", { name: /Retry saving draft/i })).toBeNull();
   });
 
-  it("uses the authoritative draft and status reads when a stale autosave reaches a completed submission", async () => {
+  it("preserves local text and media when another session sealed the draft", async () => {
     let draftReads = 0;
     let statusReads = 0;
+    const baseDraft = {
+      form: {
+        displayFirstName: "Draft first",
+        displayLastName: "Goyal",
+        companyName: "Base Company",
+        presentingCategory: "Base Category",
+        productPhotos: ["/uploads/base-product.jpg"],
+      },
+      hasChildren: false,
+    };
     const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
       const method = (init?.method ?? "GET").toUpperCase();
       if (url === `/api/public/${TOKEN}/members`) {
@@ -870,7 +889,7 @@ describe("ProfileForm — sealed draft reconciliation", () => {
       if (url.endsWith("/profile/draft") && method === "GET") {
         draftReads += 1;
         return draftReads === 1
-          ? ({ ok: true, status: 200, json: async () => ({ data: null, updatedAt: null, draftId: "draft-open", revision: 7 }) } as Response)
+          ? ({ ok: true, status: 200, json: async () => ({ data: baseDraft, updatedAt: "2026-10-05T06:00:00.000Z", draftId: "draft-open", revision: 7 }) } as Response)
           : ({
               ok: true,
               status: 200,
@@ -912,7 +931,10 @@ describe("ProfileForm — sealed draft reconciliation", () => {
         requireProfileOtp={false}
       />,
     );
-    await waitFor(() => screen.getByPlaceholderText("First name"));
+    await waitFor(() => screen.getByRole("button", { name: "Restore" }));
+    fireEvent.click(screen.getByRole("button", { name: "Restore" }));
+    await waitFor(() => expect(screen.getByPlaceholderText("First name")).toHaveValue("Draft first"));
+    fireEvent.click(screen.getByRole("button", { name: /Set local product media/i }));
 
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     try {
@@ -924,11 +946,64 @@ describe("ProfileForm — sealed draft reconciliation", () => {
       vi.useRealTimers();
     }
 
-    await waitFor(() => expect(screen.getByText(/Profile Submitted!/i)).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole("button", { name: /Reload latest draft/i })).toBeInTheDocument());
     expect(draftReads).toBeGreaterThanOrEqual(2);
     expect(statusReads).toBeGreaterThanOrEqual(2);
-    expect(screen.queryByRole("button", { name: /Submit Profile/i })).toBeNull();
+    expect(screen.getByPlaceholderText("First name")).toHaveValue("Stale browser tab");
+    expect(screen.getByTestId("product-media-values")).toHaveTextContent("/uploads/local-product.jpg");
+    expect(screen.getByRole("button", { name: /Submit Profile/i })).toBeDisabled();
     expect(screen.queryByRole("button", { name: /Retry saving draft/i })).toBeNull();
+    expect(screen.queryByText(/Profile Submitted!/i)).toBeNull();
+  });
+
+  it("does not mark a failed submission as this browser's success from an existing pending record", async () => {
+    let draftReads = 0;
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      const method = (init?.method ?? "GET").toUpperCase();
+      if (url === `/api/public/${TOKEN}/members`) return { ok: true, status: 200, json: async () => membersBody } as Response;
+      if (url.endsWith(`/${MEMBER_ID}/profile`) && method === "GET") return { ok: true, status: 200, json: async () => baseProfileBody } as Response;
+      if (url.endsWith(`/${MEMBER_ID}/profile`) && method === "POST") {
+        return { ok: false, status: 409, json: async () => ({ error: "Draft conflict", recoverable: true }) } as Response;
+      }
+      if (url.endsWith("/profile/draft") && method === "GET") {
+        draftReads += 1;
+        return draftReads === 1
+          ? ({ ok: true, status: 200, json: async () => ({ data: null, updatedAt: null, draftId: "draft-open", revision: 5 }) } as Response)
+          : ({
+              ok: true,
+              status: 200,
+              json: async () => ({
+                data: null,
+                updatedAt: null,
+                draftId: null,
+                revision: null,
+                closedDraft: { id: "draft-open", revision: 6, state: "SUBMITTED" },
+              }),
+            } as Response);
+      }
+      if (url.endsWith("/profile/status")) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            pendingSubmission: { id: "other-pending", submittedAt: "2026-10-05T06:00:00.000Z", fieldCount: 4 },
+            lastApprovedAt: null,
+          }),
+        } as Response;
+      }
+      return { ok: false, status: 404, json: async () => ({}) } as Response;
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<ProfileForm token={TOKEN} chapterName="Kronos" preSelectedMemberId={MEMBER_ID} requireProfileOtp={false} />);
+    await waitFor(() => screen.getByPlaceholderText("First name"));
+    fireEvent.change(screen.getByPlaceholderText("First name"), { target: { value: "Local submit text" } });
+    fireEvent.click(screen.getByRole("button", { name: /Submit Profile/i }));
+
+    await waitFor(() => expect(screen.getByRole("button", { name: /Reload latest draft/i })).toBeInTheDocument());
+    expect(screen.getByPlaceholderText("First name")).toHaveValue("Local submit text");
+    expect(screen.queryByText(/Profile Submitted!/i)).toBeNull();
+    expect(screen.getByRole("button", { name: /Submit Profile/i })).toBeDisabled();
   });
 
   it("blocks a stale tab from retrying over the newer editable draft", async () => {

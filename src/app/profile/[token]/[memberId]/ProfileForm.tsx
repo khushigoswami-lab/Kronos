@@ -437,23 +437,6 @@ export function ProfileForm({
       ? { id: pending.id, submittedAt: pending.submittedAt, fieldCount: pending.fieldCount }
       : null;
 
-    // A sealed head and its pending submission are the authoritative terminal
-    // outcome after a lost submit response. Status remains readable with the
-    // just-consumed grant, unlike future draft writes.
-    if (pendingSubmissionInfo && sealedDraft?.state === "SUBMITTED") {
-      pendingDraftAttemptRef.current = null;
-      pendingSubmissionAttemptRef.current = null;
-      setDraftRestorable(null);
-      setPreviousChapterDraft(null);
-      setDraftVersion({ id: null, revision: null, startNewDraft: false });
-      setDraftConflictRecovery(null);
-      setPendingSubmission(pendingSubmissionInfo);
-      setAutosaveStatus("idle");
-      setError("");
-      setSessionStatus("submitted");
-      return true;
-    }
-
     if (pendingSubmissionInfo) setPendingSubmission(pendingSubmissionInfo);
     if (draftRes.status === 401) {
       pendingDraftAttemptRef.current = null;
@@ -470,7 +453,7 @@ export function ProfileForm({
     if (sealedDraft && typeof sealedDraft.id === "string" && typeof sealedDraft.revision === "number") {
       setDraftVersion({ id: sealedDraft.id, revision: sealedDraft.revision, startNewDraft: true });
       setDraftConflictRecovery({ kind: "UNAVAILABLE" });
-      setError("This draft was submitted in another session. Start a new update before saving again.");
+      setError("Another session submitted this draft. Your edits remain here; reload the latest draft before starting a new update.");
     } else if (
       draft &&
       typeof draft.draftId === "string" &&
@@ -914,7 +897,9 @@ export function ProfileForm({
           router.replace(data.canonicalUrl);
           return;
         }
-        if (res.status === 409 && await reconcileDraftConflict(selectedMemberId, lifecycleEpoch, null)) {
+        if (res.status === 409) {
+          await reconcileDraftConflict(selectedMemberId, lifecycleEpoch, null);
+          setSessionStatus("formReady");
           return;
         }
         throw new Error(data.error || "Submission failed");
