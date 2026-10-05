@@ -22,7 +22,7 @@ from flask import Flask, request, render_template, jsonify, send_file
 from slide_templates import build_full_presentation, TEMPLATE_MAP
 from meeting_config import MEETING_SLIDES
 from full_generation import NoRenderableSlidesError, generate_full_deck
-from theme_runtime import theme_build_context
+from theme_runtime import apply_theme_to_base, theme_build_context
 from ppt_jobs import JobStore, PptJobManager, create_jobs_blueprint
 
 logging.basicConfig(
@@ -1157,6 +1157,9 @@ def generate_presentation():
             prs.slide_height = Inches(7.5)
             bni_layout = prs.slide_layouts[6]
             blank_layout = prs.slide_layouts[6]
+
+        # BASE_LAYOUT only (no-op otherwise): theme chrome into the base layouts.
+        apply_theme_to_base(prs, chapter_theme, asset_lookup)
 
         with theme_build_context(chapter_theme):
             for s in slides:

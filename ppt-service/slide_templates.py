@@ -10,7 +10,7 @@ import re
 from pptx import Presentation
 from theme import SLIDE_W, SLIDE_H, title_case, resolve_theme_path
 from master_layout import render_chrome
-from theme_runtime import theme_build_context
+from theme_runtime import apply_theme_to_base, theme_build_context
 
 # Import all template builders
 from templates_person import (
@@ -137,6 +137,9 @@ def _build_full_presentation(slides_config, output_path=None, chapter_id=None,
 
     resolved_layouts = resolved_layouts or {}
     asset_lookup = asset_lookup or {}
+    # BASE_LAYOUT only (no-op otherwise): paint the theme's chrome into the
+    # base slide layout so every slide added below inherits it.
+    apply_theme_to_base(prs, chapter_theme, asset_lookup)
     linked_layout_contract_supplied = linked_layout_keys is not None
     linked_layout_keys = set(linked_layout_keys or [])
 
