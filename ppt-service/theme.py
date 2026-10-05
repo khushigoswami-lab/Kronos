@@ -740,6 +740,7 @@ def _add_rounded_photo(
     border_color=None, ring_color_hex=None, ring_pt=2,
     crop_x=None, crop_y=None, crop_zoom=None,
     click_target_slide=None, click_url=None,
+    fit='cover',
 ):
     """Add a photo with pill-shaped (roundRect adj=50000) crop and a border.
 
@@ -759,8 +760,12 @@ def _add_rounded_photo(
     rectangle crop is applied via python-pptx ``Picture.crop_*``. The
     width/height args still describe the destination box; crop_* drives
     which slice of the source ends up in that box. NULL on any of the
-    three falls back to the default behaviour (whole image scaled to fill,
-    cropped by the roundRect shape only — visually identical to before).
+    three falls back to ``fit``.
+
+    ``fit='cover'`` (default) crops the source to the destination box's
+    aspect (top-biased, crop_y=0.35) so the image is never stretched.
+    ``fit='stretch'`` keeps the legacy behaviour (whole image forced into
+    the box with no crop).
 
     A2.10: Optional ``click_target_slide`` / ``click_url`` kwargs make the
     photo a hyperlink in slideshow mode. Set ``click_target_slide`` to
@@ -832,6 +837,27 @@ def _add_rounded_photo(
                 # Pillow open failure or weird image format — silently
                 # fall back to no crop. The pill shape still crops the
                 # output, so the slide renders something reasonable.
+                pass
+        elif fit != 'stretch':
+            # No member crop: cover-crop to the box aspect instead of
+            # stretching the source into it.
+            try:
+                from PIL import Image
+                with Image.open(image_path) as src_img:
+                    src_w, src_h = src_img.size
+                target_aspect = float(width) / float(height) if height else 1.0
+                src_aspect = float(src_w) / float(src_h) if src_h else 1.0
+                if abs(src_aspect - target_aspect) >= 0.005:
+                    cl, ct, cr, cb = compute_crop_fractions(
+                        src_w=src_w, src_h=src_h,
+                        crop_x=0.5, crop_y=0.35, zoom=1.0,
+                        target_aspect=target_aspect,
+                    )
+                    pic.crop_left = cl
+                    pic.crop_top = ct
+                    pic.crop_right = cr
+                    pic.crop_bottom = cb
+            except Exception:
                 pass
         spPr = pic._element.spPr
         for child in list(spPr):
