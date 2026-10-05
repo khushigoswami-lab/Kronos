@@ -611,3 +611,69 @@ def test_stat_slot_without_fonts_keeps_the_existing_fallback_for_both_lines():
     for index in (0, 1):
         run = _first_run(shape, index)
         assert (run.font.name, run.font.size) == ("Calibri", Pt(24))
+
+
+def _lt19_weekly_master(name_pt=44):
+    master = _member_master("weekly_presentation")
+    _set_slot(master, "name", bbox={"x": 4.7, "y": 1.55, "w": 8.3, "h": .95},
+              defaultFont={"family": "Calibri", "size": name_pt, "weight": 700, "color": "#C8102E"})
+    for name, y, h in (("business_type", 2.6, 1.1), ("company", 3.75, 1.3), ("next_presenter", 5.1, .85)):
+        _set_slot(master, name, bbox={"x": 4.7, "y": y, "w": 8.3, "h": h})
+    return master
+
+
+def _name_run_size(data_name, master):
+    deck = _deck("weekly_presentation", {
+        "name": data_name, "photo": "", "business_type": "Software", "company": "Fit Co",
+        "next_presenter": "", "show_timer": False,
+    }, master)
+    return _first_run(_shape_with(deck.slides[0], data_name)).font.size
+
+
+def test_long_member_name_shrinks_to_fit_the_lt19_name_slot_and_short_names_keep_the_slot_size():
+    long_name = "Abhishek Mandhania Venkataraman Subramaniam Narayan Iyer Rao"
+    assert len(long_name) == 60
+    # Same ladder as the legacy Weekly builder: (70 chars, 22 pt).
+    assert _name_run_size(long_name, _lt19_weekly_master()) == Pt(22)
+    assert _name_run_size("Ravi Rao", _lt19_weekly_master()) == Pt(44)
+
+
+def test_member_text_ladder_scales_with_the_slot_font_size():
+    from templates_weekly import _fit_member_size
+    long_name = "x" * 60
+    # A 22 pt slot is half of the 44 pt reference, so every rung halves and
+    # the character thresholds double: 60 chars lands on the (35 -> 70) rung.
+    assert _fit_member_size(long_name, 22, 8.3, "name", "weekly_presentation") == 14
+    assert _fit_member_size("Ravi Rao", 22, 8.3, "name", "weekly_presentation") == 22
+
+
+def test_member_text_ladder_scales_with_the_slot_width():
+    from templates_weekly import _fit_member_size
+    # R&T name column is 4.0 in wide: its legacy ladder steps 14 chars to 38 pt.
+    assert _fit_member_size("x" * 14, 44, 4.0, "name", "referrals_testimonials") == 38
+    # The same text in the 8.3 in Weekly column still fits at the cap.
+    assert _fit_member_size("x" * 14, 44, 8.3, "name", "weekly_presentation") == 44
+    # A slot narrower than the reference column must shrink sooner.
+    assert _fit_member_size("x" * 14, 44, 2.0, "name", "weekly_presentation") < 44
+
+
+def test_long_company_category_and_next_presenter_shrink_on_selected_masters():
+    # Title-cased words so the renderer's own casing leaves the text unchanged.
+    category = " ".join(["Alpha"] * 10)       # 59 chars
+    company = " ".join(["Alpha"] * 13)        # 77 chars
+    next_presenter = " ".join(["Alpha"] * 11)  # 65 chars (+17 for the prefix = 82)
+    deck = _deck("weekly_presentation", {
+        "name": "Fit Member", "photo": "", "business_type": category,
+        "company": company, "next_presenter": next_presenter, "show_timer": False,
+    }, _lt19_weekly_master())
+    slide = deck.slides[0]
+    category_pt = _first_run(_shape_with(slide, category)).font.size
+    company_pt = _first_run(_shape_with(slide, company)).font.size
+    next_pt = _first_run(_shape_with(slide, "Next Presenter – " + next_presenter)).font.size
+    # Slots without a font fall back to the existing 24 pt body size and the
+    # legacy ladders scale to it: category 60 chars -> 34 pt rung * 24/40,
+    # company 80 chars -> 34 pt rung * 24/48 (width scaled), next 82 chars ->
+    # 14 pt rung * 24/20.
+    assert category_pt == Pt(20)
+    assert company_pt == Pt(17)
+    assert next_pt == Pt(17)
