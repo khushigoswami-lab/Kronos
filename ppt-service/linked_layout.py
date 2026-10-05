@@ -374,10 +374,27 @@ def _render_reference_member_cards(prs, data, document, asset_lookup, slot, peop
         geometry = reference_card_geometry(len(chunk), fields, slot["bbox"])
         for card, person in zip(geometry["cards"], chunk):
             start = len(slide.shapes)
-            _add_rounded_photo(slide, _path(person.get("photo"), asset_lookup),
+            portrait = _add_rounded_photo(slide, _path(person.get("photo"), asset_lookup),
                                *_coords(card["portrait"]["bbox"]),
                                crop_x=person.get("photo_crop_x"), crop_y=person.get("photo_crop_y"),
                                crop_zoom=person.get("photo_crop_zoom"))
+            if portrait is not None and hasattr(portrait, "image"):
+                from pptx.oxml.ns import qn
+                presets = {"rect": "rect", "circle": "ellipse", "rounded_rect": "roundRect",
+                           "hexagon": "hexagon", "octagon": "octagon", "diamond": "diamond",
+                           "arch": "arc", "star": "star5"}
+                shape_name = slot.get("photoShape", "pill")
+                if shape_name in presets:
+                    geom = portrait._element.spPr.find(qn("a:prstGeom"))
+                    if geom is not None:
+                        geom.set("prst", presets[shape_name])
+                        for child in list(geom):
+                            geom.remove(child)
+                if slot.get("borderColor"):
+                    portrait.line.color.rgb = _hex_to_rgb(slot["borderColor"])
+                if slot.get("borderWidth") is not None:
+                    from pptx.util import Pt
+                    portrait.line.width = Pt(slot["borderWidth"])
             for caption in card["text"]:
                 is_name = caption["field"] == "name"
                 font = slot.get("nameFont" if is_name else "detailFont") or {}

@@ -393,8 +393,10 @@ export function resolveReferenceMemberCardPageGeometry(
     const textX = photo.x + photo.w + 0.45;
     const textWidth = contentBounds.x + contentBounds.w - textX;
     const textHeight = 0.82 + fields.length * 0.84;
-    const textY = contentBounds.y + Math.max(0, (contentBounds.h - textHeight) / 2);
-    const text = [{ field: "name" as const, bbox: bounds(textX, textY, textWidth, 0.82) }, ...fields.map((field, index) => ({field, bbox: bounds(textX, textY + 0.94 + index * 0.84, textWidth, 0.72)}))];
+    if (textWidth <= 0) throw new Error("Reference cards do not fit the selected body");
+    const textScale = Math.min(1, contentBounds.h / textHeight);
+    const textY = contentBounds.y + (contentBounds.h - textHeight * textScale) / 2;
+    const text = [{ field: "name" as const, bbox: bounds(textX, textY, textWidth, 0.82 * textScale) }, ...fields.map((field, index) => ({field, bbox: bounds(textX, textY + (0.94 + index * 0.84) * textScale, textWidth, 0.72 * textScale)}))];
     return { rows: [1], cards: [{ index: 0, bbox: { ...contentBounds }, portrait: { bbox: photo }, text }] };
   }
   const columns = count <= 4 ? count : count <= 6 ? 3 : 4;

@@ -188,7 +188,7 @@ describe("HF10 champions category title formatting", () => {
     ];
 
     vi.mocked(prisma.rawActivityData.findMany).mockImplementation((args) => {
-      return Promise.resolve(args?.where?.reportMonth === prevMonth ? champWinners : []) as ReturnType<typeof prisma.rawActivityData.findMany>;
+      return Promise.resolve(args?.where?.reportMonth === prevMonth ? champWinners : []) as unknown as ReturnType<typeof prisma.rawActivityData.findMany>;
     });
 
     vi.mocked(prisma.roleSlideMapping.findFirst).mockResolvedValue({

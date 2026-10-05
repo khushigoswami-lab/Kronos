@@ -67,4 +67,13 @@ describe("actual-reference member portrait and caption arrangements", () => {
     delete slot.framePolicy.referenceLayout;
     expect(masterLayoutDocumentSchema.safeParse(document).success).toBe(false);
   });
+
+  it("keeps a one-member page with two details inside a shortened body", () => {
+    const body = { x: .8, y: 1.7, w: 11.4, h: 2.28 };
+    const card = resolveReferenceMemberCardPageGeometry(1, ["category", "company"], body).cards[0];
+    for (const frame of [card.portrait.bbox, ...card.text.map(text => text.bbox)]) {
+      expect(frame.y).toBeGreaterThanOrEqual(body.y);
+      expect(frame.y + frame.h).toBeLessThanOrEqual(body.y + body.h + .00001);
+    }
+  });
 });

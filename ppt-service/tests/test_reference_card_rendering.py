@@ -83,3 +83,31 @@ def test_reference_flag_rejects_false_rather_than_silently_selecting_legacy():
     slot["framePolicy"]["referenceLayout"] = False
     with pytest.raises(ValueError, match="reference"):
         validate_member_card_grid_slot(slot)
+
+
+def test_short_hero_body_contains_all_selected_caption_frames():
+    from reference_member_cards import reference_card_geometry
+    body = {"x": .8, "y": 1.7, "w": 11.4, "h": 2.28}
+    card = reference_card_geometry(1, ["category", "company"], body)["cards"][0]
+    for frame in [card["portrait"]["bbox"], *[t["bbox"] for t in card["text"]]]:
+        assert frame["y"] >= body["y"]
+        assert frame["y"] + frame["h"] <= body["y"] + body["h"] + .00001
+
+
+def test_reference_portrait_respects_the_saved_rectangular_shape_and_crop(tmp_path):
+    from pptx.oxml.ns import qn
+    photo = tmp_path / "crop.png"
+    Image.new("RGB", (120, 180), "#aabbcc").save(photo)
+    document = _member_card_document(capacity=8, detail_mode="assignment")
+    slot = document["slots"][0]
+    slot["framePolicy"]["referenceLayout"] = True
+    slot["photoShape"] = "rect"
+    person = _people(1)[0]
+    person.update(photo=str(photo), photo_crop_x=.25, photo_crop_y=.75, photo_crop_zoom=1.2)
+    deck = Presentation(build_full_presentation(
+        [{"template": "multi_person", "_origin_id": "team", "data": {"people": [person]}}],
+        resolved_layouts={"team": document}, linked_layout_keys=["team"],
+    ))
+    picture = next(s for s in deck.slides[0].shapes if hasattr(s, "image"))
+    assert picture._element.spPr.find(qn("a:prstGeom")).get("prst") == "rect"
+    assert picture.crop_bottom > 0 or picture.crop_top > 0

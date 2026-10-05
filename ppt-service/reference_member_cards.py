@@ -100,11 +100,14 @@ def reference_card_geometry(
         text_x = photo["x"] + photo["w"] + 0.45
         text_width = bx + bw - text_x
         text_height = 0.82 + len(field_list) * 0.84
-        text_y = by + max(0.0, (bh - text_height) / 2)
+        if text_width <= 0:
+            raise ValueError("Reference cards do not fit the selected body")
+        text_scale = min(1.0, bh / text_height)
+        text_y = by + (bh - text_height * text_scale) / 2
         text = [
-            {"field": "name", "bbox": _bounds(text_x, text_y, text_width, 0.82)},
+            {"field": "name", "bbox": _bounds(text_x, text_y, text_width, 0.82 * text_scale)},
             *[
-                {"field": f, "bbox": _bounds(text_x, text_y + 0.94 + idx * 0.84, text_width, 0.72)}
+                {"field": f, "bbox": _bounds(text_x, text_y + (0.94 + idx * 0.84) * text_scale, text_width, 0.72 * text_scale)}
                 for idx, f in enumerate(field_list)
             ],
         ]
