@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { ChapterThemeSettings } from "@/lib/ppt/chapter-theme-settings";
 
 export interface LogoEntry {
   assetId: string;
@@ -9,6 +10,12 @@ export interface LogoEntry {
   widthIn: number;
   opacity: number | null;
 }
+
+/**
+ * `settings` as stored: possibly partial and possibly carrying keys this UI does not know. The UI
+ * always edits it by spreading the stored object, so unknown keys survive a save.
+ */
+export type StoredThemeSettings = Partial<ChapterThemeSettings> & Record<string, unknown>;
 
 export interface ChapterThemeData {
   id: string;
@@ -82,6 +89,83 @@ export interface ChapterThemeData {
   footerTextItalic: boolean;
   footerTextXIn: number | null;
   footerTextYIn: number | null;
+  /** Structured theme settings (chrome mode, font, page numbers, ...). Null on rows that predate the column. */
+  settings?: StoredThemeSettings | null;
+}
+
+/** A blank theme row (everything off / unset); also the base for a theme with no stored row yet. */
+export function emptyChapterTheme(chapterId: string): ChapterThemeData {
+  return {
+    id: "",
+    chapterId,
+    logoAssetId: null,
+    logoXIn: null,
+    logoYIn: null,
+    logoWidthIn: null,
+    logoOpacity: null,
+    logo2AssetId: null,
+    logo2XIn: null,
+    logo2YIn: null,
+    logo2WidthIn: null,
+    logo2Opacity: null,
+    logos: [],
+    headerAssetId: null,
+    headerHeightIn: null,
+    headerEnabled: false,
+    headerOpacity: null,
+    footerAssetId: null,
+    footerHeightIn: null,
+    footerEnabled: false,
+    footerOpacity: null,
+    bgAssetId: null,
+    bgFit: null,
+    bgEnabled: false,
+    bgOpacity: null,
+    gradientEnabled: false,
+    gradientColor: null,
+    gradientOpacity: null,
+    gradientDir: null,
+    chapterNameEnabled: false,
+    chapterName: null,
+    chapterNameXIn: null,
+    chapterNameYIn: null,
+    chapterNameSizePt: null,
+    chapterNameColor: null,
+    accentLineEnabled: false,
+    accentLineColor: null,
+    accentLineThickIn: null,
+    colorPrimary: null,
+    colorSecondary: null,
+    colorAccent: null,
+    colorText: null,
+    colorBackground: null,
+    timerEnabled: false,
+    timerSeconds: null,
+    timerXIn: null,
+    timerYIn: null,
+    timerSizeIn: null,
+    timerBgColor: null,
+    timerTextColor: null,
+    timerBorderRadius: null,
+    timerShape: null,
+    timerDirection: null,
+    timerFontFamily: null,
+    headerText: null,
+    headerTextColor: null,
+    headerTextSize: null,
+    headerTextBold: false,
+    headerTextItalic: false,
+    headerTextXIn: null,
+    headerTextYIn: null,
+    footerText: null,
+    footerTextColor: null,
+    footerTextSize: null,
+    footerTextBold: false,
+    footerTextItalic: false,
+    footerTextXIn: null,
+    footerTextYIn: null,
+    settings: null,
+  };
 }
 
 export type ThemeSaveStatus = "idle" | "saving" | "saved" | "error";
@@ -146,76 +230,7 @@ export function useChapterTheme(chapterId: string | null) {
     (patch: Partial<Omit<ChapterThemeData, "id" | "chapterId">>) => {
       setTheme((prev) => {
         if (!prev && !chapterId) return prev;
-        const base: ChapterThemeData = prev ?? {
-          id: "",
-          chapterId: chapterId!,
-          logoAssetId: null,
-          logoXIn: null,
-          logoYIn: null,
-          logoWidthIn: null,
-          logoOpacity: null,
-          logo2AssetId: null,
-          logo2XIn: null,
-          logo2YIn: null,
-          logo2WidthIn: null,
-          logo2Opacity: null,
-          logos: [],
-          headerAssetId: null,
-          headerHeightIn: null,
-          headerEnabled: false,
-          headerOpacity: null,
-          footerAssetId: null,
-          footerHeightIn: null,
-          footerEnabled: false,
-          footerOpacity: null,
-          bgAssetId: null,
-          bgFit: null,
-          bgEnabled: false,
-          bgOpacity: null,
-          gradientEnabled: false,
-          gradientColor: null,
-          gradientOpacity: null,
-          gradientDir: null,
-          chapterNameEnabled: false,
-          chapterName: null,
-          chapterNameXIn: null,
-          chapterNameYIn: null,
-          chapterNameSizePt: null,
-          chapterNameColor: null,
-          accentLineEnabled: false,
-          accentLineColor: null,
-          accentLineThickIn: null,
-          colorPrimary: null,
-          colorSecondary: null,
-          colorAccent: null,
-          colorText: null,
-          colorBackground: null,
-          timerEnabled: false,
-          timerSeconds: null,
-          timerXIn: null,
-          timerYIn: null,
-          timerSizeIn: null,
-          timerBgColor: null,
-          timerTextColor: null,
-          timerBorderRadius: null,
-          timerShape: null,
-          timerDirection: null,
-          timerFontFamily: null,
-          headerText: null,
-          headerTextColor: null,
-          headerTextSize: null,
-          headerTextBold: false,
-          headerTextItalic: false,
-          headerTextXIn: null,
-          headerTextYIn: null,
-          footerText: null,
-          footerTextColor: null,
-          footerTextSize: null,
-          footerTextBold: false,
-          footerTextItalic: false,
-          footerTextXIn: null,
-          footerTextYIn: null,
-        };
+        const base: ChapterThemeData = prev ?? emptyChapterTheme(chapterId!);
         const next = { ...base, ...patch };
         themeRef.current = next;
         return next;
@@ -224,11 +239,35 @@ export function useChapterTheme(chapterId: string | null) {
       // Automatically persist to DB with 700ms debounce
       if (autoSaveTimerRef.current) clearTimeout(autoSaveTimerRef.current);
       autoSaveTimerRef.current = setTimeout(() => {
+        autoSaveTimerRef.current = null;
         void save();
       }, 700);
     },
     [chapterId, save],
   );
+
+  /** Saves right now if an edit is waiting for its debounce; otherwise does nothing. */
+  const flush = useCallback(async () => {
+    if (autoSaveTimerRef.current) await save();
+  }, [save]);
+
+  /** Re-reads the active theme (e.g. after another theme was activated). Drops any waiting autosave. */
+  const reload = useCallback(async () => {
+    if (!chapterId) return;
+    if (autoSaveTimerRef.current) {
+      clearTimeout(autoSaveTimerRef.current);
+      autoSaveTimerRef.current = null;
+    }
+    try {
+      const res = await fetch(`/api/chapters/${chapterId}/theme`);
+      if (!res.ok) return;
+      const body = (await res.json()) as { data: ChapterThemeData | null };
+      themeRef.current = body.data;
+      setTheme(body.data);
+    } catch {
+      // Keep showing the previous theme.
+    }
+  }, [chapterId]);
 
   useEffect(() => {
     return () => {
@@ -237,5 +276,5 @@ export function useChapterTheme(chapterId: string | null) {
     };
   }, []);
 
-  return { theme, loading, saveStatus, update, save };
+  return { theme, loading, saveStatus, update, save, flush, reload };
 }
