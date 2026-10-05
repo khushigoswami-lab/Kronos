@@ -193,7 +193,7 @@ describe("POST /api/ppt/preview-slide/[slideKey]", () => {
   it('previews the requested Weekly card and a selected static break with its own master', async () => {
     const key = 'slide_46_weekly_presentation';
     const sourceId = '3b85ea9e-9d22-4855-bdb7-e2e5bf82a6a3';
-    const source = { id: sourceId, slideKey:'custom_break', slideType:'STATIC', isArchived:false, isEnabled:true, isCustom:true, templateKey:'image_slide', label:'Break', config:{image:`${process.cwd()}/package.json`}, masterLayoutId:'break-master',appliedLayoutSnapshot:document };
+    const source = { id: sourceId, slideKey:'custom_break', slideType:'STATIC', isArchived:false, isEnabled:true, isCustom:true, templateKey:'image_slide', label:'Break', config:{image:`${process.cwd()}/public/images/bni-logo.png`}, masterLayoutId:'break-master',appliedLayoutSnapshot:document };
     const parent = {id:'weekly',slideKey:key,slideType:'DATA_DRIVEN',isCustom:false,templateKey:'weekly_presentation',label:'Weekly',isEnabled:true,config:{},masterLayoutId:null};
     mocks.findSlide.mockResolvedValue(parent);
     mocks.findSlides.mockResolvedValue([parent,source]);

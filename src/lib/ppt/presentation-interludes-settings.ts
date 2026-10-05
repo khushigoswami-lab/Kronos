@@ -1,5 +1,6 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import { interludeAssetAvailable } from "@/lib/ppt/interlude-assets";
 import {
   interludeRevision,
   isEligibleInterludeDefinition,
@@ -100,7 +101,7 @@ async function validateStaticSources(
     if (!definition) {
       throw new PresentationInterludesSettingsError(404, "Static interlude slide not found");
     }
-    if (!isEligibleInterludeDefinition(definition)) {
+    if (!isEligibleInterludeDefinition(definition, undefined, interludeAssetAvailable)) {
       throw new PresentationInterludesSettingsError(
         400,
         "Static interlude slide must be an enabled, unarchived image or video with saved media",
@@ -138,7 +139,7 @@ export async function getPresentationInterludesSettings(
     { source: { kind: "power_slots" }, label: "Power Slots", lanes: ["weekly"] },
     { source: { kind: "fastest_finger_first" }, label: "Fastest Finger First", lanes: ["rnt"] },
     ...definitions
-      .filter((definition) => isEligibleInterludeDefinition(definition))
+      .filter((definition) => isEligibleInterludeDefinition(definition, undefined, interludeAssetAvailable))
       .map((definition) => ({
         source: { kind: "static_slide" as const, slideDefinitionId: definition.id },
         label: definition.label || definition.slideKey,

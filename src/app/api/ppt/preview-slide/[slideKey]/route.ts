@@ -7,7 +7,6 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
-import { existsSync } from "node:fs";
 import { auth } from "@/lib/auth";
 import { authorizePptChapterAction } from "@/lib/ppt/jobs/authorization";
 import { authorizeChapterAction } from "@/lib/authorization/chapter-action";
@@ -42,7 +41,7 @@ import { RoleSlideLinkError } from "@/lib/ppt/role-slide-link-preview";
 import { proposedNewRoleSchema, validateNewRoleTemplatePreview } from "@/lib/ppt/new-role-template-preview";
 import { applyPresentationInterludes, isPresentationLane, readPresentationInterludes, selectPresentationPreview } from "@/lib/ppt/presentation-interludes";
 import { resolveAssetPathsDeep } from "@/lib/ppt/bundle";
-import { resolvePptAssetUrl } from "@/lib/ppt/asset-paths";
+import { interludeAssetAvailable } from "@/lib/ppt/interlude-assets";
 
 const PPT_SERVICE_URL =
   process.env.PPT_SERVICE_URL ||
@@ -67,7 +66,7 @@ async function preparePresentationPreview(chapterId: string, settings: unknown, 
   }
   const interleaved = applyPresentationInterludes(
     resolveAssetPathsDeep(slides) as Record<string,Record<string,unknown>>, definitions, readPresentationInterludes(settings), {},
-    asset => { try { return existsSync(resolvePptAssetUrl(asset)); } catch { return false; } },
+    interludeAssetAvailable,
   );
   return {selected:selectPresentationPreview(interleaved.slides, slideKey, page), definitions};
 }

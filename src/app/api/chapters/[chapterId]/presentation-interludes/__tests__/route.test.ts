@@ -52,7 +52,7 @@ function staticDefinition(overrides: Record<string, unknown> = {}) {
     templateKey: "image_slide",
     isEnabled: true,
     isArchived: false,
-    config: { image: "/uploads/chapters/chapter-a/break.png" },
+    config: { image: `${process.cwd()}/public/images/bni-logo.png` },
     ...overrides,
   };
 }
@@ -203,6 +203,17 @@ describe("presentation interludes chapter API", () => {
     }), params);
 
     expect(response.status).toBe(400);
+    expect(mocks.updateChapter).not.toHaveBeenCalled();
+  });
+
+  it('omits a missing physical upload and refuses saving it without touching settings', async () => {
+    const definition = staticDefinition({config:{image:'/uploads/slide-content/owned-nonexistent-interlude-test.png'}});
+    mocks.findSlides.mockResolvedValueOnce([definition]);
+    const get = await GET(new NextRequest(`http://localhost/api/chapters/${chapterId}/presentation-interludes`),params);
+    expect((await get.json()).choices).toHaveLength(2);
+    mocks.txFindSlides.mockResolvedValueOnce([definition]);
+    const put = await PUT(request({configuration:{version:1,weekly:[{kind:'static_slide',slideDefinitionId:staticId}]},ifMatch:interludeRevision({})}),params);
+    expect(put.status).toBe(400);
     expect(mocks.updateChapter).not.toHaveBeenCalled();
   });
 

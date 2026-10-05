@@ -1,5 +1,4 @@
 import { NextRequest, NextResponse } from "next/server";
-import { existsSync } from "node:fs";
 import { prisma } from "@/lib/prisma";
 
 import {
@@ -40,7 +39,7 @@ import type { MeetingDay } from "@prisma/client";
 import { markAutoGenerateStep } from "@/lib/ppt/auto-generate-step";
 import { formatWelcomeSlideDate } from "@/lib/ppt/welcome-date";
 import { applyPresentationInterludes, readPresentationInterludes } from "@/lib/ppt/presentation-interludes";
-import { resolvePptAssetUrl } from "@/lib/ppt/asset-paths";
+import { interludeAssetAvailable } from "@/lib/ppt/interlude-assets";
 
 const autoGenerateRequestSchema = z.object({
   deckType: z.enum(PPT_DECK_TYPES).optional(),
@@ -605,7 +604,7 @@ export async function POST(request: NextRequest) {
         allSlideDefs,
         readPresentationInterludes(chapter.settings),
         resolvedMeetingData.enabled,
-        (asset) => { try { return existsSync(resolvePptAssetUrl(asset)); } catch { return false; } },
+        interludeAssetAvailable,
       );
       resolvedMeetingData.slides = interleaved.slides;
       resolvedMeetingData.enabled = interleaved.enabled;

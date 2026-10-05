@@ -32,9 +32,10 @@ function text(value: unknown): string { return typeof value === 'string' ? value
 function mediaPath(def: InterludeDefinition, props: Data): string {
   return def.templateKey === 'video' ? text(props.video_path) : text(props.image) || text(props.photo);
 }
-export function isEligibleInterludeDefinition(def: InterludeDefinition, props = record(def.config)): boolean {
+export function isEligibleInterludeDefinition(def: InterludeDefinition, props = record(def.config), assetAvailable?: (path: string) => boolean): boolean {
   return def.slideType === 'STATIC' && def.isEnabled && !def.isArchived
-    && ['image_slide', 'video'].includes(def.templateKey) && Boolean(mediaPath(def, props));
+    && ['image_slide', 'video'].includes(def.templateKey) && Boolean(mediaPath(def, props))
+    && (!assetAvailable || assetAvailable(mediaPath(def, props)));
 }
 
 const LANES = { weekly: 'slide_46_weekly_presentation', rnt: 'slide_66_referrals_testimonials' } as const;
