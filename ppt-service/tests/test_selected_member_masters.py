@@ -12,7 +12,7 @@ import sys
 import imageio_ffmpeg
 from pptx import Presentation
 from pptx.enum.shapes import MSO_SHAPE, MSO_SHAPE_TYPE
-from pptx.util import Inches
+from pptx.util import Inches, Pt
 import pytest
 
 PPT_SERVICE = Path(__file__).resolve().parents[1]
@@ -540,3 +540,74 @@ def test_apply_photo_shape_maps_every_supported_master_shape():
         shape = slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, 0, 0, Inches(2), Inches(2))
         apply_photo_shape(shape, name)
         assert shape._element.spPr.find(qn("a:prstGeom")).get("prst") == prst, name
+
+
+def _set_slot(master, name, **fields):
+    slot = next(slot for slot in master["slots"] if slot["name"] == name)
+    slot.update(fields)
+    return slot
+
+
+def _first_run(shape, paragraph=0):
+    return shape.text_frame.paragraphs[paragraph].runs[0]
+
+
+def test_master_text_styles_are_applied_to_the_runs_not_only_paragraph_defaults():
+    from pptx.enum.dml import MSO_COLOR_TYPE
+    master = _member_master("weekly_presentation")
+    _set_slot(master, "name", defaultFont={"family": "Georgia", "size": 31, "weight": 700, "color": "#123456"})
+    _set_slot(master, "company", defaultFont={"family": "Verdana", "size": 19, "weight": 400, "color": "#654321",
+                                              "italic": True})
+    deck = _deck("weekly_presentation", {
+        "name": "Styled Name", "photo": "", "business_type": "Software", "company": "Styled Co",
+        "next_presenter": "", "show_timer": False,
+    }, master)
+    slide = deck.slides[0]
+    run = _first_run(_shape_with(slide, "Styled Name"))
+    assert run.font.name == "Georgia"
+    assert run.font.size == Pt(31)
+    assert run.font.bold is True
+    assert run.font.color.type == MSO_COLOR_TYPE.RGB and str(run.font.color.rgb) == "123456"
+    company = _first_run(_shape_with(slide, "Styled Co"))
+    assert (company.font.name, company.font.size, company.font.bold, company.font.italic) == (
+        "Verdana", Pt(19), False, True)
+    assert str(company.font.color.rgb) == "654321"
+
+
+def test_stat_slot_renders_value_and_label_with_their_own_fonts_and_frame():
+    from pptx.enum.text import MSO_ANCHOR, PP_ALIGN
+    master = _member_master("referrals_testimonials")
+    _set_slot(
+        master, "referrals",
+        defaultFont={"family": "Georgia", "size": 40, "weight": 700, "color": "#AA0000"},
+        labelFont={"family": "Arial", "size": 13, "weight": 400, "color": "#333333"},
+        align="center", verticalAlign="top",
+        textFrame={"marginLeft": 0.1, "marginRight": 0.1, "marginTop": 0.05, "marginBottom": 0.02, "unit": "in"},
+    )
+    deck = _deck("referrals_testimonials", {
+        "name": "Stat Member", "photo": "", "business_type": "Software", "company": "Stat Co",
+        "next_presenter": "", "referrals": "7", "one_to_ones": "2", "ceus": "1", "show_timer": False,
+    }, master)
+    shape = _shape_with(deck.slides[0], "7\nReferrals")
+    assert _inches(shape) == (9.2, 1.5, 2.5, .8)
+    frame = shape.text_frame
+    assert [p.text for p in frame.paragraphs] == ["7", "Referrals"]
+    value, label = _first_run(shape, 0), _first_run(shape, 1)
+    assert (value.font.name, value.font.size, value.font.bold, str(value.font.color.rgb)) == (
+        "Georgia", Pt(40), True, "AA0000")
+    assert (label.font.name, label.font.size, label.font.bold, str(label.font.color.rgb)) == (
+        "Arial", Pt(13), False, "333333")
+    assert all(p.alignment == PP_ALIGN.CENTER for p in frame.paragraphs)
+    assert frame.vertical_anchor == MSO_ANCHOR.TOP
+    assert (frame.margin_left, frame.margin_top, frame.margin_bottom) == (Inches(.1), Inches(.05), Inches(.02))
+
+
+def test_stat_slot_without_fonts_keeps_the_existing_fallback_for_both_lines():
+    deck = _deck("referrals_testimonials", {
+        "name": "Plain Stat", "photo": "", "business_type": "Software", "company": "Plain Co",
+        "next_presenter": "", "referrals": "3", "one_to_ones": "2", "ceus": "1", "show_timer": False,
+    }, _member_master("referrals_testimonials"))
+    shape = _shape_with(deck.slides[0], "3\nReferrals")
+    for index in (0, 1):
+        run = _first_run(shape, index)
+        assert (run.font.name, run.font.size) == ("Calibri", Pt(24))

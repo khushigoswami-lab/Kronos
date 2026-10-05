@@ -180,6 +180,29 @@ def _render_direct_member_text(slide, binding_name, value, slot, fallback_font, 
     bind_new_shapes(slide, binding_name, start)
 
 
+def _render_direct_stat(slide, binding_name, value, label, slot, fallback_font):
+    """Render a stat as one editable text slot: value line, then label line.
+
+    The value uses the slot's ``defaultFont`` and the label its ``labelFont``;
+    either falls back to ``fallback_font`` so an unstyled master is unchanged.
+    The shape text stays ``"<value>\\n<label>"``.
+    """
+    start = len(slide.shapes)
+    value_font = slot.get("defaultFont", fallback_font)
+    payload = {
+        "bbox": slot["bbox"],
+        "text": f"{value}\n{label}",
+        "font": value_font,
+        "labelFont": slot.get("labelFont", value_font),
+        "align": slot.get("align", "left"),
+        "verticalAlign": slot.get("verticalAlign", "middle"),
+    }
+    if "textFrame" in slot:
+        payload["textFrame"] = slot["textFrame"]
+    _render_text(slide, payload)
+    bind_new_shapes(slide, binding_name, start)
+
+
 def render_selected_member_master(prs, template_key, data, document, asset_lookup=None):
     """Render a complete named Weekly/R&T master without source geometry.
 
@@ -234,7 +257,7 @@ def render_selected_member_master(prs, template_key, data, document, asset_looku
     if template_key == "referrals_testimonials" and not is_fff:
         for field, label in (("referrals", "Referrals"), ("one_to_ones", "1-2-1s"), ("ceus", "CEUs")):
             value = data.get(field, "\u2014")
-            _render_direct_member_text(slide, field, f"{value}\n{label}", slots[field], text_font)
+            _render_direct_stat(slide, field, value, label, slots[field], text_font)
 
     if media_slot and has_requested_media and not is_fff:
         media_box = media_slot["bbox"]
