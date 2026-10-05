@@ -35,9 +35,13 @@ import {
 import { useChapterContext } from "@/contexts/ChapterContext";
 import { usePptAutoGenerate } from "@/hooks/usePptAutoGenerate";
 import { usePptSequences } from "@/hooks/usePptSequences";
+import { useThemePresets } from "@/hooks/useThemePresets";
 
 /** Select value for "no saved deck": generate from the current slide order. */
 const CURRENT_SLIDE_ORDER = "current";
+
+/** Select value for "the chapter's active theme": nothing is sent, the server uses it. */
+const ACTIVE_THEME = "active";
 
 function toIsoDate(date: Date): string {
   const year = date.getFullYear();
@@ -77,6 +81,11 @@ export function GenerateDeckPanel({
       ? deckChoice
       : (defaultSequence?.id ?? CURRENT_SLIDE_ORDER);
   const hasSavedDecks = sequences.length > 0;
+  const { presets: themePresets, activePreset: activeTheme } = useThemePresets(selectedChapterId);
+  const otherThemes = themePresets.filter((preset) => !preset.isActive);
+  const [themeChoice, setThemeChoice] = useState<string>(ACTIVE_THEME);
+  // A pick only counts while that theme still exists and is not the active one.
+  const selectedTheme = otherThemes.some((preset) => preset.id === themeChoice) ? themeChoice : ACTIVE_THEME;
   const [downloadModalOpen, setDownloadModalOpen] = useState(false);
   const [loadingSlips, setLoadingSlips] = useState(false);
   const [slipsAuditInfo, setSlipsAuditInfo] = useState<SlipsAuditInfo | null>(null);
@@ -157,6 +166,7 @@ export function GenerateDeckPanel({
         ...(hasSavedDecks
           ? { sequenceId: selectedDeck === CURRENT_SLIDE_ORDER ? null : selectedDeck }
           : {}),
+        ...(selectedTheme !== ACTIVE_THEME ? { themePresetId: selectedTheme } : {}),
       });
       await onGenerated?.();
       toast.success(`ZIP ready with ${result.slidesCount} slides`);
@@ -209,6 +219,33 @@ export function GenerateDeckPanel({
                       <SelectItem key={sequence.id} value={sequence.id}>
                         {sequence.name}
                         {sequence.isDefault ? " (default)" : ""}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            )}
+
+            {otherThemes.length > 0 && (
+              <div className="flex-shrink-0 w-full sm:w-56">
+                <Label htmlFor="generate-theme" className="text-xs text-muted-foreground">
+                  Theme
+                </Label>
+                <Select
+                  value={selectedTheme}
+                  onValueChange={setThemeChoice}
+                  disabled={isGenerating}
+                >
+                  <SelectTrigger id="generate-theme" className="mt-1.5">
+                    <SelectValue placeholder="Pick a theme" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={ACTIVE_THEME}>
+                      Active theme ({activeTheme?.name ?? "Current theme"})
+                    </SelectItem>
+                    {otherThemes.map((preset) => (
+                      <SelectItem key={preset.id} value={preset.id}>
+                        {preset.name} — preview, does not switch
                       </SelectItem>
                     ))}
                   </SelectContent>

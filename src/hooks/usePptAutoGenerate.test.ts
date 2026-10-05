@@ -119,4 +119,42 @@ describe("usePptAutoGenerate", () => {
 
     expect(JSON.parse(String(fetchSpy.mock.calls[0][1]?.body)).sequenceId).toBe(sequenceId);
   });
+
+  it("omits themePresetId from the request body unless a theme is chosen", async () => {
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(new Response(JSON.stringify(readyAdmission()), {
+        status: 202,
+        headers: { "Content-Type": "application/json" },
+      }));
+    const { result } = renderHook(() => usePptAutoGenerate());
+
+    await act(() =>
+      result.current.generate({ meetingDate: "2026-05-13", chapterId: "chapter-7" }),
+    );
+
+    expect(JSON.parse(String(fetchSpy.mock.calls[0][1]?.body))).not.toHaveProperty("themePresetId");
+  });
+
+  it("forwards themePresetId when a theme is chosen", async () => {
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValue(new Response(JSON.stringify(readyAdmission()), {
+        status: 202,
+        headers: { "Content-Type": "application/json" },
+      }));
+    const { result } = renderHook(() => usePptAutoGenerate());
+
+    await act(() =>
+      result.current.generate({
+        meetingDate: "2026-05-13",
+        chapterId: "chapter-7",
+        themePresetId: "55555555-5555-4555-8555-555555555555",
+      }),
+    );
+
+    expect(JSON.parse(String(fetchSpy.mock.calls[0][1]?.body)).themePresetId).toBe(
+      "55555555-5555-4555-8555-555555555555",
+    );
+  });
 });

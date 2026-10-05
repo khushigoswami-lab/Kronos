@@ -8,6 +8,8 @@ import {
   type AssetDimensions,
   type ChapterThemeBrandFields,
 } from "./chapter-theme-elements";
+import { baseLayoutSettings, type ChapterThemeSettings } from "./chapter-theme-settings";
+import { buildAppliedLayoutSnapshot } from "./managed-layout-publication";
 import { SLIDE_TEMPLATE_MAP } from "@/lib/ppt-slides";
 import type { PptLayoutOption } from "@prisma/client";
 
@@ -136,12 +138,45 @@ export function expandLinkedLayoutKeys(
   return [...output];
 }
 
+/**
+ * BASE_LAYOUT only: the document a slide renders from when its definition's master is overridden
+ * by the theme. The target master's CURRENT document, snapshotted exactly the way Apply snapshots
+ * it. A missing / archived / other-chapter target (not in `layoutById`) or an unusable document
+ * ignores the override.
+ */
+function layoutOverrideDocument(
+  masterLayoutId: string | null,
+  settings: ChapterThemeSettings | null,
+  layoutById: Map<string, MasterLayoutDocument>,
+): MasterLayoutDocument | null {
+  if (!settings || !masterLayoutId) return null;
+  const targetId = settings.layoutOverrides[masterLayoutId];
+  if (!targetId) return null;
+  const target = layoutById.get(targetId);
+  if (!target) {
+    console.warn(
+      `[chapter-layout-injection] layout override ${masterLayoutId} -> ${targetId} ignored: target is not a live master layout of this chapter`,
+    );
+    return null;
+  }
+  try {
+    return buildAppliedLayoutSnapshot(target);
+  } catch (error) {
+    console.warn(
+      `[chapter-layout-injection] layout override ${masterLayoutId} -> ${targetId} ignored: ${error instanceof Error ? error.message : "invalid layout"}`,
+    );
+    return null;
+  }
+}
+
 export function resolveChapterSlideLayouts(
   ctx: ChapterLayoutInjectionContext,
   assetRows: Array<{ id: string; chapterId: string; filename: string }>,
   options?: ResolveChapterSlideLayoutsOptions,
 ): ChapterLayoutResolutionResult {
   const layoutById = new Map(ctx.masterLayouts.map((l) => [l.id, l.document]));
+  // Everything BASE_LAYOUT-specific below keys off this; null (LEGACY) takes no new code path.
+  const baseLayout = baseLayoutSettings(options?.chapterTheme?.settings);
   const chapterSource = resolveChapterLayoutSource({
     option: ctx.pptLayoutOption ?? null,
     activeSnapshot:
@@ -159,6 +194,7 @@ export function resolveChapterSlideLayouts(
     // document remains a migration-compatible fallback only for legacy rows
     // that have a link but have not yet been materialized.
     const explicitOverride =
+      layoutOverrideDocument(def.masterLayoutId, baseLayout, layoutById) ??
       def.appliedLayoutSnapshot ??
       (def.masterLayoutId ? (layoutById.get(def.masterLayoutId) ?? null) : null);
     const hasSelectedChapterSource = Boolean(chapterSource);
@@ -186,7 +222,10 @@ export function resolveChapterSlideLayouts(
   const hasManagedLayout = Object.values(resolvedLayouts).some(
     (document) => Boolean(document?.meta?.managedLayout),
   );
-  if ((theme && !ctx.isReferenceChapter) || hasManagedLayout) {
+  // The reference chapter keeps its baked LEGACY chrome; a BASE_LAYOUT theme replaces that chrome
+  // for every chapter, so the skip does not apply to it.
+  const composeTheme = Boolean(theme) && (!ctx.isReferenceChapter || baseLayout !== null);
+  if (composeTheme || hasManagedLayout) {
     const dims = options?.assetDimensions ?? {};
     const templateBySlideKey = new Map(
       ctx.slideDefs.map((d) => [
@@ -197,7 +236,7 @@ export function resolveChapterSlideLayouts(
     for (const slideKey of Object.keys(resolvedLayouts)) {
       const document = resolvedLayouts[slideKey];
       const isManagedLayout = Boolean(document?.meta?.managedLayout);
-      if (!isManagedLayout && (ctx.isReferenceChapter || !theme)) continue;
+      if (!isManagedLayout && !composeTheme) continue;
       // Per-slide showTimer config is not available on this path; pass false
       // and let mergeChapterThemeIntoDocument honor docHasTimer / theme.timerEnabled.
       const merged = mergeChapterThemeIntoDocument(

@@ -14,7 +14,7 @@ import { prisma } from "@/lib/prisma";
 import { resolveEffectiveLayout } from "@/lib/ppt/resolve-effective-layout";
 import { masterLayoutDocumentSchema, type MasterLayoutDocument } from "@/lib/ppt/master-layout";
 import { resolveChapterLayoutSource } from "@/lib/ppt/layout-options";
-import { mergeChapterThemeIntoDocument } from "@/lib/ppt/chapter-theme-elements";
+import { mergeChapterThemeIntoDocument, themeUsesBaseLayout } from "@/lib/ppt/chapter-theme-elements";
 import {
   buildLayoutAssetLookup,
   buildLayoutAssetDimensions,
@@ -27,6 +27,14 @@ import {
   runtimeEffectiveTemplateKey,
   stampDocumentTemplateKey,
 } from "@/lib/ppt/chapter-layout-injection";
+import {
+  attachChapterThemeToPayload,
+  buildChapterThemePayload,
+  chapterThemeAssetIds,
+  ChapterThemePresetNotFoundError,
+  resolveEffectiveChapterTheme,
+  type EffectiveChapterTheme,
+} from "@/lib/ppt/chapter-theme-payload";
 import { SLIDE_TEMPLATE_MAP } from "@/lib/ppt-slides";
 import { getNextMeetingDate } from "@/lib/meeting-registration/next-meeting-date";
 import { formatWelcomeSlideDate } from "@/lib/ppt/welcome-date";
@@ -78,6 +86,21 @@ export async function GET(
   );
   if (!authorization.ok) {
     return NextResponse.json({ error: authorization.error }, { status: authorization.status });
+  }
+
+  // Render with a named preset (in memory) instead of the active theme; unknown / foreign ids are 404.
+  let effectiveTheme: EffectiveChapterTheme;
+  try {
+    effectiveTheme = await resolveEffectiveChapterTheme(
+      prisma,
+      chapterId,
+      searchParams.get("themePresetId")?.trim() || null,
+    );
+  } catch (error) {
+    if (error instanceof ChapterThemePresetNotFoundError) {
+      return NextResponse.json({ error: "Theme preset not found" }, { status: 404 });
+    }
+    throw error;
   }
 
   const [slide, chapter] = await Promise.all([
@@ -192,7 +215,8 @@ export async function GET(
   // after the generated data/config merge: the forwarded preview snapshot is
   // the exact chapter-scoped data that export would render.
   const effectiveTemplateKey = runtimeEffectiveTemplateKey(data);
-  const [chapterMasterLayouts, layoutAssets, chapterTheme] = await Promise.all([
+  const chapterTheme = effectiveTheme.theme;
+  const [chapterMasterLayouts, layoutAssets] = await Promise.all([
     prisma.masterLayout.findMany({
       where: { chapterId, isArchived: false },
       select: { id: true, name: true, document: true },
@@ -201,7 +225,6 @@ export async function GET(
       where: { chapterId },
       select: { id: true, chapterId: true, filename: true, width: true, height: true },
     }),
-    prisma.chapterTheme.findUnique({ where: { chapterId } }),
   ]);
   if (
     slide.masterLayoutId &&
@@ -250,22 +273,26 @@ export async function GET(
   if (referencedAssetIds.some((id) => !availableAssetIds.has(id))) {
     return NextResponse.json({ error: "Layout asset not found" }, { status: 404 });
   }
-  const previewPayload = injectChapterLayouts({
-    body: {
-      slideKey,
-      data,
-      ...(customSlideDef ? { customSlideDef } : {}),
-    },
-    chapterId,
-    isReferenceChapter: Boolean(chapter?.isReferenceChapter),
-    resolution: {
-      ...layoutResolution,
-      linkedLayoutKeys: expandLinkedLayoutKeys(
-        layoutResolution.linkedLayoutKeys,
-        [slideKey],
-      ),
-    },
-  });
+  const previewPayload = attachChapterThemeToPayload(
+    injectChapterLayouts({
+      body: {
+        slideKey,
+        data,
+        ...(customSlideDef ? { customSlideDef } : {}),
+      },
+      chapterId,
+      isReferenceChapter: Boolean(chapter?.isReferenceChapter),
+      resolution: {
+        ...layoutResolution,
+        linkedLayoutKeys: expandLinkedLayoutKeys(
+          layoutResolution.linkedLayoutKeys,
+          [slideKey],
+        ),
+      },
+    }),
+    buildChapterThemePayload(effectiveTheme),
+    chapterLayoutAssets,
+  );
 
   let previewRes: Response;
   try {
@@ -363,7 +390,20 @@ export async function POST(
     return NextResponse.json({ error: "Draft media must reference approved layout assets" }, { status: 400 });
   }
 
-  const [slide, chapter, chapterTheme] = await Promise.all([
+  const themePresetId = typeof body?.themePresetId === "string" ? body.themePresetId.trim() || null : null;
+  let effectiveTheme: EffectiveChapterTheme;
+  try {
+    effectiveTheme = await resolveEffectiveChapterTheme(prisma, chapterId, themePresetId);
+  } catch (error) {
+    if (error instanceof ChapterThemePresetNotFoundError) {
+      return NextResponse.json({ error: "Theme preset not found" }, { status: 404 });
+    }
+    throw error;
+  }
+  const chapterTheme = effectiveTheme.theme;
+  const chapterThemePayload = buildChapterThemePayload(effectiveTheme);
+
+  const [slide, chapter] = await Promise.all([
     prisma.slideDefinition.findFirst({
       where: { id: slideId, chapterId, slideKey },
       select: {
@@ -389,7 +429,6 @@ export async function POST(
         activeLayoutSnapshot: true,
       },
     }),
-    prisma.chapterTheme.findUnique({ where: { chapterId } }),
   ]);
   if (!slide || !chapter) return NextResponse.json({ error: "Slide not found" }, { status: 404 });
 
@@ -449,7 +488,13 @@ export async function POST(
           : []),
       ].filter((id): id is string => Boolean(id))
     : [];
-  const assetIds = [...new Set([...draftAssetIds, ...themeAssetIds])];
+  const assetIds = [
+    ...new Set([
+      ...draftAssetIds,
+      ...themeAssetIds,
+      ...chapterThemeAssetIds(chapterThemePayload).filter((id) => !id.startsWith("_seed/")),
+    ]),
+  ];
   const assets = assetIds.length
     ? await prisma.layoutAsset.findMany({
         where: { id: { in: assetIds } },
@@ -467,7 +512,8 @@ export async function POST(
 
   let resolvedDocument = stampDocumentTemplateKey(layoutSource, slideTemplateKey);
   const isManagedDraft = Boolean(resolvedDocument?.meta?.managedLayout);
-  if ((chapterTheme && !chapter.isReferenceChapter) || isManagedDraft) {
+  // The reference chapter keeps its baked chrome in LEGACY; a BASE_LAYOUT theme composes for every chapter.
+  if ((chapterTheme && (!chapter.isReferenceChapter || themeUsesBaseLayout(chapterTheme))) || isManagedDraft) {
     const slideConfig = (slide.config as Record<string, unknown> | null) ?? {};
     const docHasTimer = resolvedDocument?.elements.some(
       (element) => (element.type as string) === "timer" || element.id?.includes("timer"),
@@ -571,7 +617,7 @@ export async function POST(
     previewRes = await fetch(`${PPT_SERVICE_URL}/preview-slide`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
+      body: JSON.stringify(attachChapterThemeToPayload({
         slideKey,
         data,
         ...(customSlideDef ? { customSlideDef } : {}),
@@ -582,7 +628,7 @@ export async function POST(
         ...(proposedRoleMapping === undefined && !newRole
           ? { linked_layout_keys: [slideKey] }
           : {}),
-      }),
+      }, chapterThemePayload, assets)),
       signal: AbortSignal.timeout(130_000),
     });
   } catch (error) {

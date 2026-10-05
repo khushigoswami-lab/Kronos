@@ -1,5 +1,5 @@
 import { createContext, useContext, type ReactNode } from "react";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { nextWednesday } from "date-fns";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => ({
     isDefault: boolean;
     orderedSlideDefinitionIds: string[];
   }>,
+  themePresets: [] as Array<{ id: string; name: string; isActive: boolean; updatedAt: string }>,
 }));
 
 vi.mock("sonner", () => ({ toast: mocks }));
@@ -24,6 +25,15 @@ vi.mock("@/hooks/usePptSequences", () => ({
   usePptSequences: () => ({
     sequences: mocks.sequences,
     defaultSequence: mocks.sequences.find((sequence) => sequence.isDefault) ?? null,
+    isLoading: false,
+    error: null,
+  }),
+}));
+
+vi.mock("@/hooks/useThemePresets", () => ({
+  useThemePresets: () => ({
+    presets: mocks.themePresets,
+    activePreset: mocks.themePresets.find((preset) => preset.isActive) ?? null,
     isLoading: false,
     error: null,
   }),
@@ -100,6 +110,7 @@ beforeEach(() => {
   mocks.success.mockReset();
   mocks.error.mockReset();
   mocks.sequences = [];
+  mocks.themePresets = [];
   vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
 });
 
@@ -251,6 +262,115 @@ describe("GenerateDeckPanel", () => {
 
       fireEvent.click(screen.getByRole("button", { name: /auto generate ppt/i }));
       await waitFor(() => expect(document.getElementById("generate-saved-deck")).toBeDisabled());
+    });
+  });
+
+  describe("theme picker", () => {
+    const themes = [
+      { id: "theme-lt19", name: "LT19", isActive: true, updatedAt: "2026-10-01T00:00:00.000Z" },
+      { id: "theme-lt20", name: "LT20", isActive: false, updatedAt: "2026-10-02T00:00:00.000Z" },
+    ];
+
+    function mockReadyFetch() {
+      return vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify(readyAdmission()), {
+        status: 202,
+        headers: { "Content-Type": "application/json" },
+      }));
+    }
+
+    function themeSelect(): HTMLElement {
+      const select = screen.getAllByTestId("deck-select").find((el) => within(el).queryByText(/preview, does not switch/));
+      if (!select) throw new Error("theme select not rendered");
+      return select;
+    }
+
+    it("is hidden when the chapter has no other theme to preview", async () => {
+      mocks.themePresets = [themes[0]];
+      const fetchSpy = mockReadyFetch();
+      render(<GenerateDeckPanel />);
+
+      expect(screen.queryByText("Theme")).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: /auto generate ppt/i }));
+      await screen.findByRole("link", { name: /download zip/i });
+      expect(JSON.parse(String(fetchSpy.mock.calls[0][1]?.body))).not.toHaveProperty("themePresetId");
+    });
+
+    it("defaults to the active theme and sends no themePresetId", async () => {
+      mocks.themePresets = themes;
+      const fetchSpy = mockReadyFetch();
+      render(<GenerateDeckPanel />);
+
+      expect(screen.getByText("Theme")).toBeInTheDocument();
+      expect(themeSelect()).toHaveAttribute("data-value", "active");
+      expect(within(themeSelect()).getByRole("option", { name: "Active theme (LT19)" })).toBeInTheDocument();
+      expect(
+        within(themeSelect()).getByRole("option", { name: "LT20 — preview, does not switch" }),
+      ).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole("button", { name: /auto generate ppt/i }));
+      await screen.findByRole("link", { name: /download zip/i });
+      expect(JSON.parse(String(fetchSpy.mock.calls[0][1]?.body))).not.toHaveProperty("themePresetId");
+    });
+
+    it("sends the chosen theme as themePresetId", async () => {
+      mocks.themePresets = themes;
+      const fetchSpy = mockReadyFetch();
+      render(<GenerateDeckPanel />);
+
+      fireEvent.click(within(themeSelect()).getByRole("option", { name: /LT20/ }));
+      fireEvent.click(screen.getByRole("button", { name: /auto generate ppt/i }));
+      await screen.findByRole("link", { name: /download zip/i });
+      expect(JSON.parse(String(fetchSpy.mock.calls[0][1]?.body)).themePresetId).toBe("theme-lt20");
+    });
+
+    it("goes back to the active theme when the chosen one is no longer there", async () => {
+      mocks.themePresets = themes;
+      const fetchSpy = mockReadyFetch();
+      const { rerender } = render(<GenerateDeckPanel />);
+
+      fireEvent.click(within(themeSelect()).getByRole("option", { name: /LT20/ }));
+      mocks.themePresets = [themes[0], { ...themes[1], id: "theme-lt21", name: "LT21" }];
+      rerender(<GenerateDeckPanel />);
+      expect(themeSelect()).toHaveAttribute("data-value", "active");
+
+      fireEvent.click(screen.getByRole("button", { name: /auto generate ppt/i }));
+      await screen.findByRole("link", { name: /download zip/i });
+      expect(JSON.parse(String(fetchSpy.mock.calls[0][1]?.body))).not.toHaveProperty("themePresetId");
+    });
+
+    it("labels the default with 'Current theme' when no named theme is active", () => {
+      mocks.themePresets = [themes[1]];
+      mockReadyFetch();
+      render(<GenerateDeckPanel />);
+
+      expect(within(themeSelect()).getByRole("option", { name: "Active theme (Current theme)" })).toBeInTheDocument();
+    });
+
+    it("works together with the saved deck picker", async () => {
+      mocks.themePresets = themes;
+      mocks.sequences = [
+        { id: "deck-weekly", name: "Weekly deck", deckType: "DEFAULT_MEETING_SEQUENCE", isDefault: true, orderedSlideDefinitionIds: ["a"] },
+      ];
+      const fetchSpy = mockReadyFetch();
+      render(<GenerateDeckPanel />);
+
+      fireEvent.click(within(themeSelect()).getByRole("option", { name: /LT20/ }));
+      fireEvent.click(screen.getByRole("button", { name: /auto generate ppt/i }));
+      await screen.findByRole("link", { name: /download zip/i });
+      expect(JSON.parse(String(fetchSpy.mock.calls[0][1]?.body))).toMatchObject({
+        sequenceId: "deck-weekly",
+        themePresetId: "theme-lt20",
+      });
+    });
+
+    it("disables the picker while a deck is generating", async () => {
+      mocks.themePresets = themes;
+      vi.spyOn(globalThis, "fetch").mockReturnValue(new Promise<Response>(() => {}));
+      render(<GenerateDeckPanel />);
+
+      expect(document.getElementById("generate-theme")).not.toBeDisabled();
+      fireEvent.click(screen.getByRole("button", { name: /auto generate ppt/i }));
+      await waitFor(() => expect(document.getElementById("generate-theme")).toBeDisabled());
     });
   });
 });
