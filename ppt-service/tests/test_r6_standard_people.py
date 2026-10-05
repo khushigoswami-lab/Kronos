@@ -28,6 +28,7 @@ from templates_person import (  # noqa: E402
 from templates_sponsor_card import build_sponsor_card_slide  # noqa: E402
 from templates_content import build_sponsor_slide  # noqa: E402
 from templates_weekly import _member_width_in, _wrapped_line_count  # noqa: E402
+from slide_templates import build_full_presentation  # noqa: E402
 from theme import THEME_PATH  # noqa: E402
 from theme_runtime import theme_build_context  # noqa: E402
 
@@ -149,6 +150,36 @@ def _font_sizes(slide, values):
         _text_shape(slide, value).text_frame.paragraphs[0].font.size.pt
         for value in values
     ]
+
+
+def _selected_single_person_master():
+    return {
+        "templateKey": "single_person",
+        "background": {"type": "color", "value": "#FFFFFF"},
+        "meta": {"sourceStaticMode": "overlay"},
+        "slots": [
+            {"name": "title", "kind": "title", "bbox": {"x": .4, "y": .2, "w": 12.4, "h": .75}},
+            {"name": "photo", "kind": "photo_grid", "bbox": {"x": .7, "y": 1.45, "w": 3.6, "h": 4.4}},
+            {"name": "name", "kind": "names", "bbox": {"x": 4.55, "y": 1.5, "w": 4.15, "h": .8}},
+            {"name": "role", "kind": "body", "bbox": {"x": 4.55, "y": 2.45, "w": 4.15, "h": .7}},
+            {"name": "company", "kind": "body", "bbox": {"x": 4.55, "y": 3.3, "w": 4.15, "h": .75}},
+        ],
+        "elements": [],
+    }
+
+
+def test_r6_rect_selected_person_master_cannot_override_standard_hero_slots():
+    """A selected legacy master must not move rect-mode people after R6 builds them."""
+    deck = Presentation(build_full_presentation(
+        [{"template": "single_person", "_origin_id": "selected-person", "data": {
+            "title": "President Announcement", "name": "Member 1", "role": "Role 1", "photo": "",
+        }}],
+        resolved_layouts={"selected-person": _selected_single_person_master()},
+        linked_layout_keys=["selected-person"], chapter_theme=RECT_THEME,
+    ))
+    slide = deck.slides[0]
+    assert _boxes_in_inches(slide, "Member 1") == _expected_caption_boxes(1, ["detail", "company"], "name")
+    assert _boxes_in_inches(slide, "Role 1") == _expected_caption_boxes(1, ["detail", "company"], "detail")
 
 
 @pytest.mark.parametrize("builder", [
