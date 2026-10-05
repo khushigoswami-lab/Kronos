@@ -100,10 +100,26 @@ def _weekly_slot(doc, name, kind, index=0):
     return unnamed[index] if index < len(unnamed) else None
 
 
+def _normalise_weekly_media_slot(slot):
+    """Return Weekly media metadata with safe persisted-layout defaults.
+
+    Older saved masters predate these fields, and JSON ``null`` bypasses
+    ``dict.get(..., default)``.  Never mutate the saved layout while making
+    its optional member-media window renderable.
+    """
+    normalised = dict(slot)
+    if normalised.get("mediaFit") not in ("contain", "cover"):
+        normalised["mediaFit"] = "contain"
+    if normalised.get("mediaType") is None:
+        normalised["mediaType"] = "video"
+    return normalised
+
+
 def _weekly_media_bbox(doc, slots):
     slot = _weekly_slot(doc, "product_media", "photo_grid", 1)
     if slot is not None:
-        return slot["bbox"], slot.get("mediaFit", "contain")
+        slot = _normalise_weekly_media_slot(slot)
+        return slot["bbox"], slot["mediaFit"]
 
     # Old documents have no product-media region. Derive a bounded temporary
     # box from their identity fields; do not rewrite their stored document.
@@ -655,6 +671,8 @@ def render_selected_member_master(prs, template_key, data, document, asset_looku
         data.get("productServiceVideo") or data.get("productPhotos") or data.get("video_path")
     )
     media_slot = slots["member_intro_media"] or slots["video_path"]
+    if media_slot is not None:
+        media_slot = _normalise_weekly_media_slot(media_slot)
 
     slide = prs.slides.add_slide(prs.slide_layouts[11])
     render_chrome(slide, document, asset_lookup)
@@ -686,7 +704,7 @@ def render_selected_member_master(prs, template_key, data, document, asset_looku
     if media_slot and has_requested_media and not is_fff:
         media_box = media_slot["bbox"]
         timer = int(data.get("timer", 30 if template_key == "weekly_presentation" else 15))
-        prepared = _resolve_intro(data, timer, media_box, media_slot.get("mediaFit", "contain"))
+        prepared = _resolve_intro(data, timer, media_box, media_slot["mediaFit"])
         video_path = prepared or data.get("video_path", "")
     has_media = bool(video_path and os.path.isfile(video_path))
 
