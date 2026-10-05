@@ -41,7 +41,7 @@ from theme import (
     RED, BLACK, GRAY,
     SAFE_BOTTOM, SAFE_LEFT, SAFE_RIGHT, SAFE_TOP, SLIDE_W,
     _add_rounded_photo, _add_title,
-    fit_font_size, photo_rect_mode,
+    fit_font_size, photo_rect_mode, title_case,
 )
 from reference_member_cards import lt20_grid_shape
 from linked_bindings import register_shape, register_shapes
@@ -89,7 +89,7 @@ CHAMPIONS_MAX_PER_PAGE = 8
 def _compose_subtitle(member):
     """Combine role and company for the one-member sponsor-card layout."""
     role = (member.get('role') or '').strip()
-    company = (member.get('company') or '').strip()
+    company = title_case((member.get('company') or '').strip())
     if role and company:
         return f"{role} · {company}"
     return role or company
@@ -97,7 +97,7 @@ def _compose_subtitle(member):
 
 def _compose_grid_details(member):
     """Keep company/category facts visible while preserving legacy role data."""
-    company = (member.get('company') or '').strip()
+    company = title_case((member.get('company') or '').strip())
     category = (member.get('category') or '').strip()
     role = (member.get('role') or '').strip()
     if not category:
@@ -280,7 +280,7 @@ def _rect_people(members):
     """Normalise members for the shared card engine: company / category details."""
     people = []
     for member in members:
-        company = (member.get('company') or '').strip()
+        company = title_case((member.get('company') or '').strip())
         category = (member.get('category') or '').strip()
         role = (member.get('role') or '').strip()
         if category and role and category.casefold() != role.casefold():
