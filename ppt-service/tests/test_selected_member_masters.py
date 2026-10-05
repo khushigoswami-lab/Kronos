@@ -461,3 +461,39 @@ def test_direct_member_master_no_unrelated_member_leakage(tmp_path):
         media_shapes = [s for s in slide.shapes if s.shape_type == MSO_SHAPE_TYPE.MEDIA]
         assert len(media_shapes) == 1, f"slide {i} media count mismatch"
         assert _inches(media_shapes[0]) == (11.55, 6.0, .9, .9), f"slide {i} timer bbox mismatch"
+
+
+def _timer_slot_media(template, bbox):
+    master = _member_master(template)
+    next(slot for slot in master["slots"] if slot["name"] == "timer")["bbox"] = dict(
+        zip(("x", "y", "w", "h"), bbox)
+    )
+    data = {
+        "name": "Timer Member", "photo": "", "business_type": "Software", "company": "Timer Co",
+        "next_presenter": "Next", "show_timer": True, "timer": 3,
+    }
+    if template == "referrals_testimonials":
+        data.update({"referrals": "1", "one_to_ones": "1", "ceus": "1"})
+    deck = _deck(template, data, master)
+    return [shape for shape in deck.slides[0].shapes if shape.shape_type == MSO_SHAPE_TYPE.MEDIA]
+
+
+@pytest.mark.parametrize("template", ["weekly_presentation", "referrals_testimonials"])
+def test_timer_is_square_and_centred_inside_a_non_square_slot(template):
+    media = _timer_slot_media(template, (10.2, 5.973, 1.3, 1.127))
+    assert len(media) == 1
+    movie = media[0]
+    slot_left, slot_top = Inches(10.2), Inches(5.973)
+    slot_w, slot_h = Inches(1.3), Inches(1.127)
+    # The countdown asset is square: it must fit the short side, never stretch.
+    assert abs(movie.width - slot_h) <= 2
+    assert abs(movie.height - slot_h) <= 2
+    assert abs(movie.left - (slot_left + (slot_w - movie.width) // 2)) <= 2
+    assert abs(movie.top - slot_top) <= 2
+
+
+@pytest.mark.parametrize("template", ["weekly_presentation", "referrals_testimonials"])
+def test_timer_uses_the_exact_slot_when_it_is_already_square(template):
+    media = _timer_slot_media(template, (10.2, 6.2, 1.3, 1.3))
+    assert len(media) == 1
+    assert _inches(media[0]) == (10.2, 6.2, 1.3, 1.3)

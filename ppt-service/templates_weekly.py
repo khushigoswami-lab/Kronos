@@ -383,6 +383,13 @@ def _add_countdown_badge(slide, timer, left, top, width, height,
     """
     from lxml import etree
 
+    # The countdown asset is a square (240x240). A non-square slot must never
+    # stretch it: fit the short side and centre inside the slot.
+    side = min(int(width), int(height))
+    left = int(left) + (int(width) - side) // 2
+    top = int(top) + (int(height) - side) // 2
+    width = height = side
+
     try:
         countdown_path = generate_countdown_video(
             duration=timer, size=240, audio_mode=audio_mode, audio_file=audio_file,
