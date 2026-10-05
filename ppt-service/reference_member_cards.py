@@ -67,11 +67,21 @@ def reference_card_geometry(
     count: int,
     fields: Sequence[str],
     content_bounds: Optional[Union[Dict[str, float], Any]] = None,
+    *,
+    style: str = "reference",
+    name_pt: float = 16,
+    detail_pt: float = 12,
+    caption_lines: Optional[Sequence[int]] = None,
 ) -> Dict[str, Any]:
     """Pure Python implementation of resolveReferenceMemberCardPageGeometry.
 
     Calculates card bounds, portrait frames, and text bounding boxes for reference
     member cards inside safe body bounds.
+
+    ``style="lt20"`` (BASE_LAYOUT rect mode only, see ``_lt20_card_geometry``) swaps in the LT20 sizes:
+    0.90-aspect portrait rectangles, tighter gaps and Arial 16 / 12 captions. ``name_pt`` / ``detail_pt`` are
+    the largest caption sizes and ``caption_lines`` the number of lines (1 or 2) reserved for the name and each
+    detail; both are used by the lt20 style only. The default ``"reference"`` style is unchanged.
     """
     if not isinstance(count, int) or isinstance(count, bool) or count < 1 or count > 8:
         raise ValueError("Reference member count must be between 1 and 8")
@@ -88,6 +98,10 @@ def reference_card_geometry(
         raise ValueError("Reference captions require up to two distinct details")
 
     bounds_dict = _extract_bounds(content_bounds)
+    if style == "lt20":
+        return _lt20_card_geometry(count, field_list, bounds_dict, name_pt, detail_pt, caption_lines)
+    if style != "reference":
+        raise ValueError("Unknown reference card style")
     bx = bounds_dict["x"]
     by = bounds_dict["y"]
     bw = bounds_dict["w"]
@@ -160,4 +174,98 @@ def reference_card_geometry(
                 }
             )
 
+    return {"rows": row_counts, "cards": cards}
+
+
+# -- LT20 style (BASE_LAYOUT rect mode) ------------------------------------------------------------------
+# Plain 0.90-aspect portrait rectangles, tighter gaps, Arial 16 bold name / Arial 12 detail captions. The row
+# patterns are the reference ones: hero (1), 2, 3, 4 in one row; 3+2, 3+3, 4+3, 4+4 with a partial row centred.
+LT20_PHOTO_ASPECT = 0.90
+LT20_COLUMN_GAP = 0.18
+LT20_ROW_GAP = 0.10
+LT20_PHOTO_NAME_GAP = 0.05
+LT20_LINE_FACTOR = 1.2  # text line box height as a multiple of the font size
+
+# Hero (n = 1), measured from the owner's sample slides 3 and 6 (13.333 x 7.5 in) against the 0.667 / 2.15 slot.
+LT20_HERO_ASPECT = 0.817
+LT20_HERO_PHOTO_DX = 0.432
+LT20_HERO_PHOTO_DY = 0.048
+LT20_HERO_PHOTO_MAX_H = 3.979
+LT20_HERO_PHOTO_VERTICAL_MARGIN = 0.10
+LT20_HERO_TEXT_GAP = 0.755
+LT20_HERO_NAME = {"dy": 1.283, "h": 0.729, "pt": 45}
+# Detail lines in order: (offset from the slot top, box height). Size follows the field, not the position.
+LT20_HERO_DETAILS = ((1.978, 0.542), (2.588, 0.542))
+LT20_HERO_DETAIL_PT = {"company": 30}
+LT20_HERO_DETAIL_PT_DEFAULT = 25
+
+
+def lt20_line_height(point_size: float) -> float:
+    return float(point_size) * LT20_LINE_FACTOR / 72.0
+
+
+def lt20_grid_shape(count: int):
+    """``(columns, row_counts)`` of the LT20 grid for 2..8 people (same patterns as the reference style)."""
+    columns = count if count <= 4 else (3 if count <= 6 else 4)
+    row_counts = [count] if count <= 4 else [columns, count - columns]
+    return columns, row_counts
+
+
+def lt20_card_width(count: int, bounds: Dict[str, float]) -> float:
+    """Width of one card (and of its captions) for 2..8 people inside ``bounds``."""
+    columns, _ = lt20_grid_shape(count)
+    return (bounds["w"] - LT20_COLUMN_GAP * (columns - 1)) / columns
+
+
+def _lt20_hero_geometry(field_list, b):
+    photo_h = min(LT20_HERO_PHOTO_MAX_H, b["h"] - LT20_HERO_PHOTO_VERTICAL_MARGIN)
+    photo_w = LT20_HERO_ASPECT * photo_h
+    photo = _bounds(b["x"] + LT20_HERO_PHOTO_DX, b["y"] + LT20_HERO_PHOTO_DY, photo_w, photo_h)
+    text_x = photo["x"] + photo["w"] + LT20_HERO_TEXT_GAP
+    text_w = b["x"] + b["w"] - text_x
+    if photo_h <= 0 or text_w <= 0:
+        raise ValueError("Reference cards do not fit the selected body")
+    text = [{"field": "name", "bbox": _bounds(text_x, b["y"] + LT20_HERO_NAME["dy"], text_w, LT20_HERO_NAME["h"]),
+             "max_pt": LT20_HERO_NAME["pt"], "lines": 1, "hero": True}]
+    for idx, field in enumerate(field_list[:len(LT20_HERO_DETAILS)]):
+        dy, height = LT20_HERO_DETAILS[idx]
+        text.append({"field": field, "bbox": _bounds(text_x, b["y"] + dy, text_w, height),
+                     "max_pt": LT20_HERO_DETAIL_PT.get(field, LT20_HERO_DETAIL_PT_DEFAULT), "lines": 1, "hero": True})
+    return {"rows": [1], "cards": [{"index": 0, "bbox": _bounds(b["x"], b["y"], b["w"], b["h"]),
+                                    "portrait": {"bbox": photo}, "text": text}]}
+
+
+def _lt20_card_geometry(count, field_list, b, name_pt, detail_pt, caption_lines):
+    if count == 1:
+        return _lt20_hero_geometry(field_list, b)
+    point_sizes = [float(name_pt)] + [float(detail_pt)] * len(field_list)
+    lines = list(caption_lines) if caption_lines is not None else [1] * len(point_sizes)
+    if len(lines) != len(point_sizes) or any(n not in (1, 2) for n in lines):
+        raise ValueError("caption_lines must give 1 or 2 lines for the name and each detail")
+    caption_h = LT20_PHOTO_NAME_GAP + sum(n * lt20_line_height(pt) for n, pt in zip(lines, point_sizes))
+    columns, row_counts = lt20_grid_shape(count)
+    card_w = lt20_card_width(count, b)
+    row_h_avail = (b["h"] - LT20_ROW_GAP * (len(row_counts) - 1)) / len(row_counts)
+    photo_h = min(row_h_avail - caption_h, card_w / LT20_PHOTO_ASPECT)
+    if photo_h <= 0 or card_w <= 0:
+        raise ValueError("Reference cards do not fit the selected body")
+    photo_w = photo_h * LT20_PHOTO_ASPECT
+    block_h = len(row_counts) * (photo_h + caption_h) + (len(row_counts) - 1) * LT20_ROW_GAP
+    top = b["y"] + (b["h"] - block_h) / 2
+    cards: List[Dict[str, Any]] = []
+    for row_idx, row_count in enumerate(row_counts):
+        row_w = row_count * card_w + (row_count - 1) * LT20_COLUMN_GAP
+        row_x = b["x"] + (b["w"] - row_w) / 2
+        row_y = top + row_idx * (photo_h + caption_h + LT20_ROW_GAP)
+        for col in range(row_count):
+            card_x = row_x + col * (card_w + LT20_COLUMN_GAP)
+            portrait = _bounds(card_x + (card_w - photo_w) / 2, row_y, photo_w, photo_h)
+            y = row_y + photo_h + LT20_PHOTO_NAME_GAP
+            text = []
+            for field, pt, n in zip(["name"] + list(field_list), point_sizes, lines):
+                height = n * lt20_line_height(pt)
+                text.append({"field": field, "bbox": _bounds(card_x, y, card_w, height), "max_pt": pt, "lines": n})
+                y += height
+            cards.append({"index": len(cards), "bbox": _bounds(card_x, row_y, card_w, photo_h + caption_h),
+                          "portrait": {"bbox": portrait}, "text": text})
     return {"rows": row_counts, "cards": cards}
