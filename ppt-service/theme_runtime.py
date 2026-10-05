@@ -376,7 +376,7 @@ def apply_theme_palette(prs, chapter_theme: Any) -> None:
     recolour effects inside ``a:blip`` are left alone), and in the presentation
     theme's colour scheme. ``fontFamily``: every ``a:latin`` / ``a:cs`` face
     (symbol fonts and ``+theme`` references excepted) and the theme font scheme.
-    Last, ``keepOutZones`` (see ``theme_keepout``): text that intersects a zone is
+    Then titles (``theme_titles``): primary colour, never italic.  Last, ``keepOutZones`` (see ``theme_keepout``): text that intersects a zone is
     clipped to the free span and re-fitted with the final font.
     """
     if not is_base_layout(chapter_theme):
@@ -398,6 +398,10 @@ def apply_theme_palette(prs, chapter_theme: Any) -> None:
                 _refont(root, font)
         for part in _theme_parts(prs):
             _restyle_theme_part(part, mapping, font)
+
+    # R5: titles take the theme primary and are never italic.  Before the keep-out pass, which measures the result.
+    from theme_titles import apply_title_style
+    apply_title_style(prs, chapter_theme)
 
     # keep text clear of the theme's keep-out zones, measured with the final font
     # (no-op without keepOutZones, so a theme that sets none is byte-identical)
