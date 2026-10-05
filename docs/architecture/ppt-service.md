@@ -175,6 +175,8 @@ rejects attachment paths outside that allowlist.
   `headerAssetId`/`footerAssetId` so every call site follows the same rule.
 - **Timer is square.** `_add_countdown_badge` fits the square countdown
   movie/poster to the slot's short side and centres it; it never stretches.
+  (LEGACY chrome mode only: a BASE_LAYOUT theme with timer settings renders
+  the movie at the slot's own aspect, see "Chrome modes" below.)
 - **Portraits are cover-cropped.** `_add_rounded_photo(fit='cover')` is the
   default: without member crop settings the source is cropped to the box
   aspect (`crop_x=0.5`, `crop_y=0.35`, zoom 1, so faces keep their headroom),
@@ -196,3 +198,95 @@ rejects attachment paths outside that allowlist.
   width to the selected master's slot font size and slot width. Long text gets
   a smaller font (floor 8 pt); it is never cut.
 
+## Chrome modes (LEGACY / BASE_LAYOUT)
+
+Every build path receives an optional `chapter_theme` (the TypeScript
+`ChapterThemePayload`, camelCase keys): `generate_full_deck()` (and so the job
+worker), `/generate`, `/preview-slide` (it is part of the preview cache key)
+and `/generate-presentation` (custom export). `chromeMode` selects the
+behaviour; the helpers live in `ppt-service/theme_runtime.py`.
+
+- **`LEGACY`** (also: no `chapter_theme`, or any other value) is today's
+  behaviour byte for byte. Nothing below runs. `tests/test_theme_runtime.py`
+  builds a representative multi-slide deck three ways (no key, `LEGACY`,
+  `LEGACY` plus every BASE_LAYOUT-only key) and asserts every package part is
+  identical (volatile `docProps` excepted). Keep it green when touching the
+  renderer.
+- **`BASE_LAYOUT`** paints header / footer / background / logos into the base
+  slide layout so every slide inherits them (hard-coded builders, bound and
+  layout-driven slides alike), recolours the finished deck from the theme
+  palette and adds page numbers. Pipeline order:
+
+  1. open the base deck (`kronos_theme.pptx`);
+  2. `apply_theme_to_base(prs, theme, asset_lookup)`;
+  3. build all slides as today;
+  4. `apply_theme_palette(prs, theme)`;
+  5. `add_page_numbers(prs, theme, asset_lookup)` (last, so numbers are never
+     recoloured);
+  6. save.
+
+  `build_full_presentation()` and `/generate-presentation` run these steps.
+  The theme of the build in progress is a `ContextVar` (`theme_build_context`,
+  read through `current_chapter_theme()`), never a module global, so two
+  builds in one process cannot leak. It only ever exposes a BASE_LAYOUT theme.
+
+**Theme chrome in the base layout.** Layout 11 ("1_Title Only") is the only
+layout slides are added on that carries chrome (layout 6, "Blank", is used by
+`/generate-presentation` for slides with their own background and carries
+none). Its old non-placeholder pictures and `p:bg` are removed (the LT19
+rasters leave the package), the background becomes the theme picture (`stretch`,
+or `cover` via `a:srcRect`) or plain white when `background` is null, then
+footer (bottom-aligned), header (top) and logos are added full-width / at
+`xIn,yIn,widthIn`; `opacity < 1` is `a:alphaModFix`. Master-document
+`{type: 'theme'}` backgrounds and the baked `_seed/kronos-*` skips keep
+drawing nothing, so the layout chrome shows. TypeScript resolves
+`replaceBackgroundAssetIds` and `layoutOverrides` before the payload is sent.
+
+**Recolour bridge (`LT19_BASE_ROLES`).** The builders still hard-code the LT19
+colours, so until layouts carry colour tokens (Phase 2) the finished deck is
+recoloured by role. `LT19_BASE_ROLES` in `theme_runtime.py` is the only place
+those colours are listed: primary <- `C8102E`, `CF2030`; text <- `222222`,
+`111827`, `334155`, `333333`; muted <- `666666`, `9E9E9E`. Matching
+`a:srgbClr` values (case-insensitive) in every slide part and every chart part
+they reference are replaced by the palette value of the role; anything inside
+`a:blip` (image recolour effects), white, light greys, the semantic
+orange / green / red and black are left alone, and a role whose palette value
+is null is untouched. `a:clrScheme` slots whose colour is in the map follow the
+role, so `schemeClr` references follow too (the shipped `kronos_theme.pptx`
+uses the Office scheme, none of whose slots is an LT19 colour, so this is a
+no-op there). `fontFamily` replaces every `a:latin` / `a:cs` face in slide and
+chart parts (Symbol, Wingdings*, Webdings and `+theme` references excepted) and
+the theme font scheme's major / minor latin.
+
+**Page numbers.** `pageNumber` adds a text box `Page Number` to every slide
+(1-based deck order): `str(i).zfill(minDigits)`, theme font when `fontFamily`
+is set, `fontSizePt`, colour, bold, alignment, no wrap / autofit, zero insets,
+vertically centred. A box too narrow for its digits shrinks the font (half
+points, floor 6 pt) instead of wrapping; numbers are never truncated. An
+optional icon is a picture `Page Number Icon`. Single-slide previews are
+numbered `01`.
+
+**Timer style.** With `chapter_theme.timer` the weekly / R&T countdown movie
+and poster use background `timer.bgColor` -> `palette.primary` -> black, number
+`timer.textColor` -> white, a bold font file from
+`fc-match -f '%{file}' '<timer.fontFamily|fontFamily|sans>:bold'` (fallback
+DejaVu Sans Bold, then the ffmpeg default) and a number size of 0.7 x the short
+side. The movie is rendered 240 px tall at the timer slot's aspect (even width)
+and fills the slot exactly; `circle` keeps the square fit. Shapes on the movie
+`p:pic`: `rect`, `rounded` = `roundRect`, `circle` = `ellipse`, and
+`snip-top-left` = an `a:custGeom` cutting only the top-left corner (never
+`flipH`, which mirrors the video) by 0.40466 x the short side, the ratio of the
+LT20 sample's `snip1Rect`. Movie and poster cache keys include every style
+input (`CountdownStyle.token`); countdown durations and audio behaviour
+(trailing beeps, silent R&T, chapter audio mix) are unchanged. LEGACY keeps
+the black square.
+
+**Failure behaviour.** A missing or unreadable theme asset (background,
+header, footer, logo, page-number icon) logs a warning and that piece is
+skipped (a missing background becomes plain white); it never fails the deck
+and never falls back to LT19 artwork. A malformed palette colour leaves that
+role untouched. A failed countdown render falls back to a static badge.
+
+Tests: `tests/test_theme_runtime.py` (plumbing + LEGACY golden),
+`tests/test_theme_chrome.py`, `tests/test_theme_palette.py`,
+`tests/test_theme_page_numbers.py`, `tests/test_theme_timer.py`.

@@ -351,3 +351,17 @@ def test_junk_chapter_theme_values_do_not_change_the_deck(golden_parts):
 def test_build_does_not_leak_theme_state_between_builds():
     _build({"id": "x", "name": "x", "chromeMode": "BASE_LAYOUT"})
     assert theme_runtime.current_chapter_theme() is None
+
+
+def test_job_asset_validation_passes_chapter_theme_through_untouched(tmp_path):
+    """The queued-job path validates renderer paths; the theme payload must survive it."""
+    from ppt_jobs.assets import validate_renderer_asset_paths
+
+    asset = tmp_path / "bg.png"
+    asset.write_bytes(b"x")
+    payload = {
+        "chapter_theme": {**THEME, **BASE_ONLY_KEYS},
+        "asset_lookup": {"bg-1": str(asset), "hdr": str(asset)},
+        "slides": {},
+    }
+    assert validate_renderer_asset_paths(payload, [tmp_path]) == payload
