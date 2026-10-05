@@ -40,16 +40,16 @@ def photo_size(count, fields, **kwargs):
 
 # Photo W x H (inches) under the LT20 bbox, aspect 0.90, one line per caption line.
 SIZES_ONE_DETAIL = {  # name + one detail (company / assignment): the usual LT20 case
-    1: (3.251, 3.979), 2: (3.171, 3.523), 3: (3.171, 3.523), 4: (2.590, 2.878),
-    5: (1.258, 1.398), 6: (1.258, 1.398), 7: (1.258, 1.398), 8: (1.258, 1.398),
+    1: (3.251, 3.979), 2: (3.126, 3.473), 3: (3.126, 3.473), 4: (2.590, 2.878),
+    5: (1.213, 1.348), 6: (1.213, 1.348), 7: (1.213, 1.348), 8: (1.213, 1.348),
 }
 SIZES_NAME_ONLY = {
     1: (3.251, 3.979), 2: (3.405, 3.783), 3: (3.405, 3.783), 4: (2.590, 2.878),
     5: (1.492, 1.658), 6: (1.492, 1.658), 7: (1.492, 1.658), 8: (1.492, 1.658),
 }
 SIZES_TWO_DETAILS = {
-    1: (3.251, 3.979), 2: (2.937, 3.263), 3: (2.937, 3.263), 4: (2.590, 2.878),
-    5: (1.024, 1.138), 6: (1.024, 1.138), 7: (1.024, 1.138), 8: (1.024, 1.138),
+    1: (3.251, 3.979), 2: (2.847, 3.163), 3: (2.847, 3.163), 4: (2.590, 2.878),
+    5: (0.934, 1.038), 6: (0.934, 1.038), 7: (0.934, 1.038), 8: (0.934, 1.038),
 }
 
 
@@ -78,7 +78,7 @@ def test_photos_are_aspect_090_inside_the_bbox_with_the_lt20_gaps(count):
     geometry = lt20(count, ["company"])
     cards = geometry["cards"]
     card_w = lt20_card_width(count, BBOX)
-    caption_h = 0.10 + lt20_line_height(16) + lt20_line_height(12) + 0.06
+    caption_h = 0.10 + lt20_line_height(16) + lt20_line_height(12) + 0.11
     assert len(cards) == count
     for card in cards:
         photo = card["portrait"]["bbox"]
@@ -103,14 +103,14 @@ def test_photos_are_aspect_090_inside_the_bbox_with_the_lt20_gaps(count):
 
 @pytest.mark.parametrize("count", range(2, 9))
 def test_caption_boxes_have_visible_clearance_in_every_lt20_grid_count(count):
-    """Removing the 0.10/0.06 caption-clearance contract must fail here."""
+    """Removing the 0.10 visible-caption clearance contract must fail here."""
     cards = lt20(count, ["category", "company"])["cards"]
     for card in cards:
         photo = card["portrait"]["bbox"]
         captions = [entry["bbox"] for entry in card["text"]]
         assert captions[0]["y"] - (photo["y"] + photo["h"]) >= 0.10 - 1e-4
         for upper, lower in zip(captions, captions[1:]):
-            assert lower["y"] - (upper["y"] + upper["h"]) >= 0.06 - 1e-4
+            assert lower["y"] - (upper["y"] + upper["h"]) >= 0.10 - 1e-4
 
     rows = {}
     for card in cards:

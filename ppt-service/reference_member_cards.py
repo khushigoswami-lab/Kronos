@@ -184,7 +184,10 @@ LT20_PHOTO_ASPECT = 0.90
 LT20_COLUMN_GAP = 0.18
 LT20_ROW_GAP = 0.10
 LT20_PHOTO_NAME_GAP = 0.10
-LT20_CAPTION_GAP = 0.06
+# Keep a visible 0.11-inch gap between caption boxes.  The acceptance contract
+# permits no less than 0.06 in; this extra hundredth avoids EMU rounding at
+# the 0.10-inch rendered-text audit boundary.
+LT20_CAPTION_GAP = 0.11
 LT20_LINE_FACTOR = 1.2  # text line box height as a multiple of the font size
 
 # Hero (n = 1), measured from the owner's sample slides 3 and 6 (13.333 x 7.5 in) against the 0.667 / 2.15 slot.
