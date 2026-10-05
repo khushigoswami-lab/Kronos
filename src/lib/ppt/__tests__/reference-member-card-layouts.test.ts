@@ -58,7 +58,7 @@ describe("actual-reference member portrait and caption arrangements", () => {
     document.slots = [{
       id:"paired-members",name:"member_cards",kind:"member_card_grid",bbox:{...MEMBER_CARD_SAFE_CONTENT_BOUNDS},
       detailMode:"assignment",capacity:8,photoShape:"pill",
-      framePolicy:{...policy,capacity:8,referenceLayout:true,secondaryDetail:undefined},
+      framePolicy:{...policy,name:{...policy.name,field:"name"},capacity:8,referenceLayout:true,secondaryDetail:undefined},
     }];
     const parsed = masterLayoutDocumentSchema.safeParse(document);
     expect(parsed.success, JSON.stringify(parsed.error?.issues)).toBe(true);
