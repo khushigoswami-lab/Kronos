@@ -67,7 +67,14 @@ def title_case(text: str) -> str:
             result.append(w.upper())
         else:
             result.append(w[0].upper() + w[1:].lower())
-    return ' '.join(result)
+    # The whitespace pass above deliberately preserves punctuation attached to
+    # a word. Restore title casing at the starts of parenthetical, bracketed,
+    # slash-separated, and dashed phrases without changing ordinary words.
+    return re.sub(
+        r'(^|[(/\[]| - )([a-z])',
+        lambda match: match.group(1) + match.group(2).upper(),
+        ' '.join(result),
+    )
 
 
 def fit_font_size(text: str, max_pt: int, thresholds: list[tuple[int, int]] | None = None) -> Pt:
