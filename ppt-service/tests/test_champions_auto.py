@@ -264,8 +264,8 @@ def test_champions_auto_two_members_2x1_grid():
 # ── 4 members: 2x2 grid ───────────────────────────────────────────────
 
 
-def test_champions_auto_four_members_2x2_grid():
-    """N=4 → 2x2 grid: 2 distinct photo Ys, 2 distinct Xs. No overlap."""
+def test_champions_auto_four_members_single_row_of_four():
+    """N=4 → one row of four (R5 standard 1-8 arrangement; was 2x2): 1 Y, 4 Xs. No overlap."""
     from templates_champions import build_champions_auto_slide
     prs = _new_prs()
     members = [{'name': f'Member {i}', 'photo': ''} for i in range(1, 5)]
@@ -282,8 +282,8 @@ def test_champions_auto_four_members_2x2_grid():
 
     ys = sorted(set(round(_emu_to_in(s.top), 2) for s in grid_slots))
     xs = sorted(set(round(_emu_to_in(s.left), 2) for s in grid_slots))
-    assert len(ys) == 2, f"2x2 grid needs 2 distinct Ys; got {ys}"
-    assert len(xs) == 2, f"2x2 grid needs 2 distinct Xs; got {xs}"
+    assert len(ys) == 1, f"a row of four shares one Y; got {ys}"
+    assert len(xs) == 4, f"a row of four needs 4 distinct Xs; got {xs}"
 
     # No overlap between any pair of photos
     for i in range(len(grid_slots)):
@@ -403,14 +403,14 @@ def test_champions_auto_six_member_cards_include_bounded_category_fields():
             )
 
 
-def test_champions_auto_rejects_more_than_six_members_instead_of_silently_dropping_them():
-    """Pagination must happen before the renderer so no winner disappears."""
+def test_champions_auto_rejects_more_than_eight_members_instead_of_silently_dropping_them():
+    """Pagination must happen before the renderer so no winner disappears (R5: a page holds 1-8)."""
     from templates_champions import build_champions_auto_slide
 
     prs = _new_prs()
-    members = [{"name": f"Member {i}", "photo": ""} for i in range(1, 8)]
+    members = [{"name": f"Member {i}", "photo": ""} for i in range(1, 10)]
 
-    with pytest.raises(ValueError, match="at most 6 members"):
+    with pytest.raises(ValueError, match="at most 8 members"):
         build_champions_auto_slide(prs, {"members": members})
 
 

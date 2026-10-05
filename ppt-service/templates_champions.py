@@ -7,8 +7,14 @@ member) with a DESIGNATION-driven auto-switch:
   - 1 member  → sponsor_card geometry (photo LEFT, role/company + name RIGHT)
   - 2 members → 2 cols x 1 row grid
   - 3 members → 3 cols x 1 row grid
-  - 4 members → 2 cols x 2 rows grid
-  - 5-6 members → 3 cols x 2 rows grid
+  - 4 members → 4 cols x 1 row grid
+  - 5-8 members → 3+2, 3+3, 4+3, 4+4 (partial row centred)
+
+R5: the arrangement is the standard 1-8 member-card pattern (hero, 2, 3, 4,
+3+2, 3+3, 4+3, 4+4). In BASE_LAYOUT rect mode (``photo_rect_mode()``) the
+cards come from the shared P1.1 grid engine
+(``reference_card_geometry(style="lt20")``) with measured-fit captions; every
+other build keeps the circle style with the same arrangement.
 
 Title auto-pluralizes: N=1 → "Champion of the Month";
 N>=2 (or N=0 placeholder) → "Champions of the Month".
@@ -35,8 +41,9 @@ from theme import (
     RED, BLACK, GRAY,
     SAFE_BOTTOM, SAFE_LEFT, SAFE_RIGHT, SAFE_TOP, SLIDE_W,
     _add_rounded_photo, _add_title,
-    fit_font_size,
+    fit_font_size, photo_rect_mode,
 )
+from reference_member_cards import lt20_grid_shape
 from linked_bindings import register_shape, register_shapes
 
 
@@ -68,17 +75,15 @@ _GRID_TEXT_GAP = 0.04
 _GRID_NAME_RESERVE = 0.34
 _GRID_DETAIL_RESERVE = 0.54
 
-# Map count → (cols, rows, photo_size_in). Photo sizes hand-picked so the
-# resulting card (photo + name + company + category) fits the safe band.
-# Single-row counts (2, 3) use larger photos; double-row counts use the
-# same page-safe card height so no lower caption reaches the footer.
-_GRID_SPEC = {
-    2: dict(cols=2, rows=1, photo=3.0),
-    3: dict(cols=3, rows=1, photo=2.6),
-    4: dict(cols=2, rows=2, photo=1.5),
-    5: dict(cols=3, rows=2, photo=1.5),
-    6: dict(cols=3, rows=2, photo=1.5),
-}
+# Largest circle diameter; the circle grid otherwise fills its card cell.
+_CIRCLE_MAX_PHOTO = 3.0
+_CIRCLE_ROW_GAP = 0.10
+
+# Body of the LT20 member-card master (data-driven slot, see PACKET-P11 P5): the
+# rect-mode cards use the same area so a champions page matches a member page.
+_RECT_BODY = {"x": 0.66665, "y": 2.15, "w": 10.9, "h": 4.15}
+
+CHAMPIONS_MAX_PER_PAGE = 8
 
 
 def _compose_subtitle(member):
@@ -197,38 +202,45 @@ def _build_single_member(slide, member):
         ))
 
 
-def _build_grid(slide, members):
-    """Render 2-6 members as a grid using _GRID_SPEC."""
-    count = len(members)
-    spec = _GRID_SPEC.get(count) or _GRID_SPEC[6]
-    cols = spec['cols']
-    rows = spec['rows']
-    photo_w = photo_h = spec['photo']
+def _circle_geometry(count):
+    """Card rectangles for 2-8 members in the standard row pattern (circle style).
 
-    # A card spans a full grid cell, so each member's labels stay attached to
-    # that member's photo rather than becoming a shared lower-page caption.
-    card_w = (_GRID_W - _GRID_CARD_GAP_X * (cols + 1)) / cols
-    card_h = (
-        photo_h + _GRID_TEXT_GAP + _GRID_NAME_RESERVE
-        + _GRID_DETAIL_RESERVE
-    )
-    gap_y = _GRID_ROW_GAP if rows > 1 else 0.0
-    total_card_h = card_h * rows + gap_y * (rows - 1)
-    if total_card_h > _GRID_H:
+    Returns ``([(card_left, photo_left, photo_top, photo_size), ...], card_w)``.
+    Rows follow ``lt20_grid_shape`` (3+2, 3+3, 4+3, 4+4 with a centred partial
+    row); the block is centred vertically in the theme safe zone.
+    """
+    columns, row_counts = lt20_grid_shape(count)
+    rows = len(row_counts)
+    card_w = (_GRID_W - _GRID_CARD_GAP_X * (columns + 1)) / columns
+    caption_h = _GRID_TEXT_GAP + _GRID_NAME_RESERVE + _GRID_DETAIL_RESERVE
+    row_gap = _CIRCLE_ROW_GAP if rows > 1 else 0.0
+    row_avail = (_GRID_H - row_gap * (rows - 1)) / rows
+    photo = min(card_w, row_avail - caption_h, _CIRCLE_MAX_PHOTO)
+    if photo <= 0:
         raise ValueError("champions_auto card geometry exceeds the theme safe zone")
-    pad_y_top = (_GRID_H - total_card_h) / 2.0
+    row_h = photo + caption_h
+    block_h = rows * row_h + row_gap * (rows - 1)
+    top = _GRID_ORIGIN_TOP + (_GRID_H - block_h) / 2.0
+    cards = []
+    for row_idx, row_count in enumerate(row_counts):
+        row_w = row_count * card_w + (row_count - 1) * _GRID_CARD_GAP_X
+        row_left = _GRID_ORIGIN_LEFT + (_GRID_W - row_w) / 2.0
+        row_top = top + row_idx * (row_h + row_gap)
+        for col in range(row_count):
+            card_left = row_left + col * (card_w + _GRID_CARD_GAP_X)
+            cards.append((card_left, card_left + (card_w - photo) / 2.0, row_top, photo))
+    return cards, card_w
 
-    for idx, member in enumerate(members):
-        col = idx % cols
-        row = idx // cols
-        card_left = _GRID_ORIGIN_LEFT + _GRID_CARD_GAP_X + col * (card_w + _GRID_CARD_GAP_X)
-        photo_left = card_left + (card_w - photo_w) / 2.0
-        photo_top = _GRID_ORIGIN_TOP + pad_y_top + row * (card_h + gap_y)
 
+def _build_grid(slide, members):
+    """Render 2-8 members (circle style) in the standard row pattern."""
+    cards, card_w = _circle_geometry(len(members))
+
+    for (card_left, photo_left, photo_top, photo_size), member in zip(cards, members):
         register_shape(slide, "photos", _add_rounded_photo(
             slide, member.get('photo', '') or '',
             Inches(photo_left), Inches(photo_top),
-            Inches(photo_w), Inches(photo_h),
+            Inches(photo_size), Inches(photo_size),
             crop_x=member.get('photo_crop_x'),
             crop_y=member.get('photo_crop_y'),
             crop_zoom=member.get('photo_crop_zoom'),
@@ -242,7 +254,7 @@ def _build_grid(slide, members):
             register_shape(slide, "names", _add_text(
                 slide, name,
                 left=card_left,
-                top=photo_top + photo_h + _GRID_TEXT_GAP,
+                top=photo_top + photo_size + _GRID_TEXT_GAP,
                 width=card_w,
                 height=_GRID_NAME_RESERVE,
                 size=18, color=RED, bold=True,
@@ -255,7 +267,7 @@ def _build_grid(slide, members):
             register_shape(slide, "subtitles", _add_text(
                 slide, details,
                 left=card_left,
-                top=photo_top + photo_h + _GRID_TEXT_GAP + _GRID_NAME_RESERVE,
+                top=photo_top + photo_size + _GRID_TEXT_GAP + _GRID_NAME_RESERVE,
                 width=card_w,
                 height=_GRID_DETAIL_RESERVE,
                 size=12, color=BLACK, bold=False,
@@ -263,19 +275,93 @@ def _build_grid(slide, members):
                 floor_thresholds=[(34, 12), (52, 11), (70, 10), (96, 9)],
             ))
 
+
+def _rect_people(members):
+    """Normalise members for the shared card engine: company / category details."""
+    people = []
+    for member in members:
+        company = (member.get('company') or '').strip()
+        category = (member.get('category') or '').strip()
+        role = (member.get('role') or '').strip()
+        if category and role and category.casefold() != role.casefold():
+            category = f"{category} · {role}"
+        elif role and not category:
+            # Designation fallback: keep the role beside the company.
+            company = f"{role} · {company}" if company else role
+        people.append({**member, 'name': (member.get('name') or '').strip(),
+                       'company': company, 'category': category})
+    return people
+
+
+def _build_rect_cards(slide, members):
+    """BASE_LAYOUT rect mode: hero for 1, otherwise the P1.1 grid engine (2-8 cards)."""
+    from linked_layout import (
+        _LT20_DETAIL_PT, _LT20_HERO_NAME_COLOR, _LT20_NAME_PT, _card_textbox,
+        _caption_measure_family, _lt20_caption_plan, _lt20_caption_size, _lt20_caption_style,
+    )
+    from reference_member_cards import lt20_card_width, reference_card_geometry
+    from pptx.dml.color import RGBColor
+
+    people = _rect_people(members)
+    fields = [f for f in ('company', 'category') if any(p[f] for p in people)]
+    count = len(people)
+    kwargs = {}
+    if count > 1:
+        kwargs = {
+            'name_pt': _LT20_NAME_PT,
+            'detail_pt': _LT20_DETAIL_PT,
+            'caption_lines': _lt20_caption_plan(
+                people, fields, {}, {}, lt20_card_width(count, _RECT_BODY)),
+        }
+    geometry = reference_card_geometry(count, fields, _RECT_BODY, style="lt20", **kwargs)
+
+    for card, person in zip(geometry["cards"], people):
+        bbox = card["portrait"]["bbox"]
+        register_shape(slide, "photos", _add_rounded_photo(
+            slide, person.get('photo', '') or '',
+            Inches(bbox["x"]), Inches(bbox["y"]), Inches(bbox["w"]), Inches(bbox["h"]),
+            crop_x=person.get('photo_crop_x'),
+            crop_y=person.get('photo_crop_y'),
+            crop_zoom=person.get('photo_crop_zoom'),
+        ))
+        for caption in card["text"]:
+            field = caption["field"]
+            text = person.get(field) or ''
+            if not text:
+                continue
+            is_name, font, bold = _lt20_caption_style({}, field)
+            family = font.get("family", "Arial")
+            size = _lt20_caption_size(text, caption, _caption_measure_family(family), bold)
+            hero = caption.get("hero")
+            if hero and is_name:
+                color = RGBColor.from_string(_LT20_HERO_NAME_COLOR.lstrip('#').upper())
+            elif is_name or (hero and field == 'company'):
+                color = RED
+            else:
+                color = BLACK
+            shape = _card_textbox(
+                slide, text, caption["bbox"], font_size=size, color=color, bold=bold,
+                family=family, align="left" if hero else "center",
+                vertical_align="middle" if hero else "top",
+            )
+            shape.text_frame.auto_size = MSO_AUTO_SIZE.TEXT_TO_FIT_SHAPE
+            register_shape(slide, "names" if is_name else "subtitles", shape)
+
+
 def build_champions_auto_slide(prs, data=None):
     """Champions of the Month — auto-switch by member count.
 
     data: {
         'title': str,                    # optional override
-        'members': list[dict],           # one planned page: 0..6 members
+        'members': list[dict],           # one planned page: 0..8 members
     }
     """
     data = data or {}
     members = data.get('members') or []
     members = list(members)
-    if len(members) > 6:
-        raise ValueError("champions_auto accepts at most 6 members per page")
+    if len(members) > CHAMPIONS_MAX_PER_PAGE:
+        raise ValueError(
+            f"champions_auto accepts at most {CHAMPIONS_MAX_PER_PAGE} members per page")
     count = len(members)
 
     slide = prs.slides.add_slide(prs.slide_layouts[11])
@@ -290,6 +376,8 @@ def build_champions_auto_slide(prs, data=None):
 
     if count == 0:
         _build_zero_members(slide)
+    elif photo_rect_mode():
+        _build_rect_cards(slide, members)
     elif count == 1:
         _build_single_member(slide, members[0])
     else:
