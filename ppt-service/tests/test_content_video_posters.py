@@ -47,4 +47,3 @@ def test_content_video_poster_is_a_real_contained_frame(tmp_path):
 
     assert poster.getpixel((poster.width // 2, poster.height // 2))[0] > 150
     assert poster.width / poster.height == movie.width / movie.height
-

@@ -268,14 +268,21 @@ def _source_sha256(path: str) -> str:
 
 
 def _valid_cache_entry(path: Path) -> bool:
-    """Accept only non-empty ISO-BMFF derivatives; a corrupt entry is rebuilt."""
+    """Accept only derivatives whose first video frame can be decoded."""
     try:
-        if not path.is_file() or path.stat().st_size < 12:
+        if not path.is_file() or path.stat().st_size == 0:
             return False
-        with path.open("rb") as cached:
-            header = cached.read(12)
-        return header[4:8] == b"ftyp"
-    except OSError:
+        result = subprocess.run(
+            [
+                FFMPEG, "-nostdin", "-v", "error", "-xerror", "-i", str(path),
+                "-map", "0:v:0", "-frames:v", "1", "-f", "null", "-",
+            ],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=30,
+        )
+        return result.returncode == 0
+    except (OSError, subprocess.SubprocessError):
         return False
 
 

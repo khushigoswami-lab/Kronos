@@ -25,7 +25,7 @@ from master_layout import (
     render_elements,
     suppress_managed_full_slide_chrome,
 )
-from theme import _add_rounded_photo, _set_video_autoplay, photo_rect_mode
+from theme import _add_rounded_photo, _content_video_poster, _set_video_autoplay, photo_rect_mode
 from reference_member_cards import lt20_card_width, reference_card_geometry
 
 
@@ -538,11 +538,10 @@ def _video(slide, path, box, fit, autoplay=True, empty_state=None):
         finally:
             reader.close()
         target = _contain(box, width, height) if fit == "contain" else box
-        # Match legacy black poster and autoplay. Contain embeds original bytes;
-        # cover crops actual playback frames, not merely the poster XML.
+        # Contain embeds original bytes; cover crops actual playback frames.
+        # Use the same bounded real-frame poster as content-video slides, with
+        # its black fallback when frame extraction is unavailable.
         with tempfile.TemporaryDirectory(prefix="ppt-linked-media-") as folder:
-            poster = os.path.join(folder, "poster.png")
-            Image.new("RGB", (640, 360), "black").save(poster)
             prepared = path
             if fit == "cover" and abs(width / height - box["w"] / box["h"]) > .0001:
                 from member_intro_media import _target_dimensions, _fit_filter
@@ -552,6 +551,7 @@ def _video(slide, path, box, fit, autoplay=True, empty_state=None):
                                 "-vf", _fit_filter(output_width, output_height, "cover"),
                                 "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac",
                                 "-y", prepared], check=True, capture_output=True, timeout=180)
+            poster = _content_video_poster(prepared, Inches(target["w"]), Inches(target["h"]))
             movie = slide.shapes.add_movie(prepared, *_coords(target), mime_type="video/mp4",
                                            poster_frame_image=poster)
             if autoplay:
