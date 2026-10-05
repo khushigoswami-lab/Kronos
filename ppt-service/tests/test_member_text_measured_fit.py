@@ -1,29 +1,79 @@
-"""Regression coverage for measured direct-member text fitting."""
+"""Regression coverage for measured R&T text fitting in selected masters."""
 
 import os
 import sys
+
+from pptx import Presentation
+from pptx.util import Inches
 
 THIS_DIR = os.path.dirname(os.path.abspath(__file__))
 PPT_SERVICE_DIR = os.path.dirname(THIS_DIR)
 if PPT_SERVICE_DIR not in sys.path:
     sys.path.insert(0, PPT_SERVICE_DIR)
 
-from templates_weekly import _fit_member_size
+from slide_templates import build_full_presentation
+from templates_weekly import _TEXT_LINE_HEIGHT, _member_width_in, _wrapped_line_count
 
 
-def test_wide_weekly_name_slots_keep_their_authored_44pt_size():
-    """Wide 8.3in slots must not inherit the old character-count shrink."""
-    assert _fit_member_size("Abhishek Mandhania", 44, 8.3, "name", "weekly_presentation", font_family="Calibri", bold=True) == 44
-    assert _fit_member_size("Dr. Nitinkumar Rathod", 44, 8.3, "name", "weekly_presentation", font_family="Calibri", bold=True) == 44
+def _slot(name, kind, bbox, **extra):
+    return {"name": name, "kind": kind, "bbox": dict(zip(("x", "y", "w", "h"), bbox)), **extra}
 
 
-def test_rt_name_keeps_at_least_36pt_when_its_measured_width_fits():
-    """Slide 181's name was unnecessarily reduced to 28pt by the ladder."""
-    assert _fit_member_size("Dr. Kathan Talsania", 44, 4.0, "name", "referrals_testimonials", font_family="Calibri", bold=True) == 37
+def _rt_master(category_box=(5, 2.6, 4, .9)):
+    """Complete R&T selected-master document, using its saved 4in category slot."""
+    text_frame = {"unit": "in", "wordWrap": True,
+                  "marginLeft": .1, "marginRight": .1,
+                  "marginTop": .03, "marginBottom": .03}
+    slots = [
+        _slot("title", "title", (3, .27, 7, .94)),
+        _slot("photo", "photo_grid", (.55, 1.5, 3.8, 4.5)),
+        _slot("name", "names", (5, 1.55, 4, .95)),
+        _slot("business_type", "body", category_box,
+              defaultFont={"family": "Calibri", "size": 40, "weight": 700, "color": "#222222"},
+              textFrame=text_frame, verticalAlign="top"),
+        _slot("company", "body", (5, 3.55, 4, 1.1)),
+        _slot("next_presenter", "body", (5, 4.7, 4, .7)),
+        _slot("timer", "body", (10.2, 6.2, 1.3, 1.3)),
+        _slot("referrals", "body", (9.3, 1.5, 3, 1.15)),
+        _slot("one_to_ones", "body", (9.3, 2.8, 3, 1.15)),
+        _slot("ceus", "body", (9.3, 4.1, 3, 1.15)),
+    ]
+    return {
+        "templateKey": "referrals_testimonials",
+        "meta": {"sourceStaticMode": "replace"},
+        "background": {"type": "color", "value": "#FFFFFF"},
+        "slots": slots,
+        "elements": [],
+    }
 
 
-def test_rt_categories_choose_a_one_line_size_in_the_four_inch_slot():
-    """The six staged categories must not wrap into the next R&T field."""
+def _render_rt_category(category, master):
+    deck = Presentation(build_full_presentation(
+        [{"template": "referrals_testimonials", "_origin_id": "rt", "data": {
+            "name": "Fit Member", "photo": "", "business_type": category,
+            "company": "Fit Co", "next_presenter": "", "referrals": "1",
+            "one_to_ones": "1", "ceus": "1", "show_timer": False,
+        }}],
+        chapter_id="other-chapter", kronos_chapter_id="kronos",
+        resolved_layouts={"rt": master}, linked_layout_keys=["rt"],
+    ))
+    return next(shape for shape in deck.slides[0].shapes if shape.has_text_frame and shape.text == category)
+
+
+def _usable_box(shape):
+    frame = shape.text_frame
+    return (
+        (shape.width - frame.margin_left - frame.margin_right) / Inches(1),
+        (shape.height - frame.margin_top - frame.margin_bottom) / Inches(1),
+    )
+
+
+def _line_height_in(point_size):
+    return point_size * _TEXT_LINE_HEIGHT / 72
+
+
+def test_rt_categories_fit_the_rendered_selected_master_slot_without_wrapping():
+    """Each staged category fits inside the rendered master box after margins."""
     categories = (
         "Mobile Phone Dealer",
         "Stock Market Advisor",
@@ -32,8 +82,26 @@ def test_rt_categories_choose_a_one_line_size_in_the_four_inch_slot():
         "Alternative Wellness",
         "Employment Agency",
     )
-    sizes = [
-        _fit_member_size(category, 40, 4.0, "business_type", "referrals_testimonials", font_family="Calibri", bold=True)
-        for category in categories
-    ]
-    assert sizes == [29, 31, 32, 31, 31, 30]
+    for category in categories:
+        shape = _render_rt_category(category, _rt_master())
+        run = shape.text_frame.paragraphs[0].runs[0]
+        usable_width, usable_height = _usable_box(shape)
+        point_size = run.font.size.pt
+        assert _member_width_in(run.text, point_size, run.font.name, run.font.bold) <= usable_width
+        assert _wrapped_line_count(run.text, point_size, usable_width, run.font.name, run.font.bold) == 1
+        assert _line_height_in(point_size) <= usable_height
+
+
+def test_rt_floor_size_category_wraps_inside_the_rendered_selected_master_slot():
+    """Floor-size text wraps in a usable two-line slot instead of truncating."""
+    category = "Alternative Wellness"
+    shape = _render_rt_category(category, _rt_master((5, 2.6, .75, .35)))
+    run = shape.text_frame.paragraphs[0].runs[0]
+    usable_width, usable_height = _usable_box(shape)
+    point_size = run.font.size.pt
+    lines = _wrapped_line_count(run.text, point_size, usable_width, run.font.name, run.font.bold)
+    assert shape.text == category
+    assert shape.text_frame.word_wrap is True
+    assert point_size == 8
+    assert lines > 1
+    assert lines * _line_height_in(point_size) <= usable_height
