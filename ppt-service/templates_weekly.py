@@ -469,7 +469,12 @@ def render_selected_member_master(prs, template_key, data, document, asset_looku
     if slots is None:
         return False
     is_fff = template_key == "referrals_testimonials" and data.get("__unit") == "fff"
-    has_requested_media = bool(data.get("productServiceVideo") or data.get("productPhotos") or data.get("video_path"))
+    # Approved profile media belongs only on Weekly Presentation cards.  R&T
+    # may expose a similarly named layout slot, but its scorecard must remain
+    # media-free even if an upstream payload still carries those fields.
+    has_requested_media = template_key == "weekly_presentation" and bool(
+        data.get("productServiceVideo") or data.get("productPhotos") or data.get("video_path")
+    )
     media_slot = slots["member_intro_media"] or slots["video_path"]
 
     slide = prs.slides.add_slide(prs.slide_layouts[11])

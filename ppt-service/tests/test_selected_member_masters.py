@@ -182,7 +182,7 @@ def test_complete_weekly_master_uses_its_explicit_member_media_slot(tmp_path):
     assert _inches(movie) == (8.9, 4.1, 3.0, 1.2)
 
 
-def test_complete_referral_master_renders_approved_product_photos_in_a_wide_named_media_slot(tmp_path):
+def test_complete_referral_master_ignores_approved_product_media_in_a_named_media_slot(tmp_path):
     product_photo = tmp_path / "product.png"
     Image.new("RGB", (320, 180), color="purple").save(product_photo)
     master = _member_master("referrals_testimonials")
@@ -218,7 +218,7 @@ def test_complete_referral_master_renders_approved_product_photos_in_a_wide_name
     assert _inches(_shape_with(slide, "Next Presenter \u2013 Next Referral")) == (6.75, 5.0, 5.833, .75)
 
     media_boxes = {_inches(shape) for shape in slide.shapes if shape.shape_type == MSO_SHAPE_TYPE.MEDIA}
-    assert (6.75, 1.65, 5.833, 3.281) in media_boxes
+    assert (6.75, 1.65, 5.833, 3.281) not in media_boxes
     assert (10.2, 6.2, 1.3, 1.3) in media_boxes
 
 
@@ -235,6 +235,38 @@ def test_direct_member_master_omits_unresolved_optional_media_without_a_broken_p
     # This affects only the optional media slot; the visible no-photo state
     # for the member portrait remains part of the card.
     assert "No Photo" in texts
+
+
+def _shape_signature(slide):
+    return sorted((str(shape.shape_type), _inches(shape), shape.text if shape.has_text_frame else "")
+                  for shape in slide.shapes)
+
+
+@pytest.mark.parametrize(
+    "media",
+    [
+        {},
+        {"productPhotos": [], "productServiceVideo": None},
+        {"productPhotos": ["Z:/retired-upload/missing.png"], "video_path": "Z:/retired-upload/missing.mp4"},
+    ],
+    ids=["no-fields", "empty-fields", "unresolvable-uploads"],
+)
+def test_weekly_card_without_approved_media_is_the_plain_card_on_the_selected_master(media):
+    """No window, black frame, poster or placeholder is drawn in the media slot."""
+    with_slot = _member_master("weekly_presentation")
+    with_slot["slots"].append(_slot("member_intro_media", "photo_grid", (8.9, 4.1, 3.0, 1.2)))
+    without_slot = _member_master("weekly_presentation")
+    data = {
+        "name": "Plain Weekly", "photo": "", "business_type": "Software", "company": "Plain Co",
+        "next_presenter": "Next", "show_timer": False, **media,
+    }
+    slide = _deck("weekly_presentation", data, with_slot).slides[0]
+    plain = _deck("weekly_presentation", data, without_slot).slides[0]
+
+    assert not [shape for shape in slide.shapes if shape.shape_type in (MSO_SHAPE_TYPE.MEDIA, MSO_SHAPE_TYPE.PICTURE)]
+    assert (8.9, 4.1, 3.0, 1.2) not in {_inches(shape) for shape in slide.shapes}
+    assert not [shape for shape in slide.shapes if shape.has_text_frame and "not found" in shape.text.lower()]
+    assert _shape_signature(slide) == _shape_signature(plain)
 
 
 def test_weekly_cards_run_is_populated_without_a_master_or_with_a_recovered_partial_master():

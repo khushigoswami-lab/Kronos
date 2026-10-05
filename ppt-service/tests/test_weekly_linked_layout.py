@@ -142,3 +142,24 @@ def test_linked_media_keeps_identity_chrome_and_countdown_autoplay(tmp_path, mon
         for target in slide._element.xpath(".//p:cmd[@cmd='playFrom(0)']//p:spTgt")
     }
     assert targets == {str(movie.shape_id) for movie in movies}
+
+
+@pytest.mark.parametrize("with_media_slot", [True, False], ids=["saved-media-slot", "old-layout-fallback-box"])
+def test_linked_weekly_without_approved_media_draws_nothing_in_the_media_window(tmp_path, monkeypatch, with_media_slot):
+    import templates_weekly
+
+    monkeypatch.setattr(templates_weekly, "_INTRO_CACHE_DIR", str(tmp_path / "cache"))
+    portrait, _video = _media_fixture(tmp_path)
+    data = _member(portrait, None)
+    slide = Presentation(_deck(data, _document(with_media=with_media_slot))).slides[0]
+
+    assert not [shape for shape in slide.shapes if shape.shape_type == MSO_SHAPE_TYPE.MEDIA]
+    boxes = {_bounds(shape) for shape in slide.shapes}
+    assert (6.0, 4.0, 6.0, 1.8) not in boxes
+    # The only non-text, non-chrome pictures are the member portrait.
+    pictures = [shape for shape in slide.shapes if shape.shape_type == MSO_SHAPE_TYPE.PICTURE]
+    assert all(_bounds(shape)[:2] == (0.8, 1.5) for shape in pictures)
+    assert not [shape for shape in slide.shapes if shape.has_text_frame and "unavailable" in shape.text.lower()]
+    assert not [shape for shape in slide.shapes if shape.has_text_frame and "not found" in shape.text.lower()]
+    baseline = Presentation(_deck(data, _document(with_media=False))).slides[0]
+    assert sorted(_bounds(shape) for shape in slide.shapes) == sorted(_bounds(shape) for shape in baseline.shapes)
