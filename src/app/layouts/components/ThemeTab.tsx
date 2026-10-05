@@ -1,17 +1,28 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useId, useMemo, useRef, useState } from "react";
 import { Upload, Eye, EyeOff, Palette, Music, Trash2, Loader2, RefreshCw } from "lucide-react";
 import { toast } from "sonner";
 import { useChapterAudioTrack, useDeleteChapterAudioTrack } from "@/hooks/useChapterAudioTrack";
-import { useQueryClient } from "@tanstack/react-query";
-import type { ChapterThemeData, LogoEntry, ThemeSaveStatus } from "../hooks/useChapterTheme";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import type { ChapterThemeData, LogoEntry, StoredThemeSettings, ThemeSaveStatus } from "../hooks/useChapterTheme";
 import { normalizeLogos } from "@/lib/ppt/chapter-theme-elements";
 import { useResolvedAssetUrl, useUrlImage } from "../lib/seed-assets";
 import { useChapterAssets, type ChapterAsset } from "../lib/assets-context";
 import { COLOR_PRESETS } from "../lib/theme-presets";
 import { extractDominantColors } from "../lib/extract-colors";
 import { ROW_THEME_ID, useThemePresetEditor } from "../hooks/useThemePresetEditor";
+import { listLayouts } from "../lib/api-client";
+import { parseThemeSettings, type ChapterThemeSettings, type PageNumberSettings } from "@/lib/ppt/chapter-theme-settings";
+import {
+  FONT_SUGGESTIONS,
+  TIMER_FONTS,
+  TIMER_SHAPE_OPTIONS,
+  mergePageNumber,
+  patchStoredSettings,
+  withPageNumberIcon,
+  withoutPageNumberIcon,
+} from "../lib/theme-settings-form";
 
 // Mini preview dimensions match a 16:9 slide thumbnail
 const PREVIEW_W = 228;
@@ -337,6 +348,10 @@ function SlidePreview({
             height: timerSize,
             background: theme.timerBgColor ?? "#000000",
             borderRadius: theme.timerShape === "circle" ? "50%" : timerRadius,
+            clipPath:
+              theme.timerShape === "snip-top-left"
+                ? "polygon(25% 0, 100% 0, 100% 100%, 0 100%, 0 25%)"
+                : undefined,
             display: "flex",
             alignItems: "center",
             justifyContent: "center",
@@ -371,9 +386,11 @@ function ColorRow({
   value: string | null;
   onChange: (v: string) => void;
 }) {
+  const inputId = useId();
   return (
     <div style={{ display: "flex", alignItems: "center", gap: 8, height: 28 }}>
       <label
+        htmlFor={inputId}
         style={{
           fontSize: 11,
           color: "var(--text-secondary)",
@@ -386,6 +403,7 @@ function ColorRow({
         {label}
       </label>
       <input
+        id={inputId}
         type="color"
         value={value ?? "#000000"}
         onChange={(e) => onChange(e.target.value)}
@@ -842,6 +860,26 @@ export function ThemeTab({
     footerTextYIn: null,
   };
 
+  // Structured settings: read tolerantly for display, but always written by spreading the stored
+  // object so keys this form does not edit (or know) survive a save.
+  const settings = useMemo(() => parseThemeSettings(t.settings ?? null), [t.settings]);
+  const pageNumber = settings.pageNumber;
+  const patchSettings = (patch: Partial<ChapterThemeSettings>) =>
+    onUpdate({ settings: patchStoredSettings(t.settings, patch) as StoredThemeSettings });
+  const patchPageNumber = (patch: Partial<PageNumberSettings>) =>
+    patchSettings({ pageNumber: mergePageNumber(pageNumber, patch) });
+  const overrideIds = Object.keys(settings.layoutOverrides);
+  const masterLayouts = useQuery({
+    queryKey: ["theme-tab-master-layouts", chapterId],
+    enabled: Boolean(chapterId) && overrideIds.length > 0,
+    queryFn: () => listLayouts(chapterId as string),
+  });
+  const overrideSummary = masterLayouts.data
+    ? overrideIds
+        .map((id) => masterLayouts.data.layouts.find((layout) => layout.id.toLowerCase() === id.toLowerCase())?.name ?? "a layout that is no longer available")
+        .join(", ")
+    : overrideIds.length + (overrideIds.length === 1 ? " master layout" : " master layouts");
+
   const logo0AssetId = (t.logos ?? [])[0]?.assetId ?? t.logoAssetId;
   const logoUrl = useResolvedAssetUrl(logo0AssetId ?? null);
   const logoImgForExtract = useUrlImage(logoUrl);
@@ -879,6 +917,78 @@ export function ThemeTab({
 
             {/* Mini preview */}
             <SlidePreview theme={t} />
+
+            {/* ----------------------------------------------------- */}
+            {/* Slide chrome (how the theme pictures reach the slides) */}
+            {/* ----------------------------------------------------- */}
+            <div style={sectionBox}>
+              <div style={{ ...labelStyle, marginBottom: 6 }}>Slide chrome</div>
+              <div role="radiogroup" aria-label="Slide chrome" style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                {CHROME_OPTIONS.map((option) => (
+                  <label
+                    key={option.value}
+                    style={{ display: "flex", alignItems: "flex-start", gap: 6, fontSize: 11, color: "var(--text-primary)", cursor: "pointer" }}
+                  >
+                    <input
+                      type="radio"
+                      name="theme-chrome-mode"
+                      value={option.value}
+                      checked={settings.chromeMode === option.value}
+                      onChange={() => patchSettings({ chromeMode: option.value })}
+                      style={{ marginTop: 2 }}
+                    />
+                    <span>{option.label}</span>
+                  </label>
+                ))}
+              </div>
+              <p style={hintStyle}>Affects every slide in the deck.</p>
+              {overrideIds.length > 0 ? (
+                <p style={hintStyle}>Uses its own layouts for: {overrideSummary}</p>
+              ) : null}
+              {settings.replaceBackgroundAssetIds.length > 0 ? (
+                <p style={hintStyle}>
+                  Replaces {settings.replaceBackgroundAssetIds.length} old{" "}
+                  {settings.replaceBackgroundAssetIds.length === 1 ? "background" : "backgrounds"}
+                </p>
+              ) : null}
+            </div>
+
+            {/* ----------------------------------------------------- */}
+            {/* Font and colours by role */}
+            {/* ----------------------------------------------------- */}
+            <div style={sectionBox}>
+              <div style={{ ...labelStyle, marginBottom: 6 }}>Font</div>
+              <input
+                type="text"
+                aria-label="Font"
+                list="theme-font-suggestions"
+                maxLength={64}
+                value={settings.fontFamily ?? ""}
+                placeholder="Keep each slide's own font"
+                onChange={(e) => patchSettings({ fontFamily: e.target.value.trim() ? e.target.value : null })}
+                onBlur={(e) => {
+                  const trimmed = e.target.value.trim();
+                  if (trimmed && trimmed !== settings.fontFamily) patchSettings({ fontFamily: trimmed });
+                }}
+                style={textInputStyle}
+              />
+              <datalist id="theme-font-suggestions">
+                {FONT_SUGGESTIONS.map((font) => (
+                  <option key={font} value={font} />
+                ))}
+              </datalist>
+              <p style={hintStyle}>Empty keeps the fonts of the slides. Used with the theme picture on every slide.</p>
+            </div>
+
+            <div style={sectionBox}>
+              <div style={{ ...labelStyle, marginBottom: 6 }}>Colours</div>
+              <ColorRow label="Main colour" value={t.colorPrimary} onChange={(v) => onUpdate({ colorPrimary: v })} />
+              <ColorRow label="Text" value={t.colorText} onChange={(v) => onUpdate({ colorText: v })} />
+              <ColorRow label="Secondary text" value={t.colorSecondary} onChange={(v) => onUpdate({ colorSecondary: v })} />
+              <ColorRow label="Accent" value={t.colorAccent} onChange={(v) => onUpdate({ colorAccent: v })} />
+              <ColorRow label="Background" value={t.colorBackground} onChange={(v) => onUpdate({ colorBackground: v })} />
+              <p style={hintStyle}>Recolour the slides by role. Used with the theme picture on every slide.</p>
+            </div>
 
             {/* Multi-Logo Management */}
             <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
@@ -1304,6 +1414,108 @@ export function ThemeTab({
               )}
             </div>
 
+            {/* Page numbers */}
+            <div style={sectionBox}>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: pageNumber?.enabled ? 8 : 0 }}>
+                <span style={labelStyle}>Page numbers</span>
+                <input
+                  type="checkbox"
+                  aria-label="Show page numbers"
+                  checked={Boolean(pageNumber?.enabled)}
+                  onChange={(e) => patchPageNumber({ enabled: e.target.checked })}
+                  style={{ cursor: "pointer" }}
+                />
+              </div>
+
+              {pageNumber?.enabled ? (
+                <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                  <ColorRow
+                    label="Page number colour"
+                    value={pageNumber.color}
+                    onChange={(v) => patchPageNumber({ color: v })}
+                  />
+                  <div style={fieldGrid}>
+                    <NumberField label="Page number size (pt)" caption="Size (pt)" value={pageNumber.fontSizePt} min={6} max={96} step={1} onCommit={(v) => patchPageNumber({ fontSizePt: v })} />
+                    <label style={fieldLabel}>
+                      <span>Digits</span>
+                      <select
+                        aria-label="Page number digits"
+                        value={String(pageNumber.minDigits)}
+                        onChange={(e) => patchPageNumber({ minDigits: Number(e.target.value) as 1 | 2 | 3 })}
+                        style={smallInputStyle}
+                      >
+                        <option value="1">1 (7)</option>
+                        <option value="2">2 (07)</option>
+                        <option value="3">3 (007)</option>
+                      </select>
+                    </label>
+                    <label style={fieldLabel}>
+                      <span>Align</span>
+                      <select
+                        aria-label="Page number alignment"
+                        value={pageNumber.align}
+                        onChange={(e) => patchPageNumber({ align: e.target.value as "left" | "center" | "right" })}
+                        style={smallInputStyle}
+                      >
+                        <option value="left">Left</option>
+                        <option value="center">Centre</option>
+                        <option value="right">Right</option>
+                      </select>
+                    </label>
+                    <label style={{ ...fieldLabel, flexDirection: "row", alignItems: "center", gap: 6 }}>
+                      <input
+                        type="checkbox"
+                        aria-label="Page number bold"
+                        checked={pageNumber.bold}
+                        onChange={(e) => patchPageNumber({ bold: e.target.checked })}
+                      />
+                      <span>Bold</span>
+                    </label>
+                  </div>
+
+                  <div style={{ ...labelStyle, marginTop: 4 }}>Box (inches)</div>
+                  <div style={fieldGrid}>
+                    <NumberField label="Page number X (in)" caption="X" value={pageNumber.xIn} min={0} max={13.333} step={0.01} onCommit={(v) => patchPageNumber({ xIn: v })} />
+                    <NumberField label="Page number Y (in)" caption="Y" value={pageNumber.yIn} min={0} max={7.5} step={0.01} onCommit={(v) => patchPageNumber({ yIn: v })} />
+                    <NumberField label="Page number width (in)" caption="Width" value={pageNumber.widthIn} min={0.01} max={13.333} step={0.01} onCommit={(v) => patchPageNumber({ widthIn: v })} />
+                    <NumberField label="Page number height (in)" caption="Height" value={pageNumber.heightIn} min={0.01} max={7.5} step={0.01} onCommit={(v) => patchPageNumber({ heightIn: v })} />
+                  </div>
+
+                  <div style={{ ...labelStyle, marginTop: 4 }}>Icon (optional, png or jpeg)</div>
+                  <AssetUploadZone
+                    label="Page number icon"
+                    assetId={pageNumber.iconAssetId}
+                    chapterId={chapterId}
+                    onUploaded={(id) =>
+                      patchSettings({
+                        pageNumber: pageNumber.iconAssetId
+                          ? mergePageNumber(pageNumber, { iconAssetId: id })
+                          : withPageNumberIcon(pageNumber, id),
+                      })
+                    }
+                  />
+                  {pageNumber.iconAssetId ? (
+                    <>
+                      <div style={fieldGrid}>
+                        <NumberField label="Icon X (in)" caption="X" value={pageNumber.iconXIn ?? 0} min={0} max={13.333} step={0.01} onCommit={(v) => patchPageNumber({ iconXIn: v })} />
+                        <NumberField label="Icon Y (in)" caption="Y" value={pageNumber.iconYIn ?? 0} min={0} max={7.5} step={0.01} onCommit={(v) => patchPageNumber({ iconYIn: v })} />
+                        <NumberField label="Icon width (in)" caption="Width" value={pageNumber.iconWidthIn ?? 0.3} min={0.01} max={13.333} step={0.01} onCommit={(v) => patchPageNumber({ iconWidthIn: v })} />
+                        <NumberField label="Icon height (in)" caption="Height" value={pageNumber.iconHeightIn ?? 0.3} min={0.01} max={7.5} step={0.01} onCommit={(v) => patchPageNumber({ iconHeightIn: v })} />
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => patchSettings({ pageNumber: withoutPageNumberIcon(pageNumber) })}
+                        style={{ ...barButton, color: "var(--danger, #dc2626)", alignSelf: "flex-start" }}
+                      >
+                        Remove icon
+                      </button>
+                    </>
+                  ) : null}
+                </div>
+              ) : null}
+              <p style={hintStyle}>Used with the theme picture on every slide.</p>
+            </div>
+
             {/* Countdown Timer Section */}
             <div style={sectionBox}>
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: t.timerEnabled ? 8 : 0 }}>
@@ -1341,6 +1553,42 @@ export function ThemeTab({
                       <span style={{ fontSize: 10, color: "var(--text-muted)" }}>sec</span>
                     </div>
                   </div>
+
+                  <ColorRow label="Timer background" value={t.timerBgColor} onChange={(v) => onUpdate({ timerBgColor: v })} />
+                  <ColorRow label="Timer number colour" value={t.timerTextColor} onChange={(v) => onUpdate({ timerTextColor: v })} />
+                  <div style={fieldGrid}>
+                    <label style={fieldLabel}>
+                      <span>Shape</span>
+                      <select
+                        aria-label="Timer shape"
+                        value={t.timerShape ?? "rect"}
+                        onChange={(e) => onUpdate({ timerShape: e.target.value })}
+                        style={smallInputStyle}
+                      >
+                        {TIMER_SHAPE_OPTIONS.map((option) => (
+                          <option key={option.value} value={option.value}>
+                            {option.label}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label style={fieldLabel}>
+                      <span>Font</span>
+                      <select
+                        aria-label="Timer font"
+                        value={t.timerFontFamily ?? "Calibri"}
+                        onChange={(e) => onUpdate({ timerFontFamily: e.target.value })}
+                        style={smallInputStyle}
+                      >
+                        {[...new Set([...TIMER_FONTS, t.timerFontFamily ?? "Calibri"])].map((font) => (
+                          <option key={font} value={font}>
+                            {font}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  </div>
+                  <p style={{ ...hintStyle, margin: 0 }}>Styles the countdown video when slides use the theme picture.</p>
 
                   {onInsertImage && (
                     <button
@@ -1641,6 +1889,96 @@ function ThemeBar({ editor }: { editor: ThemeEditor }) {
 // ─────────────────────────────────────────────────────────────
 // Helpers
 // ─────────────────────────────────────────────────────────────
+
+const CHROME_OPTIONS = [
+  { value: "LEGACY", label: "Classic pieces (header, footer, background as separate layers)" },
+  { value: "BASE_LAYOUT", label: "Theme picture on every slide" },
+] as const;
+
+const hintStyle: React.CSSProperties = {
+  fontSize: 10,
+  color: "var(--text-muted)",
+  margin: "6px 0 0 0",
+  lineHeight: 1.35,
+};
+
+const textInputStyle: React.CSSProperties = {
+  fontSize: 12,
+  padding: "5px 8px",
+  borderRadius: 3,
+  border: "1px solid var(--border)",
+  background: "var(--raised)",
+  color: "var(--text-primary)",
+  width: "100%",
+  boxSizing: "border-box",
+};
+
+const smallInputStyle: React.CSSProperties = {
+  fontSize: 11,
+  padding: "3px 4px",
+  borderRadius: 3,
+  border: "1px solid var(--border)",
+  background: "var(--raised)",
+  color: "var(--text-primary)",
+  width: "100%",
+  boxSizing: "border-box",
+  minWidth: 0,
+};
+
+const fieldGrid: React.CSSProperties = {
+  display: "grid",
+  gridTemplateColumns: "1fr 1fr",
+  gap: 6,
+};
+
+const fieldLabel: React.CSSProperties = {
+  display: "flex",
+  flexDirection: "column",
+  gap: 2,
+  fontSize: 10,
+  color: "var(--text-secondary)",
+};
+
+// Number box that keeps what is being typed until the field is left, and reports every valid number.
+function NumberField({
+  label,
+  caption,
+  value,
+  min,
+  max,
+  step,
+  onCommit,
+}: {
+  label: string;
+  caption: string;
+  value: number;
+  min: number;
+  max: number;
+  step: number;
+  onCommit: (value: number) => void;
+}) {
+  const [typed, setTyped] = useState<string | null>(null);
+  return (
+    <label style={fieldLabel}>
+      <span>{caption}</span>
+      <input
+        type="number"
+        aria-label={label}
+        min={min}
+        max={max}
+        step={step}
+        value={typed ?? String(Number(value.toFixed(3)))}
+        onChange={(e) => {
+          setTyped(e.target.value);
+          const parsed = Number(e.target.value);
+          if (e.target.value.trim() !== "" && Number.isFinite(parsed)) onCommit(parsed);
+        }}
+        onBlur={() => setTyped(null)}
+        style={smallInputStyle}
+      />
+    </label>
+  );
+}
 
 const labelStyle: React.CSSProperties = {
   fontSize: 10,

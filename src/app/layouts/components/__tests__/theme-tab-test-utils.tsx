@@ -104,6 +104,8 @@ export interface ThemeApiState {
   patchStatus: number | null;
   /** Force the next POST /theme-presets to answer with this status. */
   postStatus: number | null;
+  /** Master layouts answered by GET /api/master-layout. */
+  masters?: Array<{ id: string; name: string }>;
 }
 
 export function makeApiState(overrides: Partial<ThemeApiState> = {}): ThemeApiState {
@@ -147,9 +149,15 @@ export function installThemeApi(state: ThemeApiState) {
   const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const path = typeof input === "string" ? input : input.toString();
     const method = (init?.method ?? "GET").toUpperCase();
-    const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : null;
+    const body = typeof init?.body === "string" ? (JSON.parse(init.body) as Record<string, unknown>) : null;
     state.calls.push({ method, path, body });
 
+    if (path === `/api/uploads/layout-asset?chapterId=${CHAPTER_ID}` && method === "POST") {
+      return json({ asset: { id: "asset-icon", filename: "icon.png", url: "/assets/icon.png" } });
+    }
+    if (path === `/api/master-layout?chapterId=${CHAPTER_ID}`) {
+      return json({ layouts: state.masters ?? [], needsBootstrap: false });
+    }
     if (path === `${base}/theme`) {
       if (method === "PUT") {
         state.theme = { ...(state.theme ?? makeActiveTheme()), ...(body as Partial<ChapterThemeData>) };
