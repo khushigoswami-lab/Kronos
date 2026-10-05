@@ -9,6 +9,7 @@ Output is cached under a content-hash filename so repeat renders are free
 and edits to the source media invalidate automatically.
 """
 
+import functools
 import hashlib
 import logging
 import os
@@ -21,11 +22,49 @@ import imageio_ffmpeg
 
 log = logging.getLogger(__name__)
 
-FFMPEG = imageio_ffmpeg.get_ffmpeg_exe()
+# The PPT image ships a current system ffmpeg (theme.py uses it for the
+# countdown). The pinned imageio-ffmpeg wheel bundles 4.2.2, which has no
+# ``xfade`` filter, so it is only the fallback for hosts without a system one.
+SYSTEM_FFMPEG = "/usr/bin/ffmpeg"
+
+
+def _resolve_ffmpeg() -> str:
+    if os.path.isfile(SYSTEM_FFMPEG) and os.access(SYSTEM_FFMPEG, os.X_OK):
+        return SYSTEM_FFMPEG
+    return imageio_ffmpeg.get_ffmpeg_exe()
+
+
+FFMPEG = _resolve_ffmpeg()
+
+
+@functools.lru_cache(maxsize=None)
+def _filter_names(ffmpeg: str) -> frozenset:
+    """Names of the filters an ffmpeg binary supports (probed once per binary)."""
+    try:
+        result = subprocess.run(
+            [ffmpeg, "-hide_banner", "-filters"],
+            capture_output=True, text=True, timeout=30,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        log.warning("could not probe ffmpeg filters (%s): %s", ffmpeg, exc)
+        return frozenset()
+    names = set()
+    for line in result.stdout.splitlines():
+        parts = line.split()
+        # Filter rows look like " TS. xfade  VV->V  description": a 3-char
+        # capability column, the name, then an io signature containing "->".
+        if len(parts) >= 3 and len(parts[0]) == 3 and "->" in parts[2]:
+            names.add(parts[1])
+    return frozenset(names)
+
+
+def _has_filter(name: str) -> bool:
+    return name in _filter_names(FFMPEG)
 
 PANEL_W = 1280
 PANEL_H = 720
 CROSSFADE_MAX = 0.3
+SLIDESHOW_FPS = 30
 FFMPEG_TIMEOUT = 180
 
 _SCALE_PAD = (
@@ -113,11 +152,19 @@ def prepare_intro_media(
         else:
             _stitch_photos(photos, timer_seconds, tmp_path, target_w, target_h, fit)
     except subprocess.CalledProcessError as exc:
-        log.error("intro media ffmpeg failed (mode=%s, member=%s): %s", mode, member_id, exc.stderr)
+        # The deck must still build, but a missing media window must never be
+        # silent: say which member and why.
+        log.warning(
+            "intro media unavailable for member %s (mode=%s): ffmpeg exited %s: %s",
+            member_id, mode, exc.returncode, _stderr_tail(exc.stderr),
+        )
         _unlink_quiet(tmp_path)
         return None
     except Exception as exc:
-        log.exception("intro media prep crashed (mode=%s, member=%s): %s", mode, member_id, exc)
+        log.warning(
+            "intro media unavailable for member %s (mode=%s): %s: %s",
+            member_id, mode, type(exc).__name__, exc, exc_info=True,
+        )
         _unlink_quiet(tmp_path)
         return None
 
@@ -179,6 +226,10 @@ def _trim_video(src: str, timer: int, out: Path, width: int, height: int, fit: s
 
 
 def _stitch_photos(photos: list, timer: int, out: Path, width: int, height: int, fit: str) -> None:
+    """Show every photo for timer/n seconds, ending exactly at the timer.
+
+    Crossfades when the ffmpeg binary has ``xfade``; otherwise hard cuts.
+    """
     filter_expression = _fit_filter(width, height, fit)
     n = len(photos)
     if n == 1:
@@ -186,7 +237,7 @@ def _stitch_photos(photos: list, timer: int, out: Path, width: int, height: int,
             FFMPEG, "-y",
             "-loop", "1", "-t", str(timer), "-i", photos[0],
             "-vf", filter_expression,
-            "-r", "30",
+            "-r", str(SLIDESHOW_FPS),
             "-c:v", "libx264", "-preset", "fast", "-pix_fmt", "yuv420p",
             "-an",
             "-movflags", "+faststart",
@@ -197,23 +248,32 @@ def _stitch_photos(photos: list, timer: int, out: Path, width: int, height: int,
         return
 
     per = timer / n
-    fade = min(CROSSFADE_MAX, per * 0.25)
-    input_len = per + fade
+    crossfade = _has_filter("xfade")
+    fade = min(CROSSFADE_MAX, per * 0.25) if crossfade else 0.0
+    # One frame of slack so frame rounding can never leave the stitched
+    # stream shorter than the timer; the output ``-t`` trims it to exact.
+    input_len = per + fade + 1 / SLIDESHOW_FPS
 
     cmd: list = [FFMPEG, "-y"]
     for p in photos:
-        cmd.extend(["-loop", "1", "-t", f"{input_len:.3f}", "-i", p])
+        cmd.extend(["-framerate", str(SLIDESHOW_FPS), "-loop", "1", "-t", f"{input_len:.3f}", "-i", p])
 
-    chains = [f"[{i}:v]{filter_expression},fps=30[v{i}]" for i in range(n)]
-    prev = "v0"
-    for k in range(n - 1):
-        offset = (k + 1) * per - fade
-        nxt = "vout" if k == n - 2 else f"vx{k + 1}"
-        chains.append(
-            f"[{prev}][v{k + 1}]xfade=transition=fade:"
-            f"duration={fade:.3f}:offset={offset:.3f}[{nxt}]"
-        )
-        prev = nxt
+    chains = [
+        f"[{i}:v]{filter_expression},fps={SLIDESHOW_FPS},format=yuv420p[v{i}]" for i in range(n)
+    ]
+    if crossfade:
+        prev = "v0"
+        for k in range(n - 1):
+            offset = (k + 1) * per - fade
+            nxt = "vout" if k == n - 2 else f"vx{k + 1}"
+            chains.append(
+                f"[{prev}][v{k + 1}]xfade=transition=fade:"
+                f"duration={fade:.3f}:offset={offset:.3f}[{nxt}]"
+            )
+            prev = nxt
+    else:
+        joined = "".join(f"[v{i}]" for i in range(n))
+        chains.append(f"{joined}concat=n={n}:v=1:a=0[vout]")
 
     cmd.extend([
         "-filter_complex", ";".join(chains),
@@ -266,6 +326,11 @@ def prepare_intro_poster(media_path: Path | str, cache_dir: str) -> Optional[Pat
         log.warning("intro poster preparation failed (%s): %s", path, exc)
         _unlink_quiet(Path(temporary))
         return None
+
+
+def _stderr_tail(stderr: Optional[str], lines: int = 3) -> str:
+    text = (stderr or "").strip().splitlines()
+    return " | ".join(line.strip() for line in text[-lines:]) or "no ffmpeg output"
 
 
 def _unlink_quiet(path: Path) -> None:
