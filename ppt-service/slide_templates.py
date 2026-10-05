@@ -10,7 +10,9 @@ import re
 from pptx import Presentation
 from theme import SLIDE_W, SLIDE_H, title_case, resolve_theme_path
 from master_layout import render_chrome
-from theme_runtime import apply_theme_palette, apply_theme_to_base, theme_build_context
+from theme_runtime import (
+    add_page_numbers, apply_theme_palette, apply_theme_to_base, theme_build_context,
+)
 
 # Import all template builders
 from templates_person import (
@@ -328,6 +330,9 @@ def _build_full_presentation(slides_config, output_path=None, chapter_id=None,
     # BASE_LAYOUT only (no-op otherwise): recolour / re-font the finished deck
     # from the theme palette.
     apply_theme_palette(prs, chapter_theme)
+    # BASE_LAYOUT + pageNumber only: very last step, so the palette pass above
+    # cannot recolour the numbers.
+    add_page_numbers(prs, chapter_theme, asset_lookup)
 
     if output_path:
         prs.save(output_path)

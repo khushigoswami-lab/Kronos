@@ -395,3 +395,90 @@ def apply_theme_palette(prs, chapter_theme: Any) -> None:
             _refont(root, font)
     for part in _theme_parts(prs):
         _restyle_theme_part(part, mapping, font)
+
+
+# ── P4: page numbers ────────────────────────────────────────────────────────
+
+_MIN_PAGE_NUMBER_PT = 6
+_DIGIT_WIDTH_EM = 0.56      # widest digit of Arial / Calibri-class faces (Arial: 0.556 em)
+_ALIGNMENTS = {"left": "LEFT", "center": "CENTER", "right": "RIGHT"}
+
+
+def _emu(inches: Any, default: float = 0.0) -> int:
+    return int(round(_num(inches, default) * EMU_PER_INCH))
+
+
+def _page_number_font_size(size_pt: float, digits: int, width_in: float) -> float:
+    """Shrink the font (never wrap or truncate) when the digits do not fit the box."""
+    if width_in <= 0:
+        return size_pt
+    widest = digits * _DIGIT_WIDTH_EM * size_pt / 72.0
+    if widest <= width_in:
+        return size_pt
+    fitted = int(width_in * 72.0 / (digits * _DIGIT_WIDTH_EM) * 2) / 2.0    # whole half points, rounded down
+    return max(_MIN_PAGE_NUMBER_PT, min(size_pt, fitted))
+
+
+def add_page_numbers(prs, chapter_theme: Any, asset_lookup: Optional[Mapping[str, str]]) -> int:
+    """Add the theme's page number to every slide (BASE_LAYOUT + ``pageNumber`` only).
+
+    The very last build step: numbers follow final deck order (1-based), so the
+    palette pass has already run and cannot recolour them. Returns the number of
+    slides numbered.
+    """
+    if not is_base_layout(chapter_theme):
+        return 0
+    settings = chapter_theme.get("pageNumber")
+    if not isinstance(settings, dict):
+        return 0
+
+    from pptx.dml.color import RGBColor
+    from pptx.enum.text import MSO_ANCHOR, MSO_AUTO_SIZE, PP_ALIGN
+    from pptx.util import Pt
+
+    asset_lookup = asset_lookup or {}
+    min_digits = int(_num(settings.get("minDigits"), 2))
+    width_in = _num(settings.get("widthIn"), 0.0)
+    size_pt = _num(settings.get("fontSizePt"), 20.0)
+    align = getattr(PP_ALIGN, _ALIGNMENTS.get(settings.get("align"), "CENTER"))
+    colour = _HEX_RE.match(settings["color"]) if isinstance(settings.get("color"), str) else None
+    if not colour:
+        _warn("page number colour %r is unusable; leaving the default text colour", settings.get("color"))
+    font = chapter_theme.get("fontFamily")
+    font = font.strip() if isinstance(font, str) and font.strip() else None
+
+    icon = settings.get("icon")
+    icon_path = None
+    if isinstance(icon, dict):
+        resolved = _resolve_theme_image(icon.get("assetId"), asset_lookup, "page number icon")
+        icon_path = resolved[0] if resolved else None
+
+    count = 0
+    for number, slide in enumerate(prs.slides, start=1):
+        text = str(number).zfill(min_digits)
+        box = slide.shapes.add_textbox(
+            _emu(settings.get("xIn")), _emu(settings.get("yIn")),
+            _emu(settings.get("widthIn")), _emu(settings.get("heightIn")))
+        box.name = "Page Number"
+        frame = box.text_frame
+        frame.word_wrap = False
+        frame.auto_size = MSO_AUTO_SIZE.NONE
+        frame.margin_left = frame.margin_top = frame.margin_right = frame.margin_bottom = 0
+        frame.vertical_anchor = MSO_ANCHOR.MIDDLE
+        paragraph = frame.paragraphs[0]
+        paragraph.alignment = align
+        run = paragraph.add_run()
+        run.text = text
+        run.font.size = Pt(_page_number_font_size(size_pt, len(text), width_in))
+        run.font.bold = bool(settings.get("bold"))
+        if colour:
+            run.font.color.rgb = RGBColor.from_string(colour.group(1).upper())
+        if font:
+            run.font.name = font
+        if icon_path:
+            picture = slide.shapes.add_picture(
+                icon_path, _emu(icon.get("xIn")), _emu(icon.get("yIn")),
+                _emu(icon.get("widthIn")), _emu(icon.get("heightIn")))
+            picture.name = "Page Number Icon"
+        count += 1
+    return count
