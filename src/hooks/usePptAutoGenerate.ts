@@ -16,6 +16,12 @@ export interface PptAutoGenerateInput {
   meetingDate: string;
   weeklyMembers?: string[];
   chapterId: string;
+  /**
+   * Saved deck to generate from. A string picks that deck, `null` means "current
+   * slide order" (no saved deck), and omitting it lets the server apply the
+   * chapter's default deck.
+   */
+  sequenceId?: string | null;
 }
 
 const DEFAULT_URL = "/api/ppt/auto-generate";
@@ -60,6 +66,7 @@ export function usePptAutoGenerate(options: UsePptAutoGenerateOptions = {}) {
           meetingDate: formatMeetingDate(input.meetingDate),
           weeklyMembers: input.weeklyMembers ?? [],
           chapterId: input.chapterId,
+          ...(input.sequenceId !== undefined ? { sequenceId: input.sequenceId } : {}),
         },
         storageKey: storageKey(input.chapterId, input.meetingDate),
         chapterId: input.chapterId,

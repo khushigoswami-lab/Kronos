@@ -11,6 +11,7 @@ const patchSchema = z.object({
   name: z.string().trim().min(1).max(100).optional(),
   deckType: z.enum(PPT_DECK_TYPES).optional(),
   orderedSlideDefinitionIds: z.array(z.string().uuid()).optional(),
+  isDefault: z.boolean().optional(),
 });
 
 async function ensureOwnedSlides(chapterId: string, ids: string[] | undefined): Promise<boolean> {
@@ -44,10 +45,18 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
       return NextResponse.json({ error: "Slide definition not found" }, { status: 404 });
     }
 
-    const data = await prisma.pptSequence.update({
-      where: { id: sequenceId },
-      data: { ...parsed.data, updatedBy: authorization.actor.userId },
-    });
+    const updateData = { ...parsed.data, updatedBy: authorization.actor.userId };
+    // One default per chapter (partial unique index): clear the other defaults
+    // and set this one atomically.
+    const data = parsed.data.isDefault === true
+      ? await prisma.$transaction(async (tx) => {
+          await tx.pptSequence.updateMany({
+            where: { chapterId, isDefault: true, NOT: { id: sequenceId } },
+            data: { isDefault: false },
+          });
+          return tx.pptSequence.update({ where: { id: sequenceId }, data: updateData });
+        })
+      : await prisma.pptSequence.update({ where: { id: sequenceId }, data: updateData });
     return NextResponse.json({ data });
   } catch (error) {
     console.error("[PATCH ppt-sequences] failed:", error);

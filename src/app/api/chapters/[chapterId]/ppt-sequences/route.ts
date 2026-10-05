@@ -11,6 +11,7 @@ const createSchema = z.object({
   name: z.string().trim().min(1).max(100),
   deckType: z.enum(PPT_DECK_TYPES).default("DEFAULT_MEETING_SEQUENCE"),
   orderedSlideDefinitionIds: z.array(z.string().uuid()).default([]),
+  isDefault: z.boolean().optional(),
 });
 
 async function requirePptChapter(chapterId: string, capability: "ppt.read" | "ppt.edit") {
@@ -38,7 +39,7 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
 
     const data = await prisma.pptSequence.findMany({
       where: { chapterId },
-      orderBy: { updatedAt: "desc" },
+      orderBy: [{ isDefault: "desc" }, { updatedAt: "desc" }],
     });
     return NextResponse.json({ data });
   } catch (error) {
@@ -61,16 +62,27 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       return NextResponse.json({ error: "Slide definition not found" }, { status: 404 });
     }
 
-    const created = await prisma.pptSequence.create({
-      data: {
-        chapterId,
-        name: parsed.data.name,
-        deckType: parsed.data.deckType,
-        orderedSlideDefinitionIds: parsed.data.orderedSlideDefinitionIds,
-        createdBy: gate.actor.userId,
-        updatedBy: gate.actor.userId,
-      },
-    });
+    const isDefault = parsed.data.isDefault === true;
+    const createData = {
+      chapterId,
+      name: parsed.data.name,
+      deckType: parsed.data.deckType,
+      orderedSlideDefinitionIds: parsed.data.orderedSlideDefinitionIds,
+      isDefault,
+      createdBy: gate.actor.userId,
+      updatedBy: gate.actor.userId,
+    };
+    // One default per chapter (partial unique index): clear the old default and
+    // create the new one atomically.
+    const created = isDefault
+      ? await prisma.$transaction(async (tx) => {
+          await tx.pptSequence.updateMany({
+            where: { chapterId, isDefault: true },
+            data: { isDefault: false },
+          });
+          return tx.pptSequence.create({ data: createData });
+        })
+      : await prisma.pptSequence.create({ data: createData });
     return NextResponse.json({ data: created }, { status: 201 });
   } catch (error) {
     console.error("[POST ppt-sequences] failed:", error);

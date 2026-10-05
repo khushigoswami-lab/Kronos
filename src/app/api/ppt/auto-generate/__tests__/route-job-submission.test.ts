@@ -30,6 +30,7 @@ const mocks = vi.hoisted(() => ({
     member: { findMany: vi.fn() },
     slideDefinition: { findMany: vi.fn() },
     masterLayout: { findMany: vi.fn() },
+    pptSequence: { findFirst: vi.fn() },
     layoutAsset: { findMany: vi.fn() },
     chapterTheme: { findUnique: vi.fn() },
   },
@@ -341,6 +342,7 @@ describe.skip("POST /api/ppt/auto-generate job submission", () => {
 describe("POST /api/ppt/auto-generate layout linkage", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.prisma.pptSequence.findFirst.mockResolvedValue(null);
     mocks.auth.mockResolvedValue(chapterAdminSession(CHAPTER_ID));
     mocks.authorizePptChapterAction.mockResolvedValue({ ok: true, chapterId: CHAPTER_ID });
     mocks.prisma.chapter.findUnique.mockResolvedValue(chapter());
