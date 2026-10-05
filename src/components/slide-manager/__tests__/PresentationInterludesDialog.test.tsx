@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { PresentationInterludesDialog } from "../PresentationInterludesDialog";
+import type { PresentationInterludeSource } from "../PresentationInterludesDialog";
 
 const chapterId = "chapter-interludes";
 const choices = [
@@ -10,8 +11,15 @@ const choices = [
   { source: { kind: "static_slide" as const, slideDefinitionId: "slide-b" }, label: "Break B" },
 ];
 
-function getResponse(configuration = { version: 1 }) {
-  return new Response(JSON.stringify({ configuration, revision: "revision-1", choices }), { status: 200 });
+function getResponse(
+  configuration: {
+    version: 1;
+    weekly?: PresentationInterludeSource[];
+    rnt?: PresentationInterludeSource[];
+  } = { version: 1 },
+  responseChoices = choices,
+) {
+  return new Response(JSON.stringify({ configuration, revision: "revision-1", choices: responseChoices }), { status: 200 });
 }
 
 async function openDialog() {
@@ -130,5 +138,44 @@ describe("PresentationInterludesDialog", () => {
     expect(screen.getByRole("button", { name: "Save presentation breaks" })).toBeDisabled();
     expect(screen.queryByLabelText("Choose Break A for Weekly presentation")).not.toBeInTheDocument();
     expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it("removes an unavailable stored static slide while preserving the remaining choices", async () => {
+    const visibleChoices = choices.filter(
+      (choice) => choice.source.kind === "static_slide" && choice.source.slideDefinitionId === "slide-a",
+    );
+    const fetch = vi.mocked(global.fetch)
+      .mockResolvedValueOnce(getResponse(
+        {
+          version: 1,
+          weekly: [
+            { kind: "static_slide", slideDefinitionId: "disabled-slide" },
+            { kind: "static_slide", slideDefinitionId: "slide-a" },
+          ],
+        },
+        visibleChoices,
+      ))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ configuration: { version: 1 } }), { status: 200 }));
+    render(<PresentationInterludesDialog chapterId={chapterId} />);
+    await openDialog();
+
+    expect(screen.getByText("Add an image or video slide and upload its media to make it available here.")).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole("button", { name: "Remove Saved static slide from Weekly presentation" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save presentation breaks" }));
+
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
+    expect(fetch.mock.calls[1]).toEqual([
+      `/api/chapters/${chapterId}/presentation-interludes`,
+      expect.objectContaining({
+        method: "PUT",
+        body: JSON.stringify({
+          configuration: {
+            version: 1,
+            weekly: [{ kind: "static_slide", slideDefinitionId: "slide-a" }],
+          },
+          ifMatch: "revision-1",
+        }),
+      }),
+    ]);
   });
 });

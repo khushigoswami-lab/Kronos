@@ -267,6 +267,7 @@ export function PresentationInterludesDialog({ chapterId, onSaved }: { chapterId
                     </div>
                     {laneDraft.mode === "choose" && (
                       <div className="space-y-3 border-t pt-3">
+                        <p className="text-sm text-muted-foreground">Add an image or video slide and upload its media to make it available here.</p>
                         <div className="space-y-2">
                           {availableChoices.map((choice) => {
                             const selected = laneDraft.sources.some((source) => sourcesEqual(source, choice.source));
@@ -293,6 +294,7 @@ export function PresentationInterludesDialog({ chapterId, onSaved }: { chapterId
                                 <span className="flex gap-2">
                                   <Button type="button" variant="outline" size="sm" disabled={saving || index === 0} aria-label={`Move ${label} up in ${details.title}`} onClick={() => moveSource(lane, index, -1)}>Up</Button>
                                   <Button type="button" variant="outline" size="sm" disabled={saving || index === laneDraft.sources.length - 1} aria-label={`Move ${label} down in ${details.title}`} onClick={() => moveSource(lane, index, 1)}>Down</Button>
+                                  <Button type="button" variant="outline" size="sm" disabled={saving} aria-label={`Remove ${label} from ${details.title}`} onClick={() => toggleSource(lane, source)}>Remove</Button>
                                 </span>
                               </li>
                             );
