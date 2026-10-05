@@ -8,8 +8,10 @@ const { mockAuth, mockAuthorize, mockPrisma } = vi.hoisted(() => ({
     pptSequence: {
       findMany: vi.fn(),
       create: vi.fn(),
+      updateMany: vi.fn(),
     },
     slideDefinition: { findMany: vi.fn() },
+    $transaction: vi.fn(),
   },
 }));
 
@@ -28,6 +30,7 @@ const CHAPTER_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 describe("ppt-sequences", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockPrisma.$transaction.mockImplementation(async (fn: (tx: typeof mockPrisma) => unknown) => fn(mockPrisma));
     mockAuth.mockResolvedValue({ user: { id: "old-session", role: "SUPER_ADMIN" } });
     mockAuthorize.mockResolvedValue({
       ok: true,
@@ -88,5 +91,53 @@ describe("ppt-sequences", () => {
     );
     expect(res.status).toBe(404);
     expect(mockPrisma.pptSequence.create).not.toHaveBeenCalled();
+  });
+
+  it("lists the default deck first, then most recently updated", async () => {
+    mockPrisma.pptSequence.findMany.mockResolvedValue([]);
+    const res = await GET(new NextRequest(`http://localhost/api/chapters/${CHAPTER_ID}/ppt-sequences`), {
+      params: Promise.resolve({ chapterId: CHAPTER_ID }),
+    });
+    expect(res.status).toBe(200);
+    expect(mockPrisma.pptSequence.findMany).toHaveBeenCalledWith({
+      where: { chapterId: CHAPTER_ID },
+      orderBy: [{ isDefault: "desc" }, { updatedAt: "desc" }],
+    });
+  });
+
+  it("clears other defaults and creates the new default in one transaction", async () => {
+    mockPrisma.pptSequence.create.mockResolvedValue({ id: "seq-2", isDefault: true });
+    const res = await POST(
+      new NextRequest(`http://localhost/api/chapters/${CHAPTER_ID}/ppt-sequences`, {
+        method: "POST",
+        body: JSON.stringify({ name: "Weekly deck", isDefault: true }),
+      }),
+      { params: Promise.resolve({ chapterId: CHAPTER_ID }) },
+    );
+    expect(res.status).toBe(201);
+    expect(mockPrisma.$transaction).toHaveBeenCalledTimes(1);
+    expect(mockPrisma.pptSequence.updateMany).toHaveBeenCalledWith({
+      where: { chapterId: CHAPTER_ID, isDefault: true },
+      data: { isDefault: false },
+    });
+    expect(mockPrisma.pptSequence.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ isDefault: true }),
+    }));
+    expect(mockPrisma.pptSequence.updateMany.mock.invocationCallOrder[0]).toBeLessThan(
+      mockPrisma.pptSequence.create.mock.invocationCallOrder[0],
+    );
+  });
+
+  it("does not touch other defaults when the new deck is not the default", async () => {
+    mockPrisma.pptSequence.create.mockResolvedValue({ id: "seq-3", isDefault: false });
+    const res = await POST(
+      new NextRequest(`http://localhost/api/chapters/${CHAPTER_ID}/ppt-sequences`, {
+        method: "POST",
+        body: JSON.stringify({ name: "Plain deck" }),
+      }),
+      { params: Promise.resolve({ chapterId: CHAPTER_ID }) },
+    );
+    expect(res.status).toBe(201);
+    expect(mockPrisma.pptSequence.updateMany).not.toHaveBeenCalled();
   });
 });
