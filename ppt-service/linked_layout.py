@@ -58,13 +58,15 @@ def _slot(doc, name, kind=None):
 
 def _text(slide, value, slot, fallback):
     if value is None or value == "":
-        return
+        return None
     config = slot or fallback
+    before = len(slide.shapes)
     _render_text(slide, {"text": str(value), "bbox": config["bbox"],
                          "font": config.get("defaultFont", fallback.get("defaultFont", {})),
                          "align": config.get("align", "center"),
                          "verticalAlign": config.get("verticalAlign", "middle"),
                          **({"textFrame": config["textFrame"]} if "textFrame" in config else {})})
+    return slide.shapes[before]
 
 
 def _path(value, lookup):
@@ -643,7 +645,9 @@ def render_linked_template(prs, template_key, data, *, resolved_layout, asset_lo
                           "defaultFont": {"size": 40, "weight": 700, "color": "#C8102E"}}
         if template_key == "title_only":
             title_fallback["bbox"] = {"x": 1, "y": .8 if data.get("subtitle") else 1.5, "w": 11, "h": 1.5}
-        _text(slide, data.get("title"), title, title_fallback)
+        title_shape = _text(slide, data.get("title"), title, title_fallback)
+        if title_shape is not None:
+            register_shape(slide, "title", title_shape)
         _text(slide, data.get("subtitle"), subtitle,
               {"bbox": {"x": 1, "y": 2.5, "w": 11, "h": 1.5}, "defaultFont": {"size": 38, "color": "#C8102E"}})
         for name, kind in (("body", "body"), ("name", "names")):
@@ -672,7 +676,9 @@ def render_linked_template(prs, template_key, data, *, resolved_layout, asset_lo
         # text appears only when the saved managed document contains its own
         # typed slot, and deliberate non-brand overlays remain above media.
         if title:
-            _text(slide, data.get("title"), title, title)
+            title_shape = _text(slide, data.get("title"), title, title)
+            if title_shape is not None:
+                register_shape(slide, "title", title_shape)
         if subtitle:
             _text(slide, data.get("subtitle"), subtitle, subtitle)
         for name, kind in (("body", "body"), ("name", "names")):

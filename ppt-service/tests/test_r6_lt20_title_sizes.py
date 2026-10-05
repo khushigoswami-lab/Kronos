@@ -1,4 +1,5 @@
 """R6 item 3: all BASE_LAYOUT titles use the 35 pt owner-sample size or fit below it."""
+import copy
 import os
 import sys
 
@@ -11,12 +12,63 @@ if PPT_SERVICE_DIR not in sys.path:
     sys.path.insert(0, PPT_SERVICE_DIR)
 
 import theme_runtime  # noqa: E402
+from full_generation import build_slides_config  # noqa: E402
 from linked_bindings import register_shape  # noqa: E402
+from slide_templates import build_full_presentation  # noqa: E402
 from templates_weekly import _member_width_in, _wrapped_line_count  # noqa: E402
 from theme import THEME_PATH  # noqa: E402
 
 LT20 = {"id": "lt20", "name": "LT20", "chromeMode": "BASE_LAYOUT", "fontFamily": "Arial",
         "palette": {"primary": "#3B48AE"}}
+
+JOB03_TITLE_REPLAY = {
+    "slides": {
+        "slide_02_national_anthem": {"video_path": ""},
+        "slide_47_did_we_skip": {},
+        "slide_93_thank_you": {},
+    },
+    "enabled": {
+        "slide_02_national_anthem": True,
+        "slide_47_did_we_skip": True,
+        "slide_93_thank_you": True,
+    },
+}
+
+JOB03_LINKED_TITLES = {
+    "slide_02_national_anthem": {
+        "templateKey": "video",
+        "slots": [{
+            "name": "title", "kind": "title",
+            "bbox": {"x": 0.5, "y": 0.15, "w": 12.333, "h": 0.9},
+            "defaultFont": {"family": "Arial", "size": 40, "weight": 700},
+            "textFrame": {"marginLeft": 0.1, "marginRight": 0.1,
+                          "marginTop": 0.05, "marginBottom": 0.05,
+                          "unit": "in", "wordWrap": True},
+        }],
+    },
+    "slide_47_did_we_skip": {
+        "templateKey": "title_only",
+        "slots": [{
+            "name": "title", "kind": "title",
+            "bbox": {"x": 1.0, "y": 0.8, "w": 11.0, "h": 1.5},
+            "defaultFont": {"family": "Arial", "size": 40, "weight": 700},
+            "textFrame": {"marginLeft": 0.1, "marginRight": 0.1,
+                          "marginTop": 0.05, "marginBottom": 0.05,
+                          "unit": "in", "wordWrap": True},
+        }],
+    },
+    "slide_93_thank_you": {
+        "templateKey": "title_only",
+        "slots": [{
+            "name": "title", "kind": "title",
+            "bbox": {"x": 1.0, "y": 1.5, "w": 11.0, "h": 1.5},
+            "defaultFont": {"family": "Arial", "size": 40, "weight": 700},
+            "textFrame": {"marginLeft": 0.1, "marginRight": 0.1,
+                          "marginTop": 0.05, "marginBottom": 0.05,
+                          "unit": "in", "wordWrap": True},
+        }],
+    },
+}
 
 
 def _title(slide, text, left=0.5, width=12.333, height=0.9):
@@ -32,6 +84,33 @@ def _title(slide, text, left=0.5, width=12.333, height=0.9):
 def _size(shape):
     paragraph = shape.text_frame.paragraphs[0]
     return (paragraph.runs[0].font.size or paragraph.font.size).pt
+
+
+def _shape_with_text(prs, text):
+    for slide in prs.slides:
+        for shape in slide.shapes:
+            if shape.has_text_frame and shape.text == text:
+                return shape
+    raise AssertionError(f"missing replay title: {text}")
+
+
+def test_job03_width_fitting_titles_are_all_35pt_after_full_generation():
+    """The real job03 defaults must reach the title-size pass, not just synthetic bindings."""
+    configs = build_slides_config(copy.deepcopy(JOB03_TITLE_REPLAY))
+    prs = Presentation(build_full_presentation(
+        configs,
+        chapter_theme=LT20,
+        resolved_layouts=JOB03_LINKED_TITLES,
+        linked_layout_keys=set(JOB03_LINKED_TITLES),
+    ))
+
+    for text in ("National Anthem", "Members Weekly Presentation", "Thank You"):
+        title = _shape_with_text(prs, text)
+        usable = title.width / Inches(1) - (
+            title.text_frame.margin_left + title.text_frame.margin_right
+        ) / Inches(1)
+        assert _member_width_in(text, 35, "Arial", True) <= usable
+        assert _size(title) == 35
 
 
 def test_lt20_title_is_reset_to_the_35pt_mode_from_the_owner_sample():
