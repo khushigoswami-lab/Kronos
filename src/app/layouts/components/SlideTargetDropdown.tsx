@@ -97,24 +97,10 @@ export function SlideTargetDropdown({
       nextKeys.add(slideKey);
     }
 
-    const nextArray = Array.from(nextKeys);
-    if (nextArray.length === slides.length) {
-      onChange({ scope: "ALL", selectedSlideKeys: nextArray });
-    } else if (
-      memberSlides.length > 0 &&
-      nextArray.length === memberSlides.length &&
-      nextArray.every((k) => memberSlideKeys.has(k))
-    ) {
-      onChange({ scope: "MEMBER_SLIDES", selectedSlideKeys: nextArray });
-    } else if (
-      staticSlides.length > 0 &&
-      nextArray.length === staticSlides.length &&
-      nextArray.every((k) => staticSlideKeys.has(k))
-    ) {
-      onChange({ scope: "STATIC_SLIDES", selectedSlideKeys: nextArray });
-    } else {
-      onChange({ scope: "CUSTOM", selectedSlideKeys: nextArray });
-    }
+    // An individual checkbox is an explicit slide choice.  Do not collapse a
+    // complete compatible subset to ALL: the publishing API treats ALL as the
+    // entire chapter, not merely the list currently shown by this layout.
+    onChange({ scope: "CUSTOM", selectedSlideKeys: Array.from(nextKeys) });
   };
 
   // Toggle Presets

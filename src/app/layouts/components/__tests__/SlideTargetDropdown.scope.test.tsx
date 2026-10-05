@@ -104,6 +104,28 @@ describe("SlideTargetDropdown scope predicates", () => {
     expect(result.selectedSlideKeys).toContain("adv_static_weekly");
   });
 
+  it("keeps a sole individually selected compatible slide in CUSTOM scope", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    const weeklyOnly = [buildSlide("weekly", "DATA_DRIVEN", "weekly_presentation", 1)];
+
+    render(
+      <SlideTargetDropdown
+        slides={weeklyOnly}
+        selection={{ scope: "CUSTOM", selectedSlideKeys: [] }}
+        onChange={onChange}
+      />,
+    );
+
+    await user.click(screen.getByRole("button", { name: /target:/i }));
+    await user.click(screen.getByRole("checkbox", { name: /slide weekly/i }));
+
+    expect(onChange).toHaveBeenCalledWith({
+      scope: "CUSTOM",
+      selectedSlideKeys: ["weekly"],
+    });
+  });
+
   it("performs callback selection only with zero chapter or API network requests", async () => {
     const user = userEvent.setup();
     const fetchSpy = vi.fn();
