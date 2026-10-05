@@ -4,6 +4,7 @@ import test from "node:test";
 import {
   buildChampionPagePlan,
   CHAMPION_PAGE_CAP_EXCEEDED,
+  CHAMPION_PALMS_MAX_PER_PAGE,
   countChampionPages,
   formatChampionMonth,
 } from "../../src/lib/ppt/champion-pages.mjs";
@@ -52,38 +53,62 @@ test("B09-T01 retains each tied PALMS winner as a structured card and omits lowe
   assert.ok(plan.pages[0].members.every((winner) => winner.category));
 });
 
-test("B09-T02 paginates one category at a time for 1, 2, 6, 7, and 13 tied winners", () => {
-  for (const [winnerCount, expectedPages] of [[1, 1], [2, 1], [6, 1], [7, 2], [13, 3]]) {
+test("B09-T02 paginates one category at a time at eight per slide (1, 2, 6, 8, 9, 13 and 17 tied winners)", () => {
+  const cases = [
+    [1, [1]], [2, [2]], [6, [6]], [7, [7]], [8, [8]], [9, [8, 1]], [13, [8, 5]], [17, [8, 8, 1]],
+  ];
+  for (const [winnerCount, expectedSizes] of cases) {
     const plan = buildChampionPagePlan({
       palmsGroups: [tiedGroup("Most Referrals", winnerCount)],
-      maxPerSlide: 6,
       month: "2026-09",
     });
 
-    assert.equal(plan.pages.length, expectedPages, `${winnerCount} winners`);
-    assert.deepEqual(plan.pages.map((page) => page.members.length), winnerCount === 13 ? [6, 6, 1] : winnerCount === 7 ? [6, 1] : [winnerCount]);
+    assert.deepEqual(plan.pages.map((page) => page.members.length), expectedSizes, `${winnerCount} winners`);
     assert.ok(plan.pages.every((page) => page.category === "Most Referrals"));
   }
 
   const twoCategories = buildChampionPagePlan({
     palmsGroups: [
-      tiedGroup("Most Visitors", 7),
+      tiedGroup("Most Visitors", 9),
       tiedGroup("Most Referrals", 7),
     ],
-    maxPerSlide: 6,
     month: "2026-09",
   });
 
-  assert.equal(twoCategories.pages.length, 4);
+  assert.equal(twoCategories.pages.length, 3);
   assert.deepEqual(
     twoCategories.pages.map((page) => [page.category, page.members.length]),
     [
-      ["Most Referrals", 6],
-      ["Most Referrals", 1],
-      ["Most Visitors", 6],
+      ["Most Referrals", 7],
+      ["Most Visitors", 8],
       ["Most Visitors", 1],
     ],
   );
+});
+
+test("R5-T01 September's nine-way Most Visitors tie becomes 8 + 1 on two slides, one winner never dropped", () => {
+  const group = tiedGroup("Most Visitors", 9, 4);
+  const plan = buildChampionPagePlan({ palmsGroups: [group], month: "2026-09" });
+  assert.deepEqual(plan.pages.map((page) => page.members.length), [8, 1]);
+  assert.deepEqual(
+    plan.pages.flatMap((page) => page.members.map((winner) => winner.id)),
+    group.members.map((winner) => winner.id),
+  );
+  assert.deepEqual(plan.pages.map((page) => page.key), ["slide_37_champions", "slide_37_champions__2"]);
+});
+
+test("R5-T02 PALMS champions ignore the role's per-slide size and page cap (no cap warning)", () => {
+  const winners = tiedGroup("Most Referrals", 9);
+  const plan = buildChampionPagePlan({
+    palmsGroups: [winners],
+    maxPerSlide: 2,
+    advisoryPageCap: 1,
+    month: "2026-09",
+  });
+  assert.equal(plan.source, "PALMS");
+  assert.equal(plan.capacity, CHAMPION_PALMS_MAX_PER_PAGE);
+  assert.deepEqual(plan.pages.map((page) => page.members.length), [8, 1]);
+  assert.deepEqual(plan.warnings, []);
 });
 
 test("B09-T03 retains a missing photo, long name, and company on the winner card", () => {
@@ -125,21 +150,22 @@ test("B09-T04 gives valid positive PALMS groups precedence and falls back only w
   assert.deepEqual(designation.pages[0].members.map((winner) => winner.id), ["fallback"]);
 });
 
-test("B09-T05 clamps capacity to one through six and warns without truncating when an advisory cap is exceeded", () => {
-  const winners = tiedGroup("Most Referrals", 7);
+test("B09-T05 assignment-based (DESIGNATION) champions keep the role capacity and the advisory page cap", () => {
+  const fallback = tiedGroup("Champions of the Month", 7, 0).members;
 
-  assert.equal(buildChampionPagePlan({ palmsGroups: [winners], maxPerSlide: 0 }).capacity, 1);
-  assert.equal(buildChampionPagePlan({ palmsGroups: [winners], maxPerSlide: 99 }).capacity, 6);
+  assert.equal(buildChampionPagePlan({ designationMembers: fallback, maxPerSlide: 0 }).capacity, 1);
+  assert.equal(buildChampionPagePlan({ designationMembers: fallback, maxPerSlide: 99 }).capacity, 6);
 
   const plan = buildChampionPagePlan({
-    palmsGroups: [winners],
+    designationMembers: fallback,
     maxPerSlide: 6,
     advisoryPageCap: 1,
     slideKey: "slide_37_champions",
     month: "2026-09",
   });
+  assert.equal(plan.source, "DESIGNATION");
   assert.equal(plan.pages.length, 2);
-  assert.deepEqual(plan.pages.flatMap((page) => page.members.map((winner) => winner.id)), winners.members.map((winner) => winner.id));
+  assert.deepEqual(plan.pages.flatMap((page) => page.members.map((winner) => winner.id)), fallback.map((winner) => winner.id));
   assert.deepEqual(plan.warnings, [{
     code: CHAMPION_PAGE_CAP_EXCEEDED,
     slideKey: "slide_37_champions",
@@ -148,26 +174,25 @@ test("B09-T05 clamps capacity to one through six and warns without truncating wh
   }]);
 });
 
-test("counts category pages with the same ordered capacity rules without allocating winner cards", () => {
+test("counts category pages with the same fixed eight-per-slide rule without allocating winner cards", () => {
   assert.equal(
     countChampionPages({
       categoryWinnerCounts: {
         "Most Referrals": 7,
         "Most 1-2-1s": 2,
-        "Most Visitors": 0,
+        "Most Visitors": 9,
         "Most TYFCB": 13,
       },
-      maxPerSlide: 6,
     }),
-    6,
+    1 + 1 + 2 + 2,
   );
+  // A role's per-slide size is not an input any more.
   assert.equal(
-    countChampionPages({
-      categoryWinnerCounts: { "Most Referrals": 7 },
-      maxPerSlide: 0,
-    }),
-    7,
+    countChampionPages({ categoryWinnerCounts: { "Most Referrals": 7 }, maxPerSlide: 1 }),
+    1,
   );
+  assert.equal(countChampionPages({ categoryWinnerCounts: { "Most Referrals": 8 } }), 1);
+  assert.equal(countChampionPages({ categoryWinnerCounts: { "Most Referrals": 0 } }), 0);
 });
 
 test("R4-T01 formatChampionMonth turns a YYYY-MM key into month words", () => {

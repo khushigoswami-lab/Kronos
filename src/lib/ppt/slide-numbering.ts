@@ -19,10 +19,9 @@ import { countChampionPages } from "./champion-pages.mjs";
 type RulesBasedEntry = (counts: RulesBasedCounts) => { count: number; note: string };
 const RULES_BASED_ENTRIES = RULES_BASED_MAP as Record<string, RulesBasedEntry | undefined>;
 
-function countPalmsChampionPages(
-  counts: RulesBasedCounts,
-  maxPerSlide: number | undefined,
-): number {
+// Rule-based champions are not role assignments: eight per slide per category,
+// whatever the champions role's per-slide size or page cap says.
+function countPalmsChampionPages(counts: RulesBasedCounts): number {
   return countChampionPages({
     categoryWinnerCounts: {
       "Most Referrals": counts.championMostReferrals,
@@ -30,7 +29,6 @@ function countPalmsChampionPages(
       "Most Visitors": counts.championMostVisitors,
       "Most TYFCB": counts.championMostTyfcb,
     },
-    maxPerSlide,
   });
 }
 
@@ -224,11 +222,7 @@ export async function fetchSlideNumbering(
     // underlying rule would produce no rows.
     const rulesEntry = RULES_BASED_ENTRIES[def.slideKey];
     if (def.slideKey === "slide_37_champions") {
-      const championMapping = mappingBySlideKey.get(def.slideKey);
-      const palmsPageCount = countPalmsChampionPages(
-        rulesBasedCounts,
-        championMapping?.roleDefinition.maxPerSlide,
-      );
+      const palmsPageCount = countPalmsChampionPages(rulesBasedCounts);
       if (palmsPageCount > 0) {
         counts[def.slideKey] = palmsPageCount;
         continue;
