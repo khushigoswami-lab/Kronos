@@ -131,16 +131,16 @@ describe("prepareExternalPptxPayload — Power Slot attachments", () => {
     const external = prepareExternalPptxPayload(payload);
 
     expect(Object.keys(external)).toEqual([
-      "power-slide_46_weekly_presentation-0",
-      "power-slide_46_weekly_presentation-1",
-      "power-slide_47_weekly_presentation-0",
+      "power/slide_46_weekly_presentation-0",
+      "power/slide_46_weekly_presentation-1",
+      "power/slide_47_weekly_presentation-0",
     ]);
     expect(payload.slides.slide_46_weekly_presentation._cards[0].pptx_rel_target)
-      .toBe("./presentations/power-slide_46_weekly_presentation-0.pptx");
+      .toBe("./presentations/power/slide_46_weekly_presentation-0.pptx");
     expect(payload.slides.slide_46_weekly_presentation._cards[1].pptx_rel_target)
-      .toBe("./presentations/power-slide_46_weekly_presentation-1.pptx");
+      .toBe("./presentations/power/slide_46_weekly_presentation-1.pptx");
     expect(payload.slides.slide_47_weekly_presentation._cards[0].pptx_rel_target)
-      .toBe("./presentations/power-slide_47_weekly_presentation-0.pptx");
+      .toBe("./presentations/power/slide_47_weekly_presentation-0.pptx");
   });
 
   test("uses the same Power Slot name for the link target and ZIP member", async () => {
@@ -166,11 +166,42 @@ describe("prepareExternalPptxPayload — Power Slot attachments", () => {
       const [attachment] = await collectExternalAttachments(external);
 
       expect(payload.slides.slide_46_weekly_presentation._cards[0].pptx_rel_target)
-        .toBe("./presentations/power-slide_46_weekly_presentation-0.pptx");
-      expect(attachment.memberName).toBe("presentations/power-slide_46_weekly_presentation-0.pptx");
+        .toBe("./presentations/power/slide_46_weekly_presentation-0.pptx");
+      expect(attachment.memberName).toBe("presentations/power/slide_46_weekly_presentation-0.pptx");
     } finally {
       await rm(sourcePath, { force: true });
     }
+  });
+
+  test("keeps Power Slot attachments separate from an adversarial slide key", () => {
+    const payload: {
+      slides: Record<string, Record<string, unknown>>;
+    } = {
+      slides: {
+        "power-slide_46_weekly_presentation-0": {
+          pptx_path: "/uploads/chapter-a/slide-level.pptx",
+        },
+        slide_46_weekly_presentation: {
+          _cards: [{
+            __unit: "power_slot",
+            media_type: "pptx",
+            media_path: "/uploads/chapter-a/power-slot.pptx",
+          }],
+        },
+      },
+    };
+
+    const external = prepareExternalPptxPayload(payload);
+
+    expect(external).toEqual({
+      "power-slide_46_weekly_presentation-0": expect.any(String),
+      "power/slide_46_weekly_presentation-0": expect.any(String),
+    });
+    expect(payload.slides.slide_46_weekly_presentation._cards).toEqual([
+      expect.objectContaining({
+        pptx_rel_target: "./presentations/power/slide_46_weekly_presentation-0.pptx",
+      }),
+    ]);
   });
 });
 

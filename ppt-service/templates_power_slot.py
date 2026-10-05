@@ -173,11 +173,8 @@ def _build_video_zone(slide, video_path: str):
 
 
 def _build_pptx_zone(slide, pptx_path: str, pptx_rel_target: str = ""):
-    """Render a 'Start Presentation' hyperlink button, mirroring external_pptx."""
+    """Render a 'Start Presentation' button for the bundle-assigned member."""
     from theme import _add_pptx_hyperlink
-
-    if not pptx_rel_target and pptx_path:
-        pptx_rel_target = f"./presentations/{os.path.basename(pptx_path)}"
 
     btn_w = Inches(8.0)
     btn_h = Inches(3.0)

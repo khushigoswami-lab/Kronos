@@ -503,9 +503,10 @@ def _render_movie(slide, bbox: dict, path: str, *, poster_path: Optional[str] = 
     (never stretched); a video whose size cannot be read fills the box.
     """
     try:
-        from theme import _video_contain_rect, _video_display_size
+        from theme import _content_video_poster, _video_contain_rect, _video_display_size
         fx, fy, fw, fh = _video_contain_rect(
             bbox["x"], bbox["y"], bbox["w"], bbox["h"], *(_video_display_size(path) or (0, 0)))
+        poster_path = poster_path or _content_video_poster(path, fw, fh)
         movie = slide.shapes.add_movie(
             path,
             left=Inches(fx),

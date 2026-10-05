@@ -55,7 +55,7 @@ export function prepareExternalPptxPayload(body: unknown): Record<string, string
         return;
       }
       addExternalPptx(
-        `power-${slideId}-${index}`,
+        `power/${slideId}-${index}`,
         powerSlot.media_path,
         powerSlot,
       );
@@ -79,7 +79,7 @@ export async function collectExternalAttachments(
   const results = await Promise.all(
     entries.map(async ([slug, sourcePath]): Promise<PptExternalAttachment | null> => {
       try {
-        if (!/^[A-Za-z0-9_-]+$/.test(slug)) {
+        if (!/^(?:[A-Za-z0-9_-]+|power\/[A-Za-z0-9_-]+)$/.test(slug)) {
           throw new Error(`Unsafe external PPT slide key: ${slug}`);
         }
         if (path.extname(sourcePath).toLowerCase() !== ".pptx") {
