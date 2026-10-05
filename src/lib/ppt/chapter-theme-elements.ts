@@ -3,6 +3,7 @@ import { SLIDE_W_INCHES, SLIDE_H_INCHES } from "./master-layout";
 import { defaultLayoutDocument } from "./layout-defaults";
 import { resolveSlideBackground } from "./resolve-slide-background";
 import { managedLayoutHasTimerBinding, resolveManagedLayoutGeometry } from "./managed-layout-geometry";
+import { baseLayoutSettings, type ChapterThemeSettings } from "./chapter-theme-settings";
 
 // Structural subset of the ChapterTheme fields this module reads — narrower
 // than @prisma/client's ChapterTheme so both the server (real Prisma rows)
@@ -58,6 +59,11 @@ export interface ChapterThemeBrandFields {
   timerBorderRadius: number | null;
   timerShape: string | null;
   timerFontFamily: string | null;
+  /**
+   * Raw `ChapterTheme.settings` (or its parsed form). Absent / null / `chromeMode: 'LEGACY'` keeps
+   * every behaviour below exactly as it was; only `chromeMode: 'BASE_LAYOUT'` changes anything.
+   */
+  settings?: unknown;
 }
 
 // Chapter-wide branding (logo/header/footer/background from the /layouts
@@ -122,12 +128,48 @@ export interface MergeThemeOptions {
   showTimer?: boolean;
 }
 
-export function mergeChapterThemeIntoDocument(
+/** LT19 chrome rasters bundled with the app; BASE_LAYOUT themes paint their own chrome instead. */
+const SEED_CHROME_ASSET_IDS: readonly string[] = [
+  "_seed/kronos-bg",
+  "_seed/kronos-header",
+  "_seed/kronos-footer",
+];
+
+/**
+ * BASE_LAYOUT only: a layout background image listed in `replaceBackgroundAssetIds` becomes the
+ * theme background, and image elements with those ids (plus the seed LT19 chrome) are dropped.
+ * Returns `doc` itself when there is nothing to change.
+ */
+export function applyBaseLayoutDocumentRules(
   doc: MasterLayoutDocument | null,
+  settings: Pick<ChapterThemeSettings, "replaceBackgroundAssetIds">,
+): MasterLayoutDocument | null {
+  if (!doc) return doc;
+  const replaced = new Set<string>([...settings.replaceBackgroundAssetIds, ...SEED_CHROME_ASSET_IDS]);
+  const background =
+    doc.background.type === "image" && doc.background.assetId && settings.replaceBackgroundAssetIds.includes(doc.background.assetId)
+      ? ({ type: "theme" } as const)
+      : doc.background;
+  const elements = doc.elements.filter((element) => !(element.type === "image" && replaced.has(element.assetId)));
+  if (background === doc.background && elements.length === doc.elements.length) return doc;
+  return { ...doc, background, elements };
+}
+
+/** True when the theme selects BASE_LAYOUT chrome (see {@link ChapterThemeBrandFields.settings}). */
+export function themeUsesBaseLayout(theme: { settings?: unknown } | null | undefined): boolean {
+  return baseLayoutSettings(theme?.settings) !== null;
+}
+
+export function mergeChapterThemeIntoDocument(
+  sourceDoc: MasterLayoutDocument | null,
   theme: ChapterThemeBrandFields | null | undefined,
   assetDimensions: Record<string, AssetDimensions>,
   options?: MergeThemeOptions,
 ): MasterLayoutDocument | null {
+  // BASE_LAYOUT: the header / footer / logos / background are painted into the deck's base slide
+  // layout by the renderer, so none of them is emitted as a per-slide element below.
+  const baseLayout = baseLayoutSettings(theme?.settings);
+  const doc = baseLayout ? applyBaseLayoutDocumentRules(sourceDoc, baseLayout) : sourceDoc;
   // Nothing to merge — preserve `null` as-is. A null resolved document means
   // "truly blank, no chrome at all" (resolveEffectiveLayout's contract); a
   // chapter with no branding enabled must not have that turned into a
@@ -166,7 +208,7 @@ export function mergeChapterThemeIntoDocument(
 
   const brandElements: LayoutElement[] = [];
 
-  if (theme.headerEnabled) {
+  if (!baseLayout && theme.headerEnabled) {
     const headerBbox = {
       x: 0,
       y: 0,
@@ -184,7 +226,7 @@ export function mergeChapterThemeIntoDocument(
     }
   }
 
-  if (theme.footerEnabled) {
+  if (!baseLayout && theme.footerEnabled) {
     const h = theme.footerHeightIn ?? DEFAULT_FOOTER_HEIGHT_IN;
     const footerBbox = { x: 0, y: SLIDE_H_INCHES - h, w: SLIDE_W_INCHES, h };
     if (theme.footerAssetId) {
@@ -198,7 +240,7 @@ export function mergeChapterThemeIntoDocument(
     }
   }
 
-  if (theme.headerText) {
+  if (!baseLayout && theme.headerText) {
     const w = SLIDE_W_INCHES * 0.6;
     brandElements.push({
       id: "chapter-theme-header-text",
@@ -222,7 +264,7 @@ export function mergeChapterThemeIntoDocument(
     });
   }
 
-  if (theme.footerText) {
+  if (!baseLayout && theme.footerText) {
     const footerH = theme.footerHeightIn ?? DEFAULT_FOOTER_HEIGHT_IN;
     const w = SLIDE_W_INCHES * 0.6;
     brandElements.push({
@@ -247,7 +289,7 @@ export function mergeChapterThemeIntoDocument(
     });
   }
 
-  const logos = normalizeLogos(theme);
+  const logos = baseLayout ? [] : normalizeLogos(theme);
   logos.forEach((logo, i) => {
     const dims = assetDimensions[logo.assetId];
     const heightIn =
@@ -302,7 +344,7 @@ export function mergeChapterThemeIntoDocument(
   }
 
   const base = geometricallyResolvedDocument ?? defaultLayoutDocument();
-  const resolvedBackground = resolveSlideBackground(base.background, theme);
+  const resolvedBackground = resolveSlideBackground(base.background, theme, { baseLayout: Boolean(baseLayout) });
   const backgroundChanged =
     JSON.stringify(resolvedBackground) !== JSON.stringify(base.background);
 

@@ -70,6 +70,8 @@ beforeEach(() => {
   mocks.transaction.mockImplementation(async (callback: (tx: unknown) => Promise<unknown>) => callback({
     chapterTheme: { findUnique: mocks.findTheme, upsert: mocks.upsertTheme },
     layoutAsset: { findMany: mocks.findAssets, updateMany: mocks.updateAssets },
+    // No active named preset in these fixtures (write-through is covered by the theme-presets tests).
+    chapterThemePreset: { findFirst: async () => null },
   }));
 });
 
@@ -110,5 +112,120 @@ describe("PUT /api/chapters/[chapterId]/theme", () => {
     expect(getResponse.status).toBe(200);
     expect((await getResponse.json()).data.timerFontFamily).toBe("Poppins");
     expect(mocks.findAssets).not.toHaveBeenCalled();
+  });
+});
+
+describe("PUT /api/chapters/[chapterId]/theme settings", () => {
+  const getRequest = () => new NextRequest(`http://fixture.test/api/chapters/${chapterId}/theme`);
+
+  it("stores validated settings (defaults filled) and GET returns them", async () => {
+    const putResponse = await PUT(put({ settings: { chromeMode: "BASE_LAYOUT", fontFamily: "Arial" } }), params());
+
+    expect(putResponse.status).toBe(200);
+    const expected = {
+      chromeMode: "BASE_LAYOUT",
+      fontFamily: "Arial",
+      pageNumber: null,
+      replaceBackgroundAssetIds: [],
+      layoutOverrides: {},
+    };
+    expect((await putResponse.json()).data.settings).toEqual(expected);
+    expect(mocks.upsertTheme).toHaveBeenCalledWith(expect.objectContaining({
+      create: expect.objectContaining({ settings: expected }),
+      update: expect.objectContaining({ settings: expected }),
+    }));
+
+    const getResponse = await GET(getRequest(), params());
+    expect((await getResponse.json()).data.settings).toEqual(expected);
+  });
+
+  it("does not touch the stored settings when the body omits them", async () => {
+    const response = await PUT(put({ timerFontFamily: "Poppins" }), params());
+
+    expect(response.status).toBe(200);
+    const args = mocks.upsertTheme.mock.calls[0][0] as { create: Record<string, unknown>; update: Record<string, unknown> };
+    expect("settings" in args.create).toBe(false);
+    expect("settings" in args.update).toBe(false);
+  });
+
+  it("accepts the GET row shape of an unmigrated theme (settings: null) and leaves settings out of the write", async () => {
+    // Every pre-existing ChapterTheme row has settings = null, and the editor PUTs the GET row back.
+    storedTheme = {
+      id: "theme-fixture",
+      chapterId,
+      colorPrimary: "#3B48AE",
+      settings: null,
+      updatedAt: "2026-10-01T00:00:00.000Z",
+      updatedBy: "someone",
+    };
+    const row = (await (await GET(getRequest(), params())).json()).data;
+    expect(row.settings).toBeNull();
+
+    const response = await PUT(put({ ...row, colorPrimary: "#112233" }), params());
+
+    expect(response.status).toBe(200);
+    const args = mocks.upsertTheme.mock.calls[0][0] as { create: Record<string, unknown>; update: Record<string, unknown> };
+    expect("settings" in args.create).toBe(false);
+    expect("settings" in args.update).toBe(false);
+    expect(args.update.colorPrimary).toBe("#112233");
+  });
+
+  it("checks the page-number icon and replaced background assets belong to the chapter", async () => {
+    mocks.findAssets.mockResolvedValue([]);
+    const iconAssetId = "icon-from-another-chapter";
+    const missingIcon = await PUT(put({
+      settings: {
+        pageNumber: {
+          xIn: 12, yIn: 7, widthIn: 1, heightIn: 0.4, fontSizePt: 12, color: "#112233",
+          iconAssetId, iconXIn: 11, iconYIn: 7, iconWidthIn: 0.4, iconHeightIn: 0.4,
+        },
+      },
+    }), params());
+    expect(missingIcon.status).toBe(404);
+
+    const missingBackground = await PUT(put({
+      settings: { replaceBackgroundAssetIds: ["background-from-another-chapter"] },
+    }), params());
+    expect(missingBackground.status).toBe(404);
+    expect(mocks.upsertTheme).not.toHaveBeenCalled();
+  });
+
+  it("does not look up seed asset ids in the chapter's own assets", async () => {
+    const response = await PUT(put({
+      settings: { replaceBackgroundAssetIds: ["_seed/kronos-bg"] },
+    }), params());
+
+    expect(response.status).toBe(200);
+    expect(mocks.findAssets).not.toHaveBeenCalled();
+  });
+
+  it("treats settings as replace-only (documented): omitted keys fall back to defaults", async () => {
+    storedTheme = { id: "theme-fixture", chapterId, settings: { chromeMode: "BASE_LAYOUT", fontFamily: "Arial" } };
+
+    const response = await PUT(put({ settings: { fontFamily: "Poppins" } }), params());
+
+    expect(response.status).toBe(200);
+    expect((await response.json()).data.settings).toEqual({
+      chromeMode: "LEGACY",
+      fontFamily: "Poppins",
+      pageNumber: null,
+      replaceBackgroundAssetIds: [],
+      layoutOverrides: {},
+    });
+  });
+
+  it("rejects invalid settings with 400 before any write", async () => {
+    const response = await PUT(put({ settings: { chromeMode: "FANCY" } }), params());
+
+    expect(response.status).toBe(400);
+    expect(mocks.upsertTheme).not.toHaveBeenCalled();
+  });
+
+  it("accepts the new timer shapes and keeps rect and circle valid", async () => {
+    for (const timerShape of ["rect", "circle", "rounded", "snip-top-left"]) {
+      const response = await PUT(put({ timerShape }), params());
+      expect(response.status).toBe(200);
+    }
+    expect((await PUT(put({ timerShape: "triangle" }), params())).status).toBe(400);
   });
 });

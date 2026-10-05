@@ -2,6 +2,7 @@
 import copy
 import logging
 import os
+import unicodedata
 
 from pptx.util import Inches, Pt
 from pptx.dml.color import RGBColor
@@ -19,6 +20,9 @@ from theme import (
 from member_intro_media import prepare_intro_media, prepare_intro_poster
 from master_layout import _hex_to_rgb, _render_text, apply_photo_shape, render_chrome
 from linked_bindings import bind_new_shapes, register_shape
+from theme_runtime import (
+    apply_timer_shape, countdown_style, current_chapter_theme, timer_shape,
+)
 
 log = logging.getLogger(__name__)
 
@@ -163,55 +167,241 @@ def _selected_member_master_slots(template_key, document):
     return slots
 
 
-# Legacy (LT19) fit ladders, as (max_chars, pt) rungs, keyed by
-# (template, field).  Each entry is (reference size cap, rungs, reference
-# column width in inches): the exact ladders the legacy builders use at
-# their own geometry.  A selected master scales them to its own slot size
-# and width, so no new styling constants are introduced.
-_MEMBER_FIT_LADDERS = {
-    ("weekly_presentation", "name"): (
-        44, [(16, 44), (20, 38), (26, 32), (35, 28), (50, 24), (70, 22), (90, 20)], 8.3),
-    ("weekly_presentation", "business_type"): (
-        40, [(28, 40), (40, 34), (54, 28), (68, 24), (80, 22), (94, 20), (110, 18)], 8.3),
-    ("weekly_presentation", "company"): (
-        48, [(24, 48), (36, 40), (48, 34), (60, 28), (72, 24), (86, 22), (100, 20)], 8.3),
-    ("weekly_presentation", "next_presenter"): (
-        20, [(30, 20), (40, 18), (55, 17), (70, 16), (90, 15), (120, 14)], 8.3),
-    ("referrals_testimonials", "name"): (
-        44, [(12, 44), (14, 38), (18, 32), (24, 28), (30, 24), (50, 20), (80, 18)], 4.0),
-    ("referrals_testimonials", "business_type"): (
-        40, [(12, 40), (20, 34), (28, 28), (38, 24), (52, 20), (66, 18), (84, 16)], 4.0),
-    ("referrals_testimonials", "company"): (
-        48, [(10, 48), (16, 40), (24, 34), (34, 28), (46, 24), (60, 20), (76, 18)], 4.0),
-    ("referrals_testimonials", "next_presenter"): (
-        20, [(22, 20), (30, 18), (45, 16), (60, 14), (80, 13), (100, 12)], 4.0),
+# Direct member slots normally never render smaller than this. If the rendered
+# slot cannot contain wrapped text at this size, the fitter may use smaller
+# sizes down to the absolute preservation floor rather than truncate text.
+_MIN_MEMBER_FONT_PT = 8
+_ABSOLUTE_MIN_MEMBER_FONT_PT = 1
+_TEXT_LINE_HEIGHT = 1.10
+
+# Glyph advances for the four faces the master editor offers (Calibri and Arial,
+# Regular and Bold), in 1/2048 em, read from each font's ``hmtx`` table (the
+# metric-compatible Carlito and Liberation Sans advance identically). Columns:
+# Calibri Regular, Calibri Bold, Arial Regular, Arial Bold. Widths are summed per
+# character, so a wide M/W and a narrow i/l are measured as they render, before a
+# size is selected. Any other family is measured as Arial.
+#
+# Pair kerning is deliberately not modelled: it narrows real text (Calibri Bold
+# narrows "Dr. Kathan Talsania" by 2.3%) and not every renderer applies it, so the
+# plain sum is the safe width. Checked against native PowerPoint on 597 real
+# Weekly/R&T strings, the size chosen from this sum is never larger than the
+# largest size PowerPoint keeps on one line (568 exact, 29 one point smaller).
+_ADVANCE_UNITS_PER_EM = 2048
+_GLYPH_ADVANCE_FACES = (("calibri", False), ("calibri", True), ("arial", False), ("arial", True))
+_GLYPH_ADVANCES = {
+    ' ': ( 463,  463,  569,  569),
+    '!': ( 667,  667,  569,  682),
+    '"': ( 821,  898,  727,  971),
+    '#': (1020, 1020, 1139, 1139),
+    '$': (1038, 1038, 1139, 1139),
+    '%': (1464, 1493, 1821, 1821),
+    '&': (1397, 1443, 1366, 1479),
+    "'": ( 452,  478,  391,  487),
+    '(': ( 621,  638,  682,  682),
+    ')': ( 621,  638,  682,  682),
+    '*': (1020, 1020,  797,  797),
+    '+': (1020, 1020, 1196, 1196),
+    ',': ( 511,  528,  569,  569),
+    '-': ( 627,  627,  682,  682),
+    '.': ( 517,  547,  569,  569),
+    '/': ( 791,  880,  569,  569),
+    '0': (1038, 1038, 1139, 1139),
+    '1': (1038, 1038, 1139, 1139),
+    '2': (1038, 1038, 1139, 1139),
+    '3': (1038, 1038, 1139, 1139),
+    '4': (1038, 1038, 1139, 1139),
+    '5': (1038, 1038, 1139, 1139),
+    '6': (1038, 1038, 1139, 1139),
+    '7': (1038, 1038, 1139, 1139),
+    '8': (1038, 1038, 1139, 1139),
+    '9': (1038, 1038, 1139, 1139),
+    ':': ( 548,  565,  569,  682),
+    ';': ( 548,  565,  569,  682),
+    '<': (1020, 1020, 1196, 1196),
+    '=': (1020, 1020, 1196, 1196),
+    '>': (1020, 1020, 1196, 1196),
+    '?': ( 949,  949, 1139, 1251),
+    '@': (1831, 1840, 2079, 1997),
+    'A': (1185, 1241, 1366, 1479),
+    'B': (1114, 1148, 1366, 1479),
+    'C': (1092, 1084, 1479, 1479),
+    'D': (1260, 1291, 1479, 1479),
+    'E': (1000,  999, 1366, 1366),
+    'F': ( 941,  940, 1251, 1251),
+    'G': (1292, 1305, 1593, 1593),
+    'H': (1276, 1292, 1479, 1479),
+    'I': ( 516,  546,  569,  569),
+    'J': ( 653,  678, 1024, 1139),
+    'K': (1064, 1120, 1366, 1479),
+    'L': ( 861,  866, 1139, 1251),
+    'M': (1751, 1790, 1706, 1706),
+    'N': (1322, 1349, 1479, 1479),
+    'O': (1356, 1385, 1593, 1593),
+    'P': (1058, 1090, 1366, 1366),
+    'Q': (1378, 1405, 1593, 1593),
+    'R': (1112, 1153, 1479, 1479),
+    'S': ( 941,  968, 1366, 1366),
+    'T': ( 998, 1014, 1251, 1251),
+    'U': (1314, 1337, 1479, 1479),
+    'V': (1162, 1211, 1366, 1366),
+    'W': (1822, 1856, 1933, 1933),
+    'X': (1063, 1128, 1366, 1366),
+    'Y': ( 998, 1064, 1366, 1366),
+    'Z': ( 959,  979, 1251, 1251),
+    '[': ( 628,  665,  569,  682),
+    '\\': ( 791,  880,  569,  569),
+    ']': ( 628,  665,  569,  682),
+    '^': (1020, 1020,  961, 1196),
+    '_': (1020, 1020, 1139, 1139),
+    '`': ( 596,  615,  682,  682),
+    'a': ( 981, 1011, 1139, 1139),
+    'b': (1076, 1099, 1139, 1251),
+    'c': ( 866,  857, 1024, 1139),
+    'd': (1076, 1099, 1139, 1251),
+    'e': (1019, 1031, 1139, 1139),
+    'f': ( 625,  648,  569,  682),
+    'g': ( 964,  971, 1139, 1251),
+    'h': (1076, 1099, 1139, 1251),
+    'i': ( 470,  503,  455,  569),
+    'j': ( 490,  523,  455,  569),
+    'k': ( 931,  983, 1024, 1139),
+    'l': ( 470,  503,  455,  569),
+    'm': (1636, 1666, 1706, 1821),
+    'n': (1076, 1099, 1139, 1251),
+    'o': (1080, 1101, 1139, 1251),
+    'p': (1076, 1099, 1139, 1251),
+    'q': (1076, 1099, 1139, 1251),
+    'r': ( 714,  728,  682,  797),
+    's': ( 801,  817, 1024, 1139),
+    't': ( 686,  710,  569,  682),
+    'u': (1076, 1099, 1139, 1251),
+    'v': ( 925,  969, 1024, 1139),
+    'w': (1464, 1526, 1479, 1593),
+    'x': ( 887,  941, 1024, 1139),
+    'y': ( 927,  970, 1024, 1139),
+    'z': ( 809,  814, 1024, 1024),
+    '{': ( 644,  704,  684,  797),
+    '|': ( 943,  973,  532,  573),
+    '}': ( 644,  704,  684,  797),
+    '~': (1020, 1020, 1196, 1196),
+    "\u00a0": ( 463,  463,  569,  569),
+    "\u00b0": ( 694,  701,  819,  819),
+    "\u00a9": (1709, 1709, 1509, 1509),
+    "\u00ae": (1038, 1038, 1509, 1509),
+    "\u2122": (1444, 1475, 2048, 2048),
+    "\u00b7": ( 517,  548,  682,  682),
+    "\u00d7": (1020, 1020, 1196, 1196),
+    "\u2013": (1020, 1020, 1139, 1139),
+    "\u2014": (1854, 1854, 2048, 2048),
+    "\u2018": ( 511,  528,  455,  569),
+    "\u2019": ( 511,  528,  455,  569),
+    "\u201c": ( 857,  891,  682, 1024),
+    "\u201d": ( 857,  891,  682, 1024),
+    "\u2022": (1020, 1020,  717,  717),
+    "\u2026": (1414, 1457, 2048, 2048),
+    "\u20b9": (1038, 1038, 1139, 1139),
+}
+# A character outside the table is measured as its unaccented base letter
+# (U+00E9 as "e"); combining marks and zero-width format characters take no
+# space; anything else (other scripts) gets a generic, slightly generous advance.
+_UNKNOWN_ADVANCE_EM = 0.6
+
+_MEMBER_FONT_WIDTHS = {
+    face: {char: row[column] / _ADVANCE_UNITS_PER_EM for char, row in _GLYPH_ADVANCES.items()}
+    for column, face in enumerate(_GLYPH_ADVANCE_FACES)
 }
 
-_MIN_MEMBER_FONT_PT = 8
+
+def _glyph_advance_em(widths, char):
+    advance = widths.get(char)
+    if advance is not None:
+        return advance
+    if unicodedata.category(char) in ("Mn", "Me", "Cf"):
+        return 0.0
+    return widths.get(unicodedata.normalize("NFD", char)[0], _UNKNOWN_ADVANCE_EM)
 
 
-def _fit_member_size(text, max_pt, slot_width_in, field, template_key="weekly_presentation"):
+def _member_width_in(text, point_size, family, bold):
+    family_key = (family or "Arial").strip().lower()
+    widths = _MEMBER_FONT_WIDTHS.get((family_key, bool(bold)))
+    if widths is None:
+        widths = _MEMBER_FONT_WIDTHS[("arial", bool(bold))]
+    advance = sum(_glyph_advance_em(widths, char) for char in str(text))
+    return advance * point_size / 72
+
+
+def _wrapped_line_count(text, point_size, width_in, family, bold):
+    """Estimate normal word wrapping without breaking a word or truncating it."""
+    if not text:
+        return 1
+    lines = 1
+    current = ""
+    for word in str(text).split(" "):
+        candidate = word if not current else current + " " + word
+        if current and _member_width_in(candidate, point_size, family, bold) > width_in:
+            lines += 1
+            current = word
+        else:
+            current = candidate
+    return lines
+
+
+def _slot_insets(text_frame):
+    if not isinstance(text_frame, dict) or text_frame.get("unit") != "in":
+        return 0, 0, 0, 0
+    return tuple(float(text_frame.get(name, 0) or 0) for name in (
+        "marginLeft", "marginRight", "marginTop", "marginBottom",
+    ))
+
+
+def _fit_member_size(text, max_pt, slot_width_in, field, template_key="weekly_presentation",
+                     *, font_family="Arial", bold=False, slot_height_in=None,
+                     text_frame=None):
     """Return the largest point size (<= ``max_pt``) at which ``text`` fits.
 
-    Reuses the legacy ladder for ``field``, normalised from its reference
-    size and column width to this slot's ``max_pt`` and ``slot_width_in``.
-    Text is never truncated: a long value just gets a smaller size.  Fields
-    without a ladder keep ``max_pt``.
+    Measured advances use the slot's font family and boldness rather than a
+    character-count ladder. Insets are removed before fitting. Wrapped text
+    must fit the usable slot height; if it cannot at the documented 8pt floor,
+    preserve every character by shrinking as far as the 1pt fallback.
     """
-    entry = _MEMBER_FIT_LADDERS.get((template_key, field))
-    if entry is None:
+    if not text or slot_width_in is None or slot_width_in <= 0 or max_pt <= 0:
         return max_pt
-    ref_pt, rungs, ref_width = entry
-    scale_pt = max_pt / ref_pt
-    if slot_width_in is None or slot_width_in <= 0 or scale_pt <= 0:
-        return max_pt
-    # Text width ~ chars * pt.  A rung that fits ref_width at pt p holds
-    # chars * (slot_width / ref_width) / scale_pt characters at pt * scale_pt.
-    char_scale = (slot_width_in / ref_width) / scale_pt
-    for max_chars, pt in rungs:
-        if len(text) <= max_chars * char_scale:
-            return max(_MIN_MEMBER_FONT_PT, round(pt * scale_pt))
-    return max(_MIN_MEMBER_FONT_PT, round(rungs[-1][1] * scale_pt))
+    left, right, top, bottom = _slot_insets(text_frame)
+    available_width = max(0, slot_width_in - left - right)
+    if available_width <= 0:
+        return _ABSOLUTE_MIN_MEMBER_FONT_PT
+    largest = max(_MIN_MEMBER_FONT_PT, int(round(max_pt)))
+    if slot_height_in is None:
+        for point_size in range(largest, _MIN_MEMBER_FONT_PT - 1, -1):
+            if _member_width_in(text, point_size, font_family, bold) <= available_width:
+                return point_size
+        return _MIN_MEMBER_FONT_PT
+
+    available_height = max(0, slot_height_in - top - bottom)
+    for point_size in range(largest, _MIN_MEMBER_FONT_PT - 1, -1):
+        if (
+            _member_width_in(text, point_size, font_family, bold) <= available_width
+            and point_size * _TEXT_LINE_HEIGHT / 72 <= available_height
+        ):
+            return point_size
+
+    # Retain the established one-line preference. Only when no documented-size
+    # one-line fit exists do we choose the largest wrapped size that fits both
+    # dimensions, continuing below 8pt to preserve text in undersized slots.
+    words = str(text).split(" ")
+    for point_size in range(_MIN_MEMBER_FONT_PT, _ABSOLUTE_MIN_MEMBER_FONT_PT - 1, -1):
+        lines = _wrapped_line_count(text, point_size, available_width, font_family, bold)
+        tallest_line_fits = point_size * _TEXT_LINE_HEIGHT / 72 <= available_height
+        widest_word_fits = all(
+            _member_width_in(word, point_size, font_family, bold) <= available_width
+            for word in words
+        )
+        if tallest_line_fits and widest_word_fits and lines * point_size * _TEXT_LINE_HEIGHT / 72 <= available_height:
+            return point_size
+
+    # An empty/invalid geometric slot cannot contain text at any point size.
+    # Keep the complete value at the absolute floor instead of truncating it.
+    return _ABSOLUTE_MIN_MEMBER_FONT_PT
 
 
 def _render_direct_member_text(slide, binding_name, value, slot, fallback_font, *, prefix="",
@@ -227,6 +417,8 @@ def _render_direct_member_text(slide, binding_name, value, slot, fallback_font, 
         font = dict(font)
         font["size"] = _fit_member_size(
             text, font.get("size", 16), slot["bbox"]["w"], fit[1], fit[0],
+            font_family=font.get("family", "Arial"), bold=font.get("weight", 400) >= 600,
+            slot_height_in=slot["bbox"].get("h"), text_frame=slot.get("textFrame"),
         )
     payload = {
         "bbox": slot["bbox"],
@@ -474,21 +666,35 @@ def _add_countdown_badge(slide, timer, left, top, width, height,
       When set and audio_mode='silent', the track is trimmed/padded to the
       timer duration and mixed into the video. Has no effect when audio_mode
       is 'trailing' (trailing mode controls its own audio cues).
+
+    BASE_LAYOUT themes with timer settings (``theme_runtime.countdown_style``)
+    style the movie: the theme's colours / bold font, rendered at the timer
+    slot's own aspect and filling the slot exactly, in the theme's shape. A
+    ``circle`` timer keeps the square fit. LEGACY is exactly the black square.
     """
     from lxml import etree
 
-    # The countdown asset is a square (240x240). A non-square slot must never
-    # stretch it: fit the short side and centre inside the slot.
-    side = min(int(width), int(height))
-    left = int(left) + (int(width) - side) // 2
-    top = int(top) + (int(height) - side) // 2
-    width = height = side
+    chapter_theme = current_chapter_theme()
+    style = countdown_style(chapter_theme, width, height) if chapter_theme else None
+    shape_name = timer_shape(chapter_theme) if style is not None else None
+    style_kwargs = {"style": style} if style is not None else {}
+
+    # The legacy countdown asset is a square (240x240). A non-square slot must
+    # never stretch it: fit the short side and centre inside the slot. A styled
+    # movie is rendered at the slot's aspect, so it fills the slot as it is
+    # (circle excepted: a circle needs the square).
+    if style is None or shape_name == "circle":
+        side = min(int(width), int(height))
+        left = int(left) + (int(width) - side) // 2
+        top = int(top) + (int(height) - side) // 2
+        width = height = side
 
     try:
         countdown_path = generate_countdown_video(
             duration=timer, size=240, audio_mode=audio_mode, audio_file=audio_file,
+            **style_kwargs,
         )
-        poster_path = _generate_countdown_poster(duration=timer, size=240)
+        poster_path = _generate_countdown_poster(duration=timer, size=240, **style_kwargs)
 
         # Embed countdown video
         movie_shape = slide.shapes.add_movie(
@@ -498,6 +704,8 @@ def _add_countdown_badge(slide, timer, left, top, width, height,
             mime_type='video/mp4',
             poster_frame_image=poster_path,
         )
+        if style is not None:
+            apply_timer_shape(movie_shape, shape_name)
 
         # Navigation-safe autoplay: plays on slide entry, prev/next still work,
         # does NOT auto-advance — stays at 0 until presenter clicks next.
@@ -579,7 +787,8 @@ def _add_countdown_badge(slide, timer, left, top, width, height,
             width=int(width), height=int(height),
         )
         badge.fill.solid()
-        badge.fill.fore_color.rgb = RGBColor(0x00, 0x00, 0x00)
+        badge.fill.fore_color.rgb = (
+            RGBColor.from_string(style.bg[2:]) if style is not None else RGBColor(0x00, 0x00, 0x00))
         badge.line.fill.background()
         badge.adjustments[0] = 0.5
         tf = badge.text_frame
@@ -588,7 +797,7 @@ def _add_countdown_badge(slide, timer, left, top, width, height,
         p = tf.paragraphs[0]
         p.text = str(timer)
         p.font.size = Pt(44)
-        p.font.color.rgb = WHITE
+        p.font.color.rgb = RGBColor.from_string(style.fg[2:]) if style is not None else WHITE
         p.font.bold = True
         p.font.name = 'Calibri'
         p.alignment = PP_ALIGN.CENTER

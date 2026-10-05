@@ -619,6 +619,8 @@ export function LayoutsEditor({
           themeSaveStatus={chapterTheme.saveStatus}
           onThemeUpdate={chapterTheme.update}
           onThemeSave={chapterTheme.save}
+          onThemeFlush={chapterTheme.flush}
+          onThemeReload={chapterTheme.reload}
           workspaceMode={workspaceMode}
           onWorkspaceModeChange={setWorkspaceMode}
           leftRailCollapsed={leftRailCollapsed}
@@ -737,6 +739,8 @@ export function LayoutSession({
   themeSaveStatus,
   onThemeUpdate,
   onThemeSave,
+  onThemeFlush,
+  onThemeReload,
   workspaceMode,
   onWorkspaceModeChange,
   leftRailCollapsed = false,
@@ -771,6 +775,8 @@ export function LayoutSession({
   themeSaveStatus: ThemeSaveStatus;
   onThemeUpdate: (patch: Partial<ChapterThemeData>) => void;
   onThemeSave: () => void;
+  onThemeFlush?: () => void | Promise<void>;
+  onThemeReload?: () => void | Promise<void>;
   workspaceMode: "presentation" | "layouts";
   onWorkspaceModeChange: (mode: "presentation" | "layouts") => void;
   leftRailCollapsed?: boolean;
@@ -1252,6 +1258,8 @@ export function LayoutSession({
           themeSaveStatus={themeSaveStatus}
           onThemeUpdate={onThemeUpdate}
           onThemeSave={onThemeSave}
+          onThemeFlush={onThemeFlush}
+          onThemeReload={onThemeReload}
           showThemeTab={Boolean(chapterId)}
           activeTool={activeTool}
           onInsertImage={onInsertImage}

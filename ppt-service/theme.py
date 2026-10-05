@@ -67,7 +67,14 @@ def title_case(text: str) -> str:
             result.append(w.upper())
         else:
             result.append(w[0].upper() + w[1:].lower())
-    return ' '.join(result)
+    # The whitespace pass above deliberately preserves punctuation attached to
+    # a word. Restore title casing at the starts of parenthetical, bracketed,
+    # slash-separated, and dashed phrases without changing ordinary words.
+    return re.sub(
+        r'(^|[(/\[]| - )([a-z])',
+        lambda match: match.group(1) + match.group(2).upper(),
+        ' '.join(result),
+    )
 
 
 def fit_font_size(text: str, max_pt: int, thresholds: list[tuple[int, int]] | None = None) -> Pt:
@@ -158,8 +165,13 @@ FFMPEG = "/usr/bin/ffmpeg"
 COUNTDOWN_CACHE = {}  # cache generated countdown videos by duration
 
 
+def _ffmpeg_filter_escape(value):
+    """Escape a font path for a quoted drawtext option value."""
+    return value.replace('\\', '\\\\').replace(':', '\\:').replace("'", "\\'")
+
+
 def generate_countdown_video(duration=30, size=400, output_dir=None,
-                              audio_mode='trailing', audio_file=None):
+                              audio_mode='trailing', audio_file=None, style=None):
     """
     Generate a prominent countdown video with a centered white number (D -> 0)
     on a black background.
@@ -179,7 +191,13 @@ def generate_countdown_video(duration=30, size=400, output_dir=None,
       FFmpeg. The cache key includes a sha256 hash of the audio file path so
       replacing the file produces a fresh video.
 
-    Caches by (duration, size, audio_mode, audio_hash) — variants do not collide.
+    style (optional, BASE_LAYOUT themes only -- a `theme_runtime.CountdownStyle`):
+      renders at the style's own width x height (the timer slot's aspect) with the
+      style's background / number colours and bold font file instead of the
+      black square. Audio behaviour is unchanged. The cache key includes the
+      style, so styled and legacy movies never collide.
+
+    Caches by (duration, size, audio_mode, audio_hash[, style]) — variants do not collide.
     """
     import hashlib
 
@@ -200,13 +218,25 @@ def generate_countdown_video(duration=30, size=400, output_dir=None,
 
     cache_key = f'{duration}s_{size}px_{audio_mode}_{audio_hash}' if audio_hash else \
                 f'{duration}s_{size}px_{audio_mode}'
+    if style is not None:
+        cache_key += f'_{style.token()}'
     output_path = os.path.join(output_dir, f'countdown_{cache_key}.mp4')
 
     # Return cached if exists
     if os.path.exists(output_path) and output_path in COUNTDOWN_CACHE:
         return output_path
 
-    fontsize = int(size * 0.7)  # Large number filling the box
+    if style is not None:
+        video_w, video_h = int(style.width), int(style.height)
+        background, foreground = style.bg, style.fg
+        fontsize = int(min(video_w, video_h) * 0.7)
+        font_option = (f"fontfile='{_ffmpeg_filter_escape(style.font_file)}':"
+                       if style.font_file else '')
+    else:
+        video_w = video_h = size
+        background, foreground = '0x000000', 'white'
+        fontsize = int(size * 0.7)  # Large number filling the box
+        font_option = ''
 
     if audio_mode == 'silent':
         # Determine where to write the silent video: if audio will be mixed in
@@ -220,10 +250,10 @@ def generate_countdown_video(duration=30, size=400, output_dir=None,
         cmd = [
             FFMPEG, '-y',
             '-f', 'lavfi',
-            '-i', f'color=c=0x000000:s={size}x{size}:d={duration}:r=30',
+            '-i', f'color=c={background}:s={video_w}x{video_h}:d={duration}:r=30',
             '-filter_complex', (
                 f"[0:v]drawtext=text='%{{eif\\:{duration}-t\\:d}}':"
-                f"fontsize={fontsize}:fontcolor=white:"
+                f"{font_option}fontsize={fontsize}:fontcolor={foreground}:"
                 f"x=(w-tw)/2:y=(h-th)/2[v]"
             ),
             '-map', '[v]',
@@ -249,7 +279,7 @@ def generate_countdown_video(duration=30, size=400, output_dir=None,
         cmd = [
             FFMPEG, '-y',
             '-f', 'lavfi',
-            '-i', f'color=c=0x000000:s={size}x{size}:d={duration}:r=30',
+            '-i', f'color=c={background}:s={video_w}x{video_h}:d={duration}:r=30',
             '-f', 'lavfi',
             '-i', 'sine=frequency=880:duration=0.3:sample_rate=44100',
             '-f', 'lavfi',
@@ -257,7 +287,7 @@ def generate_countdown_video(duration=30, size=400, output_dir=None,
             '-filter_complex', (
                 # Video: countdown number centered, large
                 f"[0:v]drawtext=text='%{{eif\\:{duration}-t\\:d}}':"
-                f"fontsize={fontsize}:fontcolor=white:"
+                f"{font_option}fontsize={fontsize}:fontcolor={foreground}:"
                 f"x=(w-tw)/2:y=(h-th)/2[v];"
                 # Ding: gain → true-peak limit at −9 dBFS → delay to its slot
                 f"[1:a]volume=4.0,alimiter=limit=0.355:level=disabled,"
@@ -509,19 +539,35 @@ def _generate_black_poster(width=640, height=360):
     return poster_path
 
 
-def _generate_countdown_poster(duration=30, size=400):
-    """Generate a poster image for countdown: black bg with white number using ffmpeg."""
-    poster_path = os.path.join(ASSETS_DIR, f'countdown_poster_{duration}s_{size}px.png')
+def _generate_countdown_poster(duration=30, size=400, style=None):
+    """Generate a poster image for countdown: black bg with white number using ffmpeg.
+
+    `style` (a `theme_runtime.CountdownStyle`, BASE_LAYOUT themes only) renders the
+    poster in the theme's colours / font at the timer slot's aspect instead."""
+    if style is not None:
+        poster_w, poster_h = int(style.width), int(style.height)
+        background, foreground = style.bg, style.fg
+        fontsize = int(min(poster_w, poster_h) * 0.7)
+        font_option = (f"fontfile='{_ffmpeg_filter_escape(style.font_file)}':"
+                       if style.font_file else '')
+        poster_name = f'countdown_poster_{duration}s_{size}px_{style.token()}.png'
+    else:
+        poster_w = poster_h = size
+        background, foreground = '0x000000', 'white'
+        fontsize = int(size * 0.7)
+        font_option = ''
+        poster_name = f'countdown_poster_{duration}s_{size}px.png'
+    poster_path = os.path.join(ASSETS_DIR, poster_name)
     if os.path.exists(poster_path):
         return poster_path
 
     cmd = [
         FFMPEG, '-y',
         '-f', 'lavfi',
-        '-i', f'color=c=0x000000:s={size}x{size}:d=1:r=1',
+        '-i', f'color=c={background}:s={poster_w}x{poster_h}:d=1:r=1',
         '-vf', (
             f"drawtext=text='{duration}':"
-            f"fontsize={int(size * 0.7)}:fontcolor=white:"
+            f"{font_option}fontsize={fontsize}:fontcolor={foreground}:"
             f"x=(w-tw)/2:y=(h-th)/2"
         ),
         '-frames:v', '1',
@@ -735,6 +781,54 @@ def compute_crop_fractions(src_w, src_h, crop_x, crop_y, zoom, target_aspect):
     return left, top, right, bottom
 
 
+def _remember_portrait_crop(slide, pic, crop_x, crop_y, crop_zoom, fit):
+    """Record the crop intent of a portrait added by ``_add_rounded_photo``.
+
+    The registry lives on the Python slide object (never serialised) and is
+    keyed by shape id. ``fit='stretch'`` pictures are not recorded: they are
+    deliberately uncropped.
+    """
+    if fit == 'stretch' and (crop_x is None or crop_y is None or crop_zoom is None):
+        return
+    registry = getattr(slide, '_portrait_crop_intent', None)
+    if registry is None:
+        registry = slide._portrait_crop_intent = {}
+    if crop_x is not None and crop_y is not None and crop_zoom is not None:
+        try:
+            registry[pic.shape_id] = (float(crop_x), float(crop_y), float(crop_zoom))
+            return
+        except (TypeError, ValueError):
+            pass
+    registry[pic.shape_id] = (0.5, 0.35, 1.0)
+
+
+def refit_portrait_crop(slide, pic):
+    """Recompute a portrait's crop for the frame it currently occupies.
+
+    A builder crops its picture for the builder's own frame; when a bound
+    layout then resizes the picture, the old crop would stretch the portrait.
+    The member's crop centre and zoom (or the default cover crop, centre x,
+    35 % y) are re-applied against the picture's final aspect ratio. Pictures
+    that were not created by ``_add_rounded_photo`` (or were stretched on
+    purpose) are left untouched. Returns True when a crop was written.
+    """
+    registry = getattr(slide, '_portrait_crop_intent', None) or {}
+    intent = registry.get(getattr(pic, 'shape_id', None))
+    if intent is None or not pic.width or not pic.height:
+        return False
+    crop_x, crop_y, zoom = intent
+    try:
+        src_w, src_h = pic.image.size
+    except Exception:
+        return False
+    left, top, right, bottom = compute_crop_fractions(
+        src_w=src_w, src_h=src_h, crop_x=crop_x, crop_y=crop_y, zoom=zoom,
+        target_aspect=float(pic.width) / float(pic.height),
+    )
+    pic.crop_left, pic.crop_top, pic.crop_right, pic.crop_bottom = left, top, right, bottom
+    return True
+
+
 def _add_rounded_photo(
     slide, image_path, left, top, width, height,
     border_color=None, ring_color_hex=None, ring_pt=2,
@@ -814,6 +908,9 @@ def _add_rounded_photo(
             left=int(left), top=int(top),
             width=int(width), height=int(height),
         )
+        # Remember how this portrait is cropped so a bound layout that later
+        # resizes the picture can recompute the crop for the FINAL frame.
+        _remember_portrait_crop(slide, pic, crop_x, crop_y, crop_zoom, fit)
         # Apply per-member crop positioning when all three coords are set.
         # NULL on any → fall back to default fit (whole image scaled into
         # the destination box, cropped only by the pill shape below).

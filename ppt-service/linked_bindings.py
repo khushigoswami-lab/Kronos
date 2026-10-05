@@ -133,6 +133,9 @@ def apply_bound_layout(slide, doc, asset_lookup):
                 shape.top = round(y + (shape.top - top) * h / height)
                 shape.width = round(shape.width * w / width)
                 shape.height = round(shape.height * h / height)
+                # A resized portrait must be cropped for its final frame.
+                from theme import refit_portrait_crop
+                refit_portrait_crop(slide, shape)
             if not shape.has_text_frame:
                 continue
             tf = shape.text_frame
