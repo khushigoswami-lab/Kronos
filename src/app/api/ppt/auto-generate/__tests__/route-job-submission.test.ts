@@ -359,6 +359,25 @@ describe("POST /api/ppt/auto-generate layout linkage", () => {
     mocks.submitPptJob.mockResolvedValue(queuedSubmission());
   });
 
+  it('submits chosen static media between presenters with its own origin and suppresses its standalone', async () => {
+    const imageId = '3b85ea9e-9d22-4855-bdb7-e2e5bf82a6a3';
+    const weekly = 'slide_46_weekly_presentation';
+    mocks.prisma.chapter.findUnique.mockResolvedValue({ ...chapter(), settings: { presentationInterludes: { version: 1, weekly: [{ kind: 'static_slide', slideDefinitionId: imageId }] } } });
+    mocks.prisma.slideDefinition.findMany.mockResolvedValue([
+      { id: 'weekly-id', slideKey: weekly, slideType: 'DATA_DRIVEN', templateKey: 'weekly_presentation', label: 'Weekly', isEnabled: true, config: {} },
+      { id: imageId, slideKey: 'custom_break', slideType: 'STATIC', templateKey: 'image_slide', label: 'Break', section: 'Custom', isEnabled: true, isCustom: true, config: { image: '/uploads/slide-content/break.png' } },
+    ]);
+    // A real existing local fixture path lets the production filesystem guard run.
+    const fixturePath = `${process.cwd()}/package.json`;
+    mocks.buildChapterGeneratedSlides.mockResolvedValue({ slides: { [weekly]: { _cards: Array.from({length: 4}, (_, i) => ({ name: `Member ${i + 1}` })) }, custom_break: { image: fixturePath } }, warnings: [] });
+    const response = await POST(validRequest());
+    expect(response.status).toBe(202);
+    const payload = mocks.submitPptJob.mock.calls[0][0].payload;
+    expect(payload.slides[weekly]._cards.map((c: any) => c.__unit || c.name)).toEqual(['Member 1','Member 2','static_interlude','Member 3','Member 4']);
+    expect(payload.slides[weekly]._cards[2]).toMatchObject({ sourceSlideKey: 'custom_break', template: 'image_slide', props: { image: fixturePath } });
+    expect(payload.enabled.custom_break).toBe(false);
+  });
+
   it("keeps an unselected flag-false chapter payload free of inventory layouts", async () => {
     const inventoryDocument = {
       version: 1,
@@ -368,7 +387,7 @@ describe("POST /api/ppt/auto-generate layout linkage", () => {
       slots: [],
     };
     mocks.prisma.masterLayout.findMany.mockResolvedValue([
-      { id: "inventory-layout", name: "Default — title_only", document: inventoryDocument },
+      { id: "inventory-layout", name: "Default â€” title_only", document: inventoryDocument },
     ]);
 
     const response = await POST(validRequest());

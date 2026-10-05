@@ -190,6 +190,29 @@ describe("POST /api/ppt/preview-slide/[slideKey]", () => {
     });
   });
 
+  it('previews the requested Weekly card and a selected static break with its own master', async () => {
+    const key = 'slide_46_weekly_presentation';
+    const sourceId = '3b85ea9e-9d22-4855-bdb7-e2e5bf82a6a3';
+    const source = { id: sourceId, slideKey:'custom_break', slideType:'STATIC', isArchived:false, isEnabled:true, isCustom:true, templateKey:'image_slide', label:'Break', config:{image:`${process.cwd()}/public/images/bni-logo.png`}, masterLayoutId:'break-master',appliedLayoutSnapshot:document };
+    const parent = {id:'weekly',slideKey:key,slideType:'DATA_DRIVEN',isCustom:false,templateKey:'weekly_presentation',label:'Weekly',isEnabled:true,config:{},masterLayoutId:null};
+    mocks.findSlide.mockResolvedValue(parent);
+    mocks.findSlides.mockResolvedValue([parent,source]);
+    mocks.findChapter.mockResolvedValue({ isReferenceChapter:false,name:'Chapter A',settings:{presentationInterludes:{version:1,weekly:[{kind:'static_slide',slideDefinitionId:sourceId}]}} });
+    mocks.buildChapterGeneratedSlides.mockResolvedValue({slides:{[key]:{_cards:Array.from({length:4},(_,i)=>({name:`Member ${i+1}`}))}},warnings:[]});
+    const render=vi.fn<(url:RequestInfo|URL,init?:RequestInit)=>Promise<Response>>().mockImplementation(async()=>new Response(new ArrayBuffer(3),{status:200})); vi.stubGlobal('fetch',render);
+    const page2=await GET(new NextRequest(`http://x/api/ppt/preview-slide/${key}?chapterId=chapter-a&page=2`),{params:Promise.resolve({slideKey:key})});
+    expect(page2.status).toBe(200);
+    expect(JSON.parse(render.mock.calls[0][1]!.body as string).data).toMatchObject({name:'Member 2'});
+    const page3=await GET(new NextRequest(`http://x/api/ppt/preview-slide/${key}?chapterId=chapter-a&page=3`),{params:Promise.resolve({slideKey:key})});
+    expect(page3.status).toBe(200);
+    const payload=JSON.parse(render.mock.calls[1][1]!.body as string);
+    expect(payload.slideKey).toBe('custom_break');
+    expect(payload.customSlideDef.template).toBe('image_slide');
+    expect(payload.data.image).toBe(source.config.image);
+    expect(payload.resolved_layouts.custom_break.templateKey).toBe('image_slide');
+    expect(payload.linked_layout_keys).toEqual(['custom_break']);
+  });
+
   it.each(["", "?chapterId=%20%20"])(
     "rejects a normal preview without explicit chapter context before any lookup or rendering (%s)",
     async (query) => {
