@@ -1,6 +1,11 @@
 import { describe, test, expect } from "vitest";
 import path from "path";
-import { prepareExternalPptxPayload, resolveAssetPathsDeep } from "../bundle";
+import { mkdir, rm, writeFile } from "fs/promises";
+import {
+  collectExternalAttachments,
+  prepareExternalPptxPayload,
+  resolveAssetPathsDeep,
+} from "../bundle";
 
 // resolveAssetPathsDeep must apply the same prefix-branching as
 // resolvePhotoPath / resolveAssetPaths so that MediaPreviewCard uploads
@@ -90,6 +95,82 @@ describe("prepareExternalPptxPayload — canonical upload boundary", () => {
       "Invalid PPT asset path",
     );
     expect(payload.slides.external).not.toHaveProperty("pptx_rel_target");
+  });
+});
+
+describe("prepareExternalPptxPayload — Power Slot attachments", () => {
+  test("assigns each rendered Power Slot card a distinct bundled presentation target", () => {
+    const payload: {
+      slides: Record<string, { _cards: Array<Record<string, unknown>> }>;
+    } = {
+      slides: {
+        slide_46_weekly_presentation: {
+          _cards: [
+            {
+              __unit: "power_slot",
+              media_type: "pptx",
+              media_path: "/uploads/chapter-a/power-slot.pptx",
+            },
+            {
+              __unit: "power_slot",
+              media_type: "pptx",
+              media_path: "/uploads/chapter-b/power-slot.pptx",
+            },
+          ],
+        },
+        slide_47_weekly_presentation: {
+          _cards: [{
+            __unit: "power_slot",
+            media_type: "pptx",
+            media_path: "/uploads/chapter-c/power-slot.pptx",
+          }],
+        },
+      },
+    };
+
+    const external = prepareExternalPptxPayload(payload);
+
+    expect(Object.keys(external)).toEqual([
+      "power-slide_46_weekly_presentation-0",
+      "power-slide_46_weekly_presentation-1",
+      "power-slide_47_weekly_presentation-0",
+    ]);
+    expect(payload.slides.slide_46_weekly_presentation._cards[0].pptx_rel_target)
+      .toBe("./presentations/power-slide_46_weekly_presentation-0.pptx");
+    expect(payload.slides.slide_46_weekly_presentation._cards[1].pptx_rel_target)
+      .toBe("./presentations/power-slide_46_weekly_presentation-1.pptx");
+    expect(payload.slides.slide_47_weekly_presentation._cards[0].pptx_rel_target)
+      .toBe("./presentations/power-slide_47_weekly_presentation-0.pptx");
+  });
+
+  test("uses the same Power Slot name for the link target and ZIP member", async () => {
+    const payload: {
+      slides: Record<string, { _cards: Array<Record<string, unknown>> }>;
+    } = {
+      slides: {
+        slide_46_weekly_presentation: {
+          _cards: [{
+            __unit: "power_slot",
+            media_type: "pptx",
+            media_path: "/uploads/ignored-by-this-contract.pptx",
+          }],
+        },
+      },
+    };
+    const sourcePath = path.join(process.cwd(), "public", "uploads", "ignored-by-this-contract.pptx");
+
+    try {
+      await mkdir(path.dirname(sourcePath), { recursive: true });
+      await writeFile(sourcePath, "pptx");
+      const external = prepareExternalPptxPayload(payload);
+      const [attachment] = await collectExternalAttachments(external);
+
+      expect(payload.slides.slide_46_weekly_presentation._cards[0].pptx_rel_target)
+        .toBe("./presentations/power-slide_46_weekly_presentation-0.pptx");
+      expect(attachment.memberName).toBe("presentations/power-slide_46_weekly_presentation-0.pptx");
+    } finally {
+      await rm(sourcePath, { force: true });
+    }
   });
 });
 

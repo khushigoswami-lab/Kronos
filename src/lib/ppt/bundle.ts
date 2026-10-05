@@ -22,19 +22,44 @@ export function prepareExternalPptxPayload(body: unknown): Record<string, string
   const slides = (body as Record<string, unknown>).slides;
   if (!slides || typeof slides !== "object") return externalMap;
 
+  const addExternalPptx = (
+    attachmentKey: string,
+    pptxPath: unknown,
+    config: SlideConfig,
+  ) => {
+    if (typeof pptxPath !== "string" || !pptxPath.startsWith("/uploads/")) {
+      return;
+    }
+    const sourcePath = resolveExternalPptAssetUrl(pptxPath);
+    config.pptx_rel_target = `./presentations/${attachmentKey}.pptx`;
+    externalMap[attachmentKey] = sourcePath;
+  };
+
   for (const [slideId, configValue] of Object.entries(
     slides as Record<string, unknown>,
   )) {
     if (!configValue || typeof configValue !== "object") continue;
     const config = configValue as SlideConfig;
-    const pptxPath = config.pptx_path;
-    if (typeof pptxPath !== "string" || !pptxPath.startsWith("/uploads/")) {
-      continue;
-    }
+    addExternalPptx(slideId, config.pptx_path, config);
 
-    const sourcePath = resolveExternalPptAssetUrl(pptxPath);
-    config.pptx_rel_target = `./presentations/${slideId}.pptx`;
-    externalMap[slideId] = sourcePath;
+    const cards = config._cards;
+    if (!Array.isArray(cards)) continue;
+    cards.forEach((card, index) => {
+      if (!card || typeof card !== "object") return;
+      const powerSlot = card as SlideConfig;
+      if (
+        powerSlot.__unit !== "power_slot" ||
+        typeof powerSlot.media_type !== "string" ||
+        powerSlot.media_type.toLowerCase() !== "pptx"
+      ) {
+        return;
+      }
+      addExternalPptx(
+        `power-${slideId}-${index}`,
+        powerSlot.media_path,
+        powerSlot,
+      );
+    });
   }
 
   return externalMap;
