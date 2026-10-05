@@ -174,6 +174,12 @@ _MIN_MEMBER_FONT_PT = 8
 _ABSOLUTE_MIN_MEMBER_FONT_PT = 1
 _TEXT_LINE_HEIGHT = 1.10
 
+# The measured width is held back by this fraction of the usable slot width, so PowerPoint never wraps text
+# the model says fits. The model sums unkerned font advances; PowerPoint lays out hinted advances, and a
+# string that fits its box by 0.1 % (slide 114, "Dream Buildcon" 46 pt Arial, 4.545 in in a 4.55 in box)
+# wrapped into the line above. R5 item 13.
+_WIDTH_SAFETY_FRACTION = 0.01
+
 # Glyph advances for the four faces the master editor offers (Calibri and Arial,
 # Regular and Bold), in 1/2048 em, read from each font's ``hmtx`` table (the
 # metric-compatible Carlito and Liberation Sans advance identically). Columns:
@@ -383,7 +389,7 @@ def _fit_member_size(text, max_pt, slot_width_in, field, template_key="weekly_pr
     if not text or slot_width_in is None or slot_width_in <= 0 or max_pt <= 0:
         return max_pt
     left, right, top, bottom = _slot_insets(text_frame)
-    available_width = max(0, slot_width_in - left - right)
+    available_width = max(0, slot_width_in - left - right) * (1 - _WIDTH_SAFETY_FRACTION)
     if available_width <= 0:
         return _ABSOLUTE_MIN_MEMBER_FONT_PT
     largest = max(_MIN_MEMBER_FONT_PT, int(round(max_pt)))
