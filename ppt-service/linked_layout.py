@@ -537,10 +537,12 @@ def _video(slide, path, box, fit, autoplay=True, empty_state=None):
             width, height = next(reader)["size"]
         finally:
             reader.close()
-        target = _contain(box, width, height) if fit == "contain" else box
-        # Contain embeds original bytes; cover crops actual playback frames.
-        # Use the same bounded real-frame poster as content-video slides, with
-        # its black fallback when frame extraction is unavailable.
+        # A content video must retain its aspect ratio.  Old layout records
+        # can still say stretch/fill, but those display modes are image-only.
+        target = _contain(box, width, height) if fit in ("contain", "stretch", "fill") else box
+        # Contain embeds original bytes; cover crops actual playback frames,
+        # not merely the poster XML. The poster is a bounded real frame with a
+        # black fallback and the same aspect as the displayed movie.
         with tempfile.TemporaryDirectory(prefix="ppt-linked-media-") as folder:
             prepared = path
             if fit == "cover" and abs(width / height - box["w"] / box["h"]) > .0001:
@@ -605,12 +607,13 @@ def render_linked_template(prs, template_key, data, *, resolved_layout, asset_lo
         if len(candidates) > 1:
             raise ValueError("conflicting image slot aliases")
         media = candidates[0] if candidates else None
-    fit = (media or {}).get("mediaFit", "contain")
-    if fit not in ("contain", "cover", "stretch"):
-        raise ValueError("invalid linked media fit")
     media_type = (media or {}).get("mediaType", "video" if template_key == "video" else "image")
     if media_type not in ("image", "video"):
         raise ValueError("invalid linked media type")
+    fit = (media or {}).get("mediaFit", "contain")
+    valid_fits = ("contain", "cover", "stretch", "fill") if media_type == "video" else ("contain", "cover", "stretch")
+    if fit not in valid_fits:
+        raise ValueError("invalid linked media fit")
     autoplay = (media or {}).get("autoPlay", True)
     if not isinstance(autoplay, bool):
         raise ValueError("invalid linked media autoplay")
