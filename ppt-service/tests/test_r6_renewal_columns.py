@@ -12,6 +12,8 @@ if PPT_SERVICE_DIR not in sys.path:
 
 import theme_runtime  # noqa: E402
 from linked_bindings import bound_shapes  # noqa: E402
+from linked_chrome import apply_selected_bound_layout  # noqa: E402
+from master_layout import render_chrome  # noqa: E402
 from templates_misc import build_renewal_columns_slide  # noqa: E402
 from theme import THEME_PATH  # noqa: E402
 
@@ -41,6 +43,33 @@ def _frame_shapes(slide):
     return frames
 
 
+def _lt20_renewals_accent_document():
+    return {
+        "background": {"type": "theme"},
+        "elements": [{
+            "id": "lt20-accent-frame", "type": "rect",
+            "bbox": {"x": 4.8667, "y": 2.15, "w": 3.6, "h": 4.25},
+            "fill": {"type": "solid", "color": "#FFFFFF"},
+            "stroke": {"color": "#3B48AE", "width": 2}, "cornerRadius": 0.5,
+        }],
+    }
+
+
+def _lt20_bound_renewals_document():
+    document = _lt20_renewals_accent_document()
+    document.update({
+        "templateKey": "renewal_columns", "meta": {"sourceStaticMode": "replace"},
+        "slots": [
+            {"name": "title", "bbox": {"x": 0.8, "y": 1.4, "w": 11.2, "h": 0.55}},
+            {"name": "subtitle", "bbox": {"x": 0.8, "y": 2.05, "w": 11.2, "h": 0.45}},
+            *[{"name": f"col{column}_{part}", "bbox": {"x": x, "y": y, "w": w, "h": h}}
+              for column, x in ((1, 0.7), (2, 4.911), (3, 9.122))
+              for part, y, w, h in (("header", 2.3, 3.511, 0.55), ("names", 2.95, 3.311, 3.25))],
+        ],
+    })
+    return document
+
+
 def test_lt20_two_populated_columns_are_centred_and_clear_below_title():
     slide = _build({
         "col1_header": "Members who Renewed", "col1_names": "Asha\nBhavin",
@@ -55,6 +84,39 @@ def test_lt20_two_populated_columns_are_centred_and_clear_below_title():
     assert _in(frames[-1].left + frames[-1].width) <= 13.333
     assert [shape.text for shape in bound_shapes(slide, "col1_names")] == ["Asha\nBhavin"]
     assert [shape.text for shape in bound_shapes(slide, "col2_names")] == ["Chirag\nDev"]
+
+
+def test_lt20_populated_renewal_columns_skip_the_saved_accent_frame():
+    """The layout chrome must not add a second frame over native BASE_LAYOUT frames."""
+    slide = _build({
+        "col1_header": "Members who Renewed", "col1_names": "Asha\nBhavin",
+        "col2_header": "Renewal for June", "col2_names": "Chirag\nDev",
+    }, LT20)
+
+    render_chrome(slide, _lt20_renewals_accent_document())
+
+    assert len(_frame_shapes(slide)) == 2
+
+
+def test_lt20_populated_renewal_frames_survive_selected_layout_replacement():
+    slide = _build({"col1_header": "Members who Renewed", "col1_names": "Asha\nBhavin"}, LT20)
+
+    apply_selected_bound_layout(slide, _lt20_bound_renewals_document(), {}, template_key="renewal_columns")
+
+    assert len(_frame_shapes(slide)) == 1
+
+
+def test_lt20_empty_renewals_keep_the_saved_accent_frame():
+    """The historic all-empty state has no native frames to replace the layout frame."""
+    slide = _build({}, LT20)
+
+    render_chrome(slide, _lt20_renewals_accent_document())
+
+    assert any(
+        _in(shape.left) == pytest.approx(4.8667, abs=0.001)
+        and _in(shape.top) == pytest.approx(2.15, abs=0.001)
+        for shape in _frame_shapes(slide)
+    )
 
 
 def test_lt20_long_names_flow_to_two_bound_columns_inside_one_frame():

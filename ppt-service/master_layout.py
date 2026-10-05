@@ -847,6 +847,7 @@ _SEED_BAKED_CHROME_ASSETS = frozenset({
     "_seed/kronos-header",
     "_seed/kronos-footer",
 })
+_NATIVE_RENEWAL_FRAME_ELEMENT_IDS = frozenset({"lt20-accent-frame"})
 
 
 def is_empty_or_default_layout(doc: Optional[dict]) -> bool:
@@ -928,6 +929,9 @@ def render_chrome(slide, doc: dict, asset_lookup: Optional[Dict[str, str]] = Non
     elements = doc.get("elements", [])
     if uses_baked_theme_chrome(doc):
         elements = _filter_seed_baked_chrome_elements(elements)
+    if getattr(slide, "_r6b_native_renewal_frames", False):
+        elements = [element for element in elements
+                    if element.get("id") not in _NATIVE_RENEWAL_FRAME_ELEMENT_IDS]
     render_elements(slide, elements, asset_lookup)
 
 

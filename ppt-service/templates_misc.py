@@ -910,6 +910,10 @@ def _base_renewal_columns(slide, raw_columns):
     content geometry instead of following those slots.  The legacy builder below
     remains untouched: it must keep its historic XML exactly.
     """
+    # `slide_templates` applies the selected layout chrome after this builder.
+    # Mark only the populated BASE_LAYOUT path so that chrome can leave its
+    # saved accent frame out instead of layering it over these native frames.
+    slide._r6b_native_renewal_frames = True
     columns = [(number, header, names, colour) for number, (header, names, colour)
                in enumerate(raw_columns, start=1)
                if (header or '').strip() or (names or '').strip()]
@@ -931,6 +935,10 @@ def _base_renewal_columns(slide, raw_columns):
         frame.fill.background()
         frame.line.color.rgb = RED
         frame.line.width = Pt(2)
+        # Selected layout replacement removes only unbound source shapes.  This
+        # private binding keeps the builder-owned frame while the public
+        # colN_* bindings are still transformed into their saved slots.
+        register_shape(slide, "renewal_native_frame", frame)
 
         header_box = slide.shapes.add_textbox(
             left=left + Inches(0.20), top=int(frame_top + Inches(0.15)),
