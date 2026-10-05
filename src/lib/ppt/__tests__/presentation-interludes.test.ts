@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   presentationInterludesSchema, readPresentationInterludes, interludeRevision,
   isEligibleInterludeDefinition, applyPresentationInterludes,
+  selectPresentationPreview,
 } from '../presentation-interludes';
 
 const imageId = '3b85ea9e-9d22-4855-bdb7-e2e5bf82a6a3';
@@ -61,5 +62,15 @@ describe('chapter presentation interludes', () => {
       const result = applyPresentationInterludes({ [weekly]: { _cards: presenters(count) } }, [image], config, { [weekly]: active, custom_image: true });
       expect(result.enabled.custom_image).toBe(true);
     }
+  });
+  it('rejects builtin sources in lanes that do not support their renderer', () => {
+    expect(presentationInterludesSchema.safeParse({version:1,weekly:[{kind:'fastest_finger_first'}]}).success).toBe(false);
+    expect(presentationInterludesSchema.safeParse({version:1,rnt:[{kind:'power_slots'}]}).success).toBe(false);
+  });
+  it('previews the requested real card and gives a static interlude its own source and media', () => {
+    const slides = { [weekly]: { _cards: [ ...presenters(2), { __unit:'static_interlude',sourceSlideKey:'custom_image',template:'image_slide',props:image.config }, ...presenters(2) ] } };
+    expect(selectPresentationPreview(slides, weekly, 2)).toEqual({data:slides[weekly]._cards[1],sourceSlideKey:weekly});
+    expect(selectPresentationPreview(slides, weekly, 3)).toEqual({data:image.config,sourceSlideKey:'custom_image',template:'image_slide'});
+    expect(selectPresentationPreview(slides, weekly, 99)).toBeNull();
   });
 });

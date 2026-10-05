@@ -11,7 +11,11 @@ const laneSchema = z.array(sourceSchema).max(24).refine(
   sources => new Set(sources.map(s => JSON.stringify(s))).size === sources.length,
   'A slide can be selected only once in each presentation',
 );
-export const presentationInterludesSchema = z.object({ version: z.literal(1), weekly: laneSchema.optional(), rnt: laneSchema.optional() }).strict();
+export const presentationInterludesSchema = z.object({ version: z.literal(1), weekly: laneSchema.optional(), rnt: laneSchema.optional() }).strict().refine(
+  configuration => !configuration.weekly?.some(source => source.kind === 'fastest_finger_first')
+    && !configuration.rnt?.some(source => source.kind === 'power_slots'),
+  'Power Slots belong to Weekly Presentation; Fastest Finger First belongs to Referrals & Testimonials',
+);
 export type PresentationInterludes = z.infer<typeof presentationInterludesSchema>;
 export type InterludeSource = z.infer<typeof sourceSchema>;
 export type InterludeDefinition = { id: string; slideKey: string; slideType: string; templateKey: string; isEnabled: boolean; isArchived?: boolean; config: unknown; label?: string };
@@ -35,6 +39,16 @@ export function isEligibleInterludeDefinition(def: InterludeDefinition, props = 
 
 const LANES = { weekly: 'slide_46_weekly_presentation', rnt: 'slide_66_referrals_testimonials' } as const;
 export function isPresentationLane(slideKey: string): boolean { return Object.values(LANES).includes(slideKey as typeof LANES[keyof typeof LANES]); }
+
+/** Select the same 1-based card that occupies this position in the exported lane. */
+export function selectPresentationPreview(slides: Record<string, Data>, slideKey: string, page: number): { data: Data; sourceSlideKey: string; template?: string } | null {
+  const cards = slides[slideKey]?._cards;
+  if (!Array.isArray(cards) || !Number.isInteger(page) || page < 1 || page > cards.length) return null;
+  const card = record(cards[page - 1]);
+  return card.__unit === 'static_interlude'
+    ? { data: record(card.props), sourceSlideKey: card.sourceSlideKey, template: card.template }
+    : { data: card, sourceSlideKey: slideKey };
+}
 
 /** Resolve valid units before placing breaks; output is shared by preview and export. */
 export function applyPresentationInterludes(
