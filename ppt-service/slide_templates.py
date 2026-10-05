@@ -10,7 +10,7 @@ import re
 from pptx import Presentation
 from theme import SLIDE_W, SLIDE_H, title_case, resolve_theme_path
 from master_layout import render_chrome
-from theme_runtime import apply_theme_to_base, theme_build_context
+from theme_runtime import apply_theme_palette, apply_theme_to_base, theme_build_context
 
 # Import all template builders
 from templates_person import (
@@ -324,6 +324,10 @@ def _build_full_presentation(slides_config, output_path=None, chapter_id=None,
     # Stash the per-slide origin list on the Presentation so the caller can
     # read it without re-parsing. Custom attribute — python-pptx ignores it.
     prs._origin_keys = origin_keys
+
+    # BASE_LAYOUT only (no-op otherwise): recolour / re-font the finished deck
+    # from the theme palette.
+    apply_theme_palette(prs, chapter_theme)
 
     if output_path:
         prs.save(output_path)

@@ -22,7 +22,7 @@ from flask import Flask, request, render_template, jsonify, send_file
 from slide_templates import build_full_presentation, TEMPLATE_MAP
 from meeting_config import MEETING_SLIDES
 from full_generation import NoRenderableSlidesError, generate_full_deck
-from theme_runtime import apply_theme_to_base, theme_build_context
+from theme_runtime import apply_theme_palette, apply_theme_to_base, theme_build_context
 from ppt_jobs import JobStore, PptJobManager, create_jobs_blueprint
 
 logging.basicConfig(
@@ -1190,6 +1190,9 @@ def generate_presentation():
                 elements = s.get('elements', [])
                 if isinstance(elements, list) and elements:
                     render_elements(slide, elements, asset_lookup)
+
+        # BASE_LAYOUT only (no-op otherwise): recolour / re-font from the palette.
+        apply_theme_palette(prs, chapter_theme)
 
         unique_id = uuid.uuid4().hex[:8]
         filename = f'BNI_Presentation_{unique_id}.pptx'

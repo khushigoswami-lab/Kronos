@@ -24,9 +24,11 @@ import contextlib
 import contextvars
 import logging
 import os
+import re
 from typing import Any, Iterator, List, Mapping, Optional
 
 from lxml import etree
+from pptx.opc.constants import RELATIONSHIP_TYPE as RT
 from pptx.oxml.ns import qn
 from pptx.oxml.shapes.picture import CT_Picture
 
@@ -264,3 +266,132 @@ def apply_theme_to_base(prs, chapter_theme: Any,
         _rebuild_layout_chrome(layout, chapter_theme, asset_lookup, slide_w, slide_h)
         rebuilt.append(layout.name)
     return rebuilt
+
+
+# ── P3: recolour + re-font the finished deck ────────────────────────────────
+
+# The ONLY place the LT19 base colours are listed. Bridge until Phase 2 adds
+# colour tokens to layouts: the builders hard-code these LT19 colours, so the
+# finished deck is recoloured by role (primary / text / muted) from the theme
+# palette. Everything else (white, light greys, the semantic orange / green /
+# red, black) is deliberately left alone.
+LT19_BASE_ROLES = {
+    "primary": ("C8102E", "CF2030"),
+    "text": ("222222", "111827", "334155", "333333"),
+    "muted": ("666666", "9E9E9E"),
+}
+
+_HEX_RE = re.compile(r"^#?([0-9A-Fa-f]{6})$")
+_NS = {"a": "http://schemas.openxmlformats.org/drawingml/2006/main"}
+_SYMBOL_FONT_RE = re.compile(r"^(symbol|wingdings.*|webdings)$", re.IGNORECASE)
+_FONT_HINT_ATTRIBUTES = ("panose", "pitchFamily", "charset")
+
+
+def _xpath(element, path: str):
+    return etree._Element.xpath(element, path, namespaces=_NS)
+
+
+def _palette_colour_map(palette: Any) -> dict:
+    """``{old LT19 hex: new hex}`` for every palette role with a usable value."""
+    mapping: dict = {}
+    if not isinstance(palette, dict):
+        return mapping
+    for role, base_colours in LT19_BASE_ROLES.items():
+        value = palette.get(role)
+        if value is None:
+            continue
+        match = _HEX_RE.match(value) if isinstance(value, str) else None
+        if not match:
+            _warn("palette role %r has an unusable colour %r; leaving that role untouched", role, value)
+            continue
+        for base in base_colours:
+            mapping[base] = match.group(1).upper()
+    return mapping
+
+
+def _recolour(root, mapping: Mapping[str, str]) -> int:
+    changed = 0
+    # srgbClr inside a:blip is an image recolour effect (duotone, ...): leave it.
+    for element in _xpath(root, ".//a:srgbClr[not(ancestor::a:blip)]"):
+        new = mapping.get((element.get("val") or "").upper())
+        if new:
+            element.set("val", new)
+            changed += 1
+    return changed
+
+
+def _refont(root, font: str) -> int:
+    changed = 0
+    for element in _xpath(root, ".//a:latin | .//a:cs"):
+        typeface = element.get("typeface")
+        if not typeface or typeface.startswith("+") or _SYMBOL_FONT_RE.match(typeface.strip()):
+            continue    # empty = inherit; "+mn-lt" = theme font (replaced below); symbol fonts are glyph sets
+        element.set("typeface", font)
+        for attribute in _FONT_HINT_ATTRIBUTES:    # hints of the old face no longer apply
+            element.attrib.pop(attribute, None)
+        changed += 1
+    return changed
+
+
+def _theme_parts(prs) -> list:
+    parts, seen = [], set()
+    for master in prs.slide_masters:
+        part = master.part.part_related_by(RT.THEME)
+        if part.partname not in seen:
+            seen.add(part.partname)
+            parts.append(part)
+    return parts
+
+
+def _restyle_theme_part(part, mapping: Mapping[str, str], font: Optional[str]) -> None:
+    root = etree.fromstring(part.blob)
+    changed = 0
+    if mapping:
+        # a:clrScheme slots whose colour is an LT19 base colour follow the role,
+        # so schemeClr references (accent1, ...) follow the palette too.
+        for element in _xpath(root, ".//a:clrScheme/*/a:srgbClr"):
+            new = mapping.get((element.get("val") or "").upper())
+            if new:
+                element.set("val", new)
+                changed += 1
+    if font:
+        for element in _xpath(root, ".//a:fontScheme/a:majorFont/a:latin | .//a:fontScheme/a:minorFont/a:latin"):
+            element.set("typeface", font)
+            for attribute in _FONT_HINT_ATTRIBUTES:
+                element.attrib.pop(attribute, None)
+            changed += 1
+    if changed:
+        part._blob = etree.tostring(root, xml_declaration=True, encoding="UTF-8", standalone=True)
+
+
+def apply_theme_palette(prs, chapter_theme: Any) -> None:
+    """Recolour and re-font the finished deck from the theme (BASE_LAYOUT only).
+
+    Runs after every slide is built. Colours: the LT19 base colours of
+    ``LT19_BASE_ROLES`` map to the theme palette's primary / text / muted in
+    every slide part and every chart part those slides reference (image
+    recolour effects inside ``a:blip`` are left alone), and in the presentation
+    theme's colour scheme. ``fontFamily``: every ``a:latin`` / ``a:cs`` face
+    (symbol fonts and ``+theme`` references excepted) and the theme font scheme.
+    """
+    if not is_base_layout(chapter_theme):
+        return
+    mapping = _palette_colour_map(chapter_theme.get("palette"))
+    font = chapter_theme.get("fontFamily")
+    font = font.strip() if isinstance(font, str) and font.strip() else None
+    if not mapping and not font:
+        return
+
+    roots = []
+    for slide in prs.slides:
+        roots.append(slide.part._element)
+        for rel in slide.part.rels.values():
+            if not rel.is_external and rel.reltype == RT.CHART:
+                roots.append(rel.target_part._element)
+    for root in roots:
+        if mapping:
+            _recolour(root, mapping)
+        if font:
+            _refont(root, font)
+    for part in _theme_parts(prs):
+        _restyle_theme_part(part, mapping, font)
