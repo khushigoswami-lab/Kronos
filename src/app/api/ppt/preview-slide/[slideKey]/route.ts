@@ -35,6 +35,10 @@ import {
   buildChapterGeneratedSlides,
 } from "@/lib/ppt/build-chapter-generated-slides";
 import {
+  isPresentationPreviewLane,
+  selectGeneratedPreviewPage,
+} from "@/lib/ppt/generated-preview-page";
+import {
   buildReviewedDraftRoleMappingSlides,
 } from "@/lib/ppt/draft-role-mapping-preview";
 import { RoleSlideLinkError } from "@/lib/ppt/role-slide-link-preview";
@@ -110,7 +114,6 @@ export async function GET(
 
   let data: Record<string, unknown> = {};
   let customSlideDef: { template: string; label: string; fields: unknown[] } | null = null;
-  const previewDataKey = page > 1 ? `${slideKey}__${page}` : slideKey;
 
   if (slide.isCustom && slide.templateKey) {
     // User-created custom slides: data lives entirely in config.
@@ -127,7 +130,10 @@ export async function GET(
     try {
       const generated = await buildChapterGeneratedSlides(chapterId, {});
       applyGeneratedSlideDefinitionConfig(generated.slides, [slide]);
-      const slideEntry = generated.slides[previewDataKey];
+      const slideEntry = selectGeneratedPreviewPage(generated.slides, slideKey, page);
+      if (isPresentationPreviewLane(slideKey) && !slideEntry) {
+        return NextResponse.json({ error: "Preview page not found" }, { status: 404 });
+      }
       if (slideEntry && typeof slideEntry === "object") data = slideEntry;
     } catch {
       // A data-source failure keeps the existing factual config fallback;
