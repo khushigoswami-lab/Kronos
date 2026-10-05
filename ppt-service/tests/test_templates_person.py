@@ -473,3 +473,44 @@ def test_no_red_line_empty_card():
     assert len(accents) == 0, (
         f"expected 0 accent rects on empty card, got {len(accents)}"
     )
+
+
+# ── name-only roles never print the name twice (Packet 2 / Task 2.1) ──
+
+
+def _slide_text(slide):
+    return "\n".join(
+        shape.text_frame.text for shape in slide.shapes if shape.has_text_frame
+    )
+
+
+@pytest.mark.parametrize("mode", ["MEMBER_NAME", "BLANK"])
+@pytest.mark.parametrize("count", [1, 3])
+def test_multi_person_name_only_modes_print_each_name_once(mode, count):
+    # Legacy payloads carried the full name in `role` for MEMBER_NAME; the
+    # builder must not render it as a second caption line.
+    people = [
+        {'name': f'Person {i+1}', 'role': f'Person {i+1}', 'photo': ''}
+        for i in range(count)
+    ]
+    prs = _new_prs()
+    slide = build_multi_person_slide(prs, {
+        'title': 'Event Announcement',
+        'roleDisplayMode': mode,
+        'people': people,
+    })
+    text = _slide_text(slide)
+    for i in range(count):
+        assert text.count(f'Person {i+1}') == 1, text
+
+
+def test_multi_person_company_mode_still_prints_role_line():
+    prs = _new_prs()
+    slide = build_multi_person_slide(prs, {
+        'title': 'Team',
+        'roleDisplayMode': 'COMPANY_INFO',
+        'people': _people(3),
+    })
+    text = _slide_text(slide)
+    for i in range(3):
+        assert text.count(f'Role {i+1}') == 1

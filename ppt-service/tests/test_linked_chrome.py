@@ -173,7 +173,12 @@ def role_document():
 
 
 @pytest.mark.parametrize("count", [0, 2, 6, 10, 11])
-def test_multi_person_combined_roles_reject_before_composition_or_export(tmp_path, count):
+def test_multi_person_combined_roles_reject_composition_but_keep_the_builder_output(tmp_path, count, caplog):
+    # Composition itself still refuses an unsatisfiable roles placement before
+    # touching the slide. The deck pipeline no longer fails the whole job for
+    # it (Packet 2 / Task 2.6): it keeps the builder's own multi-person output
+    # for that slide and logs a warning.
+    import logging
     from templates_person import build_multi_person_slide
     from theme import THEME_PATH
     data = {"title": "Synthetic", "people": [
@@ -185,11 +190,16 @@ def test_multi_person_combined_roles_reject_before_composition_or_export(tmp_pat
         with pytest.raises(ValueError, match="roles.*distinct"):
             compose(slide, role_document())
         assert slide._element.xml == before
-    output = tmp_path / "rejected.pptx"
-    with pytest.raises(ValueError, match="roles.*distinct"):
+    output = tmp_path / "kept.pptx"
+    with caplog.at_level(logging.WARNING):
         build_full_presentation([{"template": "multi_person", "_origin_id": "origin", "data": data}],
             str(output), resolved_layouts={"origin": role_document()}, linked_layout_keys=["origin"])
-    assert not output.exists()
+    assert output.exists()
+    assert any("bound layout" in record.getMessage().lower() for record in caplog.records)
+    text = chr(10).join(s.text_frame.text for slide in Presentation(output).slides
+                     for s in slide.shapes if s.has_text_frame)
+    for i in range(count):
+        assert f"Synthetic {i}" in text
 
 
 def test_multi_person_single_distinct_role_moves_without_touching_name_rich_runs(tmp_path):

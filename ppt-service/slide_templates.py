@@ -2,8 +2,9 @@
 BNI Kronos PPT Maker -- Slide Templates
 Entry point: TEMPLATE_MAP and build_full_presentation.
 """
-import os
 import io
+import logging
+import os
 import re
 
 from pptx import Presentation
@@ -267,10 +268,19 @@ def build_full_presentation(slides_config, output_path=None, chapter_id=None,
                 builder_fn(prs, data)
             after = len(prs.slides)
             if linked_bound:
-                from linked_chrome import apply_selected_bound_layout
+                from linked_chrome import BoundPlacementUnavailable, apply_selected_bound_layout
                 for slide_index in range(before, after):
-                    apply_selected_bound_layout(prs.slides[slide_index], resolved_doc,
-                                                asset_lookup, template_key=template_name)
+                    try:
+                        apply_selected_bound_layout(prs.slides[slide_index], resolved_doc,
+                                                    asset_lookup, template_key=template_name)
+                    except BoundPlacementUnavailable as exc:
+                        # The preflight runs before any mutation, so the builder's
+                        # own multi-person output stays intact. A member count the
+                        # selected master cannot place must not fail the deck.
+                        logging.getLogger(__name__).warning(
+                            "Bound layout skipped for %s (%s): keeping the builder's own output",
+                            origin_id, exc,
+                        )
 
             # A single slides_config entry can yield more than one slide
             # (pagination — e.g. build_multi_person_slide chunking >10

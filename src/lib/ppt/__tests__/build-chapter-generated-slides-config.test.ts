@@ -44,4 +44,32 @@ describe("applyGeneratedSlideDefinitionConfig", () => {
       title: "Configured title",
     });
   });
+  it("lets role-generated people win over stale saved people on One Plus and VP Announcement", () => {
+    const slides: Record<string, Record<string, unknown>> = {
+      slide_21c_one_plus: { people: [{ name: "Role member" }], title: "One Plus" },
+      slide_67_vp_announcement: { name: "Role VP", photo: "/uploads/vp.jpg" },
+    };
+
+    applyGeneratedSlideDefinitionConfig(slides, [
+      {
+        slideKey: "slide_21c_one_plus",
+        config: { people: [{ name: "Hand-typed stale name" }], accent: "#123456" },
+      },
+      {
+        slideKey: "slide_67_vp_announcement",
+        config: { name: "Stale VP", photo: "", accent: "#654321" },
+      },
+    ]);
+
+    expect(slides.slide_21c_one_plus).toEqual({
+      people: [{ name: "Role member" }],
+      title: "One Plus",
+      accent: "#123456",
+    });
+    expect(slides.slide_67_vp_announcement).toEqual({
+      name: "Role VP",
+      photo: "/uploads/vp.jpg",
+      accent: "#654321",
+    });
+  });
 });

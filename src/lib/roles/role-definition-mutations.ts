@@ -9,7 +9,7 @@ import { lockOwnedRoles, validateOperations, replaceValidatedMappings } from "..
 import { RoleSlideLinkError } from "../ppt/role-slide-link-preview";
 import type { MappingOperation } from "../ppt/role-slide-link-contract";
 const mode = z.enum(DESIGNATION_DISPLAY_MODES);
-const mapping = z.object({ slideId: z.string().min(1).max(200), displayOrder: z.number().int().min(0).default(0), displayMode: mode.default("COMPANY_INFO"), templateKey: z.string().min(1).nullable().optional() }).strict().superRefine((row, ctx) => {
+const mapping = z.object({ slideId: z.string().min(1).max(200), displayOrder: z.number().int().min(0).default(0), displayMode: mode.optional(), templateKey: z.string().min(1).nullable().optional() }).strict().superRefine((row, ctx) => {
   if (row.templateKey && !DESIGNATION_TEMPLATE_KEYS.includes(row.templateKey as typeof DESIGNATION_TEMPLATE_KEYS[number]) && !(row.templateKey === "title_only" && row.slideId === LEGACY_TITLE_ONLY_SLIDE_KEY)) ctx.addIssue({ code: "custom", path: ["templateKey"], message: "Choose a supported designation template." });
 });
 const mappings = z.array(mapping).max(500).superRefine((rows, ctx) => { if (new Set(rows.map((row) => row.slideId)).size !== rows.length) ctx.addIssue({ code: "custom", message: "A slide may appear only once." }); });
@@ -55,8 +55,10 @@ async function seatingReferences(tx: Tx, chapterId: string, roleId: string) {
   if (refs.some((ref) => ref.order.chapterId !== chapterId)) throw bad("Role seating references require an ownership integrity review.", 503);
   if (refs.length) throw bad("Remove or replace the explicit seating role reference before changing this role.", 409, { seatingReferences: refs });
 }
-const sameMaps = (role: OwnedRole, rows: z.infer<typeof mappings>) => rows.length === role.slideMappings.length && rows.every((row) => role.slideMappings.some((old) => old.slideId === row.slideId && old.templateKey === (row.templateKey ?? null) && old.displayMode === row.displayMode && old.displayOrder === row.displayOrder));
-async function saveMaps(tx: Tx, chapterId: string, role: OwnedRole, actor: ChapterActionActor, rows: z.infer<typeof mappings>): Promise<boolean> {
+const sameMaps = (role: OwnedRole, rows: (Omit<z.infer<typeof mappings>[number], "displayMode"> & { displayMode: z.infer<typeof mode> })[]) => rows.length === role.slideMappings.length && rows.every((row) => role.slideMappings.some((old) => old.slideId === row.slideId && old.templateKey === (row.templateKey ?? null) && old.displayMode === row.displayMode && old.displayOrder === row.displayOrder));
+/** A link without its own subtitle mode follows the role's mode (the single subtitle setting). */
+async function saveMaps(tx: Tx, chapterId: string, role: OwnedRole, actor: ChapterActionActor, input: z.infer<typeof mappings>, roleMode: z.infer<typeof mode> = role.displayMode): Promise<boolean> {
+  const rows = input.map((row) => ({ ...row, displayMode: row.displayMode ?? roleMode }));
   if (sameMaps(role, rows)) return false;
   const operation: MappingOperation = { roleId: role.id, expectedMappingRevision: role.mappingRevision, mode: "replace-confirmed", mappings: rows.map((row) => {
     const effective = row.templateKey ?? SLIDE_SPEC_MAP.get(row.slideId)?.templateKey ?? CANONICAL_DESIGNATION_TEMPLATES[row.slideId];
@@ -77,7 +79,7 @@ export async function createRoleDefinition(chapterId: string, actor: ChapterActi
     const maxPerSlide = parsed.maxPerSlide ?? (typeof configured === "number" && Number.isInteger(configured) && configured >= 1 && configured <= 50 ? configured : undefined);
     const max = await tx.roleDefinition.aggregate({ where: { chapterId }, _max: { displayOrder: true } });
     const created = await tx.roleDefinition.create({ data: { ...data, chapterId, slug, maxPerSlide, displayOrder: (max._max.displayOrder ?? -1) + 1, updatedBy: actor.userId }, include: { slideMappings: true } });
-    if (rows !== undefined) await saveMaps(tx, chapterId, created, actor, rows);
+    if (rows !== undefined) await saveMaps(tx, chapterId, created, actor, rows, created.displayMode);
     const result = await tx.roleDefinition.findUniqueOrThrow({ where: { id: created.id }, include: { slideMappings: true } }); await history(tx, chapterId, actor, "ADD", result, null, result); return result;
   });
 }
@@ -88,7 +90,7 @@ export async function updateRoleDefinition(chapterId: string, roleId: string, ac
     const { mappings: rows, ...data } = parsed; delete data.expectedMappingRevision;
     const transition = parsed.isActive !== undefined && parsed.isActive !== role.isActive;
     if (transition && parsed.isActive === false) await seatingReferences(tx, chapterId, roleId);
-    const mapsChanged = rows !== undefined && await saveMaps(tx, chapterId, role, actor, rows);
+    const mapsChanged = rows !== undefined && await saveMaps(tx, chapterId, role, actor, rows, parsed.displayMode ?? role.displayMode);
     const metadataChanged = Object.entries(data).some(([key, value]) => role[key as keyof RoleDefinition] !== value);
     if (!mapsChanged && !metadataChanged) return role;
     const updated = await tx.roleDefinition.update({ where: { id: roleId }, data: { ...data, updatedBy: actor.userId, ...(!mapsChanged ? { mappingRevision: { increment: 1 } } : {}) }, include: { slideMappings: true } });

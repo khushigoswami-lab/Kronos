@@ -6,6 +6,7 @@ import { actorCacheScope } from "@/lib/authorization/cache-scope";
 import { RoleDefinitionDialog } from "@/components/roles/RoleDefinitionDialog";
 import { assignmentSaveRows } from "@/components/roles/assignment-retention";
 import { BulkSlideLinkDialog } from "@/components/roles/BulkSlideLinkDialog";
+import { DisplayModeSelect } from "@/components/roles/DisplayModeSelect";
 import { useSearchParams } from "next/navigation";
 import { useChapterContext } from "@/contexts/ChapterContext";
 import { useDesignations, useSaveDesignations, type Designation } from "@/hooks/useDesignations";
@@ -41,13 +42,6 @@ import {
   DialogFooter,
   DialogDescription,
 } from "@/components/ui/dialog";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import {
   AlertCircle,
   ChevronDown,
@@ -109,13 +103,6 @@ const FREQUENCY_GROUPS = [
   { key: "WEEKLY" as const, label: "Review Weekly", description: "These roles typically change each meeting", color: "text-amber-500", bgColor: "bg-amber-500" },
   { key: "MONTHLY" as const, label: "Review Monthly", description: "Check these at the start of each month", color: "text-blue-500", bgColor: "bg-blue-500" },
   { key: "TENURE" as const, label: "Tenure Roles", description: "Fixed for the current leadership term", color: "text-green-500", bgColor: "bg-green-500" },
-];
-
-// Name always shows; the subtitle is either the company line or the role title.
-const DISPLAY_MODE_OPTIONS: { value: SlideDisplayMode; label: string }[] = [
-  { value: "COMPANY_INFO", label: "Company Info" },
-  { value: "ROLE_TITLE", label: "Role Title" },
-  { value: "BLANK", label: "Blank" },
 ];
 
 const MULTI_SLIDE_TEMPLATES = new Set(["multi_person", "champions_auto"]);
@@ -875,23 +862,14 @@ function RoleSection({ role, chapterId, assignments, members, justAddedClientId,
 
             {showDisplayMode && (
               <div className="space-y-1">
-                <Label className="text-xs">Subtitle display mode</Label>
-                <Select
+                <Label className="text-xs">Subtitle shown under member names</Label>
+                <DisplayModeSelect
                   value={role.displayMode}
-                  onValueChange={(v) => handleDisplayModeChange(v as SlideDisplayMode)}
+                  onValueChange={handleDisplayModeChange}
                   disabled={updateRole.isPending}
-                >
-                  <SelectTrigger className="h-8 text-xs" aria-label="Slide display mode">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {DISPLAY_MODE_OPTIONS.map((opt) => (
-                      <SelectItem key={opt.value} value={opt.value} className="text-xs">
-                        {opt.label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                  ariaLabel="Slide display mode"
+                  compact
+                />
               </div>
             )}
 

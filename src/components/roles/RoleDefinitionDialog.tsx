@@ -4,13 +4,13 @@ import { useSession } from "next-auth/react";
 import { useCreateRole, useRoleDefinitions, useUpdateRole, type RoleDefinition } from "@/hooks/useRoleDefinitions";
 import { useSlideDefinitions } from "@/hooks/useSlideDefinitions";
 import { useRoleSlideLinks } from "@/hooks/useRoleSlideLinks";
-import { DESIGNATION_DISPLAY_MODES } from "@/lib/ppt/designation-template-registry";
+import { DESIGNATION_DISPLAY_MODE_OPTIONS } from "@/lib/ppt/designation-template-registry";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { SlideLinkCandidateTable, matchesSlideLinkFilter } from "./SlideLinkCandidateTable";
 import { SlideLinkPreview, type ProposedRoleMappingPreview } from "./SlideLinkPreview";
-import { initialRoleDefinitionDraft, roleDefinitionDraftMappings } from "./role-definition-draft";
+import { applyRoleDisplayModeToNewLinks, initialRoleDefinitionDraft, roleDefinitionDraftMappings } from "./role-definition-draft";
 import { applyTemplateToSelected, canSelectDraftCandidate, changeDraftCandidate, collectRoleLinkOperations, replaceDraftRole } from "./role-slide-link-draft";
 import type { ProposedNewRole } from "@/lib/ppt/new-role-template-preview";
 import type { SlideLinkCandidate } from "@/lib/ppt/role-slide-link-suggestions";
@@ -45,7 +45,7 @@ export function RoleDefinitionEditor({ chapterId, role, onClose, slides, roles }
     <div className="grid min-w-0 gap-4 sm:grid-cols-2"><label className="text-sm">Role Name<Input aria-label="Role Name" value={name} disabled={pending} onChange={(event) => { setName(event.target.value); changed(draft.map((entry) => ({ ...entry, role: { ...entry.role, name: event.target.value || "New role" } }))); }} /></label>
       <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={allowMultiple} disabled={pending} onChange={(event) => { setMultiple(event.target.checked); setReviewed(null); setTarget(null); }} />Allow multiple members in this role</label>
       <label className="text-sm">Frequency<select aria-label="Frequency" className="min-h-11 w-full rounded-md border bg-background px-3" value={frequency} disabled={pending} onChange={(event) => { setFrequency(event.target.value as typeof frequency); setTarget(null); }}>{["WEEKLY", "MONTHLY", "TENURE"].map((value) => <option key={value}>{value}</option>)}</select></label>
-      <label className="text-sm">Display mode<select aria-label="Role display mode" className="min-h-11 w-full rounded-md border bg-background px-3" value={displayMode} disabled={pending} onChange={(event) => { setDisplayMode(event.target.value as typeof displayMode); setTarget(null); }}>{DESIGNATION_DISPLAY_MODES.map((value) => <option key={value}>{value}</option>)}</select></label>
+      <label className="text-sm">Subtitle shown under member names<select aria-label="Role display mode" className="min-h-11 w-full rounded-md border bg-background px-3" value={displayMode} disabled={pending} onChange={(event) => { const next = event.target.value as typeof displayMode; setDisplayMode(next); changed(applyRoleDisplayModeToNewLinks(draft, next)); }}>{DESIGNATION_DISPLAY_MODE_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label>
       <label className="text-sm">Members per slide<Input aria-label="Members per slide" type="number" min={1} max={50} value={maxPerSlide ?? ""} placeholder="Chapter default" disabled={pending} onChange={(event) => { setMaxPerSlide(event.target.value ? Number(event.target.value) : undefined); setTarget(null); }} /></label>
       <label className="text-sm">Maximum slide pages (blank for unlimited)<Input aria-label="Maximum slide pages" type="number" min={1} max={20} value={maxSlidePages ?? ""} disabled={pending} onChange={(event) => { setMaxSlidePages(event.target.value ? Number(event.target.value) : null); setTarget(null); }} /></label>
       {role && <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={active} disabled={pending} onChange={(event) => setActive(event.target.checked)} />Role active</label>}

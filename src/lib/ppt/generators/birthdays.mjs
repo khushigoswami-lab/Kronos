@@ -134,10 +134,14 @@ export async function generateBirthdaySlides({ chapterId, anchorDate, prisma }) 
 
   const cards = matches.map((m) => {
     const dob = new Date(m.profile.dateOfBirth);
+    const date = formatDobDdMmm(dob); // e.g. "12-May"
     return {
       name: `${m.firstName} ${m.lastName}`.trim(),
       photo: m.profile?.memberPhotoUrl ?? null,
-      role: formatDobDdMmm(dob), // e.g. "12-May" — shows in role/date position
+      // Paired (atomic card) masters draw `assignment` under ROLE_TITLE;
+      // the master-less legacy builder still reads `role`.
+      assignment: date,
+      role: date,
     };
   });
 
@@ -151,6 +155,9 @@ export async function generateBirthdaySlides({ chapterId, anchorDate, prisma }) 
   // The `people` key matches what build_multi_person_slide() reads from data.
   return pages.map((pageCards) => ({
     title: "Birthday Announcement",
+    // The date is the card's only caption; ROLE_TITLE makes paired masters
+    // show it (other modes drop the assignment field).
+    roleDisplayMode: "ROLE_TITLE",
     people: pageCards,
   }));
 }
