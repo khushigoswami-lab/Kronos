@@ -1,0 +1,209 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  CHROME_MODES,
+  DEFAULT_THEME_SETTINGS,
+  chapterThemeSettingsSchema,
+  parseThemeSettings,
+} from "../chapter-theme-settings";
+
+const UUID_A = "3f1c2d4e-5a6b-4c7d-8e9f-0a1b2c3d4e5f";
+const UUID_B = "9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d";
+
+const pageNumber = {
+  enabled: true,
+  xIn: 12.062,
+  yIn: 6.896,
+  widthIn: 0.573,
+  heightIn: 0.292,
+  fontSizePt: 20,
+  color: "#FFFFFF",
+  bold: false,
+  align: "right" as const,
+  minDigits: 2 as const,
+  iconAssetId: "asset-icon",
+  iconXIn: 12.688,
+  iconYIn: 6.66,
+  iconWidthIn: 0.253,
+  iconHeightIn: 0.333,
+};
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+describe("DEFAULT_THEME_SETTINGS", () => {
+  it("is the LEGACY, no-op configuration", () => {
+    expect(CHROME_MODES).toEqual(["LEGACY", "BASE_LAYOUT"]);
+    expect(DEFAULT_THEME_SETTINGS).toEqual({
+      chromeMode: "LEGACY",
+      fontFamily: null,
+      pageNumber: null,
+      replaceBackgroundAssetIds: [],
+      layoutOverrides: {},
+    });
+  });
+});
+
+describe("chapterThemeSettingsSchema", () => {
+  it("fills every default from an empty object", () => {
+    expect(chapterThemeSettingsSchema.parse({})).toEqual(DEFAULT_THEME_SETTINGS);
+  });
+
+  it("does not share default containers between parses", () => {
+    const a = chapterThemeSettingsSchema.parse({});
+    a.replaceBackgroundAssetIds.push("x");
+    a.layoutOverrides[UUID_A] = UUID_B;
+    const b = chapterThemeSettingsSchema.parse({});
+    expect(b.replaceBackgroundAssetIds).toEqual([]);
+    expect(b.layoutOverrides).toEqual({});
+    expect(DEFAULT_THEME_SETTINGS.replaceBackgroundAssetIds).toEqual([]);
+  });
+
+  it("accepts a full BASE_LAYOUT configuration and keeps provided values", () => {
+    const input = {
+      chromeMode: "BASE_LAYOUT" as const,
+      fontFamily: "Arial",
+      pageNumber,
+      replaceBackgroundAssetIds: ["_seed/kronos-bg", "asset-2"],
+      layoutOverrides: { [UUID_A]: UUID_B },
+    };
+    expect(chapterThemeSettingsSchema.parse(input)).toEqual(input);
+  });
+
+  it("fills partial page number defaults but keeps the geometry required", () => {
+    const parsed = chapterThemeSettingsSchema.parse({
+      pageNumber: { xIn: 1, yIn: 1, widthIn: 1, heightIn: 0.5, fontSizePt: 12, color: "#abcdef" },
+    });
+    expect(parsed.pageNumber).toMatchObject({
+      enabled: true,
+      bold: false,
+      align: "right",
+      minDigits: 1,
+      iconAssetId: null,
+      iconXIn: null,
+      iconYIn: null,
+      iconWidthIn: null,
+      iconHeightIn: null,
+    });
+    expect(
+      chapterThemeSettingsSchema.safeParse({ pageNumber: { color: "#abcdef" } }).success,
+    ).toBe(false);
+  });
+
+  it("accepts lower-case hex colours", () => {
+    expect(
+      chapterThemeSettingsSchema.safeParse({ pageNumber: { ...pageNumber, color: "#3b48ae" } }).success,
+    ).toBe(true);
+  });
+
+  it.each(["FFFFFF", "#FFF", "#GGGGGG", "#FFFFFFFF", "white", ""])(
+    "rejects the bad colour %j",
+    (color) => {
+      expect(chapterThemeSettingsSchema.safeParse({ pageNumber: { ...pageNumber, color } }).success).toBe(false);
+    },
+  );
+
+  it.each([
+    ["xIn past the slide width", { xIn: 13.5 }],
+    ["negative xIn", { xIn: -0.1 }],
+    ["yIn past the slide height", { yIn: 7.6 }],
+    ["widthIn past the slide width", { widthIn: 14 }],
+    ["zero widthIn", { widthIn: 0 }],
+    ["heightIn past the slide height", { heightIn: 8 }],
+    ["non-finite xIn", { xIn: Number.POSITIVE_INFINITY }],
+    ["NaN yIn", { yIn: Number.NaN }],
+    ["fontSizePt below 6", { fontSizePt: 5 }],
+    ["fontSizePt above 96", { fontSizePt: 97 }],
+    ["icon x out of bounds", { iconXIn: 20 }],
+    ["icon height out of bounds", { iconHeightIn: 9 }],
+  ])("rejects an out-of-bounds page number: %s", (_label, patch) => {
+    expect(chapterThemeSettingsSchema.safeParse({ pageNumber: { ...pageNumber, ...patch } }).success).toBe(false);
+  });
+
+  it("rejects bad enum values", () => {
+    expect(chapterThemeSettingsSchema.safeParse({ chromeMode: "FANCY" }).success).toBe(false);
+    expect(chapterThemeSettingsSchema.safeParse({ pageNumber: { ...pageNumber, align: "justify" } }).success).toBe(false);
+    expect(chapterThemeSettingsSchema.safeParse({ pageNumber: { ...pageNumber, minDigits: 4 } }).success).toBe(false);
+  });
+
+  it("rejects unknown keys at the top level and inside pageNumber", () => {
+    expect(chapterThemeSettingsSchema.safeParse({ chromeMode: "LEGACY", extra: 1 }).success).toBe(false);
+    expect(chapterThemeSettingsSchema.safeParse({ pageNumber: { ...pageNumber, extra: 1 } }).success).toBe(false);
+  });
+
+  it("rejects non-uuid layout override keys and values", () => {
+    expect(chapterThemeSettingsSchema.safeParse({ layoutOverrides: { "not-a-uuid": UUID_B } }).success).toBe(false);
+    expect(chapterThemeSettingsSchema.safeParse({ layoutOverrides: { [UUID_A]: "nope" } }).success).toBe(false);
+  });
+
+  it("caps layoutOverrides and replaceBackgroundAssetIds at 50 entries", () => {
+    const overrides = (n: number) =>
+      Object.fromEntries(
+        Array.from({ length: n }, (_, i) => [
+          `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`,
+          UUID_B,
+        ]),
+      );
+    expect(chapterThemeSettingsSchema.safeParse({ layoutOverrides: overrides(50) }).success).toBe(true);
+    expect(chapterThemeSettingsSchema.safeParse({ layoutOverrides: overrides(51) }).success).toBe(false);
+    const ids = (n: number) => Array.from({ length: n }, (_, i) => `asset-${i}`);
+    expect(chapterThemeSettingsSchema.safeParse({ replaceBackgroundAssetIds: ids(50) }).success).toBe(true);
+    expect(chapterThemeSettingsSchema.safeParse({ replaceBackgroundAssetIds: ids(51) }).success).toBe(false);
+  });
+
+  it("rejects an empty font family and an empty asset id", () => {
+    expect(chapterThemeSettingsSchema.safeParse({ fontFamily: "" }).success).toBe(false);
+    expect(chapterThemeSettingsSchema.safeParse({ replaceBackgroundAssetIds: [""] }).success).toBe(false);
+  });
+});
+
+describe("parseThemeSettings", () => {
+  it.each([null, undefined])("returns the defaults silently for %s", (raw) => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    expect(parseThemeSettings(raw)).toEqual(DEFAULT_THEME_SETTINGS);
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it("merges defaults with valid stored values", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    expect(parseThemeSettings({ chromeMode: "BASE_LAYOUT", fontFamily: "Arial" })).toEqual({
+      ...DEFAULT_THEME_SETTINGS,
+      chromeMode: "BASE_LAYOUT",
+      fontFamily: "Arial",
+    });
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it("returns fresh containers on every call", () => {
+    const a = parseThemeSettings(null);
+    a.replaceBackgroundAssetIds.push("x");
+    expect(parseThemeSettings(null).replaceBackgroundAssetIds).toEqual([]);
+  });
+
+  it("falls back to defaults and warns for a non-object", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    expect(parseThemeSettings("BASE_LAYOUT")).toEqual(DEFAULT_THEME_SETTINGS);
+    expect(parseThemeSettings([1, 2])).toEqual(DEFAULT_THEME_SETTINGS);
+    expect(warn).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps the valid keys, defaults the invalid ones and warns once", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const parsed = parseThemeSettings({
+      chromeMode: "BASE_LAYOUT",
+      fontFamily: "Arial",
+      pageNumber: { ...pageNumber, color: "red" },
+      layoutOverrides: { [UUID_A]: UUID_B },
+      replaceBackgroundAssetIds: 7,
+      mystery: true,
+    });
+    expect(parsed).toEqual({
+      chromeMode: "BASE_LAYOUT",
+      fontFamily: "Arial",
+      pageNumber: null,
+      replaceBackgroundAssetIds: [],
+      layoutOverrides: { [UUID_A]: UUID_B },
+    });
+    expect(warn).toHaveBeenCalledTimes(1);
+  });
+});

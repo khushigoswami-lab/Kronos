@@ -112,3 +112,52 @@ describe("PUT /api/chapters/[chapterId]/theme", () => {
     expect(mocks.findAssets).not.toHaveBeenCalled();
   });
 });
+
+describe("PUT /api/chapters/[chapterId]/theme settings", () => {
+  const getRequest = () => new NextRequest(`http://fixture.test/api/chapters/${chapterId}/theme`);
+
+  it("stores validated settings (defaults filled) and GET returns them", async () => {
+    const putResponse = await PUT(put({ settings: { chromeMode: "BASE_LAYOUT", fontFamily: "Arial" } }), params());
+
+    expect(putResponse.status).toBe(200);
+    const expected = {
+      chromeMode: "BASE_LAYOUT",
+      fontFamily: "Arial",
+      pageNumber: null,
+      replaceBackgroundAssetIds: [],
+      layoutOverrides: {},
+    };
+    expect((await putResponse.json()).data.settings).toEqual(expected);
+    expect(mocks.upsertTheme).toHaveBeenCalledWith(expect.objectContaining({
+      create: expect.objectContaining({ settings: expected }),
+      update: expect.objectContaining({ settings: expected }),
+    }));
+
+    const getResponse = await GET(getRequest(), params());
+    expect((await getResponse.json()).data.settings).toEqual(expected);
+  });
+
+  it("does not touch the stored settings when the body omits them", async () => {
+    const response = await PUT(put({ timerFontFamily: "Poppins" }), params());
+
+    expect(response.status).toBe(200);
+    const args = mocks.upsertTheme.mock.calls[0][0] as { create: Record<string, unknown>; update: Record<string, unknown> };
+    expect("settings" in args.create).toBe(false);
+    expect("settings" in args.update).toBe(false);
+  });
+
+  it("rejects invalid settings with 400 before any write", async () => {
+    const response = await PUT(put({ settings: { chromeMode: "FANCY" } }), params());
+
+    expect(response.status).toBe(400);
+    expect(mocks.upsertTheme).not.toHaveBeenCalled();
+  });
+
+  it("accepts the new timer shapes and keeps rect and circle valid", async () => {
+    for (const timerShape of ["rect", "circle", "rounded", "snip-top-left"]) {
+      const response = await PUT(put({ timerShape }), params());
+      expect(response.status).toBe(200);
+    }
+    expect((await PUT(put({ timerShape: "triangle" }), params())).status).toBe(400);
+  });
+});
