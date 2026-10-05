@@ -132,9 +132,14 @@ def _fit_title_size(shape, family: str) -> tuple[int, bool]:
 
     # The owner-set 24 pt floor applies to a one-line title.  If it cannot fit,
     # retain all words by allowing two lines at the largest measured size.
+    words = text.split(" ")
     for point_size in range(_LT20_TITLE_PT, 0, -1):
         lines = _wrapped_line_count(text, point_size, usable_w, family, bold)
-        if lines <= 2 and lines * point_size * _TEXT_LINE_HEIGHT / 72 <= usable_h:
+        widest_word_fits = all(
+            _member_width_in(word, point_size, family, bold) <= usable_w
+            for word in words
+        )
+        if widest_word_fits and lines <= 2 and lines * point_size * _TEXT_LINE_HEIGHT / 72 <= usable_h:
             return point_size, True
     return 1, True
 

@@ -68,3 +68,18 @@ def test_lt20_title_uses_two_lines_without_truncating_when_24pt_one_line_cannot_
     assert title.text_frame.word_wrap is True
     assert _wrapped_line_count(text, size, usable, "Arial", True) <= 2
     assert size <= 35
+
+
+def test_lt20_title_shrinks_an_unbroken_word_to_the_measured_box_width():
+    """The two-line fallback must not treat an overwide unbroken word as fitting."""
+    text = "Pneumonoultramicroscopicsilicovolcanoconiosis"
+    prs = Presentation(THEME_PATH)
+    slide = prs.slides.add_slide(prs.slide_layouts[11])
+    title = _title(slide, text, width=2.5, height=0.9)
+    theme_runtime.apply_theme_palette(prs, LT20)
+    size = _size(title)
+    usable = title.width / Inches(1) - (title.text_frame.margin_left + title.text_frame.margin_right) / Inches(1)
+
+    assert title.text == text
+    assert title.text_frame.word_wrap is True
+    assert _member_width_in(text, size, "Arial", True) <= usable
