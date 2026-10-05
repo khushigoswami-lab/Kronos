@@ -38,12 +38,21 @@ import type { MasterLayoutDocument } from "@/lib/ppt/master-layout";
 import type { MeetingDay } from "@prisma/client";
 import { markAutoGenerateStep } from "@/lib/ppt/auto-generate-step";
 import { formatWelcomeSlideDate } from "@/lib/ppt/welcome-date";
+import {
+  attachChapterThemeToPayload,
+  buildChapterThemePayload,
+  ChapterThemePresetNotFoundError,
+  resolveEffectiveChapterTheme,
+  type EffectiveChapterTheme,
+} from "@/lib/ppt/chapter-theme-payload";
 
 const autoGenerateRequestSchema = z.object({
   deckType: z.enum(PPT_DECK_TYPES).optional(),
   // string = that saved deck; undefined = the chapter default deck (if any);
   // null = no saved deck (all enabled slides in display order).
   sequenceId: z.string().uuid().nullable().optional(),
+  // Render with this named theme preset (in memory, nothing is saved) instead of the active theme.
+  themePresetId: z.string().uuid().optional(),
 }).passthrough();
 
 export const runtime = "nodejs";
@@ -358,6 +367,22 @@ export async function POST(request: NextRequest) {
     if (!chapter) return errorResponse("No chapter context", 400);
     markAutoGenerateStep("chapter-loaded", { slug: chapter.slug });
 
+    // The theme this deck renders with: the requested preset (in memory) or the active theme.
+    // An unknown / foreign preset is rejected before any slide data is built.
+    let effectiveTheme: EffectiveChapterTheme;
+    try {
+      effectiveTheme = await resolveEffectiveChapterTheme(
+        prisma,
+        chapterId,
+        parsedBody.data.themePresetId,
+      );
+    } catch (err) {
+      if (err instanceof ChapterThemePresetNotFoundError) {
+        return errorResponse("Theme preset not found", 404);
+      }
+      throw err;
+    }
+
     // R14 MR-C: derive the slip-cutoff timestamp from `body.meetingDate` and
     // the chapter's cutoff config. `undefined` means "no filter" (legacy
     // behavior; happens when a caller omits meetingDate). If the meeting date
@@ -631,6 +656,7 @@ export async function POST(request: NextRequest) {
       // base, but allows an explicit selected per-slide or chapter layout to
       // travel through exactly like preview and manual export.
       let payloadToSubmit: Record<string, unknown> = resolvedMeetingData;
+      let themeAssetRows: Array<{ id: string; chapterId: string; filename: string }> = [];
       const isReferenceChapter = Boolean(chapter.isReferenceChapter);
       markAutoGenerateStep("layout-gate", {
         isReferenceChapter,
@@ -655,9 +681,8 @@ export async function POST(request: NextRequest) {
               },
             })
           : [];
-        const chapterTheme = prisma.chapterTheme?.findUnique
-          ? await prisma.chapterTheme.findUnique({ where: { chapterId } })
-          : null;
+        themeAssetRows = layoutAssets;
+        const chapterTheme = effectiveTheme.theme;
         const layoutResolution = resolveChapterSlideLayouts(
           {
             chapterId,
@@ -703,6 +728,12 @@ export async function POST(request: NextRequest) {
       } catch (err) {
         console.warn("[auto-generate] layout injection error:", err);
       }
+      // Always sent (also when no slide resolved a layout); LEGACY adds nothing else to the payload.
+      payloadToSubmit = attachChapterThemeToPayload(
+        payloadToSubmit,
+        buildChapterThemePayload(effectiveTheme),
+        themeAssetRows,
+      );
 
       markAutoGenerateStep("attachments-start", {
         external: Object.keys(externalMap).length,
