@@ -10,6 +10,7 @@ import re
 from pptx import Presentation
 from theme import SLIDE_W, SLIDE_H, title_case, resolve_theme_path
 from master_layout import render_chrome
+from theme_runtime import theme_build_context
 
 # Import all template builders
 from templates_person import (
@@ -82,7 +83,29 @@ OVERFLOW_KEY_RE = re.compile(r'^(?P<base>.+)__(?P<idx>\d+)$')
 
 def build_full_presentation(slides_config, output_path=None, chapter_id=None,
                              kronos_chapter_id=None, resolved_layouts=None,
-                             asset_lookup=None, linked_layout_keys=None):
+                             asset_lookup=None, linked_layout_keys=None,
+                             chapter_theme=None):
+    """Build a complete BNI Kronos presentation from a list of slide configs.
+
+    `chapter_theme` is the optional `ChapterThemePayload` dict. Absent, or any
+    `chromeMode` other than "BASE_LAYOUT", builds exactly as before; the theme
+    is made visible to the template builders for the duration of the build via
+    `theme_runtime.theme_build_context` (a ContextVar, never a module global).
+    See `_build_full_presentation` for the full contract.
+    """
+    with theme_build_context(chapter_theme):
+        return _build_full_presentation(
+            slides_config, output_path, chapter_id=chapter_id,
+            kronos_chapter_id=kronos_chapter_id, resolved_layouts=resolved_layouts,
+            asset_lookup=asset_lookup, linked_layout_keys=linked_layout_keys,
+            chapter_theme=chapter_theme,
+        )
+
+
+def _build_full_presentation(slides_config, output_path=None, chapter_id=None,
+                              kronos_chapter_id=None, resolved_layouts=None,
+                              asset_lookup=None, linked_layout_keys=None,
+                              chapter_theme=None):
     """Build a complete BNI Kronos presentation from a list of slide configs.
 
     Each entry in `slides_config` may carry an `_origin_id` (the SlideDefinition

@@ -22,6 +22,7 @@ from flask import Flask, request, render_template, jsonify, send_file
 from slide_templates import build_full_presentation, TEMPLATE_MAP
 from meeting_config import MEETING_SLIDES
 from full_generation import NoRenderableSlidesError, generate_full_deck
+from theme_runtime import theme_build_context
 from ppt_jobs import JobStore, PptJobManager, create_jobs_blueprint
 
 logging.basicConfig(
@@ -108,7 +109,10 @@ def generate():
         filename = f'{prefix}_{unique_id}.pptx'
         output_path = os.path.join(DOWNLOADS_DIR, filename)
 
-        build_full_presentation(slides_config, output_path)
+        generate_kwargs = {}
+        if 'chapter_theme' in payload:
+            generate_kwargs['chapter_theme'] = payload['chapter_theme']
+        build_full_presentation(slides_config, output_path, **generate_kwargs)
 
         log.info(f"PPT generated: {filename}")
         return jsonify({
@@ -1133,6 +1137,7 @@ def generate_presentation():
         payload = request.get_json() or {}
         slides = payload.get('slides', [])
         asset_lookup = payload.get('asset_lookup') or {}
+        chapter_theme = payload.get('chapter_theme')
 
         if not slides:
             return jsonify({'error': 'No slides in presentation'}), 400
@@ -1153,34 +1158,35 @@ def generate_presentation():
             bni_layout = prs.slide_layouts[6]
             blank_layout = prs.slide_layouts[6]
 
-        for s in slides:
-            # Check if this slide needs a custom blank canvas or BNI theme chrome
-            bg_info = s.get('background') or {}
-            master_doc = s.get('masterLayoutDocument')
-            if master_doc and isinstance(master_doc, dict):
-                master_bg = master_doc.get('background') or {}
-                if master_bg.get('type') == 'image' or (master_bg.get('type') == 'color' and master_bg.get('value', '').upper() not in ['#FFFFFF', '#FFF', '']):
+        with theme_build_context(chapter_theme):
+            for s in slides:
+                # Check if this slide needs a custom blank canvas or BNI theme chrome
+                bg_info = s.get('background') or {}
+                master_doc = s.get('masterLayoutDocument')
+                if master_doc and isinstance(master_doc, dict):
+                    master_bg = master_doc.get('background') or {}
+                    if master_bg.get('type') == 'image' or (master_bg.get('type') == 'color' and master_bg.get('value', '').upper() not in ['#FFFFFF', '#FFF', '']):
+                        chosen_layout = blank_layout
+                    else:
+                        chosen_layout = bni_layout
+                elif bg_info.get('type') == 'image' or (bg_info.get('type') == 'color' and bg_info.get('value', '').upper() not in ['#FFFFFF', '#FFF', '']):
                     chosen_layout = blank_layout
                 else:
                     chosen_layout = bni_layout
-            elif bg_info.get('type') == 'image' or (bg_info.get('type') == 'color' and bg_info.get('value', '').upper() not in ['#FFFFFF', '#FFF', '']):
-                chosen_layout = blank_layout
-            else:
-                chosen_layout = bni_layout
 
-            slide = prs.slides.add_slide(chosen_layout)
+                slide = prs.slides.add_slide(chosen_layout)
 
-            # 1. Apply MasterLayout chrome if provided
-            if master_doc and isinstance(master_doc, dict):
-                render_chrome(slide, master_doc, asset_lookup)
-            elif s.get('background'):
-                # Apply custom slide background
-                _render_background(slide, s['background'], asset_lookup)
+                # 1. Apply MasterLayout chrome if provided
+                if master_doc and isinstance(master_doc, dict):
+                    render_chrome(slide, master_doc, asset_lookup)
+                elif s.get('background'):
+                    # Apply custom slide background
+                    _render_background(slide, s['background'], asset_lookup)
 
-            # 2. Apply custom slide elements (in array / Z-order)
-            elements = s.get('elements', [])
-            if isinstance(elements, list) and elements:
-                render_elements(slide, elements, asset_lookup)
+                # 2. Apply custom slide elements (in array / Z-order)
+                elements = s.get('elements', [])
+                if isinstance(elements, list) and elements:
+                    render_elements(slide, elements, asset_lookup)
 
         unique_id = uuid.uuid4().hex[:8]
         filename = f'BNI_Presentation_{unique_id}.pptx'
@@ -1269,6 +1275,8 @@ def preview_slide():
         resolved_layouts = payload.get('resolved_layouts') or {}
         resolved_document = payload.get('resolved_document')
         asset_lookup = payload.get('asset_lookup') or {}
+        # Optional ChapterThemePayload. Absent / LEGACY previews are unchanged.
+        chapter_theme = payload.get('chapter_theme')
         # An omitted field is the legacy preview contract.  Keep it distinct
         # from an explicit empty selection so the renderer can preserve its
         # legacy resolved-layout behavior where required.
@@ -1344,6 +1352,7 @@ def preview_slide():
                     'resolved_layouts': resolved_layouts,
                     'asset_lookup': asset_lookup,
                     'linked_layout_keys': linked_layout_keys,
+                    'chapter_theme': chapter_theme,
                 },
                 sort_keys=True,
                 default=str,
@@ -1358,11 +1367,12 @@ def preview_slide():
         tmp_dir = tempfile.mkdtemp(prefix='ppt_preview_')
         try:
             pptx_path = os.path.join(tmp_dir, 'preview.pptx')
+            theme_kwargs = {'chapter_theme': chapter_theme} if chapter_theme is not None else {}
             build_full_presentation(
                 slides_config, pptx_path,
                 chapter_id=chapter_id, kronos_chapter_id=kronos_chapter_id,
                 resolved_layouts=resolved_layouts, asset_lookup=asset_lookup,
-                linked_layout_keys=linked_layout_keys,
+                linked_layout_keys=linked_layout_keys, **theme_kwargs,
             )
 
             png_dir = os.path.join(tmp_dir, 'png')
