@@ -2,6 +2,7 @@
 import copy
 import logging
 import os
+import unicodedata
 
 from pptx.util import Inches, Pt
 from pptx.dml.color import RGBColor
@@ -170,37 +171,151 @@ _MIN_MEMBER_FONT_PT = 8
 _ABSOLUTE_MIN_MEMBER_FONT_PT = 1
 _TEXT_LINE_HEIGHT = 1.10
 
-# Approximate glyph advances in em. The tables deliberately cover the two
-# built-in families supplied by the master editor; unsupported families use
-# Arial. These are advances, not character counts, so a wide M/W and a narrow
-# i/l are measured differently before a size is selected.
-_BASE_GLYPH_ADVANCE = {
-    " ": .25, ".": .20, ",": .20, "'": .16, "’": .16, "-": .28, "/": .30,
-    "0": .55, "1": .55, "2": .55, "3": .55, "4": .55, "5": .55,
-    "6": .55, "7": .55, "8": .55, "9": .55,
-    "A": .65, "B": .65, "C": .70, "D": .65, "E": .75, "F": .60,
-    "G": .75, "H": .70, "I": .28, "J": .45, "K": .60, "L": .55,
-    "M": .95, "N": .70, "O": .75, "P": .70, "Q": .75, "R": .70,
-    "S": .55, "T": .60, "U": .70, "V": .65, "W": .92, "X": .65,
-    "Y": .65, "Z": .60,
-    "a": .45, "b": .50, "c": .40, "d": .50, "e": .70, "f": .30,
-    "g": .65, "h": .45, "i": .20, "j": .20, "k": .45, "l": .25,
-    "m": .90, "n": .45, "o": .65, "p": .50, "q": .50, "r": .30,
-    "s": .40, "t": .30, "u": .50, "v": .45, "w": .65, "x": .45,
-    "y": .50, "z": .45,
+# Glyph advances for the four faces the master editor offers (Calibri and Arial,
+# Regular and Bold), in 1/2048 em, read from each font's ``hmtx`` table (the
+# metric-compatible Carlito and Liberation Sans advance identically). Columns:
+# Calibri Regular, Calibri Bold, Arial Regular, Arial Bold. Widths are summed per
+# character, so a wide M/W and a narrow i/l are measured as they render, before a
+# size is selected. Any other family is measured as Arial.
+#
+# Pair kerning is deliberately not modelled: it narrows real text (Calibri Bold
+# narrows "Dr. Kathan Talsania" by 2.3%) and not every renderer applies it, so the
+# plain sum is the safe width. Checked against native PowerPoint on 597 real
+# Weekly/R&T strings, the size chosen from this sum is never larger than the
+# largest size PowerPoint keeps on one line (568 exact, 29 one point smaller).
+_ADVANCE_UNITS_PER_EM = 2048
+_GLYPH_ADVANCE_FACES = (("calibri", False), ("calibri", True), ("arial", False), ("arial", True))
+_GLYPH_ADVANCES = {
+    ' ': ( 463,  463,  569,  569),
+    '!': ( 667,  667,  569,  682),
+    '"': ( 821,  898,  727,  971),
+    '#': (1020, 1020, 1139, 1139),
+    '$': (1038, 1038, 1139, 1139),
+    '%': (1464, 1493, 1821, 1821),
+    '&': (1397, 1443, 1366, 1479),
+    "'": ( 452,  478,  391,  487),
+    '(': ( 621,  638,  682,  682),
+    ')': ( 621,  638,  682,  682),
+    '*': (1020, 1020,  797,  797),
+    '+': (1020, 1020, 1196, 1196),
+    ',': ( 511,  528,  569,  569),
+    '-': ( 627,  627,  682,  682),
+    '.': ( 517,  547,  569,  569),
+    '/': ( 791,  880,  569,  569),
+    '0': (1038, 1038, 1139, 1139),
+    '1': (1038, 1038, 1139, 1139),
+    '2': (1038, 1038, 1139, 1139),
+    '3': (1038, 1038, 1139, 1139),
+    '4': (1038, 1038, 1139, 1139),
+    '5': (1038, 1038, 1139, 1139),
+    '6': (1038, 1038, 1139, 1139),
+    '7': (1038, 1038, 1139, 1139),
+    '8': (1038, 1038, 1139, 1139),
+    '9': (1038, 1038, 1139, 1139),
+    ':': ( 548,  565,  569,  682),
+    ';': ( 548,  565,  569,  682),
+    '<': (1020, 1020, 1196, 1196),
+    '=': (1020, 1020, 1196, 1196),
+    '>': (1020, 1020, 1196, 1196),
+    '?': ( 949,  949, 1139, 1251),
+    '@': (1831, 1840, 2079, 1997),
+    'A': (1185, 1241, 1366, 1479),
+    'B': (1114, 1148, 1366, 1479),
+    'C': (1092, 1084, 1479, 1479),
+    'D': (1260, 1291, 1479, 1479),
+    'E': (1000,  999, 1366, 1366),
+    'F': ( 941,  940, 1251, 1251),
+    'G': (1292, 1305, 1593, 1593),
+    'H': (1276, 1292, 1479, 1479),
+    'I': ( 516,  546,  569,  569),
+    'J': ( 653,  678, 1024, 1139),
+    'K': (1064, 1120, 1366, 1479),
+    'L': ( 861,  866, 1139, 1251),
+    'M': (1751, 1790, 1706, 1706),
+    'N': (1322, 1349, 1479, 1479),
+    'O': (1356, 1385, 1593, 1593),
+    'P': (1058, 1090, 1366, 1366),
+    'Q': (1378, 1405, 1593, 1593),
+    'R': (1112, 1153, 1479, 1479),
+    'S': ( 941,  968, 1366, 1366),
+    'T': ( 998, 1014, 1251, 1251),
+    'U': (1314, 1337, 1479, 1479),
+    'V': (1162, 1211, 1366, 1366),
+    'W': (1822, 1856, 1933, 1933),
+    'X': (1063, 1128, 1366, 1366),
+    'Y': ( 998, 1064, 1366, 1366),
+    'Z': ( 959,  979, 1251, 1251),
+    '[': ( 628,  665,  569,  682),
+    '\\': ( 791,  880,  569,  569),
+    ']': ( 628,  665,  569,  682),
+    '^': (1020, 1020,  961, 1196),
+    '_': (1020, 1020, 1139, 1139),
+    '`': ( 596,  615,  682,  682),
+    'a': ( 981, 1011, 1139, 1139),
+    'b': (1076, 1099, 1139, 1251),
+    'c': ( 866,  857, 1024, 1139),
+    'd': (1076, 1099, 1139, 1251),
+    'e': (1019, 1031, 1139, 1139),
+    'f': ( 625,  648,  569,  682),
+    'g': ( 964,  971, 1139, 1251),
+    'h': (1076, 1099, 1139, 1251),
+    'i': ( 470,  503,  455,  569),
+    'j': ( 490,  523,  455,  569),
+    'k': ( 931,  983, 1024, 1139),
+    'l': ( 470,  503,  455,  569),
+    'm': (1636, 1666, 1706, 1821),
+    'n': (1076, 1099, 1139, 1251),
+    'o': (1080, 1101, 1139, 1251),
+    'p': (1076, 1099, 1139, 1251),
+    'q': (1076, 1099, 1139, 1251),
+    'r': ( 714,  728,  682,  797),
+    's': ( 801,  817, 1024, 1139),
+    't': ( 686,  710,  569,  682),
+    'u': (1076, 1099, 1139, 1251),
+    'v': ( 925,  969, 1024, 1139),
+    'w': (1464, 1526, 1479, 1593),
+    'x': ( 887,  941, 1024, 1139),
+    'y': ( 927,  970, 1024, 1139),
+    'z': ( 809,  814, 1024, 1024),
+    '{': ( 644,  704,  684,  797),
+    '|': ( 943,  973,  532,  573),
+    '}': ( 644,  704,  684,  797),
+    '~': (1020, 1020, 1196, 1196),
+    "\u00a0": ( 463,  463,  569,  569),
+    "\u00b0": ( 694,  701,  819,  819),
+    "\u00a9": (1709, 1709, 1509, 1509),
+    "\u00ae": (1038, 1038, 1509, 1509),
+    "\u2122": (1444, 1475, 2048, 2048),
+    "\u00b7": ( 517,  548,  682,  682),
+    "\u00d7": (1020, 1020, 1196, 1196),
+    "\u2013": (1020, 1020, 1139, 1139),
+    "\u2014": (1854, 1854, 2048, 2048),
+    "\u2018": ( 511,  528,  455,  569),
+    "\u2019": ( 511,  528,  455,  569),
+    "\u201c": ( 857,  891,  682, 1024),
+    "\u201d": ( 857,  891,  682, 1024),
+    "\u2022": (1020, 1020,  717,  717),
+    "\u2026": (1414, 1457, 2048, 2048),
+    "\u20b9": (1038, 1038, 1139, 1139),
 }
-
-
-def _scaled_widths(scale):
-    return {char: width * scale for char, width in _BASE_GLYPH_ADVANCE.items()}
-
+# A character outside the table is measured as its unaccented base letter
+# (U+00E9 as "e"); combining marks and zero-width format characters take no
+# space; anything else (other scripts) gets a generic, slightly generous advance.
+_UNKNOWN_ADVANCE_EM = 0.6
 
 _MEMBER_FONT_WIDTHS = {
-    ("calibri", False): _scaled_widths(1.00),
-    ("calibri", True): _scaled_widths(1.00),
-    ("arial", False): _scaled_widths(1.04),
-    ("arial", True): _scaled_widths(1.07),
+    face: {char: row[column] / _ADVANCE_UNITS_PER_EM for char, row in _GLYPH_ADVANCES.items()}
+    for column, face in enumerate(_GLYPH_ADVANCE_FACES)
 }
+
+
+def _glyph_advance_em(widths, char):
+    advance = widths.get(char)
+    if advance is not None:
+        return advance
+    if unicodedata.category(char) in ("Mn", "Me", "Cf"):
+        return 0.0
+    return widths.get(unicodedata.normalize("NFD", char)[0], _UNKNOWN_ADVANCE_EM)
 
 
 def _member_width_in(text, point_size, family, bold):
@@ -208,7 +323,7 @@ def _member_width_in(text, point_size, family, bold):
     widths = _MEMBER_FONT_WIDTHS.get((family_key, bool(bold)))
     if widths is None:
         widths = _MEMBER_FONT_WIDTHS[("arial", bool(bold))]
-    advance = sum(widths.get(char, .55) for char in str(text))
+    advance = sum(_glyph_advance_em(widths, char) for char in str(text))
     return advance * point_size / 72
 
 
