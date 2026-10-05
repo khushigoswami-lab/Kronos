@@ -41,24 +41,64 @@ def photo_size(count, fields, **kwargs):
 
 # Photo W x H (inches) under the LT20 bbox, aspect 0.90, one line per caption line.
 SIZES_ONE_DETAIL = {  # name + one detail (company / assignment): the usual LT20 case
-    1: (3.251, 3.979), 2: (3.846, 4.273), 3: (3.513, 3.904), 4: (2.590, 2.878),
-    5: (1.596, 1.773), 6: (1.596, 1.773), 7: (1.596, 1.773), 8: (1.596, 1.773),
+    1: (3.251, 3.979), 2: (3.846, 4.273), 3: (3.108, 3.453), 4: (2.590, 2.878),
+    5: (1.596, 1.773), 6: (1.596, 1.773), 7: (1.596, 1.773), 8: (1.227, 1.363),
 }
 SIZES_NAME_ONLY = {
-    1: (3.251, 3.979), 2: (4.080, 4.533), 3: (3.513, 3.904), 4: (2.590, 2.878),
-    5: (1.830, 2.033), 6: (1.830, 2.033), 7: (1.830, 2.033), 8: (1.830, 2.033),
+    1: (3.251, 3.979), 2: (4.080, 4.533), 3: (3.342, 3.713), 4: (2.590, 2.878),
+    5: (1.830, 2.033), 6: (1.830, 2.033), 7: (1.830, 2.033), 8: (1.461, 1.623),
 }
 SIZES_TWO_DETAILS = {
-    1: (3.251, 3.979), 2: (3.612, 4.013), 3: (3.513, 3.904), 4: (2.590, 2.878),
-    5: (1.362, 1.513), 6: (1.362, 1.513), 7: (1.362, 1.513), 8: (1.362, 1.513),
+    1: (3.251, 3.979), 2: (3.612, 4.013), 3: (2.874, 3.193), 4: (2.590, 2.878),
+    5: (1.362, 1.513), 6: (1.362, 1.513), 7: (1.362, 1.513), 8: (0.993, 1.103),
 }
 
 # The P1.1 portrait floors are the owner-approved minimums.  Exercise the
 # three-caption path (name + two details), which is where caption spacing
 # previously collapsed the faces below their pre-spacing sizes.
 P11_PHOTO_FLOORS = {
-    2: (3.270, 3.633), 3: (3.270, 3.633), 4: (2.590, 2.878),
-    5: (1.357, 1.508), 6: (1.357, 1.508), 7: (1.357, 1.508), 8: (1.357, 1.508),
+    2: (3.270, 3.633),
+    # Counts 3 and 8 are footer-band-limited: their lower edge is clamped to
+    # 6.08in (outer band top 6.18in minus the required 0.10in clearance).
+    3: (2.750, 3.055),
+    4: (2.590, 2.878),
+    5: (1.357, 1.508), 6: (1.357, 1.508), 7: (1.357, 1.508),
+    8: (0.750, 0.833),
+}
+
+# Hand-measured from the outer light-gray edge of the diagonal footer band in
+# the 1600x900 LT20 chrome background.  At the standard grid's right edge
+# (x=11.567in), its top is y=6.18in; cards need an additional 0.10in gap.
+# This literal is intentionally independent from the production constants so
+# the test catches a restored 6.90in grid bottom.
+MEASURED_FOOTER_CLEAR_BOTTOM = 6.08
+
+
+UNCHANGED_FOOTER_CLEAR_COUNTS = {
+    2: [((1.541, 2.0, 3.612, 4.01333), (0.667, 6.7, 5.36, 0.2)),
+        ((7.081, 2.0, 3.612, 4.01333), (6.207, 6.7, 5.36, 0.2))],
+    4: [((0.667, 2.56778, 2.59, 2.87778), (0.667, 6.13222, 2.59, 0.2)),
+        ((3.437, 2.56778, 2.59, 2.87778), (3.437, 6.13222, 2.59, 0.2)),
+        ((6.207, 2.56778, 2.59, 2.87778), (6.207, 6.13222, 2.59, 0.2)),
+        ((8.977, 2.56778, 2.59, 2.87778), (8.977, 6.13222, 2.59, 0.2))],
+    5: [((1.74267, 2.0, 1.362, 1.51333), (0.667, 4.2, 3.51333, 0.2)),
+        ((5.436, 2.0, 1.362, 1.51333), (4.36033, 4.2, 3.51333, 0.2)),
+        ((9.12933, 2.0, 1.362, 1.51333), (8.05367, 4.2, 3.51333, 0.2)),
+        ((3.58933, 4.5, 1.362, 1.51333), (2.51367, 6.7, 3.51333, 0.2)),
+        ((7.28267, 4.5, 1.362, 1.51333), (6.207, 6.7, 3.51333, 0.2))],
+    6: [((1.74267, 2.0, 1.362, 1.51333), (0.667, 4.2, 3.51333, 0.2)),
+        ((5.436, 2.0, 1.362, 1.51333), (4.36033, 4.2, 3.51333, 0.2)),
+        ((9.12933, 2.0, 1.362, 1.51333), (8.05367, 4.2, 3.51333, 0.2)),
+        ((1.74267, 4.5, 1.362, 1.51333), (0.667, 6.7, 3.51333, 0.2)),
+        ((5.436, 4.5, 1.362, 1.51333), (4.36033, 6.7, 3.51333, 0.2)),
+        ((9.12933, 4.5, 1.362, 1.51333), (8.05367, 6.7, 3.51333, 0.2))],
+    7: [((1.281, 2.0, 1.362, 1.51333), (0.667, 4.2, 2.59, 0.2)),
+        ((4.051, 2.0, 1.362, 1.51333), (3.437, 4.2, 2.59, 0.2)),
+        ((6.821, 2.0, 1.362, 1.51333), (6.207, 4.2, 2.59, 0.2)),
+        ((9.591, 2.0, 1.362, 1.51333), (8.977, 4.2, 2.59, 0.2)),
+        ((2.666, 4.5, 1.362, 1.51333), (2.052, 6.7, 2.59, 0.2)),
+        ((5.436, 4.5, 1.362, 1.51333), (4.822, 6.7, 2.59, 0.2)),
+        ((8.206, 4.5, 1.362, 1.51333), (7.592, 6.7, 2.59, 0.2))],
 }
 
 
@@ -95,6 +135,25 @@ def test_three_caption_grid_one_and_two_line_fallbacks_keep_the_p11_photo_floors
     floor_width, floor_height = P11_PHOTO_FLOORS[count]
     assert width >= floor_width
     assert height >= floor_height
+
+
+@pytest.mark.parametrize("count", [3, 8])
+def test_band_limited_grid_counts_keep_every_photo_and_caption_above_the_footer(count):
+    """The diagonal footer must not obscure the count-3 champions or count-8 cards."""
+    for card in lt20(count, ["category", "company"])["cards"]:
+        boxes = [card["portrait"]["bbox"], *(entry["bbox"] for entry in card["text"])]
+        assert max(box["y"] + box["h"] for box in boxes) <= MEASURED_FOOTER_CLEAR_BOTTOM
+
+
+@pytest.mark.parametrize("count", [2, 4, 5, 6, 7])
+def test_footer_clear_counts_keep_the_tuned_geometry(count):
+    """Do not disturb counts that were visually clear in the approved R6 review."""
+    actual = [
+        (tuple(card["portrait"]["bbox"][key] for key in ("x", "y", "w", "h")),
+         tuple(card["text"][-1]["bbox"][key] for key in ("x", "y", "w", "h")))
+        for card in lt20(count, ["category", "company"])["cards"]
+    ]
+    assert actual == UNCHANGED_FOOTER_CLEAR_COUNTS[count]
 
 
 # --- patterns and spacing ---------------------------------------------------------------------------
@@ -176,7 +235,8 @@ def test_every_row_is_centred_and_the_block_is_vertically_centred(count):
         assert (row[0]["x"] + row[-1]["x"] + row[-1]["w"]) / 2 == pytest.approx(centre_x, abs=2e-3)
     top = min(card["bbox"]["y"] for card in cards)
     bottom = max(card["bbox"]["y"] + card["bbox"]["h"] for card in cards)
-    assert top - GRID_BBOX["y"] == pytest.approx(GRID_BBOX["y"] + GRID_BBOX["h"] - bottom, abs=2e-3)
+    usable_bottom = MEASURED_FOOTER_CLEAR_BOTTOM if count in (3, 8) else GRID_BBOX["y"] + GRID_BBOX["h"]
+    assert top - GRID_BBOX["y"] == pytest.approx(usable_bottom - bottom, abs=2e-3)
 
 
 def test_partial_rows_are_centred_not_left_aligned():

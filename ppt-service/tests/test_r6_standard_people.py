@@ -351,8 +351,13 @@ def test_r6_three_caption_two_line_fallback_keeps_the_p11_photo_floor(count):
         for index in range(1, count + 1)
     ]
     floors = {
-        2: (3.270, 3.633), 3: (3.270, 3.633), 4: (2.590, 2.878),
-        5: (1.357, 1.508), 6: (1.357, 1.508), 7: (1.357, 1.508), 8: (1.357, 1.508),
+        2: (3.270, 3.633),
+        # Counts 3 and 8 are limited by the measured LT20 footer band:
+        # y=6.18in at the grid's right edge, less the required 0.10in gap.
+        3: (2.750, 3.055),
+        4: (2.590, 2.878),
+        5: (1.357, 1.508), 6: (1.357, 1.508), 7: (1.357, 1.508),
+        8: (0.750, 0.833),
     }
     prs = _presentation()
     with theme_build_context(RECT_THEME):

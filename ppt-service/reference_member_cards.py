@@ -198,6 +198,19 @@ LT20_LINE_FACTOR = 1.2  # text line box height as a multiple of the font size
 LT20_GRID_TOP = 2.00
 LT20_GRID_BOTTOM = 6.90
 
+# Measured from the outer light-gray edge of the diagonal navy/orange footer
+# band in the LT20 chrome asset 6e397d60-a6d2-4ca4-b857-83b73a75ff49
+# (1600x900, ``BNI PPT_05_OCT.pptx`` / ppt/media/image2.jpeg).  Across the
+# right-most standard grid edge (x=11.567in), the band starts at y=6.18in.
+# The count-3 champions and lower-right count-8 card are the only reviewed
+# rect-grid collisions; reserve a full 0.10in before that measured edge.
+LT20_FOOTER_BAND_TOP_EDGE = (
+    (6.00, 8.66), (9.00, 7.31), (11.567, 6.18), (13.333, 5.43),
+)
+LT20_FOOTER_BAND_CLEARANCE = 0.10
+LT20_FOOTER_CLEAR_BOTTOM = LT20_FOOTER_BAND_TOP_EDGE[2][1] - LT20_FOOTER_BAND_CLEARANCE
+LT20_FOOTER_LIMITED_COUNTS = frozenset((3, 8))
+
 # Hero (n = 1), measured from the owner's sample slides 3 and 6 (13.333 x 7.5 in) against the 0.667 / 2.15 slot.
 LT20_HERO_ASPECT = 0.817
 LT20_HERO_PHOTO_DX = 0.432
@@ -259,7 +272,10 @@ def _lt20_card_geometry(count, field_list, b, name_pt, detail_pt, caption_lines,
         and abs(b["w"] - 10.9) <= 0.001
         and abs(b["h"] - 4.15) <= 0.001
     ):
-        b = _bounds(b["x"], LT20_GRID_TOP, b["w"], LT20_GRID_BOTTOM - LT20_GRID_TOP)
+        grid_bottom = LT20_GRID_BOTTOM
+        if count in LT20_FOOTER_LIMITED_COUNTS:
+            grid_bottom = LT20_FOOTER_CLEAR_BOTTOM
+        b = _bounds(b["x"], LT20_GRID_TOP, b["w"], grid_bottom - LT20_GRID_TOP)
     maximum_sizes = [float(name_pt)] + [float(detail_pt)] * len(field_list)
     point_sizes = list(caption_sizes) if caption_sizes is not None else maximum_sizes
     lines = list(caption_lines) if caption_lines is not None else [1] * len(point_sizes)
