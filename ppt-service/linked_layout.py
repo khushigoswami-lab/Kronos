@@ -26,7 +26,7 @@ from master_layout import (
     suppress_managed_full_slide_chrome,
 )
 from theme import _add_rounded_photo, _set_video_autoplay, photo_rect_mode
-from reference_member_cards import lt20_card_width, reference_card_geometry
+from reference_member_cards import lt20_card_width, lt20_line_height, reference_card_geometry
 
 
 SUPPORTED_TEMPLATES = frozenset({
@@ -399,6 +399,26 @@ def _lt20_caption_size(text, caption, family, bold):
                             font_family=family, bold=bold, slot_height_in=height)
 
 
+def _lt20_caption_sizes(chunk, fields, data, slot, card_width, caption_lines):
+    """Return uniform fitted sizes before geometry turns them into caption boxes."""
+    from templates_weekly import _fit_member_size
+
+    sizes = {}
+    for field, line_count in zip(["name", *fields], caption_lines):
+        _, font, bold = _lt20_caption_style(slot, field)
+        maximum = font.get("size", _LT20_NAME_PT if field == "name" else _LT20_DETAIL_PT)
+        provisional_height = line_count * lt20_line_height(maximum) if line_count > 1 else None
+        family = _caption_measure_family(font.get("family", "Arial"))
+        sizes[field] = min(
+            _fit_member_size(
+                str(_reference_member_value(person, field, data.get("roleDisplayMode"))), maximum, card_width,
+                field, font_family=family, bold=bold, slot_height_in=provisional_height, max_lines=line_count,
+            )
+            for person in chunk
+        )
+    return sizes
+
+
 def _render_reference_member_cards(prs, data, document, asset_lookup, slot, people):
     """Source-style portraits and paired captions, using the actual page count.
 
@@ -428,12 +448,16 @@ def _render_reference_member_cards(prs, data, document, asset_lookup, slot, peop
             # LT20: plain 0.90 portrait rectangles; 1 person is the hero layout. The caption plan fixes how
             # many lines every card reserves BEFORE the portraits are sized.
             lt20_args = {}
+            caption_sizes = None
             if len(chunk) > 1:
+                card_width = lt20_card_width(len(chunk), slot["bbox"])
+                caption_lines = _lt20_caption_plan(chunk, fields, data, slot, card_width)
+                caption_sizes = _lt20_caption_sizes(chunk, fields, data, slot, card_width, caption_lines)
                 lt20_args = {
                     "name_pt": (slot.get("nameFont") or {}).get("size", _LT20_NAME_PT),
                     "detail_pt": (slot.get("detailFont") or {}).get("size", _LT20_DETAIL_PT),
-                    "caption_lines": _lt20_caption_plan(chunk, fields, data, slot,
-                                                        lt20_card_width(len(chunk), slot["bbox"])),
+                    "caption_lines": caption_lines,
+                    "caption_sizes": [caption_sizes[field] for field in ["name", *fields]],
                 }
             geometry = reference_card_geometry(len(chunk), fields, slot["bbox"], style="lt20", **lt20_args)
         else:
@@ -460,7 +484,9 @@ def _render_reference_member_cards(prs, data, document, asset_lookup, slot, peop
                     is_name, font, bold = _lt20_caption_style(slot, caption["field"])
                     text = str(_reference_member_value(person, caption["field"], data.get("roleDisplayMode")))
                     family = font.get("family", "Arial")
-                    size = _lt20_caption_size(text, caption, _caption_measure_family(family), bold)
+                    size = caption_sizes[caption["field"]] if caption_sizes is not None else _lt20_caption_size(
+                        text, caption, _caption_measure_family(family), bold,
+                    )
                     if caption.get("hero"):
                         # Hero: fixed LT20 sizes; name in grey, company in the primary colour, role in text colour.
                         if is_name:

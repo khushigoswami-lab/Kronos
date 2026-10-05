@@ -392,7 +392,7 @@ def _measure_family(declared_family):
 
 def _fit_member_size(text, max_pt, slot_width_in, field, template_key="weekly_presentation",
                      *, font_family="Arial", bold=False, slot_height_in=None,
-                     text_frame=None):
+                     text_frame=None, max_lines=None):
     """Return the largest point size (<= ``max_pt``) at which ``text`` fits.
 
     Measured advances use the slot's font family and boldness rather than a
@@ -434,7 +434,11 @@ def _fit_member_size(text, max_pt, slot_width_in, field, template_key="weekly_pr
             _member_width_in(word, point_size, font_family, bold) <= available_width
             for word in words
         )
-        if tallest_line_fits and widest_word_fits and lines * point_size * _TEXT_LINE_HEIGHT / 72 <= available_height:
+        if (
+            tallest_line_fits and widest_word_fits
+            and (max_lines is None or lines <= max_lines)
+            and lines * point_size * _TEXT_LINE_HEIGHT / 72 <= available_height
+        ):
             return point_size
 
     # An empty/invalid geometric slot cannot contain text at any point size.

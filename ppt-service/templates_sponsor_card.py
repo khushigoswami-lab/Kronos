@@ -30,9 +30,10 @@ from pptx.enum.shapes import MSO_SHAPE
 
 from theme import (
     RED, BLACK, SLIDE_W,
-    _add_rounded_photo, _add_title,
+    _add_rounded_photo, _add_title, photo_rect_mode,
 )
 from linked_bindings import register_shape
+from standard_people import render_standard_people_slide
 
 
 def build_sponsor_card_slide(prs, data=None):
@@ -50,6 +51,20 @@ def build_sponsor_card_slide(prs, data=None):
     }
     """
     data = data or {}
+
+    if photo_rect_mode():
+        subtitle = (data.get('subtitle', '') or '').strip()
+        return render_standard_people_slide(
+            prs, title=(data.get('title', '') or '').strip(),
+            people=[{
+                'name': data.get('name', ''), 'detail': subtitle,
+                'photo': data.get('photo', ''), 'photo_crop_x': data.get('photo_crop_x'),
+                'photo_crop_y': data.get('photo_crop_y'), 'photo_crop_zoom': data.get('photo_crop_zoom'),
+            }],
+            detail_fields=['detail'] if subtitle else [],
+            title_color=RED, title_font_size=40, title_top=0.35,
+            bindings={'title': 'title', 'photo': 'photo', 'name': 'name', 'detail': 'subtitle'},
+        )
 
     slide = prs.slides.add_slide(prs.slide_layouts[11])
 

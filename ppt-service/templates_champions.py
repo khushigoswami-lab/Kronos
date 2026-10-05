@@ -297,7 +297,7 @@ def _build_rect_cards(slide, members):
     """BASE_LAYOUT rect mode: hero for 1, otherwise the P1.1 grid engine (2-8 cards)."""
     from linked_layout import (
         _LT20_DETAIL_PT, _LT20_HERO_NAME_COLOR, _LT20_NAME_PT, _card_textbox,
-        _caption_measure_family, _lt20_caption_plan, _lt20_caption_size, _lt20_caption_style,
+        _caption_measure_family, _lt20_caption_plan, _lt20_caption_size, _lt20_caption_sizes, _lt20_caption_style,
     )
     from reference_member_cards import lt20_card_width, reference_card_geometry
     from pptx.dml.color import RGBColor
@@ -306,12 +306,16 @@ def _build_rect_cards(slide, members):
     fields = [f for f in ('company', 'category') if any(p[f] for p in people)]
     count = len(people)
     kwargs = {}
+    caption_sizes = None
     if count > 1:
+        card_width = lt20_card_width(count, _RECT_BODY)
+        caption_lines = _lt20_caption_plan(people, fields, {}, {}, card_width)
+        caption_sizes = _lt20_caption_sizes(people, fields, {}, {}, card_width, caption_lines)
         kwargs = {
             'name_pt': _LT20_NAME_PT,
             'detail_pt': _LT20_DETAIL_PT,
-            'caption_lines': _lt20_caption_plan(
-                people, fields, {}, {}, lt20_card_width(count, _RECT_BODY)),
+            'caption_lines': caption_lines,
+            'caption_sizes': [caption_sizes[field] for field in ['name', *fields]],
         }
     geometry = reference_card_geometry(count, fields, _RECT_BODY, style="lt20", **kwargs)
 
@@ -331,7 +335,9 @@ def _build_rect_cards(slide, members):
                 continue
             is_name, font, bold = _lt20_caption_style({}, field)
             family = font.get("family", "Arial")
-            size = _lt20_caption_size(text, caption, _caption_measure_family(family), bold)
+            size = caption_sizes[field] if caption_sizes is not None else _lt20_caption_size(
+                text, caption, _caption_measure_family(family), bold,
+            )
             hero = caption.get("hero")
             if hero and is_name:
                 color = RGBColor.from_string(_LT20_HERO_NAME_COLOR.lstrip('#').upper())

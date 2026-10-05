@@ -18,10 +18,11 @@ from theme import (
     SLIDE_W, SLIDE_H, BNI_LOGO, ICONS_DIR,
     SAFE_TOP, SAFE_BOTTOM, SAFE_LEFT, SAFE_RIGHT, SAFE_H, SAFE_W,
     _add_rounded_photo, _add_title, _add_label,
-    _add_video_with_black_bg, _add_pptx_hyperlink, fit_font_size,
+    _add_video_with_black_bg, _add_pptx_hyperlink, fit_font_size, photo_rect_mode,
 )
 from templates_weekly import _fit_member_size
 from linked_bindings import bind_new_shapes, register_shape
+from standard_people import render_standard_people_slide
 
 
 def build_welcome_slide(prs, data=None):
@@ -775,6 +776,19 @@ def build_sponsor_slide(prs, data=None):
     }
     """
     data = data or {}
+    if photo_rect_mode():
+        company = (data.get('company_name', '') or '').strip()
+        return render_standard_people_slide(
+            prs, title=data.get('title', 'Sponsor'),
+            people=[{
+                'name': data.get('sponsor_name', ''), 'company': company,
+                'photo': data.get('photo', ''), 'photo_crop_x': data.get('photo_crop_x'),
+                'photo_crop_y': data.get('photo_crop_y'), 'photo_crop_zoom': data.get('photo_crop_zoom'),
+            }],
+            detail_fields=['company'] if company else [],
+            title_color=RED, title_font_size=40, title_top=0.15,
+            bindings={'title': 'title', 'photo': 'photo', 'name': 'sponsor_name', 'company': 'company_name'},
+        )
     slide = prs.slides.add_slide(prs.slide_layouts[11])
 
     title = data.get('title', 'Sponsor')

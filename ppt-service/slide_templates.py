@@ -8,7 +8,7 @@ import os
 import re
 
 from pptx import Presentation
-from theme import SLIDE_W, SLIDE_H, title_case, resolve_theme_path
+from theme import SLIDE_W, SLIDE_H, photo_rect_mode, title_case, resolve_theme_path
 from master_layout import render_chrome
 from theme_runtime import (
     add_page_numbers, apply_theme_palette, apply_theme_to_base, theme_build_context,
@@ -81,6 +81,9 @@ TEMPLATE_MAP = {
 
 
 OVERFLOW_KEY_RE = re.compile(r'^(?P<base>.+)__(?P<idx>\d+)$')
+_RECT_STANDARD_PERSON_TEMPLATES = frozenset({
+    "single_person", "side_by_side", "multi_person", "presenter_card", "sponsor_card", "sponsor",
+})
 
 
 def build_full_presentation(slides_config, output_path=None, chapter_id=None,
@@ -267,7 +270,7 @@ def _build_full_presentation(slides_config, output_path=None, chapter_id=None,
                         # exact source deck until a complete named master is
                         # attached and the direct renderer accepts it.
                         selected_member_legacy_fallback = True
-                    else:
+                    elif not (photo_rect_mode() and template_name in _RECT_STANDARD_PERSON_TEMPLATES):
                         from linked_chrome import validate_bound_layout
                         # Structural preflight only. The source producer determines
                         # one-card versus combined grid bindings; composition checks
