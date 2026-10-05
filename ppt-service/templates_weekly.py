@@ -163,9 +163,11 @@ def _selected_member_master_slots(template_key, document):
     return slots
 
 
-# Direct member slots never render smaller than this. At the floor a value may
-# wrap, but it is kept in the slot rather than being truncated.
+# Direct member slots normally never render smaller than this. If the rendered
+# slot cannot contain wrapped text at this size, the fitter may use smaller
+# sizes down to the absolute preservation floor rather than truncate text.
 _MIN_MEMBER_FONT_PT = 8
+_ABSOLUTE_MIN_MEMBER_FONT_PT = 1
 _TEXT_LINE_HEIGHT = 1.10
 
 # Approximate glyph advances in em. The tables deliberately cover the two
@@ -240,29 +242,48 @@ def _fit_member_size(text, max_pt, slot_width_in, field, template_key="weekly_pr
     """Return the largest point size (<= ``max_pt``) at which ``text`` fits.
 
     Measured advances use the slot's font family and boldness rather than a
-    character-count ladder. Insets are removed before fitting. If the text
-    cannot fit on one line at the documented floor, the floor is retained so
-    PowerPoint wraps it within the available slot height instead of truncating.
+    character-count ladder. Insets are removed before fitting. Wrapped text
+    must fit the usable slot height; if it cannot at the documented 8pt floor,
+    preserve every character by shrinking as far as the 1pt fallback.
     """
     if not text or slot_width_in is None or slot_width_in <= 0 or max_pt <= 0:
         return max_pt
     left, right, top, bottom = _slot_insets(text_frame)
     available_width = max(0, slot_width_in - left - right)
     if available_width <= 0:
-        return max(_MIN_MEMBER_FONT_PT, min(int(max_pt), _MIN_MEMBER_FONT_PT))
+        return _ABSOLUTE_MIN_MEMBER_FONT_PT
     largest = max(_MIN_MEMBER_FONT_PT, int(round(max_pt)))
+    if slot_height_in is None:
+        for point_size in range(largest, _MIN_MEMBER_FONT_PT - 1, -1):
+            if _member_width_in(text, point_size, font_family, bold) <= available_width:
+                return point_size
+        return _MIN_MEMBER_FONT_PT
+
+    available_height = max(0, slot_height_in - top - bottom)
     for point_size in range(largest, _MIN_MEMBER_FONT_PT - 1, -1):
-        if _member_width_in(text, point_size, font_family, bold) <= available_width:
+        if (
+            _member_width_in(text, point_size, font_family, bold) <= available_width
+            and point_size * _TEXT_LINE_HEIGHT / 72 <= available_height
+        ):
             return point_size
-    # A floor-size value may wrap. Keep the floor (never truncate) when that
-    # wrapped text fits its usable height; malformed/impossibly small slots
-    # still retain the full text at the floor rather than dropping characters.
-    if slot_height_in is not None:
-        available_height = max(0, slot_height_in - top - bottom)
-        max_lines = max(1, int(available_height / (_MIN_MEMBER_FONT_PT * _TEXT_LINE_HEIGHT / 72)))
-        if _wrapped_line_count(text, _MIN_MEMBER_FONT_PT, available_width, font_family, bold) <= max_lines:
-            return _MIN_MEMBER_FONT_PT
-    return _MIN_MEMBER_FONT_PT
+
+    # Retain the established one-line preference. Only when no documented-size
+    # one-line fit exists do we choose the largest wrapped size that fits both
+    # dimensions, continuing below 8pt to preserve text in undersized slots.
+    words = str(text).split(" ")
+    for point_size in range(_MIN_MEMBER_FONT_PT, _ABSOLUTE_MIN_MEMBER_FONT_PT - 1, -1):
+        lines = _wrapped_line_count(text, point_size, available_width, font_family, bold)
+        tallest_line_fits = point_size * _TEXT_LINE_HEIGHT / 72 <= available_height
+        widest_word_fits = all(
+            _member_width_in(word, point_size, font_family, bold) <= available_width
+            for word in words
+        )
+        if tallest_line_fits and widest_word_fits and lines * point_size * _TEXT_LINE_HEIGHT / 72 <= available_height:
+            return point_size
+
+    # An empty/invalid geometric slot cannot contain text at any point size.
+    # Keep the complete value at the absolute floor instead of truncating it.
+    return _ABSOLUTE_MIN_MEMBER_FONT_PT
 
 
 def _render_direct_member_text(slide, binding_name, value, slot, fallback_font, *, prefix="",

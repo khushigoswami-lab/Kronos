@@ -105,3 +105,20 @@ def test_rt_floor_size_category_wraps_inside_the_rendered_selected_master_slot()
     assert point_size == 8
     assert lines > 1
     assert lines * _line_height_in(point_size) <= usable_height
+
+
+def test_rt_category_shrinks_below_the_documented_floor_when_its_wrapped_lines_exceed_slot_height():
+    """An undersized selected-master slot preserves all text without vertical overflow."""
+    category = "Alternative Wellness"
+    shape = _render_rt_category(category, _rt_master((5, 2.6, .75, .25)))
+    run = shape.text_frame.paragraphs[0].runs[0]
+    usable_width, usable_height = _usable_box(shape)
+    point_size = run.font.size.pt
+    floor_lines = _wrapped_line_count(category, 8, usable_width, run.font.name, run.font.bold)
+    lines = _wrapped_line_count(run.text, point_size, usable_width, run.font.name, run.font.bold)
+
+    assert floor_lines * _line_height_in(8) > usable_height
+    assert shape.text == category
+    assert shape.text_frame.word_wrap is True
+    assert point_size < 8
+    assert lines * _line_height_in(point_size) <= usable_height
