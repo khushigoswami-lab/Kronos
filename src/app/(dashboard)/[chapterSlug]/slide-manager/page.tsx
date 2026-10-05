@@ -30,6 +30,7 @@ import { resolveSlideRangeDisplay } from "./resolveSlideRangeDisplay";
 import { uploadFileWithProgress } from "./fields/upload";
 import { collectOverflowRows } from "@/lib/slide-manager/collect-overflow-rows";
 import { EditHistoryBadge } from "@/components/slide-manager/EditHistoryBadge";
+import { PresentationInterludesDialog } from "@/components/slide-manager/PresentationInterludesDialog";
 import { countSlideChanges } from "@/lib/slide-manager/count-slide-changes";
 import { groupSlidesBySection } from "@/lib/slide-manager/group-slides-by-section";
 import {
@@ -776,6 +777,9 @@ export default function SlideManagerPage() {
   const { selectedChapterId } = useChapterContext();
   const { data: session } = useSession();
   const isSuperAdmin = session?.user?.role === "SUPER_ADMIN";
+  const isPresentationEditor = isSuperAdmin || session?.user?.role === "CHAPTER_ADMIN"
+    || Boolean(session?.user?.allowedPages?.includes("/showrunner"))
+    || Boolean(session?.user?.designations?.some(name => name.toLowerCase() === "showrunner"));
   const queryClient = useQueryClient();
   const { data, isLoading } = useSlideDefinitions(selectedChapterId, false);
   const { data: health } = useSlideHealth(selectedChapterId);
@@ -1198,6 +1202,13 @@ export default function SlideManagerPage() {
           page still loads (with a deprecation banner) but no longer hosts
           the active button. */}
       <GenerateDeckPanel />
+      {selectedChapterId && isPresentationEditor && (
+        <PresentationInterludesDialog key={selectedChapterId} chapterId={selectedChapterId} onSaved={() => {
+          toast.success("Presentation breaks saved. Generate the deck to refresh slide positions.");
+          void queryClient.invalidateQueries({queryKey:["slide-definitions", selectedChapterId]});
+          void queryClient.invalidateQueries({queryKey:["slide-health", selectedChapterId]});
+        }} />
+      )}
       <SequencesPanel
         chapterId={selectedChapterId}
         enabledSlideIds={slides.filter((s) => s.isEnabled).map((s) => s.id)}
@@ -1316,7 +1327,7 @@ export default function SlideManagerPage() {
                   onEditContent={setContentSlide}
                   onPreviewContent={(slide) => {
                     const baseRange = numbering[slide.slideKey];
-                    setPreviewTotalPages(baseRange ? Math.max(1, baseRange.end - baseRange.start + 1) : 1);
+                    setPreviewTotalPages(slide.slideType === "STATIC" ? 1 : baseRange ? Math.max(1, baseRange.end - baseRange.start + 1) : 1);
                     setPreviewSlide(slide);
                   }}
                   onMoveToSection={handleMoveSlide}
