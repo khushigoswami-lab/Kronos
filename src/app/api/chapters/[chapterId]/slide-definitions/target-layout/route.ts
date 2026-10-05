@@ -157,11 +157,13 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
           ? {
               headerEnabled: theme.headerEnabled,
               headerHeightIn: theme.headerHeightIn,
+              headerAssetId: theme.headerAssetId,
               headerText: theme.headerText,
               headerTextXIn: theme.headerTextXIn,
               headerTextYIn: theme.headerTextYIn,
               footerEnabled: theme.footerEnabled,
               footerHeightIn: theme.footerHeightIn,
+              footerAssetId: theme.footerAssetId,
               footerText: theme.footerText,
               footerTextXIn: theme.footerTextXIn,
               footerTextYIn: theme.footerTextYIn,

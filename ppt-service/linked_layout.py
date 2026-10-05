@@ -16,6 +16,7 @@ from linked_bindings import register_shape, register_shapes
 from linked_chrome import validate_bound_layout
 from master_layout import (
     _hex_to_rgb,
+    apply_photo_shape,
     _apply_text_frame,
     _render_text,
     is_chapter_theme_element,
@@ -379,17 +380,9 @@ def _render_reference_member_cards(prs, data, document, asset_lookup, slot, peop
                                crop_x=person.get("photo_crop_x"), crop_y=person.get("photo_crop_y"),
                                crop_zoom=person.get("photo_crop_zoom"))
             if portrait is not None and hasattr(portrait, "image"):
-                from pptx.oxml.ns import qn
-                presets = {"rect": "rect", "circle": "ellipse", "rounded_rect": "roundRect",
-                           "hexagon": "hexagon", "octagon": "octagon", "diamond": "diamond",
-                           "arch": "arc", "star": "star5"}
                 shape_name = slot.get("photoShape", "pill")
-                if shape_name in presets:
-                    geom = portrait._element.spPr.find(qn("a:prstGeom"))
-                    if geom is not None:
-                        geom.set("prst", presets[shape_name])
-                        for child in list(geom):
-                            geom.remove(child)
+                if shape_name != "pill":
+                    apply_photo_shape(portrait, shape_name)
                 if slot.get("borderColor"):
                     portrait.line.color.rgb = _hex_to_rgb(slot["borderColor"])
                 if slot.get("borderWidth") is not None:

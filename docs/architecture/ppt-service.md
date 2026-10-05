@@ -161,3 +161,38 @@ definitions and ordered enabled state in the immutable job snapshot. Member
 photo mounts, slide content, profile uploads, audio, and static uploads are
 read through the server-configured attachment-root allowlist. The worker
 rejects attachment paths outside that allowlist.
+
+### Round-2 rendering rules (Weekly / R&T selected masters)
+
+- **Header/footer band reservation.** `resolveManagedLayoutGeometry`
+  (`src/lib/ppt/managed-layout-geometry.ts`) reserves a header or footer band
+  only when something is drawn in it: chapter text, or an enabled band that
+  has an asset or an explicit height. `ChapterTheme.headerEnabled` and
+  `footerEnabled` default to true, so an unbranded chapter must not lose 1.0
+  in of slide; reserving blank bands used to squash managed masters (the
+  Weekly/R&T timer came out 1.3 x 1.127). Export, the layout editor canvas,
+  the editor right rail and the target-layout validation all pass the
+  `headerAssetId`/`footerAssetId` so every call site follows the same rule.
+- **Timer is square.** `_add_countdown_badge` fits the square countdown
+  movie/poster to the slot's short side and centres it; it never stretches.
+- **Portraits are cover-cropped.** `_add_rounded_photo(fit='cover')` is the
+  default: without member crop settings the source is cropped to the box
+  aspect (`crop_x=0.5`, `crop_y=0.35`, zoom 1, so faces keep their headroom),
+  skipped when the aspect already matches within 0.005. `fit='stretch'` keeps
+  the legacy placement. Explicit member crop settings are unchanged.
+- **Photo shape.** `master_layout.apply_photo_shape()` maps a slot's
+  `photoShape` (pill, rect, circle, rounded_rect, ...) to the preset
+  geometry; both `linked_layout.py` and the Weekly/R&T selected-master
+  renderer use it. `pill` stays the default.
+- **Run-level fonts.** Master text styles are written on every run as well as
+  on the paragraph defaults (`a:pPr/a:defRPr`), which PowerPoint can ignore.
+  A stat slot (referrals, 1-2-1s, CEUs) renders as one text box with the
+  value in `defaultFont` and the label in `labelFont`, honouring the slot's
+  `align`, `verticalAlign` and `textFrame`; the text stays `"N\nLabel"`.
+  Body slots may therefore carry `align`, `verticalAlign` and `labelFont`.
+- **Fit rule (never truncate).** `_fit_member_size` in `templates_weekly.py`
+  reuses the legacy Weekly/R&T fit ladders for name, category, company and
+  next presenter, normalised from the ladder's reference size and column
+  width to the selected master's slot font size and slot width. Long text gets
+  a smaller font (floor 8 pt); it is never cut.
+

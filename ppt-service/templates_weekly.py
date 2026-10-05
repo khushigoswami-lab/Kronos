@@ -17,7 +17,7 @@ from theme import (
     fit_font_size,
 )
 from member_intro_media import prepare_intro_media, prepare_intro_poster
-from master_layout import _hex_to_rgb, _render_text, render_chrome
+from master_layout import _hex_to_rgb, _render_text, apply_photo_shape, render_chrome
 from linked_bindings import bind_new_shapes, register_shape
 
 log = logging.getLogger(__name__)
@@ -163,14 +163,98 @@ def _selected_member_master_slots(template_key, document):
     return slots
 
 
-def _render_direct_member_text(slide, binding_name, value, slot, fallback_font, *, prefix=""):
+# Legacy (LT19) fit ladders, as (max_chars, pt) rungs, keyed by
+# (template, field).  Each entry is (reference size cap, rungs, reference
+# column width in inches): the exact ladders the legacy builders use at
+# their own geometry.  A selected master scales them to its own slot size
+# and width, so no new styling constants are introduced.
+_MEMBER_FIT_LADDERS = {
+    ("weekly_presentation", "name"): (
+        44, [(16, 44), (20, 38), (26, 32), (35, 28), (50, 24), (70, 22), (90, 20)], 8.3),
+    ("weekly_presentation", "business_type"): (
+        40, [(28, 40), (40, 34), (54, 28), (68, 24), (80, 22), (94, 20), (110, 18)], 8.3),
+    ("weekly_presentation", "company"): (
+        48, [(24, 48), (36, 40), (48, 34), (60, 28), (72, 24), (86, 22), (100, 20)], 8.3),
+    ("weekly_presentation", "next_presenter"): (
+        20, [(30, 20), (40, 18), (55, 17), (70, 16), (90, 15), (120, 14)], 8.3),
+    ("referrals_testimonials", "name"): (
+        44, [(12, 44), (14, 38), (18, 32), (24, 28), (30, 24), (50, 20), (80, 18)], 4.0),
+    ("referrals_testimonials", "business_type"): (
+        40, [(12, 40), (20, 34), (28, 28), (38, 24), (52, 20), (66, 18), (84, 16)], 4.0),
+    ("referrals_testimonials", "company"): (
+        48, [(10, 48), (16, 40), (24, 34), (34, 28), (46, 24), (60, 20), (76, 18)], 4.0),
+    ("referrals_testimonials", "next_presenter"): (
+        20, [(22, 20), (30, 18), (45, 16), (60, 14), (80, 13), (100, 12)], 4.0),
+}
+
+_MIN_MEMBER_FONT_PT = 8
+
+
+def _fit_member_size(text, max_pt, slot_width_in, field, template_key="weekly_presentation"):
+    """Return the largest point size (<= ``max_pt``) at which ``text`` fits.
+
+    Reuses the legacy ladder for ``field``, normalised from its reference
+    size and column width to this slot's ``max_pt`` and ``slot_width_in``.
+    Text is never truncated: a long value just gets a smaller size.  Fields
+    without a ladder keep ``max_pt``.
+    """
+    entry = _MEMBER_FIT_LADDERS.get((template_key, field))
+    if entry is None:
+        return max_pt
+    ref_pt, rungs, ref_width = entry
+    scale_pt = max_pt / ref_pt
+    if slot_width_in is None or slot_width_in <= 0 or scale_pt <= 0:
+        return max_pt
+    # Text width ~ chars * pt.  A rung that fits ref_width at pt p holds
+    # chars * (slot_width / ref_width) / scale_pt characters at pt * scale_pt.
+    char_scale = (slot_width_in / ref_width) / scale_pt
+    for max_chars, pt in rungs:
+        if len(text) <= max_chars * char_scale:
+            return max(_MIN_MEMBER_FONT_PT, round(pt * scale_pt))
+    return max(_MIN_MEMBER_FONT_PT, round(rungs[-1][1] * scale_pt))
+
+
+def _render_direct_member_text(slide, binding_name, value, slot, fallback_font, *, prefix="",
+                               fit=None):
+    """Render one member text slot.  ``fit`` is ``(template_key, field)`` for
+    slots whose size shrinks to fit the slot width (never truncating)."""
     if value is None or value == "":
         return
     start = len(slide.shapes)
+    font = slot.get("defaultFont", fallback_font)
+    text = prefix + str(value)
+    if fit is not None:
+        font = dict(font)
+        font["size"] = _fit_member_size(
+            text, font.get("size", 16), slot["bbox"]["w"], fit[1], fit[0],
+        )
     payload = {
         "bbox": slot["bbox"],
-        "text": prefix + str(value),
-        "font": slot.get("defaultFont", fallback_font),
+        "text": text,
+        "font": font,
+        "align": slot.get("align", "left"),
+        "verticalAlign": slot.get("verticalAlign", "middle"),
+    }
+    if "textFrame" in slot:
+        payload["textFrame"] = slot["textFrame"]
+    _render_text(slide, payload)
+    bind_new_shapes(slide, binding_name, start)
+
+
+def _render_direct_stat(slide, binding_name, value, label, slot, fallback_font):
+    """Render a stat as one editable text slot: value line, then label line.
+
+    The value uses the slot's ``defaultFont`` and the label its ``labelFont``;
+    either falls back to ``fallback_font`` so an unstyled master is unchanged.
+    The shape text stays ``"<value>\\n<label>"``.
+    """
+    start = len(slide.shapes)
+    value_font = slot.get("defaultFont", fallback_font)
+    payload = {
+        "bbox": slot["bbox"],
+        "text": f"{value}\n{label}",
+        "font": value_font,
+        "labelFont": slot.get("labelFont", value_font),
         "align": slot.get("align", "left"),
         "verticalAlign": slot.get("verticalAlign", "middle"),
     }
@@ -211,6 +295,8 @@ def render_selected_member_master(prs, template_key, data, document, asset_looku
         Inches(photo_box["w"]), Inches(photo_box["h"]), ring_color_hex=data.get("photo_ring_color"), ring_pt=6,
         crop_x=data.get("photo_crop_x"), crop_y=data.get("photo_crop_y"), crop_zoom=data.get("photo_crop_zoom"),
     )
+    if picture is not None:
+        apply_photo_shape(picture, photo.get("photoShape", "pill"), photo.get("cornerRadius"))
     if picture and photo.get("borderColor"):
         picture.line.color.rgb = _hex_to_rgb(photo["borderColor"])
     if picture and photo.get("borderWidth") is not None:
@@ -218,21 +304,24 @@ def render_selected_member_master(prs, template_key, data, document, asset_looku
     bind_new_shapes(slide, "photo", photo_start)
 
     _render_direct_member_text(slide, "name", data.get("name", ""), slots["name"],
-                               {"family": "Calibri", "size": 32, "weight": 700, "color": "#C8102E"})
+                               {"family": "Calibri", "size": 32, "weight": 700, "color": "#C8102E"},
+                               fit=(template_key, "name"))
     if not is_fff:
         category = data.get("business_type", "")
         if ">" in category:
             category = category.split(">")[-1].strip()
-        _render_direct_member_text(slide, "business_type", category, slots["business_type"], text_font)
-        _render_direct_member_text(slide, "company", data.get("company", ""), slots["company"], text_font)
+        _render_direct_member_text(slide, "business_type", category, slots["business_type"], text_font,
+                                   fit=(template_key, "business_type"))
+        _render_direct_member_text(slide, "company", data.get("company", ""), slots["company"], text_font,
+                                   fit=(template_key, "company"))
     if data.get("next_presenter"):
         _render_direct_member_text(slide, "next_presenter", data["next_presenter"], slots["next_presenter"], text_font,
-                                   prefix="Next Presenter \u2013 ")
+                                   prefix="Next Presenter \u2013 ", fit=(template_key, "next_presenter"))
 
     if template_key == "referrals_testimonials" and not is_fff:
         for field, label in (("referrals", "Referrals"), ("one_to_ones", "1-2-1s"), ("ceus", "CEUs")):
             value = data.get(field, "\u2014")
-            _render_direct_member_text(slide, field, f"{value}\n{label}", slots[field], text_font)
+            _render_direct_stat(slide, field, value, label, slots[field], text_font)
 
     if media_slot and has_requested_media and not is_fff:
         media_box = media_slot["bbox"]
@@ -382,6 +471,13 @@ def _add_countdown_badge(slide, timer, left, top, width, height,
       is 'trailing' (trailing mode controls its own audio cues).
     """
     from lxml import etree
+
+    # The countdown asset is a square (240x240). A non-square slot must never
+    # stretch it: fit the short side and centre inside the slot.
+    side = min(int(width), int(height))
+    left = int(left) + (int(width) - side) // 2
+    top = int(top) + (int(height) - side) // 2
+    width = height = side
 
     try:
         countdown_path = generate_countdown_video(

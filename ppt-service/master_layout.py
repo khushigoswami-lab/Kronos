@@ -259,6 +259,53 @@ def _hex_to_rgb(hex_str: str) -> RGBColor:
     return RGBColor(int(s[0:2], 16), int(s[2:4], 16), int(s[4:6], 16))
 
 
+# ── Photo shape ───────────────────────────────────────────────────────────
+
+_PHOTO_SHAPE_PRESETS = {
+    "pill": "roundRect",
+    "rect": "rect",
+    "circle": "ellipse",
+    "rounded_rect": "roundRect",
+    "hexagon": "hexagon",
+    "octagon": "octagon",
+    "diamond": "diamond",
+    "arch": "arc",
+    "star": "star5",
+}
+
+
+def apply_photo_shape(picture, shape_name, corner_radius=None) -> None:
+    """Set a portrait's preset geometry from a master slot's ``photoShape``.
+
+    ``pill`` is a roundRect with adj 50000 (the house default); unknown names
+    leave the shape's existing geometry untouched. ``corner_radius`` (inches)
+    only affects ``rounded_rect``.
+    """
+    from pptx.oxml.ns import qn
+    from lxml import etree
+    prst = _PHOTO_SHAPE_PRESETS.get(shape_name)
+    if prst is None:
+        return
+    geom = picture._element.spPr.find(qn("a:prstGeom"))
+    if geom is None:
+        return
+    geom.set("prst", prst)
+    for child in list(geom):
+        geom.remove(child)
+    adj = None
+    if shape_name == "pill":
+        adj = 50000
+    elif shape_name == "rounded_rect" and corner_radius:
+        min_dim = min(picture.width, picture.height) / 914400.0
+        if min_dim > 0:
+            adj = int(round(max(0.0, min(0.5, float(corner_radius) / min_dim)) * 100000))
+    av_lst = etree.SubElement(geom, qn("a:avLst"))
+    if adj is not None:
+        gd = etree.SubElement(av_lst, qn("a:gd"))
+        gd.set("name", "adj")
+        gd.set("fmla", f"val {adj}")
+
+
 # ── Chrome rendering ──────────────────────────────────────────────────────
 
 # Map MasterLayoutDocument FontSpec.weight (400/500/600/700) to bold flag.
@@ -368,10 +415,8 @@ def _render_text(slide, el: dict) -> None:
     raw_text = el.get("text", "")
     lines = raw_text.split("\n") if "\n" in raw_text else [raw_text]
     font = el.get("font", {})
-    font_name = font.get("family", "Calibri")
-    font_size = font.get("size", 16)
-    font_color = _hex_to_rgb(font.get("color", "#000000"))
-    font_bold = _font_is_bold(font.get("weight", 400))
+    # Optional second-line style (a stat's label under its value).
+    label_font = el.get("labelFont") or font
     align_val = {
         "left": PP_ALIGN.LEFT,
         "center": PP_ALIGN.CENTER,
@@ -379,19 +424,27 @@ def _render_text(slide, el: dict) -> None:
     }.get(el.get("align", "left"), PP_ALIGN.LEFT)
 
     for i, line_text in enumerate(lines):
+        line_font = font if i == 0 else label_font
+        font_name = line_font.get("family", "Calibri")
+        font_size = line_font.get("size", 16)
+        font_color = _hex_to_rgb(line_font.get("color", "#000000"))
+        font_bold = _font_is_bold(line_font.get("weight", 400))
         p = tf.paragraphs[0] if i == 0 else tf.add_paragraph()
         p.text = line_text
         p.alignment = align_val
-        p.font.size = Pt(font_size)
-        p.font.color.rgb = font_color
-        p.font.bold = font_bold
-        p.font.name = font_name
-        if font.get("italic"):
-            p.font.italic = True
-        if font.get("underline"):
-            p.font.underline = True
-        if font.get("lineSpacing"):
-            p.line_spacing = font.get("lineSpacing")
+        # Paragraph defaults (a:pPr/a:defRPr) alone can be ignored by
+        # PowerPoint, so the same style is also written on every run.
+        for target in (p.font, *(run.font for run in p.runs)):
+            target.size = Pt(font_size)
+            target.color.rgb = font_color
+            target.bold = font_bold
+            target.name = font_name
+            if line_font.get("italic"):
+                target.italic = True
+            if line_font.get("underline"):
+                target.underline = True
+        if line_font.get("lineSpacing"):
+            p.line_spacing = line_font.get("lineSpacing")
 
     if el.get("rotation"):
         txBox.rotation = el["rotation"]
