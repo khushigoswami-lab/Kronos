@@ -4,7 +4,9 @@ import subprocess
 import sys
 from pathlib import Path
 
+import imageio_ffmpeg
 from PIL import Image, ImageDraw
+import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -151,3 +153,54 @@ def test_photos_are_contained_whole_inside_the_slot_aspect(tmp_path):
     assert max(frame.getpixel((5, 192))) < 20
     assert frame.getpixel((640, 3))[0] > 180 and frame.getpixel((640, 3))[2] < 100
     assert frame.getpixel((640, 380))[2] > 150
+
+
+def _high_resolution_photo(tmp_path: Path, color: str) -> Path:
+    photo = tmp_path / "camera-original-6000x4000.jpg"
+    subprocess.run(
+        [FFMPEG, "-y", "-f", "lavfi", "-i", f"color=c={color}:s=6000x4000", "-frames:v", "1", str(photo)],
+        check=True,
+        capture_output=True,
+        timeout=60,
+    )
+    return photo
+
+
+def _video_metadata(video: Path) -> dict:
+    reader = imageio_ffmpeg.read_frames(str(video))
+    try:
+        return next(reader)
+    finally:
+        reader.close()
+
+
+@pytest.mark.parametrize("count", [10, 20])
+def test_high_resolution_photo_reel_shows_every_photo_for_at_least_one_second(tmp_path, count):
+    colors = [(220, 40, 40), (40, 180, 40), (40, 80, 220), (210, 190, 40), (180, 40, 180)]
+    high_resolution = _high_resolution_photo(tmp_path, "0xDC2828")
+    photos = [str(high_resolution)]
+    expected = [colors[0]]
+    for index in range(1, count):
+        color = colors[index % len(colors)]
+        photo = tmp_path / f"photo-{index}.png"
+        Image.new("RGB", (320, 180), color).save(photo)
+        photos.append(str(photo))
+        expected.append(color)
+
+    reel = prepare_intro_media("high-resolution-reel", None, photos, 30, str(tmp_path / "cache"),
+                               target_width=16, target_height=9)
+
+    assert reel is not None
+    metadata = _video_metadata(reel)
+    assert metadata["duration"] == pytest.approx(30, abs=.1)
+    assert 30 / count >= 1
+    for index, color in enumerate(expected):
+        frame_path = tmp_path / f"frame-{index}.png"
+        subprocess.run(
+            [FFMPEG, "-y", "-ss", f"{index * (30 / count) + .75:.3f}", "-i", str(reel), "-frames:v", "1", str(frame_path)],
+            check=True,
+            capture_output=True,
+            timeout=30,
+        )
+        actual = Image.open(frame_path).convert("RGB").getpixel((640, 360))
+        assert actual == pytest.approx(color, abs=45), (index, actual, color)

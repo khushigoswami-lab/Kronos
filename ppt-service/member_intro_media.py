@@ -68,7 +68,7 @@ CROSSFADE_MAX = 0.3
 SLIDESHOW_FPS = 30
 FILL_TOLERANCE = 0.02
 FFMPEG_TIMEOUT = 180
-CACHE_FORMAT_VERSION = "v4"
+CACHE_FORMAT_VERSION = "v5"
 
 _SCALE_PAD = (
     f"scale={PANEL_W}:{PANEL_H}:force_original_aspect_ratio=decrease,"
@@ -206,6 +206,11 @@ def _normalise_photo(src: str, work_dir: str, index: int) -> str:
             image = flat
         else:
             image = image.convert("RGB")
+        # The xfade graph receives every normalized PNG at once. Bound each
+        # frame before that graph is built so a single camera-original photo
+        # cannot make a 10/20-photo reel exceed the worker's memory limit.
+        if image.width > PANEL_W or image.height > PANEL_H:
+            image.thumbnail((PANEL_W, PANEL_H), Image.Resampling.LANCZOS)
         dest = os.path.join(work_dir, f"photo_{index}.png")
         image.save(dest, "PNG")
     return dest
