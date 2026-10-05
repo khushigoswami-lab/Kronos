@@ -57,7 +57,9 @@ async function loadActualPublicProfileRoutes() {
   delete (globalThis as Record<string, unknown>).prisma;
   vi.resetModules();
   vi.doMock("@/lib/public-token", () => ({
-    resolveChapterByToken: vi.fn().mockResolvedValue({ id: "protected", name: "Synthetic" }),
+    resolveChapterByToken: vi.fn().mockResolvedValue({
+      id: "protected", name: "Synthetic", status: "ACTIVE", settings: {},
+    }),
   }));
   vi.doMock("@/lib/otp", () => ({
     checkOtp: vi.fn().mockResolvedValue(true),
@@ -93,7 +95,11 @@ describeIntegration("profile preservation migration bridge", () => {
     sql(`
       CREATE TYPE "ProfileSubmissionStatus" AS ENUM ('PENDING', 'APPROVED', 'REJECTED');
       CREATE TYPE "MemberStatus" AS ENUM ('ACTIVE', 'INACTIVE', 'DROPPED');
-      CREATE TABLE "Chapter" ("id" TEXT PRIMARY KEY, "settings" JSONB NOT NULL DEFAULT '{}'::jsonb);
+      CREATE TABLE "Chapter" (
+        "id" TEXT PRIMARY KEY, "name" TEXT NOT NULL DEFAULT 'Synthetic',
+        "slug" TEXT NOT NULL DEFAULT 'synthetic', "status" TEXT NOT NULL DEFAULT 'ACTIVE',
+        "settings" JSONB NOT NULL DEFAULT '{}'::jsonb
+      );
       CREATE TABLE "Member" (
         "id" TEXT PRIMARY KEY, "chapterId" TEXT NOT NULL REFERENCES "Chapter"("id"),
         "firstName" TEXT NOT NULL DEFAULT '', "lastName" TEXT NOT NULL DEFAULT '',
@@ -104,7 +110,10 @@ describeIntegration("profile preservation migration bridge", () => {
         "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
         "connectedByMemberId" TEXT, "droppedAt" TIMESTAMP(3)
       );
-      CREATE TABLE "MemberProfile" ("id" TEXT PRIMARY KEY, "memberId" TEXT UNIQUE NOT NULL REFERENCES "Member"("id"));
+      CREATE TABLE "MemberProfile" (
+        "id" TEXT PRIMARY KEY, "memberId" TEXT UNIQUE NOT NULL REFERENCES "Member"("id"),
+        "productServiceVideo" TEXT, "productPhotos" JSONB
+      );
       CREATE TABLE "ProfileDraft" (
         "id" TEXT PRIMARY KEY, "memberId" TEXT NOT NULL REFERENCES "Member"("id"),
         "draftData" JSONB NOT NULL, "updatedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -120,6 +129,15 @@ describeIntegration("profile preservation migration bridge", () => {
         "id" TEXT PRIMARY KEY, "memberId" TEXT NOT NULL, "chapterId" TEXT NOT NULL,
         "snapshotJson" JSONB NOT NULL, "source" TEXT NOT NULL, "triggeredBy" TEXT,
         "triggeredAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP, "submissionId" TEXT
+      );
+      CREATE TABLE "ProfileConsolidationLink" (
+        "id" TEXT PRIMARY KEY,
+        "sourceChapterId" TEXT NOT NULL, "canonicalChapterId" TEXT NOT NULL,
+        "sourceMemberId" TEXT NOT NULL, "canonicalMemberId" TEXT NOT NULL,
+        "sourceProfileId" TEXT NOT NULL, "canonicalProfileId" TEXT NOT NULL,
+        "evidenceManifestSha256" TEXT NOT NULL, "identityMethod" TEXT NOT NULL,
+        "createdByUserId" TEXT NOT NULL,
+        "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
       );
       CREATE UNIQUE INDEX "ProfileDraft_memberId_key" ON "ProfileDraft" ("memberId");
     `);
@@ -137,6 +155,9 @@ describeIntegration("profile preservation migration bridge", () => {
         ('profile-protected', 'member-protected'), ('profile-next', 'member-next'),
         ('profile-old-writer', 'member-old-writer'), ('profile-ordinary', 'member-ordinary'),
         ('profile-http', 'member-http');
+      UPDATE "MemberProfile"
+      SET "productServiceVideo" = '/uploads/approved.mp4', "productPhotos" = '["/uploads/approved.jpg"]'::jsonb
+      WHERE "id" = 'profile-http';
       INSERT INTO "ProfileDraft" ("id", "memberId", "draftData") VALUES
         ('draft-protected', 'member-protected', '{"note":"retain"}'),
         ('draft-next', 'member-next', '{"note":"submitted"}'),
@@ -146,7 +167,9 @@ describeIntegration("profile preservation migration bridge", () => {
         ('draft-http-race', 'member-http-race', '{"note":"race"}'),
         ('draft-ordinary', 'member-ordinary', '{"note":"ordinary"}');
       INSERT INTO "ProfileSubmission" ("id", "memberProfileId", "memberId", "submittedData") VALUES
-        ('submission-protected', 'profile-protected', 'member-protected', '{"name":"original"}');
+        ('submission-protected', 'profile-protected', 'member-protected', '{"name":"original"}'),
+        ('submission-approved-http', 'profile-http', 'member-http', '{"companyName":"Approved Company","productPhotos":["/uploads/approved.jpg"],"videoUrl":"/uploads/approved.mp4"}');
+      UPDATE "ProfileSubmission" SET "status" = 'APPROVED' WHERE "id" = 'submission-approved-http';
     `);
   }, 30_000);
 
@@ -264,6 +287,45 @@ describeIntegration("profile preservation migration bridge", () => {
       expect(await prisma.profileSnapshot.count({
         where: { memberId: "member-http", source: "preservation_v1:draft.new" },
       })).toBe(1);
+
+      const resubmitted = await submission.POST(new NextRequest("http://localhost/profile", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          otpCode: "123456", requestId: "http-resubmit-1", draftId: "draft-http", expectedDraftRevision: 2,
+          displayFirstName: "Sasha", displayLastName: "Patel", companyName: "Updated Example", presentingCategory: "Software",
+        }),
+      }), { params: Promise.resolve({ token: "synthetic", memberId: "member-http" }) });
+      expect(resubmitted.status).toBe(200);
+      expect(await prisma.profileSubmission.findUnique({
+        where: { id: "submission-approved-http" },
+        select: { status: true, revision: true, submittedData: true },
+      })).toEqual({
+        status: "APPROVED",
+        revision: 0,
+        submittedData: {
+          companyName: "Approved Company",
+          productPhotos: ["/uploads/approved.jpg"],
+          videoUrl: "/uploads/approved.mp4",
+        },
+      });
+      expect(await prisma.profileSubmission.findFirst({
+        where: { memberId: "member-http", status: "PENDING" },
+        select: { revision: true, submittedData: true },
+      })).toMatchObject({
+        revision: 2,
+        submittedData: { companyName: "Updated Example" },
+      });
+      expect(await prisma.memberProfile.findUnique({
+        where: { id: "profile-http" },
+        select: { productServiceVideo: true, productPhotos: true },
+      })).toEqual({
+        productServiceVideo: "/uploads/approved.mp4",
+        productPhotos: ["/uploads/approved.jpg"],
+      });
+      expect(await prisma.profileSnapshot.count({
+        where: { memberId: "member-http", source: "preservation_v1:submission.supersede" },
+      })).toBe(1);
     } finally {
       await prisma.$disconnect();
       delete (globalThis as Record<string, unknown>).prisma;
@@ -317,10 +379,14 @@ describeIntegration("profile preservation migration bridge", () => {
   });
 
   it("captures raw OLD and NEW legacy SQL rows while keeping a protected profile immutable", () => {
+    const bridgeRowsBefore = Number(sql(
+      "SELECT count(*) FROM \"ProfileSnapshot\" WHERE \"source\" LIKE 'preservation_bridge_v1:ProfileSubmission:UPDATE:%';",
+    ).match(/\d+/)?.[0]);
     sql("UPDATE \"ProfileSubmission\" SET \"submittedData\" = '{\"name\":\"changed\"}' WHERE \"id\" = 'submission-protected';");
-    expect(
-      sql("SELECT count(*) FROM \"ProfileSnapshot\" WHERE \"source\" LIKE 'preservation_bridge_v1:ProfileSubmission:UPDATE:%';"),
-    ).toContain("2");
+    const bridgeRowsAfter = Number(sql(
+      "SELECT count(*) FROM \"ProfileSnapshot\" WHERE \"source\" LIKE 'preservation_bridge_v1:ProfileSubmission:UPDATE:%';",
+    ).match(/\d+/)?.[0]);
+    expect(bridgeRowsAfter).toBe(bridgeRowsBefore + 2);
     expect(() => sql("DELETE FROM \"MemberProfile\" WHERE \"id\" = 'profile-protected';")).toThrow();
     expect(sql("SELECT count(*) FROM \"MemberProfile\" WHERE \"id\" = 'profile-protected';")).toContain("1");
   });
