@@ -105,6 +105,8 @@ def _validate_member_card_frame_policy(slot):
     """Validate the serialized ``member_card_grid.v1`` policy fail-closed."""
     policy = slot.get("framePolicy")
     mode = slot.get("detailMode")
+    if isinstance(policy, dict) and "referenceLayout" in policy and policy["referenceLayout"] is not True:
+        raise ValueError("invalid member-card reference layout flag")
     if (
         not isinstance(policy, dict)
         or policy.get("version") != "member_card_grid.v1"
@@ -144,7 +146,7 @@ def validate_member_card_grid_slot(slot):
         isinstance(capacity, bool)
         or not isinstance(capacity, int)
         or mode not in _MEMBER_CARD_MODE_CAPACITY
-        or not 1 <= capacity <= _MEMBER_CARD_MODE_CAPACITY[mode]
+        or not 1 <= capacity <= (8 if (slot.get("framePolicy") or {}).get("referenceLayout") is True else _MEMBER_CARD_MODE_CAPACITY[mode])
     ):
         raise ValueError("invalid member-card grid capacity or detail mode")
     _validate_member_card_frame_policy(slot)

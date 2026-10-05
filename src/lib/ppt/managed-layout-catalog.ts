@@ -48,9 +48,9 @@ export const MANAGED_LAYOUT_CATALOG: readonly ManagedLayoutCatalogEntry[] = [
   entry("video", "video", "Video & text", "split"),
   entry("single_person", "members", "Member portrait"),
   entry("side_by_side", "members", "Photo & introduction"),
-  entry("multi_person", "members", "Member identity group", "standard", "Up to four cards with portrait, name, category, and company."),
+  entry("multi_person", "members", "Member identity group", "standard", "Up to eight paired portraits and names; assignment settings control the selected details."),
   entry("multi_person", "members", "Assignment hero", "assignment-hero", "One member card with portrait, name, assignment, and company."),
-  entry("multi_person", "members", "Role & assignment team", "assignment-grid", "Up to four cards with portrait, name, assignment, and company."),
+  entry("multi_person", "members", "Role & assignment team", "assignment-grid", "Up to eight paired portraits, names and assignment-selected subtitles."),
   entry("multi_person", "members", "Name-only roster", "name-only-roster", "Up to eight member cards with portraits and names."),
   entry("multi_person", "members", "Member profile hero", "profile-hero", "One member card with portrait, name and company."),
   entry("presenter_card", "members", "Presenter card"),
@@ -61,8 +61,8 @@ export const MANAGED_LAYOUT_CATALOG: readonly ManagedLayoutCatalogEntry[] = [
   entry("visitor_welcome", "members", "Visitor welcome"),
   entry("champion", "recognition", "Champion portrait"),
   entry("champions_auto", "recognition", "Champions group"),
-  entry("multi_person", "recognition", "Recognition grid — category", "recognition-grid", "Up to six cards with portrait, name, and category."),
-  entry("multi_person", "recognition", "Recognition grid — company", "recognition-company-grid", "Up to six cards with portrait, name, and company."),
+  entry("multi_person", "recognition", "Recognition grid — category", "recognition-grid", "Up to eight paired portraits, names and selected category details."),
+  entry("multi_person", "recognition", "Recognition grid — company", "recognition-company-grid", "Up to eight paired portraits, names and selected company details."),
   entry("sponsor_card", "recognition", "Club member"),
   entry("sponsor", "recognition", "Sponsor"),
   entry("stats", "tables", "Chapter statistics"),
@@ -83,7 +83,8 @@ const box = (x: number, y: number, w: number, h: number): LayoutBBox => ({ x, y,
 const copyBox = ({ x, y, w, h }: LayoutBBox): LayoutBBox => ({ x, y, w, h });
 const TITLE = box(0.55, 0.3, 12.233, 0.65);
 const FULL = box(0, 0, SLIDE_W_INCHES, SLIDE_H_INCHES);
-const CARD_NAME_FONT = { family: "Arial", size: 14, weight: 700 as const, color: "#111827" };
+// Export palette follows the supplied BNI reference: prominent red names, dark details.
+const CARD_NAME_FONT = { family: "Arial", size: 18, weight: 700 as const, color: "#C8102E" };
 const CARD_DETAIL_FONT = { family: "Arial", size: 11, weight: 500 as const, color: "#334155" };
 
 type MemberCardPreset = Readonly<{
@@ -93,13 +94,13 @@ type MemberCardPreset = Readonly<{
 
 function memberCardPreset(choice: ManagedLayoutCatalogEntry): MemberCardPreset | undefined {
   if (choice.templateKey === "multi_person" && choice.variant === "standard") {
-    return { detailMode: "assignment", capacity: 4 };
+    return { detailMode: "assignment", capacity: 8 };
   }
   switch (choice.variant) {
     case "assignment-hero": return { detailMode: "assignment", capacity: 1 };
-    case "assignment-grid": return { detailMode: "assignment", capacity: 4 };
-    case "recognition-grid": return { detailMode: "category", capacity: 6 };
-    case "recognition-company-grid": return { detailMode: "company", capacity: 6 };
+    case "assignment-grid": return { detailMode: "assignment", capacity: 8 };
+    case "recognition-grid": return { detailMode: "category", capacity: 8 };
+    case "recognition-company-grid": return { detailMode: "company", capacity: 8 };
     case "name-only-roster": return { detailMode: "name_only", capacity: 8 };
     case "profile-hero": return { detailMode: "company", capacity: 1 };
     default: return undefined;
@@ -129,6 +130,7 @@ function cardSlot(choice: ManagedLayoutCatalogEntry, preset: MemberCardPreset): 
     : geometryPolicy;
   const framePolicy: Extract<LayoutSlot, { kind: "member_card_grid" }>["framePolicy"] = {
     ...frameBase,
+    referenceLayout: true,
     capacity: preset.capacity,
     name: { ...frameBase.name, field: "name" },
   };
@@ -256,7 +258,7 @@ export function createManagedLayoutDocument(id: string): MasterLayoutDocument {
   }));
   const externalPresentation = choice.templateKey === "external_pptx";
   const contentBounds = preset ? MEMBER_CARD_SAFE_CONTENT_BOUNDS : FULL;
-  return { ...base, background: fullSlide ? { type: "color", value: "#000000" } : { type: "color", value: "#FFFFFF" },
+  return { ...base, background: fullSlide ? { type: "color", value: "#000000" } : preset ? { type: "theme" } : { type: "color", value: "#FFFFFF" },
     elements: fullSlide || preset ? [] : [{ id: "bni-title-accent", type: "rect", bbox: box(0.55, 1.025, 1.1, 0.055), fill: { type: "solid", color: "#CF2030" } }],
     slots, meta: { sourceStaticMode: externalPresentation ? "overlay" : "replace", managedLayout: { catalogId: choice.id, category: choice.category, variant: choice.variant, chromeMode: fullSlide ? "none" : "reserved", contentBounds: { ...contentBounds } } },
   };
