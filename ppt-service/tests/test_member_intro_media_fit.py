@@ -82,3 +82,72 @@ def test_old_callers_keep_the_1280_by_720_compatibility_derivative(tmp_path):
     result = prepare_intro_media("member-a", str(source), [], 1, str(tmp_path / "cache"))
     assert result is not None
     assert _frame(result, tmp_path / "legacy.png").size == (1280, 720)
+
+
+def _gray_video(tmp_path: Path, width: int, height: int) -> Path:
+    video = tmp_path / f"gray-{width}x{height}.mp4"
+    subprocess.run(
+        [
+            FFMPEG, "-y", "-f", "lavfi", "-i", f"color=c=0x888888:s={width}x{height}:d=1:r=10",
+            "-c:v", "libx264", "-pix_fmt", "yuv420p", str(video),
+        ],
+        check=True,
+        capture_output=True,
+    )
+    return video
+
+
+def _gray_photo(tmp_path: Path, width: int, height: int) -> Path:
+    path = tmp_path / f"gray-{width}x{height}.png"
+    Image.new("RGB", (width, height), "#888888").save(path)
+    return path
+
+
+def _corners(frame: Image.Image):
+    right, bottom = frame.width - 2, frame.height - 2
+    return [frame.getpixel(point) for point in ((1, 1), (right, 1), (1, bottom), (right, bottom))]
+
+
+def test_media_within_two_percent_of_the_slot_fills_it_without_bars(tmp_path):
+    # Slot 6 x 1.8 in = 1280 x 384 (aspect 3.333). 1260x384 is 1.6% narrower.
+    cache = str(tmp_path / "cache")
+    for kind, source in (
+        ("photo", _gray_photo(tmp_path, 1260, 384)),
+        ("video", _gray_video(tmp_path, 1260, 384)),
+    ):
+        video = str(source) if kind == "video" else None
+        photos = [str(source)] if kind == "photo" else []
+        clip = prepare_intro_media(f"near-{kind}", video, photos, 1, cache, target_width=6, target_height=1.8)
+        frame = _frame(clip, tmp_path / f"near-{kind}.png")
+        assert frame.size == (1280, 384)
+        assert min(min(pixel) for pixel in _corners(frame)) > 100, f"{kind} left bars: {_corners(frame)}"
+
+
+def test_media_outside_the_two_percent_window_stays_whole_on_black(tmp_path):
+    # 1200x384 is 6% narrower than the slot: contain on black, never stretched.
+    cache = str(tmp_path / "cache")
+    clip = prepare_intro_media("far", None, [str(_gray_photo(tmp_path, 1200, 384))], 1, cache,
+                               target_width=6, target_height=1.8)
+    frame = _frame(clip, tmp_path / "far.png")
+    assert frame.size == (1280, 384)
+    assert max(frame.getpixel((2, 192))) < 20 and max(frame.getpixel((1277, 192))) < 20
+    assert frame.getpixel((640, 192))[0] > 100
+    # The picture keeps its own aspect: 1200 px wide, centred (40 px bars).
+    assert max(frame.getpixel((30, 192))) < 20 and frame.getpixel((60, 192))[0] > 100
+
+
+def test_photos_are_contained_whole_inside_the_slot_aspect(tmp_path):
+    # A portrait photo in a wide slot: pillarboxed, all four edges kept.
+    photo = Image.new("RGB", (300, 400), "#888888")
+    draw = ImageDraw.Draw(photo)
+    draw.rectangle((0, 0, 299, 19), fill="#ffff00")
+    draw.rectangle((0, 380, 299, 399), fill="#0000ff")
+    path = tmp_path / "portrait.png"
+    photo.save(path)
+    clip = prepare_intro_media("portrait", None, [str(path)], 1, str(tmp_path / "cache"),
+                               target_width=6, target_height=1.8)
+    frame = _frame(clip, tmp_path / "portrait-frame.png")
+    assert frame.size == (1280, 384)
+    assert max(frame.getpixel((5, 192))) < 20
+    assert frame.getpixel((640, 3))[0] > 180 and frame.getpixel((640, 3))[2] < 100
+    assert frame.getpixel((640, 380))[2] > 150

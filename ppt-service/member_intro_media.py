@@ -66,6 +66,7 @@ PANEL_W = 1280
 PANEL_H = 720
 CROSSFADE_MAX = 0.3
 SLIDESHOW_FPS = 30
+FILL_TOLERANCE = 0.02
 FFMPEG_TIMEOUT = 180
 
 _SCALE_PAD = (
@@ -99,8 +100,14 @@ def _target_dimensions(target_width: Optional[float], target_height: Optional[fl
 
 def _fit_filter(width: int, height: int, fit: str) -> str:
     if fit == "contain":
+        # After the contain-scale one side equals the target and the other is
+        # >= 98% of it exactly when the media's aspect is within 2% of the
+        # slot's. Stretch that sliver to fill (imperceptible, nothing is
+        # cropped) instead of leaving hairline black bars.
+        near = f"gte(min(iw/{width},ih/{height}),{1 - FILL_TOLERANCE})"
         return (
             f"scale={width}:{height}:force_original_aspect_ratio=decrease,"
+            f"scale=w='if({near},{width},iw)':h='if({near},{height},ih)',"
             f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1"
         )
     if fit == "cover":
