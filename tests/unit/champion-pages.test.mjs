@@ -5,6 +5,7 @@ import {
   buildChampionPagePlan,
   CHAMPION_PAGE_CAP_EXCEEDED,
   countChampionPages,
+  formatChampionMonth,
 } from "../../src/lib/ppt/champion-pages.mjs";
 
 function member(id, name, value, overrides = {}) {
@@ -167,4 +168,36 @@ test("counts category pages with the same ordered capacity rules without allocat
     }),
     7,
   );
+});
+
+test("R4-T01 formatChampionMonth turns a YYYY-MM key into month words", () => {
+  assert.equal(formatChampionMonth("2026-09"), "September 2026");
+  assert.equal(formatChampionMonth("2026-01"), "January 2026");
+  assert.equal(formatChampionMonth("2025-12"), "December 2025");
+  assert.equal(formatChampionMonth(" 2026-10 "), "October 2026");
+});
+
+test("R4-T02 formatChampionMonth leaves non-month input readable and never throws", () => {
+  assert.equal(formatChampionMonth(""), "");
+  assert.equal(formatChampionMonth(undefined), "");
+  assert.equal(formatChampionMonth("2026-13"), "2026-13");
+  assert.equal(formatChampionMonth("September 2026"), "September 2026");
+});
+
+test("R4-T03 champion pages carry the month in words, keeping the raw key", () => {
+  const plan = buildChampionPagePlan({
+    palmsGroups: [tiedGroup("Most Referrals", 1)],
+    maxPerSlide: 6,
+    month: "2026-09",
+  });
+  assert.equal(plan.pages[0].month, "2026-09");
+  assert.equal(plan.pages[0].monthLabel, "September 2026");
+  assert.equal(plan.pages[0].categoryHeading, "Most Referrals — September 2026");
+  assert.ok(!plan.pages[0].categoryHeading.includes("2026-09"));
+});
+
+test("R4-T04 a plan without a month has no label and a bare category heading", () => {
+  const plan = buildChampionPagePlan({ palmsGroups: [tiedGroup("Most Referrals", 1)], maxPerSlide: 6 });
+  assert.equal(plan.pages[0].monthLabel, "");
+  assert.equal(plan.pages[0].categoryHeading, "Most Referrals");
 });

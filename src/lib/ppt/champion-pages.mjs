@@ -7,6 +7,28 @@ export const CHAMPION_CATEGORY_ORDER = [
   "Most TYFCB",
 ];
 
+const MONTH_NAMES = [
+  "January", "February", "March", "April", "May", "June",
+  "July", "August", "September", "October", "November", "December",
+];
+
+/**
+ * Show a "YYYY-MM" report-month key as words ("2026-09" -> "September 2026").
+ * Anything that is not a valid month key is returned trimmed, so a title never
+ * loses information and this never throws.
+ *
+ * @param {unknown} month
+ * @returns {string}
+ */
+export function formatChampionMonth(month) {
+  const raw = typeof month === "string" ? month.trim() : "";
+  const match = /^(\d{4})-(\d{2})$/.exec(raw);
+  if (!match) return raw;
+  const monthIndex = Number(match[2]) - 1;
+  if (monthIndex < 0 || monthIndex > 11) return raw;
+  return `${MONTH_NAMES[monthIndex]} ${match[1]}`;
+}
+
 const categoryRank = new Map(CHAMPION_CATEGORY_ORDER.map((category, index) => [category, index]));
 
 function championName(member) {
@@ -98,6 +120,7 @@ export function buildChampionPagePlan({
         members: (Array.isArray(designationMembers) ? designationMembers : []).slice().sort(compareChampions),
       }];
 
+  const monthLabel = formatChampionMonth(month);
   const pages = [];
   for (const group of groups) {
     const categoryPageCount = Math.ceil(group.members.length / capacity);
@@ -107,8 +130,9 @@ export function buildChampionPagePlan({
       pages.push({
         key: pageIndex === 1 ? slideKey : `${slideKey}__${pageIndex}`,
         category: group.category,
-        categoryHeading: `${group.category}${month ? ` — ${month}` : ""}`,
+        categoryHeading: `${group.category}${monthLabel ? ` — ${monthLabel}` : ""}`,
         month,
+        monthLabel,
         pageIndex,
         categoryPageIndex,
         categoryPageCount,
