@@ -781,6 +781,61 @@ def compute_crop_fractions(src_w, src_h, crop_x, crop_y, zoom, target_aspect):
     return left, top, right, bottom
 
 
+# Aspect (w/h) above which a person photo box is narrowed in rect mode, and the aspect it is narrowed to.
+PORTRAIT_NORMALISE_ABOVE = 0.94
+PORTRAIT_NORMALISED_ASPECT = 0.90
+
+
+def photo_rect_mode():
+    """True only inside a BASE_LAYOUT build whose chapter theme asks for plain rectangular portraits.
+
+    LEGACY builds (no chapter theme, or ``chromeMode != BASE_LAYOUT``) get ``None`` from
+    ``current_chapter_theme()`` and therefore never take a rect-mode branch.
+    """
+    from theme_runtime import current_chapter_theme
+    chapter_theme = current_chapter_theme()
+    return bool(chapter_theme) and chapter_theme.get('photoShape') == 'rect'
+
+
+def normalise_portrait_box(left, width, height):
+    """Rect mode portrait normalisation: ``(left, width)`` for a person photo box.
+
+    A box wider than aspect 0.94 (w/h) is narrowed to 0.90 around its horizontal centre; its height and top
+    are kept by the caller. Boxes already at or below 0.94 are returned unchanged.
+    """
+    if not height or height <= 0 or width <= 0:
+        return left, width
+    if float(width) / float(height) <= PORTRAIT_NORMALISE_ABOVE:
+        return left, width
+    new_width = PORTRAIT_NORMALISED_ASPECT * height
+    return left + (width - new_width) / 2.0, new_width
+
+
+def _remember_person_photo(slide, shape):
+    """Record (rect mode) that ``shape`` is a person photo, picture or placeholder, so a later resize can re-normalise it."""
+    ids = getattr(slide, '_person_photo_ids', None)
+    if ids is None:
+        ids = slide._person_photo_ids = set()
+    ids.add(shape.shape_id)
+
+
+def renormalise_person_photo(slide, shape):
+    """Rect mode only: narrow a person photo that a bound slot has resized to a near-square or wide box.
+
+    Keeps height and top, centres horizontally. No-op outside rect mode and for shapes that are not person photos.
+    """
+    if not photo_rect_mode():
+        return False
+    ids = getattr(slide, '_person_photo_ids', None) or ()
+    if getattr(shape, 'shape_id', None) not in ids:
+        return False
+    left, width = normalise_portrait_box(shape.left, shape.width, shape.height)
+    if width == shape.width:
+        return False
+    shape.left, shape.width = int(round(left)), int(round(width))
+    return True
+
+
 def _remember_portrait_crop(slide, pic, crop_x, crop_y, crop_zoom, fit):
     """Record the crop intent of a portrait added by ``_add_rounded_photo``.
 
@@ -871,6 +926,11 @@ def _add_rounded_photo(
     """
     from lxml import etree
 
+    rect_mode = photo_rect_mode()
+    if rect_mode:
+        # Plain portrait rectangle: a box wider than aspect 0.94 is narrowed to 0.90 about its centre.
+        left, width = normalise_portrait_box(left, width, height)
+
     # Resolve ring color / width. When ring_color_hex is given AND parses
     # successfully, use it at the caller's ring_pt (typically 3pt).
     # Otherwise fall back to the legacy 2pt #BFBFBF grey border — this is
@@ -880,6 +940,7 @@ def _add_rounded_photo(
     line_hex_xml = None
     line_width_emu = None
     line_width_pt = None
+    has_status_ring = False
     if ring_color_hex:
         hex_clean = ring_color_hex.lstrip('#').upper()
         try:
@@ -892,6 +953,7 @@ def _add_rounded_photo(
             line_hex_xml = hex_clean
             line_width_emu = int(Pt(ring_pt))
             line_width_pt = ring_pt
+            has_status_ring = True
         except (ValueError, TypeError):
             # Malformed hex → fall through to legacy grey below
             ring_rgb = None
@@ -961,37 +1023,69 @@ def _add_rounded_photo(
             if child.tag.endswith('prstGeom'):
                 spPr.remove(child)
         prstGeom = etree.SubElement(spPr, qn('a:prstGeom'))
-        prstGeom.set('prst', 'roundRect')
-        avLst = etree.SubElement(prstGeom, qn('a:avLst'))
-        gd = etree.SubElement(avLst, qn('a:gd'))
-        gd.set('name', 'adj')
-        gd.set('fmla', 'val 50000')
-        # White fill with shade (matches 13april reference — adds subtle depth)
-        solidFill = etree.SubElement(spPr, qn('a:solidFill'))
-        srgbClr = etree.SubElement(solidFill, qn('a:srgbClr'))
-        srgbClr.set('val', 'FFFFFF')
-        shade = etree.SubElement(srgbClr, qn('a:shade'))
-        shade.set('val', '85000')
-        # Border: colored ring when ring_color_hex given, else 2pt #BFBFBF
-        ln = etree.SubElement(spPr, qn('a:ln'))
-        ln.set('w', str(line_width_emu))
-        lnFill = etree.SubElement(ln, qn('a:solidFill'))
-        lnClr = etree.SubElement(lnFill, qn('a:srgbClr'))
-        lnClr.set('val', line_hex_xml)
-        # Empty effects list (matches reference)
-        etree.SubElement(spPr, qn('a:effectLst'))
+        if rect_mode:
+            # LT20: plain rectangle, no fill. The outline is a status ring (rectangular border in the ring
+            # colour, at the caller's width) when a ring colour was given, otherwise no outline at all.
+            prstGeom.set('prst', 'rect')
+            etree.SubElement(prstGeom, qn('a:avLst'))
+            ln = etree.SubElement(spPr, qn('a:ln'))
+            if has_status_ring:
+                ln.set('w', str(line_width_emu))
+                lnFill = etree.SubElement(ln, qn('a:solidFill'))
+                lnClr = etree.SubElement(lnFill, qn('a:srgbClr'))
+                lnClr.set('val', line_hex_xml)
+            else:
+                etree.SubElement(ln, qn('a:noFill'))
+            etree.SubElement(spPr, qn('a:effectLst'))
+            _remember_person_photo(slide, pic)
+        else:
+            prstGeom.set('prst', 'roundRect')
+            avLst = etree.SubElement(prstGeom, qn('a:avLst'))
+            gd = etree.SubElement(avLst, qn('a:gd'))
+            gd.set('name', 'adj')
+            gd.set('fmla', 'val 50000')
+            # White fill with shade (matches 13april reference — adds subtle depth)
+            solidFill = etree.SubElement(spPr, qn('a:solidFill'))
+            srgbClr = etree.SubElement(solidFill, qn('a:srgbClr'))
+            srgbClr.set('val', 'FFFFFF')
+            shade = etree.SubElement(srgbClr, qn('a:shade'))
+            shade.set('val', '85000')
+            # Border: colored ring when ring_color_hex given, else 2pt #BFBFBF
+            ln = etree.SubElement(spPr, qn('a:ln'))
+            ln.set('w', str(line_width_emu))
+            lnFill = etree.SubElement(ln, qn('a:solidFill'))
+            lnClr = etree.SubElement(lnFill, qn('a:srgbClr'))
+            lnClr.set('val', line_hex_xml)
+            # Empty effects list (matches reference)
+            etree.SubElement(spPr, qn('a:effectLst'))
         target_shape = pic
     else:
-        ph = slide.shapes.add_shape(
-            MSO_SHAPE.ROUNDED_RECTANGLE,
-            left=int(left), top=int(top),
-            width=int(width), height=int(height),
-        )
-        ph.adjustments[0] = 0.5
-        ph.fill.solid()
-        ph.fill.fore_color.rgb = RGBColor(0xDD, 0xDD, 0xDD)
-        ph.line.color.rgb = ring_rgb
-        ph.line.width = Pt(line_width_pt)
+        if rect_mode:
+            # Missing photo in rect mode: a plain #DDDDDD rectangle, outlined only by a status ring.
+            ph = slide.shapes.add_shape(
+                MSO_SHAPE.RECTANGLE,
+                left=int(left), top=int(top),
+                width=int(width), height=int(height),
+            )
+            ph.fill.solid()
+            ph.fill.fore_color.rgb = RGBColor(0xDD, 0xDD, 0xDD)
+            if has_status_ring:
+                ph.line.color.rgb = ring_rgb
+                ph.line.width = Pt(line_width_pt)
+            else:
+                ph.line.fill.background()
+            _remember_person_photo(slide, ph)
+        else:
+            ph = slide.shapes.add_shape(
+                MSO_SHAPE.ROUNDED_RECTANGLE,
+                left=int(left), top=int(top),
+                width=int(width), height=int(height),
+            )
+            ph.adjustments[0] = 0.5
+            ph.fill.solid()
+            ph.fill.fore_color.rgb = RGBColor(0xDD, 0xDD, 0xDD)
+            ph.line.color.rgb = ring_rgb
+            ph.line.width = Pt(line_width_pt)
         tf = ph.text_frame
         tf.word_wrap = True
         p = tf.paragraphs[0]
