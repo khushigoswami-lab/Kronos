@@ -68,6 +68,21 @@ def test_lt20_long_names_flow_to_two_bound_columns_inside_one_frame():
     assert _in(name_shapes[1].left) - _in(name_shapes[0].left + name_shapes[0].width) >= 0.10
 
 
+def test_lt20_thirty_four_renewal_names_fit_each_rendered_names_frame_vertically():
+    """A 17-row two-column chunk must include each row's line and paragraph spacing."""
+    names = [f"Member {number:02d}" for number in range(1, 35)]
+    slide = _build({"col1_header": "Members who Renewed", "col1_names": "\n".join(names)}, LT20)
+    name_shapes = list(bound_shapes(slide, "col1_names"))
+
+    assert len(name_shapes) == 2
+    for shape in name_shapes:
+        rendered_height_pt = sum(
+            paragraph.font.size.pt * 1.2 + paragraph.space_after.pt
+            for paragraph in shape.text_frame.paragraphs
+        )
+        assert rendered_height_pt <= shape.height / 12700
+
+
 def test_lt20_header_only_column_keeps_its_frame_without_failing():
     slide = _build({"col1_header": "Members who Renewed", "col1_names": ""}, LT20)
     (frame,) = _frame_shapes(slide)

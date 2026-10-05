@@ -8,7 +8,7 @@ from pptx.dml.color import RGBColor
 from pptx.enum.text import PP_ALIGN, MSO_ANCHOR
 from pptx.enum.shapes import MSO_SHAPE
 from linked_bindings import register_shape, register_shapes, bind_new_shapes
-from templates_weekly import _fit_member_size
+from templates_weekly import _fit_member_size, _member_width_in, _wrapped_line_count
 
 from theme import (
     RED, DARK_RED, BLACK, WHITE, GRAY, DARK_GRAY,
@@ -883,6 +883,26 @@ def build_member_stats_slide(prs, data=None):
     return slide
 
 
+def _renewal_chunk_size(names, width_in, height_in):
+    """Return the largest common size whose complete names chunk fits its frame."""
+    available_width = max(0, width_in * 0.99)
+    available_height_pt = max(0, height_in * 72)
+    for point_size in range(16, 0, -1):
+        if not all(
+            _member_width_in(word, point_size, "Arial", True) <= available_width
+            for name in names for word in str(name).split(" ")
+        ):
+            continue
+        rendered_height_pt = sum(
+            _wrapped_line_count(str(name), point_size, available_width, "Arial", True)
+            * point_size * 1.2 + 4
+            for name in names
+        )
+        if rendered_height_pt <= available_height_pt:
+            return point_size
+    return 1
+
+
 def _base_renewal_columns(slide, raw_columns):
     """Render populated renewal groups as native, centred frames for BASE_LAYOUT.
 
@@ -941,8 +961,6 @@ def _base_renewal_columns(slide, raw_columns):
         names_height = int(frame_height - Inches(1.10))
         names_gap = Inches(0.10) if len(chunks) == 2 else 0
         names_width = int((frame_width - Inches(0.60) - names_gap) / len(chunks))
-        tallest = max(1, max((len(chunk) for chunk in chunks), default=0))
-        vertical_pt = max(1, int(((names_height / Inches(1)) * 72 / tallest - 4) / 1.2))
         for index, chunk in enumerate(chunks):
             box = slide.shapes.add_textbox(
                 left=int(names_left + index * (names_width + names_gap)), top=names_top,
@@ -951,11 +969,10 @@ def _base_renewal_columns(slide, raw_columns):
             register_shape(slide, f"col{number}_names", box)
             tf = box.text_frame
             tf.word_wrap = True
+            fit_pt = _renewal_chunk_size(chunk, names_width / Inches(1), names_height / Inches(1))
             for item_index, name in enumerate(chunk):
                 paragraph = tf.paragraphs[0] if item_index == 0 else tf.add_paragraph()
                 paragraph.text = str(name)
-                fit_pt = _fit_member_size(str(name), min(16, vertical_pt), names_width / Inches(1),
-                                          'names', 'renewal_columns', font_family='Arial', bold=True)
                 paragraph.font.size = Pt(fit_pt)
                 paragraph.font.color.rgb = name_colour
                 paragraph.font.bold = True
