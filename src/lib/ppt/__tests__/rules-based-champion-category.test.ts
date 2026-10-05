@@ -85,10 +85,10 @@ describe("champions category leaf", () => {
   it("never prints a full BNI path for any champion category", async () => {
     const pages = await champions();
     expect(pages.map((page) => page.title)).toEqual([
-      "Most Referrals - 2026-09",
-      "Most 1-2-1s - 2026-09",
-      "Most Visitors - 2026-09",
-      "Most TYFCB - 2026-09",
+      "Most Referrals - September 2026",
+      "Most 1-2-1s - September 2026",
+      "Most Visitors - September 2026",
+      "Most TYFCB - September 2026",
     ]);
     for (const page of pages) {
       for (const winner of page.members) {
