@@ -354,16 +354,32 @@ def _slot_insets(text_frame):
     ))
 
 
+def _measure_family(declared_family):
+    """The family text is MEASURED in.
+
+    Fonts are replaced after the deck is built, so in BASE_LAYOUT with a theme
+    ``fontFamily`` the text renders in the theme font and must be measured in it.
+    Everywhere else (LEGACY, or no theme font) the slot's declared family is kept.
+    """
+    theme = current_chapter_theme()
+    theme_font = theme.get("fontFamily") if theme else None
+    if isinstance(theme_font, str) and theme_font.strip():
+        return theme_font.strip()
+    return declared_family
+
+
 def _fit_member_size(text, max_pt, slot_width_in, field, template_key="weekly_presentation",
                      *, font_family="Arial", bold=False, slot_height_in=None,
                      text_frame=None):
     """Return the largest point size (<= ``max_pt``) at which ``text`` fits.
 
     Measured advances use the slot's font family and boldness rather than a
-    character-count ladder. Insets are removed before fitting. Wrapped text
-    must fit the usable slot height; if it cannot at the documented 8pt floor,
-    preserve every character by shrinking as far as the 1pt fallback.
+    character-count ladder (the theme font instead, in BASE_LAYOUT with a theme
+    ``fontFamily``: see ``_measure_family``). Insets are removed before fitting.
+    Wrapped text must fit the usable slot height; if it cannot at the documented
+    8pt floor, preserve every character by shrinking as far as the 1pt fallback.
     """
+    font_family = _measure_family(font_family)
     if not text or slot_width_in is None or slot_width_in <= 0 or max_pt <= 0:
         return max_pt
     left, right, top, bottom = _slot_insets(text_frame)

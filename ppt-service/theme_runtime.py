@@ -376,28 +376,33 @@ def apply_theme_palette(prs, chapter_theme: Any) -> None:
     recolour effects inside ``a:blip`` are left alone), and in the presentation
     theme's colour scheme. ``fontFamily``: every ``a:latin`` / ``a:cs`` face
     (symbol fonts and ``+theme`` references excepted) and the theme font scheme.
+    Last, ``keepOutZones`` (see ``theme_keepout``): text that intersects a zone is
+    clipped to the free span and re-fitted with the final font.
     """
     if not is_base_layout(chapter_theme):
         return
     mapping = _palette_colour_map(chapter_theme.get("palette"))
     font = chapter_theme.get("fontFamily")
     font = font.strip() if isinstance(font, str) and font.strip() else None
-    if not mapping and not font:
-        return
+    if mapping or font:
+        roots = []
+        for slide in prs.slides:
+            roots.append(slide.part._element)
+            for rel in slide.part.rels.values():
+                if not rel.is_external and rel.reltype == RT.CHART:
+                    roots.append(rel.target_part._element)
+        for root in roots:
+            if mapping:
+                _recolour(root, mapping)
+            if font:
+                _refont(root, font)
+        for part in _theme_parts(prs):
+            _restyle_theme_part(part, mapping, font)
 
-    roots = []
-    for slide in prs.slides:
-        roots.append(slide.part._element)
-        for rel in slide.part.rels.values():
-            if not rel.is_external and rel.reltype == RT.CHART:
-                roots.append(rel.target_part._element)
-    for root in roots:
-        if mapping:
-            _recolour(root, mapping)
-        if font:
-            _refont(root, font)
-    for part in _theme_parts(prs):
-        _restyle_theme_part(part, mapping, font)
+    # keep text clear of the theme's keep-out zones, measured with the final font
+    # (no-op without keepOutZones, so a theme that sets none is byte-identical)
+    from theme_keepout import apply_keepout_zones
+    apply_keepout_zones(prs, chapter_theme)
 
 
 # ── P4: page numbers ────────────────────────────────────────────────────────
