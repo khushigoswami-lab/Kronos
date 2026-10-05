@@ -582,11 +582,58 @@ def _generate_countdown_poster(duration=30, size=400, style=None):
     return poster_path
 
 
+_VIDEO_SIZE_RE = re.compile(r'Stream #.*Video:.*?[,\s](\d{2,5})x(\d{2,5})')
+# Anchored to ffmpeg's stream metadata lines so a file path containing "rotat..."
+# can never be mistaken for a rotation tag.
+_VIDEO_ROTATION_RE = re.compile(
+    r'^\s*(?:displaymatrix:\s*rotation of|rotate\s*:)\s*(-?\d+(?:\.\d+)?)', re.M)
+
+
+def _video_display_size(video_path):
+    """Return the displayed (width, height) of a video in pixels, or None.
+
+    Reads the container header with ffmpeg (no decode). A 90/270 degree
+    rotation tag (phone portrait clips) swaps the stored dimensions, since the
+    player shows the rotated frame. None when the file is not a readable video.
+    """
+    try:
+        from member_intro_media import FFMPEG as ffmpeg
+        proc = subprocess.run([ffmpeg, '-hide_banner', '-i', video_path],
+                              capture_output=True, text=True, timeout=30)
+    except Exception:
+        return None
+    header = proc.stderr or ''
+    match = _VIDEO_SIZE_RE.search(header)
+    if not match:
+        return None
+    width, height = int(match.group(1)), int(match.group(2))
+    rotation = _VIDEO_ROTATION_RE.search(header)
+    if rotation and round(abs(float(rotation.group(1)))) % 180 == 90:
+        width, height = height, width
+    return (width, height) if width > 0 and height > 0 else None
+
+
+def _video_contain_rect(left, top, width, height, video_w, video_h):
+    """Contain-fit (left, top, width, height) of a video_w x video_h video in a slot.
+
+    Same rule as the linked-layout media window (``linked_layout._contain``):
+    aspect ratio kept, centred, never cropped. Unknown video size = the slot.
+    """
+    if not video_w or not video_h:
+        return left, top, width, height
+    from linked_layout import _contain
+    fitted = _contain({'x': left, 'y': top, 'w': width, 'h': height}, video_w, video_h)
+    return fitted['x'], fitted['y'], fitted['w'], fitted['h']
+
+
 def _add_video_with_black_bg(slide, video_path, left, top, width, height, autoplay=False):
     """
     Add a video to a slide with a black rectangle background.
     If video file doesn't exist, just shows the black rectangle.
     Always uses a black poster frame instead of the speaker icon.
+
+    The black rectangle fills the whole slot; the movie is contain-fit inside
+    it (aspect ratio kept, centred) so a portrait video is never stretched.
     """
     # Always add black rectangle as background
     bg = slide.shapes.add_shape(
@@ -604,10 +651,13 @@ def _add_video_with_black_bg(slide, video_path, left, top, width, height, autopl
         return None
     if video_path and os.path.exists(video_path):
         poster_path = _generate_black_poster()
+        size = _video_display_size(video_path)
+        m_left, m_top, m_width, m_height = _video_contain_rect(
+            left, top, width, height, *(size or (0, 0)))
         movie_shape = slide.shapes.add_movie(
             video_path,
-            left=int(left), top=int(top),
-            width=int(width), height=int(height),
+            left=int(m_left), top=int(m_top),
+            width=int(m_width), height=int(m_height),
             mime_type='video/mp4',
             poster_frame_image=poster_path,
         )

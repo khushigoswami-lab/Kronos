@@ -64,8 +64,10 @@ function parse(input: string | null | undefined): YMD | null {
     return validYMD(y, mo, d) ? { y, m: mo, d } : null;
   }
 
-  // dd-MMM-yyyy (case insensitive)
-  m = /^(\d{1,2})-([A-Za-z]{3,})-(\d{4})$/.exec(s);
+  // dd-MMM-yyyy (case insensitive). Also the free-typed forms "29 July 2026",
+  // "5 Aug, 2026" and "29/Jul/2026": a spelled month with space, "-", "/" or "."
+  // separators (the text input must never cut a typed date short).
+  m = /^(\d{1,2})[\s\-/.]+([A-Za-z]{3,})[\s\-/.,]*(\d{4})$/.exec(s);
   if (m) {
     const d = Number(m[1]);
     const monKey = m[2].slice(0, 3).toLowerCase();
@@ -75,8 +77,8 @@ function parse(input: string | null | undefined): YMD | null {
     return null;
   }
 
-  // dd-mm-yyyy or d-m-yyyy
-  m = /^(\d{1,2})-(\d{1,2})-(\d{4})$/.exec(s);
+  // dd-mm-yyyy or d-m-yyyy (also "/" and "." separated)
+  m = /^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})$/.exec(s);
   if (m) {
     const d = Number(m[1]);
     const mo = Number(m[2]);

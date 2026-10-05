@@ -8,6 +8,7 @@ from pptx.dml.color import RGBColor
 from pptx.enum.text import PP_ALIGN, MSO_ANCHOR
 from pptx.enum.shapes import MSO_SHAPE
 from linked_bindings import register_shape, register_shapes, bind_new_shapes
+from templates_weekly import _fit_member_size
 
 from theme import (
     RED, DARK_RED, BLACK, WHITE, GRAY, DARK_GRAY,
@@ -424,8 +425,14 @@ def build_speaker_rotation_slide(prs, data=None):
             date_box.line.fill.background()
             tf = date_box.text_frame
             p = tf.paragraphs[0]
-            p.text = _format_slot_date(slot['date'])
-            p.font.size = Pt(24)
+            date_text = _format_slot_date(slot['date'])
+            p.text = date_text
+            # Measured fit: a long free-typed date shrinks, it is never clipped.
+            p.font.size = Pt(_fit_member_size(
+                date_text, 24, 3.5, 'date', 'speaker_rotation',
+                font_family='Arial', bold=True,
+                text_frame={'unit': 'in', 'marginLeft': 0.1, 'marginRight': 0.1},
+            ))
             p.font.color.rgb = WHITE
             p.font.bold = True
             p.alignment = PP_ALIGN.CENTER

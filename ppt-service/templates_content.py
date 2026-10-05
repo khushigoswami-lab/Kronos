@@ -20,6 +20,7 @@ from theme import (
     _add_rounded_photo, _add_title, _add_label,
     _add_video_with_black_bg, _add_pptx_hyperlink, fit_font_size,
 )
+from templates_weekly import _fit_member_size
 from linked_bindings import bind_new_shapes, register_shape
 
 
@@ -241,6 +242,45 @@ def build_external_pptx_slide(prs, data=None):
     return slide
 
 
+# Stats slide geometry (inches). Each slot is one icon + big number + label group.
+# Text boxes keep python-pptx's default 0.1 in left/right insets, which the
+# measured fit removes from the box width.
+_STAT_TEXT_FRAME = {'unit': 'in', 'marginLeft': 0.1, 'marginRight': 0.1,
+                    'marginTop': 0.05, 'marginBottom': 0.05}
+_STAT_LINE_FACTOR = 1.2          # line box height / point size
+_STAT_BOX_PAD = 0.10             # top + bottom text inset of a stat text box
+_STAT_VALUE_LABEL_GAP = 0.10     # clear space between the number and its label
+_STAT_ICON_TEXT_GAP = 0.20       # clear space between the icon box and the text boxes
+_STATS_SLOTS = (
+    # hero (top centre), 2 x 2 grid, then a bottom centre sixth
+    dict(icon_left=4.3, icon_size=1.2, text_w=4.0, top=1.15, value_pt=52, label_pt=22),
+    dict(icon_left=1.5, icon_size=1.0, text_w=3.5, top=2.90, value_pt=40, label_pt=20),
+    dict(icon_left=7.5, icon_size=1.0, text_w=3.5, top=2.90, value_pt=40, label_pt=20),
+    dict(icon_left=1.5, icon_size=1.0, text_w=3.5, top=4.45, value_pt=40, label_pt=20),
+    dict(icon_left=7.5, icon_size=1.0, text_w=3.5, top=4.45, value_pt=40, label_pt=20),
+    dict(icon_left=4.5, icon_size=1.0, text_w=4.0, top=5.95, value_pt=36, label_pt=18),
+)
+
+
+def _stat_geometry(slot):
+    """Resolve one stats slot into absolute box positions (inches).
+
+    The value box and the label box are stacked with a clear gap between them,
+    the text starts a clear gap right of the icon box, and the icon box is
+    centred vertically on the whole group.
+    """
+    value_h = slot['value_pt'] * _STAT_LINE_FACTOR / 72 + _STAT_BOX_PAD
+    label_h = slot['label_pt'] * _STAT_LINE_FACTOR / 72 + _STAT_BOX_PAD
+    group_h = value_h + _STAT_VALUE_LABEL_GAP + label_h
+    return dict(
+        slot,
+        value_top=slot['top'], value_h=value_h,
+        label_top=slot['top'] + value_h + _STAT_VALUE_LABEL_GAP, label_h=label_h,
+        icon_top=slot['top'] + (group_h - slot['icon_size']) / 2,
+        text_left=slot['icon_left'] + slot['icon_size'] + _STAT_ICON_TEXT_GAP,
+    )
+
+
 def build_stats_slide(prs, data=None):
     """
     Stats slide matching BNI Kronos style.
@@ -267,105 +307,66 @@ def build_stats_slide(prs, data=None):
     if not stats:
         return slide
 
-    # Layout positions: 1 top center, 2-2 grid below
-    positions = []
-    icon_size = Inches(1.0)
-
-    if len(stats) >= 1:
-        # Hero stat -- top center
-        positions.append({
-            'icon_left': Inches(4.5), 'icon_top': Inches(1.2),
-            'text_left': Inches(5.6), 'text_top': Inches(1.0),
-            'text_w': Inches(4.0),
-            'value_size': Pt(52), 'label_size': Pt(22),
-            'icon_size': Inches(1.2),
-        })
-    if len(stats) >= 2:
-        positions.append({
-            'icon_left': Inches(1.5), 'icon_top': Inches(2.8),
-            'text_left': Inches(2.7), 'text_top': Inches(2.7),
-            'text_w': Inches(3.5),
-            'value_size': Pt(40), 'label_size': Pt(20),
-            'icon_size': icon_size,
-        })
-    if len(stats) >= 3:
-        positions.append({
-            'icon_left': Inches(7.5), 'icon_top': Inches(2.8),
-            'text_left': Inches(8.7), 'text_top': Inches(2.7),
-            'text_w': Inches(3.5),
-            'value_size': Pt(40), 'label_size': Pt(20),
-            'icon_size': icon_size,
-        })
-    if len(stats) >= 4:
-        positions.append({
-            'icon_left': Inches(1.5), 'icon_top': Inches(4.5),
-            'text_left': Inches(2.7), 'text_top': Inches(4.4),
-            'text_w': Inches(3.5),
-            'value_size': Pt(40), 'label_size': Pt(20),
-            'icon_size': icon_size,
-        })
-    if len(stats) >= 5:
-        positions.append({
-            'icon_left': Inches(7.5), 'icon_top': Inches(4.5),
-            'text_left': Inches(8.7), 'text_top': Inches(4.4),
-            'text_w': Inches(3.5),
-            'value_size': Pt(40), 'label_size': Pt(20),
-            'icon_size': icon_size,
-        })
-    if len(stats) >= 6:
-        positions.append({
-            'icon_left': Inches(4.5), 'icon_top': Inches(5.5),
-            'text_left': Inches(5.6), 'text_top': Inches(5.4),
-            'text_w': Inches(4.0),
-            'value_size': Pt(36), 'label_size': Pt(18),
-            'icon_size': icon_size,
-        })
-
-    for idx, stat in enumerate(stats[:6]):
-        if idx >= len(positions):
-            break
-        pos = positions[idx]
+    for idx, stat in enumerate(stats[:len(_STATS_SLOTS)]):
+        pos = _stat_geometry(_STATS_SLOTS[idx])
         stat_start = len(slide.shapes)
 
         # Icon: strict lookup by explicit `icon` key. If missing or not found,
-        # skip the icon entirely (no letter-circle fallback).
+        # skip the icon entirely (no letter-circle fallback). The icon keeps its
+        # own aspect ratio: it is contained in, and centred on, a square box.
         label_text = str(stat.get('label', ''))
+        value_text = str(stat.get('value', ''))
         icon_name = stat.get('icon', '') or ''
         if icon_name:
             icon_path = os.path.join(ICONS_DIR, f'{icon_name}_icon.png')
             if os.path.exists(icon_path):
                 try:
+                    from PIL import Image
+                    with Image.open(icon_path) as source:
+                        icon_px_w, icon_px_h = source.size
+                    scale = min(1.0 / icon_px_w, 1.0 / icon_px_h)
+                    icon_w = icon_px_w * scale * pos['icon_size']
+                    icon_h = icon_px_h * scale * pos['icon_size']
                     slide.shapes.add_picture(
                         icon_path,
-                        left=int(pos['icon_left']), top=int(pos['icon_top']),
-                        width=int(pos['icon_size']), height=int(pos['icon_size']),
+                        left=Inches(pos['icon_left'] + (pos['icon_size'] - icon_w) / 2),
+                        top=Inches(pos['icon_top'] + (pos['icon_size'] - icon_h) / 2),
+                        width=Inches(icon_w), height=Inches(icon_h),
                     )
                 except Exception:
                     pass
 
-        # Value (big number)
+        # Value (big number): measured to fit its box, never truncated.
+        value_pt = _fit_member_size(
+            value_text, pos['value_pt'], pos['text_w'], 'value', 'stats',
+            font_family='Arial', bold=True, text_frame=_STAT_TEXT_FRAME,
+        )
         val_box = slide.shapes.add_textbox(
-            left=int(pos['text_left']), top=int(pos['text_top']),
-            width=int(pos['text_w']), height=Inches(0.7),
+            left=Inches(pos['text_left']), top=Inches(pos['value_top']),
+            width=Inches(pos['text_w']), height=Inches(pos['value_h']),
         )
         tf = val_box.text_frame
         tf.word_wrap = True
         p = tf.paragraphs[0]
-        p.text = str(stat.get('value', ''))
-        p.font.size = pos['value_size']
+        p.text = value_text
+        p.font.size = Pt(value_pt)
         p.font.color.rgb = RED
         p.font.bold = True
         p.alignment = PP_ALIGN.LEFT
 
-        # Label below value
+        # Label below the value, with clear space between them.
+        label_pt = _fit_member_size(
+            label_text, pos['label_pt'], pos['text_w'], 'label', 'stats',
+            font_family='Arial', bold=True, text_frame=_STAT_TEXT_FRAME,
+        )
         lbl_box = slide.shapes.add_textbox(
-            left=int(pos['text_left']), top=int(pos['text_top'] + Inches(0.7)),
-            width=int(pos['text_w']), height=Inches(0.4),
+            left=Inches(pos['text_left']), top=Inches(pos['label_top']),
+            width=Inches(pos['text_w']), height=Inches(pos['label_h']),
         )
         tf2 = lbl_box.text_frame
         p2 = tf2.paragraphs[0]
         p2.text = label_text
-        p2.font.size = pos['label_size']
+        p2.font.size = Pt(label_pt)
         p2.font.color.rgb = BLACK
         p2.font.bold = True
         p2.alignment = PP_ALIGN.LEFT
