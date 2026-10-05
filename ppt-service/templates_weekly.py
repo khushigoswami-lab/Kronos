@@ -435,6 +435,9 @@ _BOUND_LINE_HEIGHT = 1.22
 _TEXT_BLOCK_GAP_IN = 0.12
 # A text slot keeps this much clear horizontally from the neighbouring text slot (R&T stat numbers).
 _NEIGHBOUR_CLEAR_IN = 0.10
+# Right content edge of the LT20 sample layouts (x 5.104 + 6.771): Weekly slots extend to it when the member
+# has no media for the side window (R5 item 2).
+_LT20_CONTENT_RIGHT_IN = 11.875
 _SLIDE_HEIGHT_IN = 7.5
 
 
@@ -517,7 +520,7 @@ def _separate_blocks(entries, obstacles):
     return clear, stuck
 
 
-def _plan_member_text(template_key, entries, obstacles):
+def _plan_member_text(template_key, entries, obstacles, *, widen_to=None, widen_before=None):
     """Size, width and vertical position of the fitted member text slots (name, category, company, next presenter).
 
     Each text keeps the largest measured size that fits its slot; slots that sit closer than the text-block gap
@@ -528,6 +531,8 @@ def _plan_member_text(template_key, entries, obstacles):
     for entry in entries:
         bbox = entry["slot"]["bbox"]
         x, width = bbox["x"], bbox["w"]
+        if widen_to is not None and widen_before is not None and x + width <= widen_before + 0.01 and widen_to - x > width:
+            width = widen_to - x
         for other in obstacles:
             if (other["kind"] == "stat" and other["y1"] > bbox["y"] and other["y0"] < bbox["y"] + bbox["h"]
                     and x <= other["x0"] < x + width + _NEIGHBOUR_CLEAR_IN
@@ -711,7 +716,12 @@ def render_selected_member_master(prs, template_key, data, document, asset_looku
             box = slots[field]["bbox"]
             obstacles.append({"kind": "stat", "x0": box["x"], "x1": box["x"] + box["w"],
                               "y0": box["y"], "y1": box["y"] + box["h"]})
-    _plan_member_text(template_key, entries, obstacles)
+    # BASE_LAYOUT Weekly: with no media the side window stays empty, so the text uses the full sample width.
+    widen = (template_key == "weekly_presentation" and media_slot is not None and not has_media
+             and current_chapter_theme() is not None)
+    _plan_member_text(template_key, entries, obstacles,
+                      widen_to=_LT20_CONTENT_RIGHT_IN if widen else None,
+                      widen_before=media_slot["bbox"]["x"] if widen else None)
     for entry in entries:
         _render_member_text_entry(slide, entry)
 
