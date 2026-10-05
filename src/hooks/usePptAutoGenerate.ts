@@ -22,6 +22,11 @@ export interface PptAutoGenerateInput {
    * chapter's default deck.
    */
   sequenceId?: string | null;
+  /**
+   * Named theme to render this deck with, as a preview that does not switch the chapter's
+   * active theme. Omit it to use the active theme.
+   */
+  themePresetId?: string;
 }
 
 const DEFAULT_URL = "/api/ppt/auto-generate";
@@ -67,6 +72,7 @@ export function usePptAutoGenerate(options: UsePptAutoGenerateOptions = {}) {
           weeklyMembers: input.weeklyMembers ?? [],
           chapterId: input.chapterId,
           ...(input.sequenceId !== undefined ? { sequenceId: input.sequenceId } : {}),
+          ...(input.themePresetId ? { themePresetId: input.themePresetId } : {}),
         },
         storageKey: storageKey(input.chapterId, input.meetingDate),
         chapterId: input.chapterId,
