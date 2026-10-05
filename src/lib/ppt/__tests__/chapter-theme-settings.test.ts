@@ -3,6 +3,7 @@ import {
   CHROME_MODES,
   DEFAULT_THEME_SETTINGS,
   chapterThemeSettingsSchema,
+  defaultThemeSettings,
   parseThemeSettings,
 } from "../chapter-theme-settings";
 
@@ -41,6 +42,17 @@ describe("DEFAULT_THEME_SETTINGS", () => {
       replaceBackgroundAssetIds: [],
       layoutOverrides: {},
     });
+  });
+});
+
+describe("defaultThemeSettings", () => {
+  it("returns a fresh, mutable copy of the defaults on every call", () => {
+    const a = defaultThemeSettings();
+    expect(a).toEqual(DEFAULT_THEME_SETTINGS);
+    a.replaceBackgroundAssetIds.push("x");
+    a.layoutOverrides[UUID_A] = UUID_B;
+    expect(defaultThemeSettings()).toEqual(DEFAULT_THEME_SETTINGS);
+    expect(DEFAULT_THEME_SETTINGS.replaceBackgroundAssetIds).toEqual([]);
   });
 });
 
@@ -118,6 +130,42 @@ describe("chapterThemeSettingsSchema", () => {
     ["icon height out of bounds", { iconHeightIn: 9 }],
   ])("rejects an out-of-bounds page number: %s", (_label, patch) => {
     expect(chapterThemeSettingsSchema.safeParse({ pageNumber: { ...pageNumber, ...patch } }).success).toBe(false);
+  });
+
+  it.each([
+    ["page number running off the right edge", { xIn: 13, widthIn: 1 }],
+    ["page number running off the bottom edge", { yIn: 7, heightIn: 1 }],
+    ["icon running off the right edge", { iconXIn: 13, iconWidthIn: 1 }],
+    ["icon running off the bottom edge", { iconYIn: 7, iconHeightIn: 1 }],
+  ])("rejects boxes that individually fit but extend past the slide: %s", (_label, patch) => {
+    expect(chapterThemeSettingsSchema.safeParse({ pageNumber: { ...pageNumber, ...patch } }).success).toBe(false);
+  });
+
+  it("accepts boxes that end exactly on the slide edge", () => {
+    expect(
+      chapterThemeSettingsSchema.safeParse({
+        pageNumber: { ...pageNumber, xIn: 12.333, widthIn: 1, yIn: 7, heightIn: 0.5, iconXIn: 13, iconWidthIn: 0.333, iconYIn: 7, iconHeightIn: 0.5 },
+      }).success,
+    ).toBe(true);
+  });
+
+  it.each(["iconXIn", "iconYIn", "iconWidthIn", "iconHeightIn"])(
+    "requires %s whenever iconAssetId is set",
+    (field) => {
+      expect(chapterThemeSettingsSchema.safeParse({ pageNumber: { ...pageNumber, [field]: null } }).success).toBe(false);
+    },
+  );
+
+  it("allows null icon geometry when there is no icon", () => {
+    expect(
+      chapterThemeSettingsSchema.safeParse({
+        pageNumber: { ...pageNumber, iconAssetId: null, iconXIn: null, iconYIn: null, iconWidthIn: null, iconHeightIn: null },
+      }).success,
+    ).toBe(true);
+  });
+
+  it("rejects a layout override that maps a layout to itself", () => {
+    expect(chapterThemeSettingsSchema.safeParse({ layoutOverrides: { [UUID_A]: UUID_A } }).success).toBe(false);
   });
 
   it("rejects bad enum values", () => {

@@ -34,4 +34,16 @@ describe("chapterThemeBodySchema", () => {
     expect(chapterThemeBodySchema.safeParse({ settings: { chromeMode: "FANCY" } }).success).toBe(false);
     expect(chapterThemeBodySchema.safeParse({ settings: { nope: true } }).success).toBe(false);
   });
+
+  it("tolerates settings: null, as returned by GET for a row that was never migrated", () => {
+    const parsed = chapterThemeBodySchema.safeParse({
+      colorPrimary: "#fff",
+      settings: null,
+      id: "x",
+      chapterId: "c",
+      updatedAt: "2026",
+    });
+    expect(parsed.success).toBe(true);
+    expect(parsed.success && parsed.data.settings).toBeNull();
+  });
 });

@@ -65,6 +65,25 @@ function assetIdsForTheme(theme: Record<string, unknown>): string[] {
   return [...ids];
 }
 
+function isSeedAssetId(id: string): boolean {
+  return id.startsWith("_seed/");
+}
+
+/**
+ * Chapter-owned asset ids referenced from the incoming `settings`. Seed ids
+ * (`_seed/...`) are bundled assets resolved at generation time, not LayoutAsset rows.
+ */
+function assetIdsForSettings(settings: ChapterThemeBrand["settings"]): string[] {
+  if (!settings) return [];
+  const ids = new Set<string>();
+  const iconAssetId = settings.pageNumber?.iconAssetId;
+  if (iconAssetId && !isSeedAssetId(iconAssetId)) ids.add(iconAssetId);
+  for (const id of settings.replaceBackgroundAssetIds) {
+    if (!isSeedAssetId(id)) ids.add(id);
+  }
+  return [...ids];
+}
+
 function legacyLogoSync(
   parsed: ChapterThemeBrand,
   current: Record<string, unknown> | null,
@@ -158,6 +177,8 @@ export async function GET(_req: NextRequest, { params }: RouteParams) {
 }
 
 // PUT /api/chapters/:chapterId/theme  — upsert (partial or full)
+// Every field merges partially except `settings`: when sent it replaces the stored settings
+// wholesale (omitted keys fall back to defaults); `null` or omitted leaves them untouched.
 export async function PUT(request: NextRequest, { params }: RouteParams) {
   try {
     const { chapterId } = await params;
@@ -165,7 +186,11 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
     if (!authorization.ok) return authorization.response;
 
     const body = await request.json();
-    const parsed = chapterThemeBodySchema.parse(body);
+    const { settings, ...rest } = chapterThemeBodySchema.parse(body);
+    // GET returns `settings: null` for rows that predate the column; treat null like "omitted" so the
+    // stored value is left alone (Prisma's Json? rejects a bare null anyway).
+    const parsed: Omit<ChapterThemeBrand, "settings"> & { settings?: NonNullable<ChapterThemeBrand["settings"]> } =
+      settings ? { ...rest, settings } : rest;
     const theme = await prisma.$transaction(async (tx) => {
       const current = await tx.chapterTheme.findUnique({ where: { chapterId } });
       const currentRecord = current as unknown as Record<string, unknown> | null;
@@ -175,7 +200,7 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
         ...parsed,
         ...logoSync,
       } as Record<string, unknown>;
-      const assetIds = assetIdsForTheme(prospective);
+      const assetIds = [...new Set([...assetIdsForTheme(prospective), ...assetIdsForSettings(parsed.settings)])];
       const assets = assetIds.length === 0
         ? []
         : await tx.layoutAsset.findMany({

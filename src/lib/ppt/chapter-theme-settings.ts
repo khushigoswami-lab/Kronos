@@ -30,6 +30,11 @@ export interface PageNumberSettings {
   iconHeightIn: number | null;
 }
 
+/**
+ * `layoutOverrides` is resolved in ONE hop: a slide whose definition uses master
+ * `from` is rendered from master `to`; the result is never looked up again, so a
+ * chain (A -> B, B -> C) renders A from B. Self-maps (A -> A) are rejected.
+ */
 export interface ChapterThemeSettings {
   chromeMode: ChromeMode;
   fontFamily: string | null;
@@ -38,13 +43,34 @@ export interface ChapterThemeSettings {
   layoutOverrides: Record<string, string>;
 }
 
-export const DEFAULT_THEME_SETTINGS: ChapterThemeSettings = Object.freeze({
+/** Read-only view of {@link ChapterThemeSettings}, as exposed by the frozen default constant. */
+export interface ReadonlyChapterThemeSettings {
+  readonly chromeMode: ChromeMode;
+  readonly fontFamily: string | null;
+  readonly pageNumber: Readonly<PageNumberSettings> | null;
+  readonly replaceBackgroundAssetIds: readonly string[];
+  readonly layoutOverrides: Readonly<Record<string, string>>;
+}
+
+/** The shared, deeply frozen LEGACY defaults. Use {@link defaultThemeSettings} when you need a mutable copy. */
+export const DEFAULT_THEME_SETTINGS: ReadonlyChapterThemeSettings = Object.freeze({
   chromeMode: "LEGACY",
   fontFamily: null,
   pageNumber: null,
-  replaceBackgroundAssetIds: Object.freeze([]) as unknown as string[],
-  layoutOverrides: Object.freeze({}) as Record<string, string>,
-}) as ChapterThemeSettings;
+  replaceBackgroundAssetIds: Object.freeze([] as string[]),
+  layoutOverrides: Object.freeze({} as Record<string, string>),
+});
+
+/** A fresh, mutable copy of the LEGACY defaults (never shares containers with other callers). */
+export function defaultThemeSettings(): ChapterThemeSettings {
+  return {
+    chromeMode: "LEGACY",
+    fontFamily: null,
+    pageNumber: null,
+    replaceBackgroundAssetIds: [],
+    layoutOverrides: {},
+  };
+}
 
 const SLIDE_WIDTH_IN = 13.333;
 const SLIDE_HEIGHT_IN = 7.5;
@@ -58,7 +84,9 @@ const heightIn = z.number().finite().min(0.01).max(SLIDE_HEIGHT_IN);
 // z.guid() accepts any 8-4-4-4-12 hex id; z.uuid() would also insist on RFC version/variant bits.
 const layoutId = z.guid();
 
-const pageNumberSchema = z
+const EXTENT_EPSILON = 1e-6;
+
+const pageNumberObjectSchema = z
   .object({
     enabled: z.boolean().default(true),
     xIn,
@@ -78,6 +106,30 @@ const pageNumberSchema = z
   })
   .strict();
 
+const pageNumberSchema = pageNumberObjectSchema
+  .refine((p) => p.xIn + p.widthIn <= SLIDE_WIDTH_IN + EXTENT_EPSILON, {
+    message: "Page number extends past the right edge of the slide",
+    path: ["widthIn"],
+  })
+  .refine((p) => p.yIn + p.heightIn <= SLIDE_HEIGHT_IN + EXTENT_EPSILON, {
+    message: "Page number extends past the bottom edge of the slide",
+    path: ["heightIn"],
+  })
+  .refine(
+    (p) =>
+      p.iconAssetId === null ||
+      (p.iconXIn !== null && p.iconYIn !== null && p.iconWidthIn !== null && p.iconHeightIn !== null),
+    { message: "iconXIn, iconYIn, iconWidthIn and iconHeightIn are required when iconAssetId is set", path: ["iconAssetId"] },
+  )
+  .refine((p) => p.iconXIn === null || p.iconWidthIn === null || p.iconXIn + p.iconWidthIn <= SLIDE_WIDTH_IN + EXTENT_EPSILON, {
+    message: "Icon extends past the right edge of the slide",
+    path: ["iconWidthIn"],
+  })
+  .refine((p) => p.iconYIn === null || p.iconHeightIn === null || p.iconYIn + p.iconHeightIn <= SLIDE_HEIGHT_IN + EXTENT_EPSILON, {
+    message: "Icon extends past the bottom edge of the slide",
+    path: ["iconHeightIn"],
+  });
+
 // Kept as a plain shape so parseThemeSettings can validate (and salvage) key by key.
 const settingsShape = {
   chromeMode: z.enum(CHROME_MODES).default("LEGACY"),
@@ -91,6 +143,9 @@ const settingsShape = {
     .record(layoutId, layoutId)
     .refine((value) => Object.keys(value).length <= MAX_LIST_ENTRIES, {
       message: `At most ${MAX_LIST_ENTRIES} layout overrides`,
+    })
+    .refine((value) => Object.entries(value).every(([from, to]) => from.toLowerCase() !== to.toLowerCase()), {
+      message: "A layout cannot be overridden with itself",
     })
     .default(() => ({})),
 };

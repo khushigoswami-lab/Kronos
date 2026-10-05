@@ -146,6 +146,72 @@ describe("PUT /api/chapters/[chapterId]/theme settings", () => {
     expect("settings" in args.update).toBe(false);
   });
 
+  it("accepts the GET row shape of an unmigrated theme (settings: null) and leaves settings out of the write", async () => {
+    // Every pre-existing ChapterTheme row has settings = null, and the editor PUTs the GET row back.
+    storedTheme = {
+      id: "theme-fixture",
+      chapterId,
+      colorPrimary: "#3B48AE",
+      settings: null,
+      updatedAt: "2026-10-01T00:00:00.000Z",
+      updatedBy: "someone",
+    };
+    const row = (await (await GET(getRequest(), params())).json()).data;
+    expect(row.settings).toBeNull();
+
+    const response = await PUT(put({ ...row, colorPrimary: "#112233" }), params());
+
+    expect(response.status).toBe(200);
+    const args = mocks.upsertTheme.mock.calls[0][0] as { create: Record<string, unknown>; update: Record<string, unknown> };
+    expect("settings" in args.create).toBe(false);
+    expect("settings" in args.update).toBe(false);
+    expect(args.update.colorPrimary).toBe("#112233");
+  });
+
+  it("checks the page-number icon and replaced background assets belong to the chapter", async () => {
+    mocks.findAssets.mockResolvedValue([]);
+    const iconAssetId = "icon-from-another-chapter";
+    const missingIcon = await PUT(put({
+      settings: {
+        pageNumber: {
+          xIn: 12, yIn: 7, widthIn: 1, heightIn: 0.4, fontSizePt: 12, color: "#112233",
+          iconAssetId, iconXIn: 11, iconYIn: 7, iconWidthIn: 0.4, iconHeightIn: 0.4,
+        },
+      },
+    }), params());
+    expect(missingIcon.status).toBe(404);
+
+    const missingBackground = await PUT(put({
+      settings: { replaceBackgroundAssetIds: ["background-from-another-chapter"] },
+    }), params());
+    expect(missingBackground.status).toBe(404);
+    expect(mocks.upsertTheme).not.toHaveBeenCalled();
+  });
+
+  it("does not look up seed asset ids in the chapter's own assets", async () => {
+    const response = await PUT(put({
+      settings: { replaceBackgroundAssetIds: ["_seed/kronos-bg"] },
+    }), params());
+
+    expect(response.status).toBe(200);
+    expect(mocks.findAssets).not.toHaveBeenCalled();
+  });
+
+  it("treats settings as replace-only (documented): omitted keys fall back to defaults", async () => {
+    storedTheme = { id: "theme-fixture", chapterId, settings: { chromeMode: "BASE_LAYOUT", fontFamily: "Arial" } };
+
+    const response = await PUT(put({ settings: { fontFamily: "Poppins" } }), params());
+
+    expect(response.status).toBe(200);
+    expect((await response.json()).data.settings).toEqual({
+      chromeMode: "LEGACY",
+      fontFamily: "Poppins",
+      pageNumber: null,
+      replaceBackgroundAssetIds: [],
+      layoutOverrides: {},
+    });
+  });
+
   it("rejects invalid settings with 400 before any write", async () => {
     const response = await PUT(put({ settings: { chromeMode: "FANCY" } }), params());
 

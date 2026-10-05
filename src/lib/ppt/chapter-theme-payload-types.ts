@@ -6,6 +6,12 @@
  */
 import type { ChromeMode } from "./chapter-theme-settings";
 
+/**
+ * Note: the countdown-video route uses a different vocabulary
+ * ('rectangle' | 'circle' | 'rounded' | 'none') for the Python `timer_shape`.
+ * The timer packet maps payload shapes to it explicitly ('rect' -> 'rectangle');
+ * 'snip-top-left' has no countdown-video equivalent and is carried by the payload only.
+ */
 export type ChapterThemePayloadTimerShape = "rect" | "rounded" | "circle" | "snip-top-left";
 
 export interface ChapterThemePayload {

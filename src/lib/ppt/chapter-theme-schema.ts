@@ -80,7 +80,11 @@ export const chapterThemeBodySchema = z.object({
   footerTextItalic: z.boolean().optional(),
   footerTextXIn: z.number().finite().min(0).max(13.333).nullable().optional(),
   footerTextYIn: z.number().finite().min(0).max(7.5).nullable().optional(),
-  settings: chapterThemeSettingsSchema.optional(),
+  // `null` is what GET returns for a row that predates the settings column; the editor PUTs that row
+  // back unchanged, so it must validate. The route treats null exactly like "omitted" (no write).
+  // When an object is sent it REPLACES the stored settings wholesale (omitted keys fall back to the
+  // defaults), unlike the partial-merge semantics of every other field.
+  settings: chapterThemeSettingsSchema.nullable().optional(),
 });
 
 export type ChapterThemeLogoEntry = z.infer<typeof chapterThemeLogoEntrySchema>;
