@@ -268,6 +268,36 @@ describe("POST /api/ppt/auto-generate chapter theme", () => {
     expect(lookup["_seed/kronos-bg"]).toBeTruthy();
   });
 
+  it("BASE_LAYOUT: resolved layouts carry no per-slide chrome, yet chapter_theme and its assets are sent", async () => {
+    fakeThemeDb.addAsset("bg-lt20", CHAPTER_ID);
+    fakeThemeDb.addAsset("header-1", CHAPTER_ID);
+    fakeThemeDb.theme = {
+      id: "t",
+      chapterId: CHAPTER_ID,
+      ...LT20_BRAND,
+      headerEnabled: true,
+      headerAssetId: "header-1",
+      footerEnabled: false,
+      settings: LT20_BRAND.settings,
+    };
+    mocks.prisma.chapter.findUnique.mockResolvedValue(
+      chapter({ activeLayoutSnapshot: defaultLayoutDocument() as MasterLayoutDocument }),
+    );
+
+    const response = await POST(request());
+
+    expect(response.status).toBe(202);
+    const payload = submitted().payload as Record<string, unknown> & {
+      resolved_layouts: Record<string, MasterLayoutDocument | null>;
+    };
+    const resolved = payload.resolved_layouts.slide_a;
+    expect(resolved).toBeTruthy();
+    expect(resolved?.elements.map((element) => element.id)).toEqual([]);
+    expect(resolved?.background).toEqual({ type: "theme" });
+    expect(payload.chapter_theme).toMatchObject({ chromeMode: "BASE_LAYOUT", header: { assetId: "header-1" } });
+    expect(Object.keys(payload.asset_lookup as object)).toEqual(expect.arrayContaining(["bg-lt20", "header-1"]));
+  });
+
   it("themePresetId renders that preset in memory: the active row is untouched and the fingerprint differs", async () => {
     fakeThemeDb.addAsset("bg-lt20", CHAPTER_ID);
     fakeThemeDb.addPreset({ chapterId: CHAPTER_ID, name: "LT19", isActive: true, brand: { colorPrimary: "#C8102E" } });

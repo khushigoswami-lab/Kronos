@@ -14,7 +14,7 @@ import { prisma } from "@/lib/prisma";
 import { resolveEffectiveLayout } from "@/lib/ppt/resolve-effective-layout";
 import { masterLayoutDocumentSchema, type MasterLayoutDocument } from "@/lib/ppt/master-layout";
 import { resolveChapterLayoutSource } from "@/lib/ppt/layout-options";
-import { mergeChapterThemeIntoDocument } from "@/lib/ppt/chapter-theme-elements";
+import { mergeChapterThemeIntoDocument, themeUsesBaseLayout } from "@/lib/ppt/chapter-theme-elements";
 import {
   buildLayoutAssetLookup,
   buildLayoutAssetDimensions,
@@ -512,7 +512,8 @@ export async function POST(
 
   let resolvedDocument = stampDocumentTemplateKey(layoutSource, slideTemplateKey);
   const isManagedDraft = Boolean(resolvedDocument?.meta?.managedLayout);
-  if ((chapterTheme && !chapter.isReferenceChapter) || isManagedDraft) {
+  // The reference chapter keeps its baked chrome in LEGACY; a BASE_LAYOUT theme composes for every chapter.
+  if ((chapterTheme && (!chapter.isReferenceChapter || themeUsesBaseLayout(chapterTheme))) || isManagedDraft) {
     const slideConfig = (slide.config as Record<string, unknown> | null) ?? {};
     const docHasTimer = resolvedDocument?.elements.some(
       (element) => (element.type as string) === "timer" || element.id?.includes("timer"),

@@ -182,3 +182,14 @@ export function parseThemeSettings(raw: unknown): ChapterThemeSettings {
   );
   return chapterThemeSettingsSchema.parse(salvaged);
 }
+
+/**
+ * The parsed settings when `raw` selects BASE_LAYOUT chrome, else null. Every BASE_LAYOUT-only
+ * behaviour is gated on this, so LEGACY (including a missing / null / malformed `settings`) is
+ * guaranteed to take none of the new code paths.
+ */
+export function baseLayoutSettings(raw: unknown): ChapterThemeSettings | null {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return null;
+  if ((raw as { chromeMode?: unknown }).chromeMode !== "BASE_LAYOUT") return null;
+  return parseThemeSettings(raw);
+}
