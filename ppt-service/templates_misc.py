@@ -883,6 +883,85 @@ def build_member_stats_slide(prs, data=None):
     return slide
 
 
+def _base_renewal_columns(slide, raw_columns):
+    """Render populated renewal groups as native, centred frames for BASE_LAYOUT.
+
+    The stored LT20 source slots overlap, so this deliberately owns the populated
+    content geometry instead of following those slots.  The legacy builder below
+    remains untouched: it must keep its historic XML exactly.
+    """
+    columns = [(number, header, names, colour) for number, (header, names, colour)
+               in enumerate(raw_columns, start=1)
+               if (header or '').strip() or (names or '').strip()]
+    count = len(columns)
+    # Add one EMU so integer placement remains at least 0.30 in apart after
+    # rounding rather than microscopically below the stated minimum.
+    gap = Inches(0.30) + 1
+    margin = Inches(0.50)
+    frame_width = int((SLIDE_W - 2 * margin - (count - 1) * gap) / count)
+    frame_top, frame_height = Inches(2.15), Inches(4.25)
+    frame_left = int((SLIDE_W - (count * frame_width + (count - 1) * gap)) / 2)
+
+    for visual_index, (number, header, names_str, name_colour) in enumerate(columns):
+        left = int(frame_left + visual_index * (frame_width + gap))
+        frame = slide.shapes.add_shape(
+            MSO_SHAPE.ROUNDED_RECTANGLE, left=left, top=int(frame_top),
+            width=frame_width, height=int(frame_height),
+        )
+        frame.fill.background()
+        frame.line.color.rgb = RED
+        frame.line.width = Pt(2)
+
+        header_box = slide.shapes.add_textbox(
+            left=left + Inches(0.20), top=int(frame_top + Inches(0.15)),
+            width=frame_width - Inches(0.40), height=Inches(0.55),
+        )
+        register_shape(slide, f"col{number}_header", header_box)
+        header = str(header or '')
+        header_pt = _fit_member_size(header, 18, (frame_width - Inches(0.40)) / Inches(1),
+                                     'header', 'renewal_columns', font_family='Arial', bold=True)
+        header_tf = header_box.text_frame
+        header_tf.word_wrap = True
+        header_p = header_tf.paragraphs[0]
+        header_p.text = header
+        header_p.font.size = Pt(header_pt)
+        header_p.font.color.rgb = RED
+        header_p.font.bold = True
+        header_p.alignment = PP_ALIGN.CENTER
+
+        if isinstance(names_str, str):
+            names = [name.strip() for name in names_str.split('\n') if name.strip()]
+        else:
+            names = list(names_str or [])
+        # At 16 pt and 4 pt paragraph spacing, twelve rows leave generous
+        # vertical room.  Longer lists use two *inside-frame* text columns.
+        chunks = [names] if len(names) <= 12 else [names[:(len(names) + 1) // 2], names[(len(names) + 1) // 2:]]
+        names_left = left + Inches(0.30)
+        names_top = int(frame_top + Inches(0.80))
+        names_height = int(frame_height - Inches(1.10))
+        names_gap = Inches(0.10) if len(chunks) == 2 else 0
+        names_width = int((frame_width - Inches(0.60) - names_gap) / len(chunks))
+        tallest = max(1, max((len(chunk) for chunk in chunks), default=0))
+        vertical_pt = max(1, int(((names_height / Inches(1)) * 72 / tallest - 4) / 1.2))
+        for index, chunk in enumerate(chunks):
+            box = slide.shapes.add_textbox(
+                left=int(names_left + index * (names_width + names_gap)), top=names_top,
+                width=names_width, height=names_height,
+            )
+            register_shape(slide, f"col{number}_names", box)
+            tf = box.text_frame
+            tf.word_wrap = True
+            for item_index, name in enumerate(chunk):
+                paragraph = tf.paragraphs[0] if item_index == 0 else tf.add_paragraph()
+                paragraph.text = str(name)
+                fit_pt = _fit_member_size(str(name), min(16, vertical_pt), names_width / Inches(1),
+                                          'names', 'renewal_columns', font_family='Arial', bold=True)
+                paragraph.font.size = Pt(fit_pt)
+                paragraph.font.color.rgb = name_colour
+                paragraph.font.bold = True
+                paragraph.space_after = Pt(4)
+
+
 def build_renewal_columns_slide(prs, data=None):
     """
     3-column layout for Secretary Treasurer Upcoming Renewals.
@@ -929,6 +1008,13 @@ def build_renewal_columns_slide(prs, data=None):
         (data.get('col2_header', ''), data.get('col2_names', ''), BLACK),
         (data.get('col3_header', ''), data.get('col3_names', ''), BLACK),
     ]
+    # Only BASE_LAYOUT owns this geometry.  An empty input deliberately falls
+    # through to the historic output below, including its three blank frames.
+    from theme_runtime import current_chapter_theme
+    if current_chapter_theme() is not None and any((header or '').strip() or (names or '').strip()
+                                                   for header, names, _ in raw_columns):
+        _base_renewal_columns(slide, raw_columns)
+        return slide
     # Skip columns with no header AND no names — keeps the layout from
     # rendering empty bordered boxes when the chapter only has 1-2 categories.
     columns = [c for c in raw_columns if (c[0] or '').strip() or (c[1] or '').strip()]
