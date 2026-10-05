@@ -183,7 +183,8 @@ def reference_card_geometry(
 LT20_PHOTO_ASPECT = 0.90
 LT20_COLUMN_GAP = 0.18
 LT20_ROW_GAP = 0.10
-LT20_PHOTO_NAME_GAP = 0.05
+LT20_PHOTO_NAME_GAP = 0.10
+LT20_CAPTION_GAP = 0.06
 LT20_LINE_FACTOR = 1.2  # text line box height as a multiple of the font size
 
 # Hero (n = 1), measured from the owner's sample slides 3 and 6 (13.333 x 7.5 in) against the 0.667 / 2.15 slot.
@@ -195,7 +196,7 @@ LT20_HERO_PHOTO_VERTICAL_MARGIN = 0.10
 LT20_HERO_TEXT_GAP = 0.755
 LT20_HERO_NAME = {"dy": 1.283, "h": 0.729, "pt": 45}
 # Detail lines in order: (offset from the slot top, box height). Size follows the field, not the position.
-LT20_HERO_DETAILS = ((1.978, 0.542), (2.621, 0.542))
+LT20_HERO_DETAILS = ((2.112, 0.542), (2.754, 0.542))
 LT20_HERO_DETAIL_PT = {"company": 30}
 LT20_HERO_DETAIL_PT_DEFAULT = 25
 
@@ -242,7 +243,11 @@ def _lt20_card_geometry(count, field_list, b, name_pt, detail_pt, caption_lines)
     lines = list(caption_lines) if caption_lines is not None else [1] * len(point_sizes)
     if len(lines) != len(point_sizes) or any(n not in (1, 2) for n in lines):
         raise ValueError("caption_lines must give 1 or 2 lines for the name and each detail")
-    caption_h = LT20_PHOTO_NAME_GAP + sum(n * lt20_line_height(pt) for n, pt in zip(lines, point_sizes))
+    caption_h = (
+        LT20_PHOTO_NAME_GAP
+        + sum(n * lt20_line_height(pt) for n, pt in zip(lines, point_sizes))
+        + LT20_CAPTION_GAP * (len(point_sizes) - 1)
+    )
     columns, row_counts = lt20_grid_shape(count)
     card_w = lt20_card_width(count, b)
     row_h_avail = (b["h"] - LT20_ROW_GAP * (len(row_counts) - 1)) / len(row_counts)
@@ -265,7 +270,7 @@ def _lt20_card_geometry(count, field_list, b, name_pt, detail_pt, caption_lines)
             for field, pt, n in zip(["name"] + list(field_list), point_sizes, lines):
                 height = n * lt20_line_height(pt)
                 text.append({"field": field, "bbox": _bounds(card_x, y, card_w, height), "max_pt": pt, "lines": n})
-                y += height
+                y += height + LT20_CAPTION_GAP
             cards.append({"index": len(cards), "bbox": _bounds(card_x, row_y, card_w, photo_h + caption_h),
                           "portrait": {"bbox": portrait}, "text": text})
     return {"rows": row_counts, "cards": cards}

@@ -40,16 +40,16 @@ def photo_size(count, fields, **kwargs):
 
 # Photo W x H (inches) under the LT20 bbox, aspect 0.90, one line per caption line.
 SIZES_ONE_DETAIL = {  # name + one detail (company / assignment): the usual LT20 case
-    1: (3.251, 3.979), 2: (3.270, 3.633), 3: (3.270, 3.633), 4: (2.590, 2.878),
-    5: (1.357, 1.508), 6: (1.357, 1.508), 7: (1.357, 1.508), 8: (1.357, 1.508),
+    1: (3.251, 3.979), 2: (3.171, 3.523), 3: (3.171, 3.523), 4: (2.590, 2.878),
+    5: (1.258, 1.398), 6: (1.258, 1.398), 7: (1.258, 1.398), 8: (1.258, 1.398),
 }
 SIZES_NAME_ONLY = {
-    1: (3.251, 3.979), 2: (3.450, 3.833), 3: (3.450, 3.833), 4: (2.590, 2.878),
-    5: (1.538, 1.708), 6: (1.538, 1.708), 7: (1.538, 1.708), 8: (1.538, 1.708),
+    1: (3.251, 3.979), 2: (3.405, 3.783), 3: (3.405, 3.783), 4: (2.590, 2.878),
+    5: (1.492, 1.658), 6: (1.492, 1.658), 7: (1.492, 1.658), 8: (1.492, 1.658),
 }
 SIZES_TWO_DETAILS = {
-    1: (3.251, 3.979), 2: (3.090, 3.433), 3: (3.090, 3.433), 4: (2.590, 2.878),
-    5: (1.177, 1.308), 6: (1.177, 1.308), 7: (1.177, 1.308), 8: (1.177, 1.308),
+    1: (3.251, 3.979), 2: (2.937, 3.263), 3: (2.937, 3.263), 4: (2.590, 2.878),
+    5: (1.024, 1.138), 6: (1.024, 1.138), 7: (1.024, 1.138), 8: (1.024, 1.138),
 }
 
 
@@ -78,7 +78,7 @@ def test_photos_are_aspect_090_inside_the_bbox_with_the_lt20_gaps(count):
     geometry = lt20(count, ["company"])
     cards = geometry["cards"]
     card_w = lt20_card_width(count, BBOX)
-    caption_h = 0.05 + lt20_line_height(16) + lt20_line_height(12)
+    caption_h = 0.10 + lt20_line_height(16) + lt20_line_height(12) + 0.06
     assert len(cards) == count
     for card in cards:
         photo = card["portrait"]["bbox"]
@@ -87,7 +87,7 @@ def test_photos_are_aspect_090_inside_the_bbox_with_the_lt20_gaps(count):
         assert BBOX["x"] - 1e-4 <= photo["x"] and photo["x"] + photo["w"] <= BBOX["x"] + BBOX["w"] + 1e-4
         assert photo["y"] >= BBOX["y"] - 1e-4 and card["bbox"]["y"] + card["bbox"]["h"] <= BBOX["y"] + BBOX["h"] + 1e-4
         name = card["text"][0]["bbox"]
-        assert name["y"] - (photo["y"] + photo["h"]) == pytest.approx(0.05, abs=1e-3)   # photo -> name
+        assert name["y"] - (photo["y"] + photo["h"]) == pytest.approx(0.10, abs=1e-3)   # photo -> name
         assert name["x"] == pytest.approx(card["bbox"]["x"], abs=1e-4) and name["w"] == pytest.approx(card_w, abs=1e-3)
         assert card["bbox"]["h"] == pytest.approx(photo["h"] + caption_h, abs=1e-3)
     rows = {}
@@ -99,6 +99,34 @@ def test_photos_are_aspect_090_inside_the_bbox_with_the_lt20_gaps(count):
             assert right["bbox"]["x"] - (left["bbox"]["x"] + left["bbox"]["w"]) == pytest.approx(0.18, abs=1e-3)
     for upper, lower in zip(ordered, ordered[1:]):  # row gap 0.10
         assert lower[0]["bbox"]["y"] - (upper[0]["bbox"]["y"] + upper[0]["bbox"]["h"]) == pytest.approx(0.10, abs=1e-3)
+
+
+@pytest.mark.parametrize("count", range(2, 9))
+def test_caption_boxes_have_visible_clearance_in_every_lt20_grid_count(count):
+    """Removing the 0.10/0.06 caption-clearance contract must fail here."""
+    cards = lt20(count, ["category", "company"])["cards"]
+    for card in cards:
+        photo = card["portrait"]["bbox"]
+        captions = [entry["bbox"] for entry in card["text"]]
+        assert captions[0]["y"] - (photo["y"] + photo["h"]) >= 0.10 - 1e-4
+        for upper, lower in zip(captions, captions[1:]):
+            assert lower["y"] - (upper["y"] + upper["h"]) >= 0.06 - 1e-4
+
+    rows = {}
+    for card in cards:
+        rows.setdefault(round(card["portrait"]["bbox"]["y"], 3), []).append(card)
+    ordered = [rows[key] for key in sorted(rows)]
+    for upper, lower in zip(ordered, ordered[1:]):
+        upper_bottom = max(card["text"][-1]["bbox"]["y"] + card["text"][-1]["bbox"]["h"] for card in upper)
+        lower_top = min(card["portrait"]["bbox"]["y"] for card in lower)
+        assert lower_top - upper_bottom >= 0.10 - 1e-4
+
+
+def test_hero_caption_blocks_have_visible_tenth_inch_clearance():
+    captions = lt20(1, ["category", "company"])["cards"][0]["text"]
+    for upper, lower in zip(captions, captions[1:]):
+        upper_box, lower_box = upper["bbox"], lower["bbox"]
+        assert lower_box["y"] - (upper_box["y"] + upper_box["h"]) >= 0.10 - 1e-4
 
 
 @pytest.mark.parametrize("count", range(2, 9))
@@ -144,8 +172,8 @@ def test_hero_geometry_follows_the_sample_slides():
         assert entry["bbox"]["x"] == pytest.approx(text_x, abs=1e-3)
         assert entry["bbox"]["x"] + entry["bbox"]["w"] == pytest.approx(BBOX["x"] + BBOX["w"], abs=1e-3)
     assert name["bbox"]["y"] == pytest.approx(3.433, abs=1e-3) and name["max_pt"] == 45
-    assert role["bbox"]["y"] == pytest.approx(4.128, abs=1e-3) and role["max_pt"] == 25
-    assert company["bbox"]["y"] == pytest.approx(4.771, abs=1e-3) and company["max_pt"] == 30
+    assert role["bbox"]["y"] == pytest.approx(4.262, abs=1e-3) and role["max_pt"] == 25
+    assert company["bbox"]["y"] == pytest.approx(4.904, abs=1e-3) and company["max_pt"] == 30
 
 
 def test_hero_photo_height_is_capped_by_a_short_body():

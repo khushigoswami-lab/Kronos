@@ -90,6 +90,13 @@ def _no_photo_boxes(slide):
     return _boxes_in_inches(slide, "No Photo")
 
 
+def _assert_boxes_close(actual, expected):
+    """Compare pure-inch grid geometry to PowerPoint's integer-EMU boxes."""
+    assert len(actual) == len(expected)
+    for actual_box, expected_box in zip(actual, expected):
+        assert actual_box == pytest.approx(expected_box, abs=0.002)
+
+
 def _person(index):
     return {
         "name": f"Member {index}",
@@ -296,7 +303,7 @@ def test_r6_multi_person_uses_the_standard_photo_boxes_and_uniform_caption_sizes
         })
 
     slide = prs.slides[0]
-    assert _no_photo_boxes(slide) == _expected_photo_boxes(count, ["detail", "company"])
+    _assert_boxes_close(_no_photo_boxes(slide), _expected_photo_boxes(count, ["detail", "company"]))
     assert [
         _boxes_in_inches(slide, f"Member {index}")[0]
         for index in range(1, count + 1)
