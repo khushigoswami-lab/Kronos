@@ -25,6 +25,7 @@ from templates_weekly import _member_width_in, _wrapped_line_count  # noqa: E402
 
 EMU = 914400
 BBOX = {"x": 0.667, "y": 2.15, "w": 10.9, "h": 4.15}
+GRID_BBOX = {"x": 0.667, "y": 2.00, "w": 10.9, "h": 4.90}
 RECT_THEME = {"id": "t", "name": "t", "chromeMode": "BASE_LAYOUT", "photoShape": "rect", "keepOutZones": []}
 BASE_THEME = {"id": "t", "name": "t", "chromeMode": "BASE_LAYOUT"}
 
@@ -40,16 +41,24 @@ def photo_size(count, fields, **kwargs):
 
 # Photo W x H (inches) under the LT20 bbox, aspect 0.90, one line per caption line.
 SIZES_ONE_DETAIL = {  # name + one detail (company / assignment): the usual LT20 case
-    1: (3.251, 3.979), 2: (3.126, 3.473), 3: (3.126, 3.473), 4: (2.590, 2.878),
-    5: (1.213, 1.348), 6: (1.213, 1.348), 7: (1.213, 1.348), 8: (1.213, 1.348),
+    1: (3.251, 3.979), 2: (3.846, 4.273), 3: (3.513, 3.904), 4: (2.590, 2.878),
+    5: (1.596, 1.773), 6: (1.596, 1.773), 7: (1.596, 1.773), 8: (1.596, 1.773),
 }
 SIZES_NAME_ONLY = {
-    1: (3.251, 3.979), 2: (3.405, 3.783), 3: (3.405, 3.783), 4: (2.590, 2.878),
-    5: (1.492, 1.658), 6: (1.492, 1.658), 7: (1.492, 1.658), 8: (1.492, 1.658),
+    1: (3.251, 3.979), 2: (4.080, 4.533), 3: (3.513, 3.904), 4: (2.590, 2.878),
+    5: (1.830, 2.033), 6: (1.830, 2.033), 7: (1.830, 2.033), 8: (1.830, 2.033),
 }
 SIZES_TWO_DETAILS = {
-    1: (3.251, 3.979), 2: (2.847, 3.163), 3: (2.847, 3.163), 4: (2.590, 2.878),
-    5: (0.934, 1.038), 6: (0.934, 1.038), 7: (0.934, 1.038), 8: (0.934, 1.038),
+    1: (3.251, 3.979), 2: (3.612, 4.013), 3: (3.513, 3.904), 4: (2.590, 2.878),
+    5: (1.362, 1.513), 6: (1.362, 1.513), 7: (1.362, 1.513), 8: (1.362, 1.513),
+}
+
+# The P1.1 portrait floors are the owner-approved minimums.  Exercise the
+# three-caption path (name + two details), which is where caption spacing
+# previously collapsed the faces below their pre-spacing sizes.
+P11_PHOTO_FLOORS = {
+    2: (3.270, 3.633), 3: (3.270, 3.633), 4: (2.590, 2.878),
+    5: (1.357, 1.508), 6: (1.357, 1.508), 7: (1.357, 1.508), 8: (1.357, 1.508),
 }
 
 
@@ -59,6 +68,15 @@ SIZES_TWO_DETAILS = {
 @pytest.mark.parametrize("count", range(1, 9))
 def test_photo_size_table_for_one_to_eight_people(count, fields, table):
     assert photo_size(count, fields) == pytest.approx(table[count], abs=1e-3)
+
+
+@pytest.mark.parametrize("count", range(2, 9))
+def test_three_caption_grid_photos_never_regress_below_the_p11_floors(count):
+    """Shrinking a three-caption card below its P1.1 portrait floor is a visible regression."""
+    width, height = photo_size(count, ["category", "company"])
+    floor_width, floor_height = P11_PHOTO_FLOORS[count]
+    assert width >= floor_width
+    assert height >= floor_height
 
 
 # --- patterns and spacing ---------------------------------------------------------------------------
@@ -78,14 +96,14 @@ def test_photos_are_aspect_090_inside_the_bbox_with_the_lt20_gaps(count):
     geometry = lt20(count, ["company"])
     cards = geometry["cards"]
     card_w = lt20_card_width(count, BBOX)
-    caption_h = 0.10 + lt20_line_height(16) + lt20_line_height(12) + 0.11
+    caption_h = 0.10 + lt20_line_height(16) + lt20_line_height(12) + 0.06
     assert len(cards) == count
     for card in cards:
         photo = card["portrait"]["bbox"]
         assert photo["w"] / photo["h"] == pytest.approx(0.90, abs=1e-3)
         assert photo["w"] <= card_w + 1e-4
         assert BBOX["x"] - 1e-4 <= photo["x"] and photo["x"] + photo["w"] <= BBOX["x"] + BBOX["w"] + 1e-4
-        assert photo["y"] >= BBOX["y"] - 1e-4 and card["bbox"]["y"] + card["bbox"]["h"] <= BBOX["y"] + BBOX["h"] + 1e-4
+        assert photo["y"] >= GRID_BBOX["y"] - 1e-4 and card["bbox"]["y"] + card["bbox"]["h"] <= GRID_BBOX["y"] + GRID_BBOX["h"] + 1e-4
         name = card["text"][0]["bbox"]
         assert name["y"] - (photo["y"] + photo["h"]) == pytest.approx(0.10, abs=1e-3)   # photo -> name
         assert name["x"] == pytest.approx(card["bbox"]["x"], abs=1e-4) and name["w"] == pytest.approx(card_w, abs=1e-3)
@@ -103,14 +121,14 @@ def test_photos_are_aspect_090_inside_the_bbox_with_the_lt20_gaps(count):
 
 @pytest.mark.parametrize("count", range(2, 9))
 def test_caption_boxes_have_visible_clearance_in_every_lt20_grid_count(count):
-    """Removing the 0.10 visible-caption clearance contract must fail here."""
+    """Removing the 0.06in visible-caption clearance contract must fail here."""
     cards = lt20(count, ["category", "company"])["cards"]
     for card in cards:
         photo = card["portrait"]["bbox"]
         captions = [entry["bbox"] for entry in card["text"]]
         assert captions[0]["y"] - (photo["y"] + photo["h"]) >= 0.10 - 1e-4
         for upper, lower in zip(captions, captions[1:]):
-            assert lower["y"] - (upper["y"] + upper["h"]) >= 0.10 - 1e-4
+            assert lower["y"] - (upper["y"] + upper["h"]) >= 0.06 - 1e-4
 
     rows = {}
     for card in cards:
@@ -140,7 +158,7 @@ def test_every_row_is_centred_and_the_block_is_vertically_centred(count):
         assert (row[0]["x"] + row[-1]["x"] + row[-1]["w"]) / 2 == pytest.approx(centre_x, abs=2e-3)
     top = min(card["bbox"]["y"] for card in cards)
     bottom = max(card["bbox"]["y"] + card["bbox"]["h"] for card in cards)
-    assert top - BBOX["y"] == pytest.approx(BBOX["y"] + BBOX["h"] - bottom, abs=2e-3)
+    assert top - GRID_BBOX["y"] == pytest.approx(GRID_BBOX["y"] + GRID_BBOX["h"] - bottom, abs=2e-3)
 
 
 def test_partial_rows_are_centred_not_left_aligned():

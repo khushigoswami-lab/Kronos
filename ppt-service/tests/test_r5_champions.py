@@ -17,12 +17,14 @@ if str(PPT_SERVICE_DIR) not in sys.path:
 
 import theme_runtime  # noqa: E402
 from linked_bindings import bound_shapes  # noqa: E402
-from reference_member_cards import lt20_grid_shape, reference_card_geometry  # noqa: E402
+from reference_member_cards import LT20_GRID_BOTTOM, LT20_GRID_TOP, lt20_grid_shape, reference_card_geometry  # noqa: E402
 from templates_champions import CHAMPIONS_MAX_PER_PAGE, _RECT_BODY, build_champions_auto_slide  # noqa: E402
 from theme import SAFE_BOTTOM, SAFE_LEFT, SAFE_RIGHT, SAFE_TOP, THEME_PATH  # noqa: E402
 
 EMU = 914400.0
 RECT_THEME = {"id": "t", "name": "t", "chromeMode": "BASE_LAYOUT", "photoShape": "rect", "keepOutZones": []}
+RECT_GRID_BODY = {"x": _RECT_BODY["x"], "y": LT20_GRID_TOP, "w": _RECT_BODY["w"],
+                  "h": LT20_GRID_BOTTOM - LT20_GRID_TOP}
 PATTERNS = {1: [1], 2: [2], 3: [3], 4: [4], 5: [3, 2], 6: [3, 3], 7: [4, 3], 8: [4, 4]}
 
 
@@ -84,12 +86,12 @@ def test_rect_mode_uses_the_p11_grid_engine_sizes(count):
         assert shape._element.spPr.find(qn("a:prstGeom")).get("prst") == "rect"
     # ... and as large as the engine makes it for this card count
     assert _in(photos[0].height) == pytest.approx(want["h"], abs=0.02)
-    # inside the LT20 member-card body
+    # inside the verified clear LT20 grid body, extended only vertically.
     for shape in photos:
         assert _in(shape.left) >= _RECT_BODY["x"] - 0.01
         assert _in(shape.left + shape.width) <= _RECT_BODY["x"] + _RECT_BODY["w"] + 0.01
-        assert _in(shape.top) >= _RECT_BODY["y"] - 0.01
-        assert _in(shape.top + shape.height) <= _RECT_BODY["y"] + _RECT_BODY["h"] + 0.01
+        assert _in(shape.top) >= RECT_GRID_BODY["y"] - 0.01
+        assert _in(shape.top + shape.height) <= RECT_GRID_BODY["y"] + RECT_GRID_BODY["h"] + 0.01
 
 
 def test_rect_hero_is_the_lt20_hero_layout():
@@ -137,7 +139,7 @@ def test_long_text_is_never_truncated_in_rect_cards(count):
     assert texts.count(long_company) == count
     assert texts.count(long_category) == count
     for shape in list(bound_shapes(slide, "names")) + list(bound_shapes(slide, "subtitles")):
-        assert shape.top + shape.height <= (_RECT_BODY["y"] + _RECT_BODY["h"]) * EMU + 1
+        assert shape.top + shape.height <= (RECT_GRID_BODY["y"] + RECT_GRID_BODY["h"]) * EMU + 1
 
 
 def test_photos_names_and_details_stay_bound_per_member():

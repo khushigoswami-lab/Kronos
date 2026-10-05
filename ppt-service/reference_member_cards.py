@@ -184,11 +184,18 @@ LT20_PHOTO_ASPECT = 0.90
 LT20_COLUMN_GAP = 0.18
 LT20_ROW_GAP = 0.10
 LT20_PHOTO_NAME_GAP = 0.10
-# Keep a visible 0.11-inch gap between caption boxes.  The acceptance contract
-# permits no less than 0.06 in; this extra hundredth avoids EMU rounding at
-# the 0.10-inch rendered-text audit boundary.
-LT20_CAPTION_GAP = 0.11
+# Caption boxes hug their measured text height; 0.06in is the owner-approved
+# visible clearance between consecutive caption boxes.
+LT20_CAPTION_GAP = 0.06
 LT20_LINE_FACTOR = 1.2  # text line box height as a multiple of the font size
+
+# The LT20 background is clear from x=0.667..11.567 through y=6.90.  The
+# standard grid master begins at y=2.15, but moving its top to 2.00 lets a
+# two-row, three-caption page retain the P1.1 portrait floor without entering
+# the footer wedge (x > 11.6, y > 5.6).  The n=1 hero deliberately keeps its
+# measured sample geometry.
+LT20_GRID_TOP = 2.00
+LT20_GRID_BOTTOM = 6.90
 
 # Hero (n = 1), measured from the owner's sample slides 3 and 6 (13.333 x 7.5 in) against the 0.667 / 2.15 slot.
 LT20_HERO_ASPECT = 0.817
@@ -242,6 +249,16 @@ def _lt20_hero_geometry(field_list, b):
 def _lt20_card_geometry(count, field_list, b, name_pt, detail_pt, caption_lines):
     if count == 1:
         return _lt20_hero_geometry(field_list, b)
+    # All rect-mode member-grid families share the measured LT20 master body.
+    # Expand that body only vertically, keeping its x/width and every custom
+    # layout's non-standard bounds intact.
+    if (
+        abs(b["x"] - 0.667) <= 0.001
+        and abs(b["y"] - 2.15) <= 0.001
+        and abs(b["w"] - 10.9) <= 0.001
+        and abs(b["h"] - 4.15) <= 0.001
+    ):
+        b = _bounds(b["x"], LT20_GRID_TOP, b["w"], LT20_GRID_BOTTOM - LT20_GRID_TOP)
     point_sizes = [float(name_pt)] + [float(detail_pt)] * len(field_list)
     lines = list(caption_lines) if caption_lines is not None else [1] * len(point_sizes)
     if len(lines) != len(point_sizes) or any(n not in (1, 2) for n in lines):
