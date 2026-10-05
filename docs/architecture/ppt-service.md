@@ -193,10 +193,16 @@ rejects attachment paths outside that allowlist.
   `align`, `verticalAlign` and `textFrame`; the text stays `"N\nLabel"`.
   Body slots may therefore carry `align`, `verticalAlign` and `labelFont`.
 - **Fit rule (never truncate).** `_fit_member_size` in `templates_weekly.py`
-  reuses the legacy Weekly/R&T fit ladders for name, category, company and
-  next presenter, normalised from the ladder's reference size and column
-  width to the selected master's slot font size and slot width. Long text gets
-  a smaller font (floor 8 pt); it is never cut.
+  measures name, category, company and next presenter with per-character
+  advance tables for Calibri and Arial, Regular and Bold (read from the
+  fonts' `hmtx`; any other family is measured as Arial), less the slot's
+  text-frame insets, and picks the largest whole-point size up to the slot's
+  font size at which the text fits on one line in the slot width. If even the
+  8 pt floor (`_MIN_MEMBER_FONT_PT`) needs wrapping, the text wraps inside the
+  slot height, going below 8 pt only when the wrapped lines cannot fit; it is
+  never cut. Pair kerning is not modelled, so the size is never larger than
+  PowerPoint's own one-line limit and at most a point smaller (checked on 597
+  Weekly/R&T deck strings).
 
 ## Chrome modes (LEGACY / BASE_LAYOUT)
 

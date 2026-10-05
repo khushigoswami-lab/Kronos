@@ -67,7 +67,14 @@ def title_case(text: str) -> str:
             result.append(w.upper())
         else:
             result.append(w[0].upper() + w[1:].lower())
-    return ' '.join(result)
+    # The whitespace pass above deliberately preserves punctuation attached to
+    # a word. Restore title casing at the starts of parenthetical, bracketed,
+    # slash-separated, and dashed phrases without changing ordinary words.
+    return re.sub(
+        r'(^|[(/\[]| - )([a-z])',
+        lambda match: match.group(1) + match.group(2).upper(),
+        ' '.join(result),
+    )
 
 
 def fit_font_size(text: str, max_pt: int, thresholds: list[tuple[int, int]] | None = None) -> Pt:
@@ -774,6 +781,54 @@ def compute_crop_fractions(src_w, src_h, crop_x, crop_y, zoom, target_aspect):
     return left, top, right, bottom
 
 
+def _remember_portrait_crop(slide, pic, crop_x, crop_y, crop_zoom, fit):
+    """Record the crop intent of a portrait added by ``_add_rounded_photo``.
+
+    The registry lives on the Python slide object (never serialised) and is
+    keyed by shape id. ``fit='stretch'`` pictures are not recorded: they are
+    deliberately uncropped.
+    """
+    if fit == 'stretch' and (crop_x is None or crop_y is None or crop_zoom is None):
+        return
+    registry = getattr(slide, '_portrait_crop_intent', None)
+    if registry is None:
+        registry = slide._portrait_crop_intent = {}
+    if crop_x is not None and crop_y is not None and crop_zoom is not None:
+        try:
+            registry[pic.shape_id] = (float(crop_x), float(crop_y), float(crop_zoom))
+            return
+        except (TypeError, ValueError):
+            pass
+    registry[pic.shape_id] = (0.5, 0.35, 1.0)
+
+
+def refit_portrait_crop(slide, pic):
+    """Recompute a portrait's crop for the frame it currently occupies.
+
+    A builder crops its picture for the builder's own frame; when a bound
+    layout then resizes the picture, the old crop would stretch the portrait.
+    The member's crop centre and zoom (or the default cover crop, centre x,
+    35 % y) are re-applied against the picture's final aspect ratio. Pictures
+    that were not created by ``_add_rounded_photo`` (or were stretched on
+    purpose) are left untouched. Returns True when a crop was written.
+    """
+    registry = getattr(slide, '_portrait_crop_intent', None) or {}
+    intent = registry.get(getattr(pic, 'shape_id', None))
+    if intent is None or not pic.width or not pic.height:
+        return False
+    crop_x, crop_y, zoom = intent
+    try:
+        src_w, src_h = pic.image.size
+    except Exception:
+        return False
+    left, top, right, bottom = compute_crop_fractions(
+        src_w=src_w, src_h=src_h, crop_x=crop_x, crop_y=crop_y, zoom=zoom,
+        target_aspect=float(pic.width) / float(pic.height),
+    )
+    pic.crop_left, pic.crop_top, pic.crop_right, pic.crop_bottom = left, top, right, bottom
+    return True
+
+
 def _add_rounded_photo(
     slide, image_path, left, top, width, height,
     border_color=None, ring_color_hex=None, ring_pt=2,
@@ -853,6 +908,9 @@ def _add_rounded_photo(
             left=int(left), top=int(top),
             width=int(width), height=int(height),
         )
+        # Remember how this portrait is cropped so a bound layout that later
+        # resizes the picture can recompute the crop for the FINAL frame.
+        _remember_portrait_crop(slide, pic, crop_x, crop_y, crop_zoom, fit)
         # Apply per-member crop positioning when all three coords are set.
         # NULL on any → fall back to default fit (whole image scaled into
         # the destination box, cropped only by the pill shape below).

@@ -40,3 +40,10 @@ def test_drama_club_all_caps_not_split():
 def test_dr_binny_shah_all_caps_normalized():
     """'DR BINNY SHAH' (all-caps prefix + name) must normalize to 'Dr. Binny Shah'."""
     assert title_case("DR BINNY SHAH") == "Dr. Binny Shah"
+
+
+def test_title_case_capitalizes_words_after_brackets_slashes_and_dashes():
+    assert title_case("PICKLE & SPICES (MANUFACTURER & TRADER)") == "Pickle & Spices (Manufacturer & Trader)"
+    assert title_case("AOEM (APOGEE - OVERSEAS EDUCATION MENTORING)") == "Aoem (Apogee - Overseas Education Mentoring)"
+    assert title_case("KRISHNA GIFTS(HOUSE OF CORPORATE GIFTS)") == "Krishna Gifts(House Of Corporate Gifts)"
+    assert title_case("A/B [C]") == "A/B [C]"

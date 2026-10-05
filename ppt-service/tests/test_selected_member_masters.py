@@ -630,27 +630,30 @@ def _name_run_size(data_name, master):
     return _first_run(_shape_with(deck.slides[0], data_name)).font.size
 
 
-def test_long_member_name_shrinks_to_fit_the_lt19_name_slot_and_short_names_keep_the_slot_size():
+def test_long_member_name_uses_measured_width_and_short_names_keep_the_slot_size():
     long_name = "Abhishek Mandhania Venkataraman Subramaniam Narayan Iyer Rao"
     assert len(long_name) == 60
-    # Same ladder as the legacy Weekly builder: (70 chars, 22 pt).
-    assert _name_run_size(long_name, _lt19_weekly_master()) == Pt(22)
+    # Calibri Bold advances: 20 pt is the largest size whose summed advance fits the 8.3 in
+    # slot. Native PowerPoint keeps 21 pt on one line through pair kerning, which the model
+    # does not claim, so it stays one point under.
+    assert _name_run_size(long_name, _lt19_weekly_master()) == Pt(20)
     assert _name_run_size("Ravi Rao", _lt19_weekly_master()) == Pt(44)
 
 
-def test_member_text_ladder_scales_with_the_slot_font_size():
+def test_member_text_measurement_scales_with_the_slot_font_size():
     from templates_weekly import _fit_member_size
     long_name = "x" * 60
-    # A 22 pt slot is half of the 44 pt reference, so every rung halves and
-    # the character thresholds double: 60 chars lands on the (35 -> 70) rung.
-    assert _fit_member_size(long_name, 22, 8.3, "name", "weekly_presentation") == 14
+    # 60 x 0.5 em (Arial "x") fit 8.3 in up to 19 pt, which native PowerPoint agrees with
+    # (the earlier approximate table said 21 pt and wrapped).
+    assert _fit_member_size(long_name, 22, 8.3, "name", "weekly_presentation") == 19
     assert _fit_member_size("Ravi Rao", 22, 8.3, "name", "weekly_presentation") == 22
 
 
-def test_member_text_ladder_scales_with_the_slot_width():
+def test_member_text_measurement_scales_with_the_slot_width():
     from templates_weekly import _fit_member_size
-    # R&T name column is 4.0 in wide: its legacy ladder steps 14 chars to 38 pt.
-    assert _fit_member_size("x" * 14, 44, 4.0, "name", "referrals_testimonials") == 38
+    # 14 x 0.5 em (Arial "x") fit 4.0 in up to 41 pt, which native PowerPoint agrees with
+    # (the earlier approximate table said 43 pt and wrapped).
+    assert _fit_member_size("x" * 14, 44, 4.0, "name", "referrals_testimonials") == 41
     # The same text in the 8.3 in Weekly column still fits at the cap.
     assert _fit_member_size("x" * 14, 44, 8.3, "name", "weekly_presentation") == 44
     # A slot narrower than the reference column must shrink sooner.
@@ -670,10 +673,11 @@ def test_long_company_category_and_next_presenter_shrink_on_selected_masters():
     category_pt = _first_run(_shape_with(slide, category)).font.size
     company_pt = _first_run(_shape_with(slide, company)).font.size
     next_pt = _first_run(_shape_with(slide, "Next Presenter – " + next_presenter)).font.size
-    # Slots without a font fall back to the existing 24 pt body size and the
-    # legacy ladders scale to it: category 60 chars -> 34 pt rung * 24/40,
-    # company 80 chars -> 34 pt rung * 24/48 (width scaled), next 82 chars ->
-    # 14 pt rung * 24/20.
-    assert category_pt == Pt(20)
-    assert company_pt == Pt(17)
+    # Slots without a font fall back to the existing 24 pt body size. Their
+    # measured glyph widths, rather than raw length, choose the largest fit. The
+    # Calibri Regular advances give 23, 18 and 17 pt: each is native PowerPoint's own
+    # one-line limit for these strings (the earlier approximate table said 16 pt, a
+    # point too small, for the next-presenter line).
+    assert category_pt == Pt(23)
+    assert company_pt == Pt(18)
     assert next_pt == Pt(17)

@@ -1,7 +1,7 @@
 import { prisma } from "@/lib/prisma";
 import { SlideData, MemberForSlide, resolvePhotoPath, resolveUploadPath, fullName } from "../types";
 import { loadPublishedSeatingMembers, resolveMemberCardRoster } from "../seating-members";
-import { resolveCategorySubtitle } from "../resolve-category-subtitle";
+import { categoryLeaf, resolveCategorySubtitle } from "../resolve-category-subtitle";
 import { filterConsecutiveGreenMembers } from "../rules/consecutive-green-members";
 import { previousCalendarMonth } from "../rules/previous-calendar-month";
 import { topByMetric } from "../rules/top-by-metric";
@@ -21,17 +21,26 @@ import { buildChampionPagePlan } from "../champion-pages.mjs";
 // to the resolved category when company is blank so cards still have a
 // visible subtitle. Never joins company + category — that was the old bug
 // (slides rendered "Acme Inc - Construction" on one line).
-function companyLine(member: {
+type CategorySource = {
   company: string;
   category: string;
   profile: { companyName?: string | null; presentingCategory?: string | null; bniCategory?: string | null } | null;
-}): string {
+};
+
+function companyLine(member: CategorySource, opts: { leafOnly?: boolean } = {}): string {
   const company = (member.profile?.companyName || member.company || "").trim();
   if (company) return company;
+  return memberCategoryForCard(member, opts);
+}
+
+// Champions print a short category, never a full BNI path. The Member-table
+// value is the raw BNI import ("A > B > B"), so it is reduced to its leaf
+// like the taxonomy path is; an author-entered presenting category still wins.
+function memberCategoryForCard(member: CategorySource, opts: { leafOnly?: boolean } = {}): string {
   return resolveCategorySubtitle({
     presentingCategory: member.profile?.presentingCategory,
     bniCategory: member.profile?.bniCategory,
-    memberCategory: member.category,
+    memberCategory: opts.leafOnly ? categoryLeaf(member.category) : member.category,
   });
 }
 
@@ -462,8 +471,8 @@ export async function buildRulesBasedSlides(
         id: winner.memberId,
         name: `${winner.member.firstName} ${winner.member.lastName}`.trim(),
         photo: resolvePhotoPath(winner.member.profile?.memberPhotoUrl),
-        company: companyLine(winner.member),
-        category: winner.member.category,
+        company: companyLine(winner.member, { leafOnly: true }),
+        category: memberCategoryForCard(winner.member, { leafOnly: true }),
         value: winner.value,
       })),
     })),
