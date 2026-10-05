@@ -415,7 +415,9 @@ describe("HF02 Caption Contract — buildSlideData", () => {
               expect(person.role).toBe(`Company ${i + 1}`);
               break;
             case "MEMBER_NAME":
-              expect(person.role).toBe(`Member${i + 1} Last${i + 1}`);
+              // Name-only: the name is already printed as the card name, so
+              // the legacy role line must stay empty (never repeat the name).
+              expect(person.role).toBe("");
               break;
             case "BLANK":
               expect(person.role).toBe("");

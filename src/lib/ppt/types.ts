@@ -190,7 +190,11 @@ export function buildSlideData(
             category,
             // Existing photos/names masters still consume `role`. It remains
             // display-mode-specific until an atomic card master is selected.
-            role: resolveSubtitle(m, roleName, displayMode),
+            // Name-only / blank modes carry no legacy role line: the name is
+            // already the card name, so repeating it prints it twice.
+            role: (displayMode === "MEMBER_NAME" || displayMode === "BLANK")
+              ? ""
+              : resolveSubtitle(m, roleName, displayMode),
             photo: photo(m),
             ...cropFields(m),
           };
