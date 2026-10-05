@@ -41,6 +41,8 @@ describe("DEFAULT_THEME_SETTINGS", () => {
       pageNumber: null,
       replaceBackgroundAssetIds: [],
       layoutOverrides: {},
+      photoShape: null,
+      keepOutZones: [],
     });
   });
 });
@@ -78,6 +80,8 @@ describe("chapterThemeSettingsSchema", () => {
       pageNumber,
       replaceBackgroundAssetIds: ["_seed/kronos-bg", "asset-2"],
       layoutOverrides: { [UUID_A]: UUID_B },
+      photoShape: "rect" as const,
+      keepOutZones: [{ xIn: 0.2, yIn: 0.1, widthIn: 4.5, heightIn: 1.2 }],
     };
     expect(chapterThemeSettingsSchema.parse(input)).toEqual(input);
   });
@@ -251,7 +255,84 @@ describe("parseThemeSettings", () => {
       pageNumber: null,
       replaceBackgroundAssetIds: [],
       layoutOverrides: { [UUID_A]: UUID_B },
+      photoShape: null,
+      keepOutZones: [],
     });
     expect(warn).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("photoShape and keepOutZones", () => {
+  const zone = { xIn: 0.2, yIn: 0.1, widthIn: 4.5, heightIn: 1.2 };
+
+  it("default to null and an empty list (fresh containers every time)", () => {
+    const a = defaultThemeSettings();
+    expect(a.photoShape).toBeNull();
+    expect(a.keepOutZones).toEqual([]);
+    a.keepOutZones.push(zone);
+    expect(defaultThemeSettings().keepOutZones).toEqual([]);
+    expect(DEFAULT_THEME_SETTINGS.keepOutZones).toEqual([]);
+    expect(Object.isFrozen(DEFAULT_THEME_SETTINGS.keepOutZones)).toBe(true);
+    expect(chapterThemeSettingsSchema.parse({}).keepOutZones).toEqual([]);
+  });
+
+  it("accepts 'rect' and null, and rejects any other shape", () => {
+    expect(chapterThemeSettingsSchema.parse({ photoShape: "rect" }).photoShape).toBe("rect");
+    expect(chapterThemeSettingsSchema.parse({ photoShape: null }).photoShape).toBeNull();
+    for (const bad of ["circle", "RECT", "", 1, true]) {
+      expect(chapterThemeSettingsSchema.safeParse({ photoShape: bad }).success).toBe(false);
+    }
+  });
+
+  it("accepts zones inside the slide and round-trips them", () => {
+    const edge = { xIn: 13.333 - 1, yIn: 7.5 - 1, widthIn: 1, heightIn: 1 };
+    const parsed = chapterThemeSettingsSchema.parse({ keepOutZones: [zone, edge] });
+    expect(parsed.keepOutZones).toEqual([zone, edge]);
+  });
+
+  it("rejects zones that are not positive or leave the slide", () => {
+    const bad = [
+      { ...zone, widthIn: 0 },
+      { ...zone, heightIn: -1 },
+      { ...zone, xIn: -0.1 },
+      { ...zone, yIn: -0.1 },
+      { ...zone, xIn: 12, widthIn: 2 },
+      { ...zone, yIn: 7, heightIn: 1 },
+      { ...zone, widthIn: Number.NaN },
+      { ...zone, widthIn: Number.POSITIVE_INFINITY },
+      { ...zone, xIn: "1" },
+      { ...zone, extra: 1 },
+      { xIn: 0, yIn: 0, widthIn: 1 },
+    ];
+    for (const value of bad) {
+      expect(chapterThemeSettingsSchema.safeParse({ keepOutZones: [value] }).success).toBe(false);
+    }
+  });
+
+  it("allows at most 10 zones", () => {
+    expect(chapterThemeSettingsSchema.safeParse({ keepOutZones: Array.from({ length: 10 }, () => zone) }).success).toBe(true);
+    expect(chapterThemeSettingsSchema.safeParse({ keepOutZones: Array.from({ length: 11 }, () => zone) }).success).toBe(false);
+  });
+
+  it("parseThemeSettings keeps valid new keys and drops only an invalid one", () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    expect(parseThemeSettings({ chromeMode: "BASE_LAYOUT", photoShape: "rect", keepOutZones: [zone] })).toEqual({
+      ...DEFAULT_THEME_SETTINGS,
+      chromeMode: "BASE_LAYOUT",
+      photoShape: "rect",
+      keepOutZones: [zone],
+    });
+    expect(
+      parseThemeSettings({ chromeMode: "BASE_LAYOUT", photoShape: "circle", keepOutZones: [zone] }),
+    ).toEqual({ ...DEFAULT_THEME_SETTINGS, chromeMode: "BASE_LAYOUT", keepOutZones: [zone] });
+    expect(
+      parseThemeSettings({ chromeMode: "BASE_LAYOUT", photoShape: "rect", keepOutZones: [{ ...zone, widthIn: 0 }] }),
+    ).toEqual({ ...DEFAULT_THEME_SETTINGS, chromeMode: "BASE_LAYOUT", photoShape: "rect" });
+  });
+
+  it("a settings object stored before these keys existed parses to the defaults for them", () => {
+    const parsed = parseThemeSettings({ chromeMode: "BASE_LAYOUT", fontFamily: "Arial" });
+    expect(parsed.photoShape).toBeNull();
+    expect(parsed.keepOutZones).toEqual([]);
   });
 });

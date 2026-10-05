@@ -100,7 +100,7 @@ describe("POST /theme-presets", () => {
       colorPrimary: "#3B48AE",
       timerShape: "circle",
       headerEnabled: false,
-      settings: { chromeMode: "BASE_LAYOUT", fontFamily: "Arial", pageNumber: null, replaceBackgroundAssetIds: [], layoutOverrides: {} },
+      settings: { chromeMode: "BASE_LAYOUT", fontFamily: "Arial", pageNumber: null, replaceBackgroundAssetIds: [], layoutOverrides: {}, photoShape: null, keepOutZones: [] },
     });
     expect(body.data.brand).not.toHaveProperty("id");
     expect(body.data.brand).not.toHaveProperty("chapterId");
@@ -130,7 +130,29 @@ describe("POST /theme-presets", () => {
       pageNumber: null,
       replaceBackgroundAssetIds: [],
       layoutOverrides: {},
+      photoShape: null,
+      keepOutZones: [],
     });
+  });
+
+  it("a preset made from the current theme keeps photoShape and keepOutZones", async () => {
+    const zones = [{ xIn: 0.2, yIn: 0.1, widthIn: 4.4, heightIn: 1.3 }];
+    fakeThemeDb.theme = {
+      id: "t",
+      chapterId,
+      colorPrimary: "#3B48AE",
+      headerEnabled: false,
+      logoAssetId: null,
+      logos: null,
+      settings: { chromeMode: "BASE_LAYOUT", photoShape: "rect", keepOutZones: zones },
+      updatedAt: new Date(),
+      updatedBy: "someone",
+    };
+
+    const { response, body } = await create("With Zones");
+
+    expect(response.status).toBe(201);
+    expect(body.data.brand.settings).toMatchObject({ photoShape: "rect", keepOutZones: zones });
   });
 
   it("404s a fromPresetId that belongs to another chapter", async () => {
@@ -211,6 +233,63 @@ describe("/theme-presets/[presetId]", () => {
     const detail = (await response.json()).data;
     expect(detail.brand.colorPrimary).toBe("#445566");
     expect(detail.brand.settings.chromeMode).toBe("BASE_LAYOUT");
+  });
+
+  it("PATCH saves photoShape and keepOutZones on the preset and, when active, on the ChapterTheme row", async () => {
+    const zones = [{ xIn: 0.2, yIn: 0.1, widthIn: 4.4, heightIn: 1.3 }];
+    const preset = fakeThemeDb.addPreset({
+      chapterId,
+      name: "P",
+      isActive: true,
+      brand: { settings: { chromeMode: "BASE_LAYOUT" } },
+    });
+    const response = await patchPreset(
+      json("PATCH", `${base}/${preset.id}`, {
+        brand: { settings: { chromeMode: "BASE_LAYOUT", photoShape: "rect", keepOutZones: zones } },
+        expectedUpdatedAt: stampOf(preset),
+      }),
+      itemParams(preset.id as string),
+    );
+    expect(response.status).toBe(200);
+    const detail = (await response.json()).data;
+    expect(detail.brand.settings).toMatchObject({ photoShape: "rect", keepOutZones: zones });
+    expect(fakeThemeDb.theme?.settings).toMatchObject({ photoShape: "rect", keepOutZones: zones });
+
+    // a later brand that omits settings keeps them
+    const again = await patchPreset(
+      json("PATCH", `${base}/${preset.id}`, {
+        brand: { colorPrimary: "#445566" },
+        expectedUpdatedAt: stampOf(fakeThemeDb.presets.find((p) => p.id === preset.id) as Record<string, unknown>),
+      }),
+      itemParams(preset.id as string),
+    );
+    expect(again.status).toBe(200);
+    expect((await again.json()).data.brand.settings).toMatchObject({ photoShape: "rect", keepOutZones: zones });
+  });
+
+  it("PATCH rejects an invalid keep-out zone with 400", async () => {
+    const preset = fakeThemeDb.addPreset({ chapterId, name: "P", brand: {} });
+    const response = await patchPreset(
+      json("PATCH", `${base}/${preset.id}`, {
+        brand: { settings: { keepOutZones: [{ xIn: 12, yIn: 0, widthIn: 3, heightIn: 1 }] } },
+        expectedUpdatedAt: stampOf(preset),
+      }),
+      itemParams(preset.id as string),
+    );
+    expect(response.status).toBe(400);
+  });
+
+  it("activating a preset copies photoShape and keepOutZones onto the ChapterTheme row", async () => {
+    const zones = [{ xIn: 0.2, yIn: 0.1, widthIn: 4.4, heightIn: 1.3 }];
+    const preset = fakeThemeDb.addPreset({
+      chapterId,
+      name: "LT20",
+      brand: { settings: { chromeMode: "BASE_LAYOUT", photoShape: "rect", keepOutZones: zones } },
+    });
+    fakeThemeDb.theme = { id: "t", chapterId, settings: null };
+    const response = await activatePreset(json("POST", `${base}/${preset.id}/activate`), itemParams(preset.id as string));
+    expect(response.status).toBe(200);
+    expect(fakeThemeDb.theme?.settings).toMatchObject({ photoShape: "rect", keepOutZones: zones });
   });
 
   it("PATCH on the active preset also writes the brand to the ChapterTheme row", async () => {

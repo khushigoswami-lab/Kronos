@@ -342,3 +342,101 @@ describe("ThemeTab settings in a named theme", () => {
     expect(callsTo(state, "PUT", "/theme")).toHaveLength(0);
   });
 });
+
+describe("ThemeTab person photos and keep-out areas", () => {
+  const zoneA = { xIn: 0.2, yIn: 0.1, widthIn: 4.4, heightIn: 1.3 };
+  const zoneB = { xIn: 9.1, yIn: 0.1, widthIn: 4.1, heightIn: 1.1 };
+
+  it("shows 'As each layout says' by default and writes 'rect' / null for the choices", async () => {
+    await renderLoaded();
+    const select = screen.getByLabelText("Person photos") as HTMLSelectElement;
+    expect(select.value).toBe("");
+    expect(within(select).getAllByRole("option").map((o) => o.textContent)).toEqual([
+      "As each layout says",
+      "Rectangle, no border",
+    ]);
+
+    fireEvent.change(select, { target: { value: "rect" } });
+    expect(settingsOf(await saveAndGetPut()).photoShape).toBe("rect");
+
+    fireEvent.change(select, { target: { value: "" } });
+    expect(settingsOf(await saveAndGetPut()).photoShape).toBeNull();
+  });
+
+  it("starts with no keep-out rows and adds, edits and removes them", async () => {
+    await renderLoaded();
+    expect(screen.queryByLabelText("Keep-out area 1 X (in)")).not.toBeInTheDocument();
+    expect(screen.getByText("Keep text out of these areas")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Add area" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add area" }));
+    setNumber("Keep-out area 1 X (in)", 0.2);
+    setNumber("Keep-out area 1 Y (in)", 0.1);
+    setNumber("Keep-out area 1 width (in)", 4.4);
+    setNumber("Keep-out area 1 height (in)", 1.3);
+    setNumber("Keep-out area 2 X (in)", 9.1);
+    setNumber("Keep-out area 2 Y (in)", 0.1);
+    setNumber("Keep-out area 2 width (in)", 4.1);
+    setNumber("Keep-out area 2 height (in)", 1.1);
+
+    let body = await saveAndGetPut();
+    expect(settingsOf(body).keepOutZones).toEqual([zoneA, zoneB]);
+    expect(chapterThemeSettingsSchema.safeParse(settingsOf(body)).success).toBe(true);
+
+    fireEvent.click(screen.getByRole("button", { name: "Remove keep-out area 1" }));
+    body = await saveAndGetPut();
+    expect(settingsOf(body).keepOutZones).toEqual([zoneB]);
+    expect(screen.queryByLabelText("Keep-out area 2 X (in)")).not.toBeInTheDocument();
+  });
+
+  it("limits the rows to 10", async () => {
+    await renderLoaded();
+    for (let i = 0; i < 10; i++) fireEvent.click(screen.getByRole("button", { name: "Add area" }));
+    expect(screen.getByRole("button", { name: "Add area" })).toBeDisabled();
+    expect(settingsOf(await saveAndGetPut()).keepOutZones).toHaveLength(10);
+  });
+
+  it("loads stored values into the controls", async () => {
+    state.theme = makeActiveTheme({
+      settings: { chromeMode: "BASE_LAYOUT", photoShape: "rect", keepOutZones: [zoneA, zoneB] },
+    });
+    await renderLoaded();
+    expect((screen.getByLabelText("Person photos") as HTMLSelectElement).value).toBe("rect");
+    expect(screen.getByLabelText("Keep-out area 1 width (in)")).toHaveValue(4.4);
+    expect(screen.getByLabelText("Keep-out area 2 X (in)")).toHaveValue(9.1);
+  });
+
+  it("a save of an unrelated edit does not drop photoShape or keepOutZones", async () => {
+    state.theme = makeActiveTheme({
+      settings: { chromeMode: "BASE_LAYOUT", photoShape: "rect", keepOutZones: [zoneA, zoneB] },
+    });
+    await renderLoaded();
+
+    fireEvent.change(screen.getByLabelText("Font"), { target: { value: "Arial" } });
+    fireEvent.change(screen.getByLabelText("Main colour"), { target: { value: "#3b48ae" } });
+    const body = await saveAndGetPut();
+    expect(settingsOf(body)).toMatchObject({
+      chromeMode: "BASE_LAYOUT",
+      fontFamily: "Arial",
+      photoShape: "rect",
+      keepOutZones: [zoneA, zoneB],
+    });
+  });
+
+  it("editing the photo shape keeps the zones, and editing a zone keeps the shape", async () => {
+    state.theme = makeActiveTheme({
+      settings: { chromeMode: "BASE_LAYOUT", photoShape: "rect", keepOutZones: [zoneA] },
+    });
+    await renderLoaded();
+
+    setNumber("Keep-out area 1 width (in)", 3);
+    let body = await saveAndGetPut();
+    expect(settingsOf(body).photoShape).toBe("rect");
+    expect(settingsOf(body).keepOutZones).toEqual([{ ...zoneA, widthIn: 3 }]);
+
+    fireEvent.change(screen.getByLabelText("Person photos"), { target: { value: "" } });
+    body = await saveAndGetPut();
+    expect(settingsOf(body).photoShape).toBeNull();
+    expect(settingsOf(body).keepOutZones).toEqual([{ ...zoneA, widthIn: 3 }]);
+  });
+});

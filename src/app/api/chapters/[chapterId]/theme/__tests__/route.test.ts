@@ -128,6 +128,8 @@ describe("PUT /api/chapters/[chapterId]/theme settings", () => {
       pageNumber: null,
       replaceBackgroundAssetIds: [],
       layoutOverrides: {},
+      photoShape: null,
+      keepOutZones: [],
     };
     expect((await putResponse.json()).data.settings).toEqual(expected);
     expect(mocks.upsertTheme).toHaveBeenCalledWith(expect.objectContaining({
@@ -211,7 +213,45 @@ describe("PUT /api/chapters/[chapterId]/theme settings", () => {
       pageNumber: null,
       replaceBackgroundAssetIds: [],
       layoutOverrides: {},
+      photoShape: null,
+      keepOutZones: [],
     });
+  });
+
+  it("round-trips photoShape and keepOutZones through PUT and GET", async () => {
+    const zones = [
+      { xIn: 0.2, yIn: 0.1, widthIn: 4.4, heightIn: 1.3 },
+      { xIn: 9.1, yIn: 0.1, widthIn: 4.1, heightIn: 1.1 },
+    ];
+    const putResponse = await PUT(
+      put({ settings: { chromeMode: "BASE_LAYOUT", photoShape: "rect", keepOutZones: zones } }),
+      params(),
+    );
+
+    expect(putResponse.status).toBe(200);
+    expect(mocks.upsertTheme).toHaveBeenCalledWith(expect.objectContaining({
+      create: expect.objectContaining({ settings: expect.objectContaining({ photoShape: "rect", keepOutZones: zones }) }),
+      update: expect.objectContaining({ settings: expect.objectContaining({ photoShape: "rect", keepOutZones: zones }) }),
+    }));
+    expect((await putResponse.json()).data.settings).toMatchObject({ photoShape: "rect", keepOutZones: zones });
+    const getResponse = await GET(getRequest(), params());
+    expect((await getResponse.json()).data.settings).toMatchObject({ photoShape: "rect", keepOutZones: zones });
+  });
+
+  it("rejects a keep-out zone outside the slide, a bad photoShape or more than 10 zones with 400 before any write", async () => {
+    mocks.upsertTheme.mockClear();
+    const zone = { xIn: 0.2, yIn: 0.1, widthIn: 4, heightIn: 1 };
+    const bodies = [
+      { keepOutZones: [{ ...zone, xIn: 12, widthIn: 3 }] },
+      { keepOutZones: [{ ...zone, heightIn: 0 }] },
+      { keepOutZones: Array.from({ length: 11 }, () => zone) },
+      { photoShape: "circle" },
+    ];
+    for (const settings of bodies) {
+      const response = await PUT(put({ settings }), params());
+      expect(response.status).toBe(400);
+    }
+    expect(mocks.upsertTheme).not.toHaveBeenCalled();
   });
 
   it("rejects invalid settings with 400 before any write", async () => {

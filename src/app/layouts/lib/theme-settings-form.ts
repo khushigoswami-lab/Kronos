@@ -2,7 +2,12 @@
  * Form-side helpers for the structured theme settings (`ChapterThemeSettings`) edited in the Theme
  * tab. Pure functions so the clamping rules are easy to test.
  */
-import type { ChapterThemeSettings, PageNumberSettings } from "@/lib/ppt/chapter-theme-settings";
+import {
+  MAX_KEEP_OUT_ZONES,
+  type ChapterThemeSettings,
+  type KeepOutZone,
+  type PageNumberSettings,
+} from "@/lib/ppt/chapter-theme-settings";
 
 export const SLIDE_WIDTH_IN = 13.333;
 export const SLIDE_HEIGHT_IN = 7.5;
@@ -18,6 +23,15 @@ export const TIMER_SHAPE_OPTIONS = [
   { value: "circle", label: "Circle" },
   { value: "snip-top-left", label: "Snipped corner" },
 ] as const;
+
+/** Person-photo choices; the empty value is stored as null ("as each layout says"). */
+export const PHOTO_SHAPE_OPTIONS = [
+  { value: "", label: "As each layout says" },
+  { value: "rect", label: "Rectangle, no border" },
+] as const;
+
+/** A new keep-out row: a strip across the top-left of the slide, inside the 13.333 x 7.5 slide. */
+export const DEFAULT_KEEP_OUT_ZONE: KeepOutZone = { xIn: 0, yIn: 0, widthIn: 4, heightIn: 1 };
 
 /** A neutral starting point when page numbers are switched on for the first time. */
 export const DEFAULT_PAGE_NUMBER: PageNumberSettings = {
@@ -84,6 +98,32 @@ export function withPageNumberIcon(current: PageNumberSettings | null, assetId: 
 
 export function withoutPageNumberIcon(current: PageNumberSettings): PageNumberSettings {
   return { ...current, iconAssetId: null, iconXIn: null, iconYIn: null, iconWidthIn: null, iconHeightIn: null };
+}
+
+export function addKeepOutZone(zones: readonly KeepOutZone[]): KeepOutZone[] {
+  if (zones.length >= MAX_KEEP_OUT_ZONES) return zones.map((zone) => ({ ...zone }));
+  return [...zones.map((zone) => ({ ...zone })), { ...DEFAULT_KEEP_OUT_ZONE }];
+}
+
+/** Patches one zone and keeps its box valid for the schema (positive size, inside the slide). */
+export function mergeKeepOutZone(
+  zones: readonly KeepOutZone[],
+  index: number,
+  patch: Partial<KeepOutZone>,
+): KeepOutZone[] {
+  return zones.map((zone, i) => {
+    if (i !== index) return { ...zone };
+    const next: KeepOutZone = { ...zone, ...patch };
+    if ("widthIn" in patch) next.widthIn = clamp(next.widthIn, 0.01, SLIDE_WIDTH_IN - next.xIn);
+    if ("heightIn" in patch) next.heightIn = clamp(next.heightIn, 0.01, SLIDE_HEIGHT_IN - next.yIn);
+    if ("xIn" in patch) next.xIn = clamp(next.xIn, 0, SLIDE_WIDTH_IN - next.widthIn);
+    if ("yIn" in patch) next.yIn = clamp(next.yIn, 0, SLIDE_HEIGHT_IN - next.heightIn);
+    return next;
+  });
+}
+
+export function removeKeepOutZone(zones: readonly KeepOutZone[], index: number): KeepOutZone[] {
+  return zones.filter((_, i) => i !== index).map((zone) => ({ ...zone }));
 }
 
 /** Raw stored settings spread with a patch, so keys this form does not know are kept. */

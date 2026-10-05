@@ -34,6 +34,10 @@ export interface ChapterThemePayload {
     background: string | null;
   };
   fontFamily?: string | null;
+  /** 'rect' = every person photo (and its missing-photo placeholder) is a plain rectangle; null = as each layout says. */
+  photoShape?: "rect" | null;
+  /** Areas (inches on the 13.333 x 7.5 slide) that slide text is kept clear of. */
+  keepOutZones?: Array<{ xIn: number; yIn: number; widthIn: number; heightIn: number }>;
   pageNumber?: {
     xIn: number;
     yIn: number;
