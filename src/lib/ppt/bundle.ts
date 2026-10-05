@@ -12,6 +12,17 @@ import {
 
 type SlideConfig = Record<string, unknown>;
 
+function externalAttachmentKey(
+  namespace: "power" | "slide",
+  slideId: string,
+  index?: number,
+): string {
+  const encodedSlideId = Buffer.from(slideId, "utf8").toString("base64url");
+  return namespace === "power"
+    ? `power/${encodedSlideId}-${index}`
+    : `slide/${encodedSlideId}`;
+}
+
 /**
  * Bake relative hyperlinks into external-PPTX slides and return their source
  * paths for attachment validation. Mutates matching slide configs in place.
@@ -40,7 +51,7 @@ export function prepareExternalPptxPayload(body: unknown): Record<string, string
   )) {
     if (!configValue || typeof configValue !== "object") continue;
     const config = configValue as SlideConfig;
-    addExternalPptx(slideId, config.pptx_path, config);
+    addExternalPptx(externalAttachmentKey("slide", slideId), config.pptx_path, config);
 
     const cards = config._cards;
     if (!Array.isArray(cards)) continue;
@@ -55,7 +66,7 @@ export function prepareExternalPptxPayload(body: unknown): Record<string, string
         return;
       }
       addExternalPptx(
-        `power/${slideId}-${index}`,
+        externalAttachmentKey("power", slideId, index),
         powerSlot.media_path,
         powerSlot,
       );
@@ -79,7 +90,7 @@ export async function collectExternalAttachments(
   const results = await Promise.all(
     entries.map(async ([slug, sourcePath]): Promise<PptExternalAttachment | null> => {
       try {
-        if (!/^(?:[A-Za-z0-9_-]+|power\/[A-Za-z0-9_-]+)$/.test(slug)) {
+        if (!/^(?:power|slide)\/[A-Za-z0-9_-]+$/.test(slug)) {
           throw new Error(`Unsafe external PPT slide key: ${slug}`);
         }
         if (path.extname(sourcePath).toLowerCase() !== ".pptx") {

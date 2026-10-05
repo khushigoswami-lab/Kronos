@@ -131,16 +131,16 @@ describe("prepareExternalPptxPayload — Power Slot attachments", () => {
     const external = prepareExternalPptxPayload(payload);
 
     expect(Object.keys(external)).toEqual([
-      "power/slide_46_weekly_presentation-0",
-      "power/slide_46_weekly_presentation-1",
-      "power/slide_47_weekly_presentation-0",
+      "power/c2xpZGVfNDZfd2Vla2x5X3ByZXNlbnRhdGlvbg-0",
+      "power/c2xpZGVfNDZfd2Vla2x5X3ByZXNlbnRhdGlvbg-1",
+      "power/c2xpZGVfNDdfd2Vla2x5X3ByZXNlbnRhdGlvbg-0",
     ]);
     expect(payload.slides.slide_46_weekly_presentation._cards[0].pptx_rel_target)
-      .toBe("./presentations/power/slide_46_weekly_presentation-0.pptx");
+      .toBe("./presentations/power/c2xpZGVfNDZfd2Vla2x5X3ByZXNlbnRhdGlvbg-0.pptx");
     expect(payload.slides.slide_46_weekly_presentation._cards[1].pptx_rel_target)
-      .toBe("./presentations/power/slide_46_weekly_presentation-1.pptx");
+      .toBe("./presentations/power/c2xpZGVfNDZfd2Vla2x5X3ByZXNlbnRhdGlvbg-1.pptx");
     expect(payload.slides.slide_47_weekly_presentation._cards[0].pptx_rel_target)
-      .toBe("./presentations/power/slide_47_weekly_presentation-0.pptx");
+      .toBe("./presentations/power/c2xpZGVfNDdfd2Vla2x5X3ByZXNlbnRhdGlvbg-0.pptx");
   });
 
   test("uses the same Power Slot name for the link target and ZIP member", async () => {
@@ -166,8 +166,8 @@ describe("prepareExternalPptxPayload — Power Slot attachments", () => {
       const [attachment] = await collectExternalAttachments(external);
 
       expect(payload.slides.slide_46_weekly_presentation._cards[0].pptx_rel_target)
-        .toBe("./presentations/power/slide_46_weekly_presentation-0.pptx");
-      expect(attachment.memberName).toBe("presentations/power/slide_46_weekly_presentation-0.pptx");
+        .toBe("./presentations/power/c2xpZGVfNDZfd2Vla2x5X3ByZXNlbnRhdGlvbg-0.pptx");
+      expect(attachment.memberName).toBe("presentations/power/c2xpZGVfNDZfd2Vla2x5X3ByZXNlbnRhdGlvbg-0.pptx");
     } finally {
       await rm(sourcePath, { force: true });
     }
@@ -194,12 +194,45 @@ describe("prepareExternalPptxPayload — Power Slot attachments", () => {
     const external = prepareExternalPptxPayload(payload);
 
     expect(external).toEqual({
-      "power-slide_46_weekly_presentation-0": expect.any(String),
-      "power/slide_46_weekly_presentation-0": expect.any(String),
+      "slide/cG93ZXItc2xpZGVfNDZfd2Vla2x5X3ByZXNlbnRhdGlvbi0w": expect.any(String),
+      "power/c2xpZGVfNDZfd2Vla2x5X3ByZXNlbnRhdGlvbg-0": expect.any(String),
     });
     expect(payload.slides.slide_46_weekly_presentation._cards).toEqual([
       expect.objectContaining({
-        pptx_rel_target: "./presentations/power/slide_46_weekly_presentation-0.pptx",
+        pptx_rel_target: "./presentations/power/c2xpZGVfNDZfd2Vla2x5X3ByZXNlbnRhdGlvbg-0.pptx",
+      }),
+    ]);
+  });
+
+  test("keeps slash-containing slide keys separate from Power Slot attachments", () => {
+    const payload: {
+      slides: Record<string, Record<string, unknown>>;
+    } = {
+      slides: {
+        "power/foo-0": {
+          pptx_path: "/uploads/chapter-a/slide-level.pptx",
+        },
+        foo: {
+          _cards: [{
+            __unit: "power_slot",
+            media_type: "pptx",
+            media_path: "/uploads/chapter-a/power-slot.pptx",
+          }],
+        },
+      },
+    };
+
+    const external = prepareExternalPptxPayload(payload);
+
+    expect(external).toEqual({
+      "slide/cG93ZXIvZm9vLTA": expect.any(String),
+      "power/Zm9v-0": expect.any(String),
+    });
+    expect(payload.slides["power/foo-0"].pptx_rel_target)
+      .toBe("./presentations/slide/cG93ZXIvZm9vLTA.pptx");
+    expect(payload.slides.foo._cards).toEqual([
+      expect.objectContaining({
+        pptx_rel_target: "./presentations/power/Zm9v-0.pptx",
       }),
     ]);
   });
