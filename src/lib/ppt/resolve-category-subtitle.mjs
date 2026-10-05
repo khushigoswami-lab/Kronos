@@ -23,3 +23,19 @@ export function resolveCategorySubtitle(opts) {
 
   return (opts.memberCategory ?? "").trim();
 }
+
+/**
+ * Leaf of a BNI taxonomy path: the last non-empty ">"-separated segment
+ * ("Health & Wellness > Doctor/Physician > Doctor/Physician" ->
+ * "Doctor/Physician"). Values without a separator are only trimmed; blank or
+ * missing values give "".
+ *
+ * @param {string | null | undefined} value
+ * @returns {string}
+ */
+export function categoryLeaf(value) {
+  const text = (value ?? "").trim();
+  if (text.length === 0) return "";
+  const segments = text.split(">").map((s) => s.trim()).filter((s) => s.length > 0);
+  return segments.length > 0 ? segments[segments.length - 1] : "";
+}
