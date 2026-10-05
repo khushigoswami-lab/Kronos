@@ -60,6 +60,9 @@ def _rnt_master():
         _slot("one_to_ones", "body", (6.927, 4.62, 1.562, 1.1), (45, 700), valign="top"),
         _slot("ceus", "body", (8.75, 4.62, 1.562, 1.1), (45, 700), valign="top"),
     ]
+    for slot in slots:
+        if slot["name"] in ("referrals", "one_to_ones", "ceus"):
+            slot["labelFont"] = {"family": "Arial", "size": 20, "weight": 400, "color": "#5D6268"}
     return {"templateKey": "referrals_testimonials", "meta": {"sourceStaticMode": "replace"},
             "background": {"type": "color", "value": "#FFFFFF"}, "slots": slots, "elements": []}
 
@@ -89,14 +92,14 @@ def _blocks(slide):
             continue
         frame = shape.text_frame
         paragraphs = [p for p in frame.paragraphs if p.runs]
-        run = paragraphs[0].runs[0]
         mt, mb = frame.margin_top / Inches(1), frame.margin_bottom / Inches(1)
         ml, mr = frame.margin_left / Inches(1), frame.margin_right / Inches(1)
         usable = shape.width / Inches(1) - ml - mr
-        lines = sum(_wrapped_line_count(p.text, p.runs[0].font.size.pt, usable, run.font.name, bool(run.font.bold))
-                    for p in paragraphs)
-        size = max(p.runs[0].font.size.pt for p in paragraphs)
-        height = lines * size * LINE / 72
+        height = sum(
+            _wrapped_line_count(p.text, p.runs[0].font.size.pt, usable, p.runs[0].font.name, bool(p.runs[0].font.bold))
+            * p.runs[0].font.size.pt * LINE / 72
+            for p in paragraphs
+        )
         top0, h0 = shape.top / Inches(1), shape.height / Inches(1)
         anchor = frame._txBody.bodyPr.get("anchor", "t")
         if anchor == "ctr":
