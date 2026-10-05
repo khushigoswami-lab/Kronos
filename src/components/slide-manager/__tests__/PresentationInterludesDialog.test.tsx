@@ -115,4 +115,20 @@ describe("PresentationInterludesDialog", () => {
     expect(screen.getByLabelText("Weekly presentation Choose")).toBeChecked();
     expect(screen.getByLabelText("Choose Break A for Weekly presentation")).toBeChecked();
   });
+
+  it("clears the old chapter draft when an open dialog cannot load a new chapter", async () => {
+    const fetch = vi.mocked(global.fetch)
+      .mockResolvedValueOnce(getResponse({ version: 1, weekly: [{ kind: "static_slide", slideDefinitionId: "slide-a" }] }))
+      .mockResolvedValueOnce(new Response(null, { status: 500 }));
+    const { rerender } = render(<PresentationInterludesDialog chapterId="chapter-a" />);
+    await openDialog();
+
+    await waitFor(() => expect(screen.getByLabelText("Choose Break A for Weekly presentation")).toBeChecked());
+    rerender(<PresentationInterludesDialog chapterId="chapter-b" />);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(/could not be loaded/i);
+    expect(screen.getByRole("button", { name: "Save presentation breaks" })).toBeDisabled();
+    expect(screen.queryByLabelText("Choose Break A for Weekly presentation")).not.toBeInTheDocument();
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
 });

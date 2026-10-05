@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -110,6 +110,9 @@ export function PresentationInterludesDialog({ chapterId, onSaved }: { chapterId
     const load = async () => {
       setLoading(true);
       setError("");
+      setDraft(emptyDraft());
+      setChoices([]);
+      setRevision("");
       try {
         const response = await fetch(`/api/chapters/${chapterId}/presentation-interludes`, {
           method: "GET",
@@ -142,10 +145,6 @@ export function PresentationInterludesDialog({ chapterId, onSaved }: { chapterId
     };
   }, [chapterId, open]);
 
-  const selectedCount = useMemo(
-    () => draft.weekly.sources.length + draft.rnt.sources.length,
-    [draft],
-  );
   const chooseWithoutSources = (["weekly", "rnt"] as Lane[]).some(
     (lane) => draft[lane].mode === "choose" && draft[lane].sources.length === 0,
   );
@@ -174,8 +173,8 @@ export function PresentationInterludesDialog({ chapterId, onSaved }: { chapterId
     setError("");
     const laneDraft = draft[lane];
     const exists = laneDraft.sources.some((item) => sourcesEqual(item, source));
-    if (!exists && selectedCount >= 24) {
-      setError("Choose at most 24 presentation breaks across both lanes.");
+    if (!exists && laneDraft.sources.length >= 24) {
+      setError("Choose at most 24 presentation breaks in each presentation section.");
       return;
     }
     setDraft((current) => {
@@ -231,7 +230,7 @@ export function PresentationInterludesDialog({ chapterId, onSaved }: { chapterId
           <DialogHeader>
             <DialogTitle>Presentation breaks</DialogTitle>
             <DialogDescription>
-              Keep the current break, remove it, or choose ordered breaks for each presentation lane. Changes save together.
+              Keep the current break, remove it, or choose ordered breaks for each presentation section. Changes save together.
             </DialogDescription>
           </DialogHeader>
 
@@ -245,7 +244,7 @@ export function PresentationInterludesDialog({ chapterId, onSaved }: { chapterId
                   <section key={lane} aria-label={`${details.title} presentation breaks`} className="space-y-3 rounded-lg border p-4">
                     <div>
                       <h3 className="font-semibold">{details.title}</h3>
-                      <p className="text-sm text-muted-foreground">Keep current uses {labelForSource(details.defaultSource, choices)}. None removes all breaks in this lane.</p>
+                      <p className="text-sm text-muted-foreground">Keep current uses {labelForSource(details.defaultSource, choices)}. None removes all presentation breaks.</p>
                     </div>
                     <div className="flex flex-wrap gap-4" role="radiogroup" aria-label={`${details.title} break mode`}>
                       {([
@@ -277,7 +276,7 @@ export function PresentationInterludesDialog({ chapterId, onSaved }: { chapterId
                                 <Checkbox
                                   id={id}
                                   checked={selected}
-                                  disabled={saving || (!selected && selectedCount >= 24)}
+                                  disabled={saving || (!selected && laneDraft.sources.length >= 24)}
                                   onCheckedChange={() => toggleSource(lane, choice.source)}
                                 />
                                 <span>Choose {choice.label} for {details.title}</span>
@@ -301,16 +300,16 @@ export function PresentationInterludesDialog({ chapterId, onSaved }: { chapterId
                         </ol>
                       </div>
                     )}
+                    <p className="text-xs text-muted-foreground">{laneDraft.sources.length}/24 selected presentation breaks.</p>
                   </section>
                 );
               })}
-              <p className="text-xs text-muted-foreground">{selectedCount}/24 selected presentation breaks.</p>
             </div>
           )}
 
           {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
           <DialogFooter>
-            <Button type="button" variant="outline" disabled={saving} onClick={close}>Cancel presentation breaks</Button>
+            <Button type="button" variant="outline" disabled={saving} onClick={() => close()}>Cancel presentation breaks</Button>
             <Button type="button" disabled={loading || saving || !revision || chooseWithoutSources} onClick={() => void save()}>
               {saving ? "Saving…" : "Save presentation breaks"}
             </Button>
