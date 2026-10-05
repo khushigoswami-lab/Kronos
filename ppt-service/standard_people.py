@@ -23,6 +23,7 @@ LT20_PEOPLE_BBOX = {"x": 0.667, "y": 2.15, "w": 10.9, "h": 4.15}
 _NAME_PT = 16
 _DETAIL_PT = 12
 _HERO_NAME_COLOR = "595959"
+_CANONICAL_DETAIL_FIELDS = ("detail", "company")
 
 
 def _hex_color(value: Any, fallback: RGBColor) -> RGBColor:
@@ -121,15 +122,15 @@ def render_standard_people_slide(
 ):
     """Render one rect-mode people page through the P1.1 LT20 grid engine.
 
-    ``detail_fields`` is at most two fields: the first is the assignment or
-    category line, the optional second is company.  Callers that formerly
-    displayed both role and category combine them before entry; no information
-    is discarded and the company retains its separate standard slot.
+    ``detail_fields`` may select the role/category and company captions, but
+    their geometry is always reserved in that semantic order. Callers that
+    formerly displayed both role and category combine them into ``detail``;
+    company never shifts into the preceding slot when ``detail`` is blank.
     """
     if not 1 <= len(people) <= 8:
         raise ValueError("standard people slides accept between 1 and 8 members")
-    if len(detail_fields) > 2 or "name" in detail_fields:
-        raise ValueError("standard people slides accept at most two detail fields")
+    if len(detail_fields) > 2 or any(field not in _CANONICAL_DETAIL_FIELDS for field in detail_fields):
+        raise ValueError("standard people slides accept only detail and company captions")
 
     bindings = bindings or {}
     slide = prs.slides.add_slide(prs.slide_layouts[11])
@@ -139,10 +140,13 @@ def render_standard_people_slide(
         if (key := bindings.get("title", "title")):
             register_shape(slide, key, title_shape)
 
-    fields = list(detail_fields)
+    # Reserve the role/category and company slots for every card, even when a
+    # family does not populate one of them. This keeps same-count portraits,
+    # names, and semantic caption positions identical across slide families.
+    fields = list(_CANONICAL_DETAIL_FIELDS)
     if len(people) == 1:
         geometry = reference_card_geometry(1, fields, LT20_PEOPLE_BBOX, style="lt20")
-        sizes = {}
+        sizes = _uniform_sizes(people, fields, geometry)
     else:
         card_width = lt20_card_width(len(people), LT20_PEOPLE_BBOX)
         lines = _caption_lines(people, fields, card_width)
@@ -165,9 +169,12 @@ def render_standard_people_slide(
             register_shape(slide, key, photo)
         for caption in card["text"]:
             field = caption["field"]
+            text = str(person.get(field, "") or "")
+            if not text:
+                continue
             hero = bool(caption.get("hero"))
             if hero:
-                size = caption["max_pt"]
+                size = sizes[field]
                 color = _hex_color(_HERO_NAME_COLOR, text_color) if field == "name" else (
                     primary if field == "company" else text_color
                 )
@@ -175,7 +182,7 @@ def render_standard_people_slide(
                 size = sizes[field]
                 color = primary if field == "name" else muted
             shape = _add_caption(
-                slide, str(person.get(field, "") or ""), caption["bbox"], size=size,
+                slide, text, caption["bbox"], size=size,
                 color=color, bold=field == "name", align="left" if hero else "center",
             )
             key = bindings.get(field, field)

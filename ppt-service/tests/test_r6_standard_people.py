@@ -17,7 +17,8 @@ PPT_SERVICE_DIR = Path(__file__).resolve().parent.parent
 if str(PPT_SERVICE_DIR) not in sys.path:
     sys.path.insert(0, str(PPT_SERVICE_DIR))
 
-from reference_member_cards import reference_card_geometry  # noqa: E402
+from reference_member_cards import lt20_line_height, reference_card_geometry  # noqa: E402
+from standard_people import render_standard_people_slide  # noqa: E402
 from templates_person import (  # noqa: E402
     build_multi_person_slide,
     build_presenter_card_slide,
@@ -26,6 +27,7 @@ from templates_person import (  # noqa: E402
 )
 from templates_sponsor_card import build_sponsor_card_slide  # noqa: E402
 from templates_content import build_sponsor_slide  # noqa: E402
+from templates_weekly import _member_width_in, _wrapped_line_count  # noqa: E402
 from theme import THEME_PATH  # noqa: E402
 from theme_runtime import theme_build_context  # noqa: E402
 
@@ -113,6 +115,35 @@ def _text_shape(slide, value):
     )
 
 
+def _standard_slide(count, detail_fields):
+    """Render the common engine with semantic role/category and company data."""
+    people = [
+        {
+            "name": f"Member {index}",
+            "detail": f"Role {index}",
+            "company": f"Company {index}",
+            "photo": "",
+        }
+        for index in range(1, count + 1)
+    ]
+    prs = _presentation()
+    with theme_build_context(RECT_THEME):
+        render_standard_people_slide(
+            prs,
+            title="People",
+            people=people,
+            detail_fields=detail_fields,
+        )
+    return prs.slides[0]
+
+
+def _font_sizes(slide, values):
+    return [
+        _text_shape(slide, value).text_frame.paragraphs[0].font.size.pt
+        for value in values
+    ]
+
+
 @pytest.mark.parametrize("builder", [
     "single_person",
     "presenter_card",
@@ -146,6 +177,113 @@ def test_r6_single_member_families_share_the_lt20_hero_photo_box(builder):
 
 
 @pytest.mark.parametrize("count", [1, 2, 4, 8])
+def test_r6_semantic_detail_slots_keep_same_count_geometry_across_field_families(count):
+    """Omitting role/category must not move company or resize same-count cards."""
+    detail_only = _standard_slide(count, ["detail"])
+    company_only = _standard_slide(count, ["company"])
+    both = _standard_slide(count, ["detail", "company"])
+
+    assert _no_photo_boxes(detail_only) == _no_photo_boxes(company_only) == _no_photo_boxes(both)
+    assert [
+        _boxes_in_inches(detail_only, f"Member {index}")[0]
+        for index in range(1, count + 1)
+    ] == [
+        _boxes_in_inches(company_only, f"Member {index}")[0]
+        for index in range(1, count + 1)
+    ] == [
+        _boxes_in_inches(both, f"Member {index}")[0]
+        for index in range(1, count + 1)
+    ]
+    assert [
+        _boxes_in_inches(detail_only, f"Role {index}")[0]
+        for index in range(1, count + 1)
+    ] == [
+        _boxes_in_inches(both, f"Role {index}")[0]
+        for index in range(1, count + 1)
+    ]
+    assert [
+        _boxes_in_inches(company_only, f"Company {index}")[0]
+        for index in range(1, count + 1)
+    ] == [
+        _boxes_in_inches(both, f"Company {index}")[0]
+        for index in range(1, count + 1)
+    ]
+    assert _font_sizes(detail_only, [f"Member {index}" for index in range(1, count + 1)]) == _font_sizes(
+        company_only, [f"Member {index}" for index in range(1, count + 1)]
+    ) == _font_sizes(both, [f"Member {index}" for index in range(1, count + 1)])
+
+
+def test_r6_company_only_sponsor_uses_the_reserved_company_hero_slot():
+    """A sponsor company belongs in the company slot, not the preceding detail slot."""
+    person = _person(1)
+    company_only = _presentation()
+    person_with_both = _presentation()
+    with theme_build_context(RECT_THEME):
+        build_sponsor_slide(company_only, {
+            "title": "Title Sponsor", "sponsor_name": person["name"],
+            "company_name": person["company"], "photo": "",
+        })
+        build_single_person_slide(person_with_both, {
+            "title": "Leadership", **person,
+        })
+
+    assert _boxes_in_inches(company_only.slides[0], person["company"]) == _boxes_in_inches(
+        person_with_both.slides[0], person["company"]
+    )
+
+
+@pytest.mark.parametrize("detail_fields", [["detail", "company"]])
+def test_r6_every_two_detail_hero_family_keeps_tenth_inch_clearance(detail_fields):
+    """Adjacent hero detail boxes require at least 0.10in clearance."""
+    slide = _standard_slide(1, detail_fields)
+    first = _boxes_in_inches(slide, "Role 1")[0]
+    second = _boxes_in_inches(slide, "Company 1")[0]
+    assert second[1] - (first[1] + first[3]) >= 0.10
+
+
+def test_r6_long_hero_detail_uses_measured_one_line_fit_without_truncation():
+    """Hero captions shrink to their measured width rather than relying on text rereads."""
+    company = "International Strategic Partnerships and Business Development"
+    prs = _presentation()
+    with theme_build_context(RECT_THEME):
+        render_standard_people_slide(
+            prs,
+            title="People",
+            people=[{"name": "Member 1", "detail": "Role 1", "company": company, "photo": ""}],
+            detail_fields=["detail", "company"],
+        )
+
+    shape = _text_shape(prs.slides[0], company)
+    size = shape.text_frame.paragraphs[0].font.size.pt
+    assert shape.text_frame.text == company
+    assert _member_width_in(company, size, "Arial", False) <= shape.width / EMU_PER_INCH
+
+
+def test_r6_long_normal_detail_uses_the_measured_two_line_fallback():
+    """Long card captions reserve two measured lines while retaining every character."""
+    detail = "Strategic Partnerships and Business Development Coordinator"
+    people = [
+        {"name": f"Member {index}", "detail": detail if index == 1 else f"Role {index}", "photo": ""}
+        for index in range(1, 5)
+    ]
+    prs = _presentation()
+    with theme_build_context(RECT_THEME):
+        render_standard_people_slide(
+            prs,
+            title="People",
+            people=people,
+            detail_fields=["detail"],
+        )
+
+    shape = _text_shape(prs.slides[0], detail)
+    size = shape.text_frame.paragraphs[0].font.size.pt
+    width = shape.width / EMU_PER_INCH
+    assert shape.text_frame.text == detail
+    assert shape.height / EMU_PER_INCH == pytest.approx(2 * lt20_line_height(12), abs=0.002)
+    assert _wrapped_line_count(detail, size, width, "Arial", False) <= 2
+
+
+@pytest.mark.parametrize("count", [1, 2, 4, 8])
 def test_r6_multi_person_uses_the_standard_photo_boxes_and_uniform_caption_sizes(count):
     """Changing count-specific positions or one member's scale must fail."""
     prs = _presentation()
@@ -158,15 +296,15 @@ def test_r6_multi_person_uses_the_standard_photo_boxes_and_uniform_caption_sizes
         })
 
     slide = prs.slides[0]
-    assert _no_photo_boxes(slide) == _expected_photo_boxes(count, ["role"])
+    assert _no_photo_boxes(slide) == _expected_photo_boxes(count, ["detail", "company"])
     assert [
         _boxes_in_inches(slide, f"Member {index}")[0]
         for index in range(1, count + 1)
-    ] == _expected_caption_boxes(count, ["role"], "name")
+    ] == _expected_caption_boxes(count, ["detail", "company"], "name")
     assert [
         _boxes_in_inches(slide, f"Role {index}")[0]
         for index in range(1, count + 1)
-    ] == _expected_caption_boxes(count, ["role"], "role")
+    ] == _expected_caption_boxes(count, ["detail", "company"], "detail")
     name_sizes = {
         _text_shape(slide, f"Member {index}").text_frame.paragraphs[0].font.size.pt
         for index in range(1, count + 1)
