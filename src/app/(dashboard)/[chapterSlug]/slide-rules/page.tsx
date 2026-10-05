@@ -56,6 +56,8 @@ import {
   DialogFooter,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { DisplayModeSelect } from "@/components/roles/DisplayModeSelect";
+import type { DesignationDisplayMode } from "@/lib/ppt/designation-template-registry";
 import { Label } from "@/components/ui/label";
 import {
   Select,
@@ -211,7 +213,7 @@ export default function SlideRulesPage() {
   const [editSponsorDialogOpen, setEditSponsorDialogOpen] = useState(false);
   const [selectedRole, setSelectedRole] = useState<RoleDefinition | null>(null);
   const [editMaxPerSlide, setEditMaxPerSlide] = useState(8);
-  const [editDisplayMode, setEditDisplayMode] = useState<"ROLE_TITLE" | "COMPANY_INFO" | "MEMBER_NAME">("COMPANY_INFO");
+  const [editDisplayMode, setEditDisplayMode] = useState<DesignationDisplayMode>("COMPANY_INFO");
   const [isSavingSponsor, setIsSavingSponsor] = useState(false);
 
   // Edit Scoring Metric Dialog
@@ -485,7 +487,7 @@ export default function SlideRulesPage() {
     if (role) {
       setSelectedRole(role);
       setEditMaxPerSlide(role.maxPerSlide ?? 8);
-      setEditDisplayMode((role.displayMode as "ROLE_TITLE" | "COMPANY_INFO" | "MEMBER_NAME") || "COMPANY_INFO");
+      setEditDisplayMode(role.displayMode || "COMPANY_INFO");
       setEditSponsorDialogOpen(true);
     } else {
       toast.info(`Configuring role: ${roleSlug}`);
@@ -1665,22 +1667,12 @@ export default function SlideRulesPage() {
               </p>
             </div>
             <div className="space-y-1.5">
-              <Label htmlFor="sponsor-display-mode">Subtitle Display Mode</Label>
-              <Select
+              <Label htmlFor="sponsor-display-mode">Subtitle shown under member names</Label>
+              <DisplayModeSelect
+                id="sponsor-display-mode"
                 value={editDisplayMode}
-                onValueChange={(val) =>
-                  setEditDisplayMode(val as "ROLE_TITLE" | "COMPANY_INFO" | "MEMBER_NAME")
-                }
-              >
-                <SelectTrigger id="sponsor-display-mode">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="COMPANY_INFO">Company Info (Company &amp; Category)</SelectItem>
-                  <SelectItem value="ROLE_TITLE">Role Title (e.g. Gold Sponsor)</SelectItem>
-                  <SelectItem value="MEMBER_NAME">Member Name Only</SelectItem>
-                </SelectContent>
-              </Select>
+                onValueChange={setEditDisplayMode}
+              />
             </div>
           </div>
           <DialogFooter>

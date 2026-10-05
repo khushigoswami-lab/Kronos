@@ -52,4 +52,20 @@ describe("complete role-slide recommendations", () => {
     expect(result.candidates[0]).toMatchObject({ selected: true, needsTemplate: false }); expect(result.candidates[1]).toMatchObject({ selected: false, needsTemplate: true });
   });
   it("never suggests inactive role writes", () => expect(suggestRoleSlideLinks(input({ roles: [role({ isActive: false })] }))).toEqual([]));
+  it("name-matches the Vice President role to slide_67 as a compatible single_person link", () => {
+    const vp = role({ id: "vp", name: "Vice President", slug: "vice-president", defaultTemplateSlug: null });
+    const result = suggestRoleSlideLinks(input({ roles: [vp], slides: [slide("slide_67_vp_announcement", { name: "Vice President Announcement" })] }))[0];
+    expect(result.candidates).toHaveLength(1);
+    expect(result.candidates[0]).toMatchObject({ slideId: "slide_67_vp_announcement", templateKey: "single_person", compatible: true, needsTemplate: false, source: "name-match" });
+  });
+  it("treats the catalog types of slide_67 and slide_21c as linkable when no persisted row exists", () => {
+    const rows = [mapping("slide_67_vp_announcement", "single_person"), mapping("slide_21c_one_plus", "multi_person")];
+    const result = suggestRoleSlideLinks(input({ roles: [role({ mappings: rows })] }))[0];
+    expect(result.candidates.map((row) => row.compatible)).toEqual([true, true]);
+  });
+  it("name-match links default to the role's display mode, not COMPANY_INFO", () => {
+    const vp = role({ id: "vp", name: "Vice President", slug: "vice-president", defaultTemplateSlug: null, displayMode: "MEMBER_NAME" });
+    const result = suggestRoleSlideLinks(input({ roles: [vp], slides: [slide("slide_67_vp_announcement", { name: "Vice President Announcement" })] }))[0];
+    expect(result.candidates[0]).toMatchObject({ displayMode: "MEMBER_NAME", needsTemplate: false });
+  });
 });

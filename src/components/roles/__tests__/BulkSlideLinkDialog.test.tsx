@@ -72,4 +72,10 @@ describe("bulk role links complete review/apply flow", () => {
   it("shows success counts and calls Undo once with the owned Apply receipt", async () => {
     const { undo } = setup([candidate(0)]); fireEvent.click(screen.getByRole("button", { name: /Review changes/ })); fireEvent.click(await screen.findByRole("button", { name: "Apply 1 link" })); fireEvent.click(await screen.findByRole("button", { name: "Undo this apply" })); await waitFor(() => expect(undo).toHaveBeenCalledWith({ receiptId: "receipt", idempotencyKey: expect.any(String) })); expect(await screen.findByRole("status")).toHaveTextContent(/Undo complete/); expect(undo).toHaveBeenCalledTimes(1);
   });
+  it("shows the role's subtitle setting read-only instead of a per-slide select", () => {
+    const preview: RoleSlideLinkPreview = { roles: [{ ...role([candidate(0, { displayMode: "COMPANY_INFO" })]), role: { ...role([]).role, displayMode: "COMPANY_ONLY" } }], previewToken: "initial", expiresAt: Date.now() + 1_800_000, beforeAfter: [] };
+    render(<BulkSlideLinkEditor chapterId="chapter-a" chapterName="Owned chapter" preview={preview} review={vi.fn()} apply={vi.fn()} undo={vi.fn()} />);
+    expect(screen.getByText("Uses role setting: Company only")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Display mode for Slide 0 in President")).not.toBeInTheDocument();
+  });
 });

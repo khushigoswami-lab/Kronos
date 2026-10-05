@@ -55,3 +55,14 @@ test("auto-deck enabled state uses the final people payload without affecting ot
     false,
   );
 });
+
+test("birthday slide is hidden when it has no people and kept when it has some", () => {
+  const BIRTHDAYS = "slide_03a_birthdays";
+  assert.equal(shouldSuppressEmptyDiamondClubSlide(BIRTHDAYS, undefined), true);
+  assert.equal(shouldSuppressEmptyDiamondClubSlide(BIRTHDAYS, { title: "Birthday Announcement" }), true);
+  assert.equal(shouldSuppressEmptyDiamondClubSlide(BIRTHDAYS, { people: [] }), true);
+  assert.equal(shouldSuppressEmptyDiamondClubSlide(BIRTHDAYS, { people: [{ name: "A" }] }), false);
+  assert.equal(applyDiamondClubPayloadVisibility(BIRTHDAYS, true, {}), false);
+  assert.equal(applyDiamondClubPayloadVisibility(BIRTHDAYS, true, { people: [{ name: "A" }] }), true);
+  assert.equal(applyDiamondClubPayloadVisibility(BIRTHDAYS, false, { people: [{ name: "A" }] }), false);
+});

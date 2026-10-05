@@ -28,4 +28,17 @@ describe("applyAutoGeneratePayloadVisibility", () => {
       ),
     ).toBe(false);
   });
+
+  it("hides the birthday slide when the final payload has no people", () => {
+    expect(applyAutoGeneratePayloadVisibility("slide_03a_birthdays", true, undefined)).toBe(false);
+    expect(
+      applyAutoGeneratePayloadVisibility("slide_03a_birthdays", true, { title: "Birthday Announcement" }),
+    ).toBe(false);
+    expect(
+      applyAutoGeneratePayloadVisibility("slide_03a_birthdays", true, { people: [{ name: "A" }] }),
+    ).toBe(true);
+    expect(
+      applyAutoGeneratePayloadVisibility("slide_03a_birthdays", false, { people: [{ name: "A" }] }),
+    ).toBe(false);
+  });
 });

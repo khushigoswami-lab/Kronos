@@ -415,7 +415,9 @@ describe("HF02 Caption Contract — buildSlideData", () => {
               expect(person.role).toBe(`Company ${i + 1}`);
               break;
             case "MEMBER_NAME":
-              expect(person.role).toBe(`Member${i + 1} Last${i + 1}`);
+              // Name-only: the name is already printed as the card name, so
+              // the legacy role line must stay empty (never repeat the name).
+              expect(person.role).toBe("");
               break;
             case "BLANK":
               expect(person.role).toBe("");
@@ -452,3 +454,43 @@ describe("HF02 Caption Contract — buildSlideData", () => {
     });
   });
 });
+
+describe("Category leaf on member slides", () => {
+  const path = "Health & Wellness > Doctor/Physician > Doctor/Physician";
+
+  function pathMember(presentingCategory: string | null = null) {
+    return makeMember({
+      company: "Acme Clinic",
+      category: "",
+      profileOverrides: {
+        companyName: "Acme Clinic",
+        presentingCategory,
+        bniCategory: path,
+      },
+    });
+  }
+
+  it.each(["single_person", "side_by_side", "presenter_card"])(
+    "%s prints the BNI leaf, not the full path, under COMPANY_INFO",
+    (templateKey) => {
+      const data = buildSlideData(templateKey, [pathMember()], "Member", "COMPANY_INFO");
+      expect(data.category).toBe("Doctor/Physician");
+    }
+  );
+
+  it("multi_person prints the BNI leaf per person", () => {
+    const data = buildSlideData("multi_person", [pathMember(), pathMember()], "Team", "COMPANY_INFO");
+    const people = data.people as Array<{ category: string }>;
+    expect(people.map((p) => p.category)).toEqual(["Doctor/Physician", "Doctor/Physician"]);
+  });
+
+  it("presentingCategory still wins over the BNI leaf", () => {
+    for (const key of ["single_person", "side_by_side", "presenter_card"]) {
+      const data = buildSlideData(key, [pathMember("Family Doctor")], "Member", "COMPANY_INFO");
+      expect(data.category).toBe("Family Doctor");
+    }
+    const multi = buildSlideData("multi_person", [pathMember("Family Doctor")], "Team", "COMPANY_INFO");
+    expect((multi.people as Array<{ category: string }>)[0].category).toBe("Family Doctor");
+  });
+});
+
