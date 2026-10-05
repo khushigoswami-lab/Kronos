@@ -7,7 +7,8 @@ export type ApprovedWeeklyMedia = {
 /**
  * Normalizes only the approved MemberProfile media fields for the PPT layer.
  * Pending submissions and drafts deliberately have no input here, preventing
- * an unreviewed upload from changing a generated weekly deck.
+ * an unreviewed upload from changing a generated weekly deck. Video takes
+ * precedence over photos.
  */
 export function normalizeApprovedWeeklyMedia(profile: {
   productServiceVideo?: string | null;
@@ -18,10 +19,9 @@ export function normalizeApprovedWeeklyMedia(profile: {
     ? profile.productPhotos.filter((value): value is string => typeof value === "string" && value.trim().length > 0)
     : [];
 
-  // Mixed historic values violate the profile contract. Returning NONE makes
-  // the malformed record visible to the caller without guessing which asset
-  // should render or passing a video through a photo renderer.
-  if (video && photos.length > 0) return { mode: "NONE", photos: [], video: null };
+  // A record should hold either a video or photos, but if it somehow has both
+  // the video wins (the ppt-service makes the same choice). The photos are
+  // dropped so only one media type reaches the renderer.
   if (video) return { mode: "VIDEO", photos: [], video };
   if (photos.length > 0) return { mode: "PHOTOS", photos, video: null };
   return { mode: "NONE", photos: [], video: null };

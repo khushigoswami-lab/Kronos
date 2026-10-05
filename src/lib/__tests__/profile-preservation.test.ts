@@ -196,6 +196,21 @@ describe("approved weekly media", () => {
     ).toEqual({ mode: "VIDEO", photos: [], video: "/uploads/video-v4.mp4" });
   });
 
+  it("plays the video when photos are also approved (video wins, photos dropped)", () => {
+    expect(
+      normalizeApprovedWeeklyMedia({
+        productServiceVideo: "/uploads/video-v4.mp4",
+        productPhotos: ["/uploads/products/2-v1.jpg", "/uploads/products/2-v2.jpg"],
+      }),
+    ).toEqual({ mode: "VIDEO", photos: [], video: "/uploads/video-v4.mp4" });
+  });
+
+  it("returns no media when neither a video nor a usable photo is approved", () => {
+    expect(
+      normalizeApprovedWeeklyMedia({ productServiceVideo: "  ", productPhotos: ["", "  ", 7] }),
+    ).toEqual({ mode: "NONE", photos: [], video: null });
+  });
+
   it("returns approved photos without a pending or historic media fallback", () => {
     expect(
       normalizeApprovedWeeklyMedia({

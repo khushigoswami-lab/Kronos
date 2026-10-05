@@ -9,6 +9,7 @@ Output is cached under a content-hash filename so repeat renders are free
 and edits to the source media invalidate automatically.
 """
 
+import functools
 import hashlib
 import logging
 import os
@@ -18,14 +19,54 @@ from pathlib import Path
 from typing import Optional
 
 import imageio_ffmpeg
+from PIL import Image, ImageOps
 
 log = logging.getLogger(__name__)
 
-FFMPEG = imageio_ffmpeg.get_ffmpeg_exe()
+# The PPT image ships a current system ffmpeg (theme.py uses it for the
+# countdown). The pinned imageio-ffmpeg wheel bundles 4.2.2, which has no
+# ``xfade`` filter, so it is only the fallback for hosts without a system one.
+SYSTEM_FFMPEG = "/usr/bin/ffmpeg"
+
+
+def _resolve_ffmpeg() -> str:
+    if os.path.isfile(SYSTEM_FFMPEG) and os.access(SYSTEM_FFMPEG, os.X_OK):
+        return SYSTEM_FFMPEG
+    return imageio_ffmpeg.get_ffmpeg_exe()
+
+
+FFMPEG = _resolve_ffmpeg()
+
+
+@functools.lru_cache(maxsize=None)
+def _filter_names(ffmpeg: str) -> frozenset:
+    """Names of the filters an ffmpeg binary supports (probed once per binary)."""
+    try:
+        result = subprocess.run(
+            [ffmpeg, "-hide_banner", "-filters"],
+            capture_output=True, text=True, timeout=30,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        log.warning("could not probe ffmpeg filters (%s): %s", ffmpeg, exc)
+        return frozenset()
+    names = set()
+    for line in result.stdout.splitlines():
+        parts = line.split()
+        # Filter rows look like " TS. xfade  VV->V  description": a 3-char
+        # capability column, the name, then an io signature containing "->".
+        if len(parts) >= 3 and len(parts[0]) == 3 and "->" in parts[2]:
+            names.add(parts[1])
+    return frozenset(names)
+
+
+def _has_filter(name: str) -> bool:
+    return name in _filter_names(FFMPEG)
 
 PANEL_W = 1280
 PANEL_H = 720
 CROSSFADE_MAX = 0.3
+SLIDESHOW_FPS = 30
+FILL_TOLERANCE = 0.02
 FFMPEG_TIMEOUT = 180
 
 _SCALE_PAD = (
@@ -59,8 +100,14 @@ def _target_dimensions(target_width: Optional[float], target_height: Optional[fl
 
 def _fit_filter(width: int, height: int, fit: str) -> str:
     if fit == "contain":
+        # After the contain-scale one side equals the target and the other is
+        # >= 98% of it exactly when the media's aspect is within 2% of the
+        # slot's. Stretch that sliver to fill (imperceptible, nothing is
+        # cropped) instead of leaving hairline black bars.
+        near = f"gte(min(iw/{width},ih/{height}),{1 - FILL_TOLERANCE})"
         return (
             f"scale={width}:{height}:force_original_aspect_ratio=decrease,"
+            f"scale=w='if({near},{width},iw)':h='if({near},{height},ih)',"
             f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1"
         )
     if fit == "cover":
@@ -111,13 +158,28 @@ def prepare_intro_media(
         if mode == "video":
             _trim_video(video, timer_seconds, tmp_path, target_w, target_h, fit)
         else:
-            _stitch_photos(photos, timer_seconds, tmp_path, target_w, target_h, fit)
+            # Normalised copies live only for this job; the member's uploads
+            # are never touched.
+            with tempfile.TemporaryDirectory(prefix="intro-photos-") as work_dir:
+                usable = _normalise_photos(photos, work_dir, member_id)
+                if not usable:
+                    log.warning("intro media unavailable for member %s (mode=photos): no readable photos", member_id)
+                    return None
+                _stitch_photos(usable, timer_seconds, tmp_path, target_w, target_h, fit)
     except subprocess.CalledProcessError as exc:
-        log.error("intro media ffmpeg failed (mode=%s, member=%s): %s", mode, member_id, exc.stderr)
+        # The deck must still build, but a missing media window must never be
+        # silent: say which member and why.
+        log.warning(
+            "intro media unavailable for member %s (mode=%s): ffmpeg exited %s: %s",
+            member_id, mode, exc.returncode, _stderr_tail(exc.stderr),
+        )
         _unlink_quiet(tmp_path)
         return None
     except Exception as exc:
-        log.exception("intro media prep crashed (mode=%s, member=%s): %s", mode, member_id, exc)
+        log.warning(
+            "intro media unavailable for member %s (mode=%s): %s: %s",
+            member_id, mode, type(exc).__name__, exc, exc_info=True,
+        )
         _unlink_quiet(tmp_path)
         return None
 
@@ -125,6 +187,40 @@ def prepare_intro_media(
     # content is deterministic from the fingerprint so both are equivalent.
     os.replace(tmp_path, out_path)
     return out_path
+
+
+def _normalise_photo(src: str, work_dir: str, index: int) -> str:
+    """Write an upright, opaque RGB PNG copy of a photo and return its path.
+
+    Phone photos store their rotation in EXIF; ffmpeg builds differ on whether
+    they honour it, so apply it here. CMYK/palette/alpha sources become RGB,
+    with transparency flattened onto black (the media window's background).
+    """
+    with Image.open(src) as opened:
+        image = ImageOps.exif_transpose(opened)
+        if image.mode in ("RGBA", "LA", "PA") or (image.mode == "P" and "transparency" in image.info):
+            rgba = image.convert("RGBA")
+            flat = Image.new("RGB", rgba.size, (0, 0, 0))
+            flat.paste(rgba, mask=rgba.getchannel("A"))
+            image = flat
+        else:
+            image = image.convert("RGB")
+        dest = os.path.join(work_dir, f"photo_{index}.png")
+        image.save(dest, "PNG")
+    return dest
+
+
+def _normalise_photos(photos: list, work_dir: str, member_id: str) -> list:
+    usable = []
+    for index, src in enumerate(photos):
+        try:
+            usable.append(_normalise_photo(src, work_dir, index))
+        except Exception as exc:
+            log.warning(
+                "skipping unreadable intro photo for member %s (%s): %s: %s",
+                member_id, src, type(exc).__name__, exc,
+            )
+    return usable
 
 
 def _existing(path: Optional[str]) -> Optional[str]:
@@ -150,7 +246,7 @@ def _fingerprint(
     target_height: int,
     fit: str,
 ) -> str:
-    parts = [f"v2|{member_id}|{timer}|{mode}|{target_width}x{target_height}|{fit}"]
+    parts = [f"v3|{member_id}|{timer}|{mode}|{target_width}x{target_height}|{fit}"]
     if video:
         st = os.stat(video)
         parts.append(f"video:{video}:{st.st_mtime_ns}:{st.st_size}")
@@ -179,6 +275,10 @@ def _trim_video(src: str, timer: int, out: Path, width: int, height: int, fit: s
 
 
 def _stitch_photos(photos: list, timer: int, out: Path, width: int, height: int, fit: str) -> None:
+    """Show every photo for timer/n seconds, ending exactly at the timer.
+
+    Crossfades when the ffmpeg binary has ``xfade``; otherwise hard cuts.
+    """
     filter_expression = _fit_filter(width, height, fit)
     n = len(photos)
     if n == 1:
@@ -186,7 +286,7 @@ def _stitch_photos(photos: list, timer: int, out: Path, width: int, height: int,
             FFMPEG, "-y",
             "-loop", "1", "-t", str(timer), "-i", photos[0],
             "-vf", filter_expression,
-            "-r", "30",
+            "-r", str(SLIDESHOW_FPS),
             "-c:v", "libx264", "-preset", "fast", "-pix_fmt", "yuv420p",
             "-an",
             "-movflags", "+faststart",
@@ -197,23 +297,38 @@ def _stitch_photos(photos: list, timer: int, out: Path, width: int, height: int,
         return
 
     per = timer / n
-    fade = min(CROSSFADE_MAX, per * 0.25)
-    input_len = per + fade
+    crossfade = _has_filter("xfade")
+    fade = min(CROSSFADE_MAX, per * 0.25) if crossfade else 0.0
+    # One frame of slack so frame rounding can never leave the stitched
+    # stream shorter than the timer; the output ``-t`` trims it to exact.
+    input_len = per + fade + 1 / SLIDESHOW_FPS
 
     cmd: list = [FFMPEG, "-y"]
     for p in photos:
-        cmd.extend(["-loop", "1", "-t", f"{input_len:.3f}", "-i", p])
+        cmd.extend(["-framerate", str(SLIDESHOW_FPS), "-loop", "1", "-t", f"{input_len:.3f}", "-i", p])
 
-    chains = [f"[{i}:v]{filter_expression},fps=30[v{i}]" for i in range(n)]
-    prev = "v0"
-    for k in range(n - 1):
-        offset = (k + 1) * per - fade
-        nxt = "vout" if k == n - 2 else f"vx{k + 1}"
-        chains.append(
-            f"[{prev}][v{k + 1}]xfade=transition=fade:"
-            f"duration={fade:.3f}:offset={offset:.3f}[{nxt}]"
-        )
-        prev = nxt
+    chains = []
+    for i in range(n):
+        chain = f"[{i}:v]{filter_expression},fps={SLIDESHOW_FPS},format=yuv420p"
+        if not crossfade:
+            # The concat filter otherwise retains the extra source frame used
+            # as input slack.  Trim every segment before concatenation so
+            # every photo owns exactly ``timer / n`` seconds.
+            chain += f",trim=duration={per:.9f},setpts=PTS-STARTPTS"
+        chains.append(f"{chain}[v{i}]")
+    if crossfade:
+        prev = "v0"
+        for k in range(n - 1):
+            offset = (k + 1) * per - fade
+            nxt = "vout" if k == n - 2 else f"vx{k + 1}"
+            chains.append(
+                f"[{prev}][v{k + 1}]xfade=transition=fade:"
+                f"duration={fade:.3f}:offset={offset:.3f}[{nxt}]"
+            )
+            prev = nxt
+    else:
+        joined = "".join(f"[v{i}]" for i in range(n))
+        chains.append(f"{joined}concat=n={n}:v=1:a=0[vout]")
 
     cmd.extend([
         "-filter_complex", ";".join(chains),
@@ -266,6 +381,11 @@ def prepare_intro_poster(media_path: Path | str, cache_dir: str) -> Optional[Pat
         log.warning("intro poster preparation failed (%s): %s", path, exc)
         _unlink_quiet(Path(temporary))
         return None
+
+
+def _stderr_tail(stderr: Optional[str], lines: int = 3) -> str:
+    text = (stderr or "").strip().splitlines()
+    return " | ".join(line.strip() for line in text[-lines:]) or "no ffmpeg output"
 
 
 def _unlink_quiet(path: Path) -> None:
