@@ -255,8 +255,10 @@ function DateSubField({
         onChange={(e) => setDraft(e.target.value)}
         onBlur={handleBlur}
         className="flex-1 min-w-0"
-        // Dd-MMM-yyyy fits in ~11 chars; cap to discourage free-form essays.
-        maxLength={11}
+        // Canonical dd-MMM-yyyy is 11 chars but admins also type "29 September
+        // 2026" (17). A tight cap silently cut the last digit off (R5 item 7), so
+        // leave headroom; on blur the value is normalised to dd-MMM-yyyy anyway.
+        maxLength={24}
         spellCheck={false}
         autoComplete="off"
         inputMode="text"

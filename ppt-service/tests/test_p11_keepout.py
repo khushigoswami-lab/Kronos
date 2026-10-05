@@ -162,7 +162,9 @@ def test_text_that_already_fits_the_free_span_keeps_its_size():
     box = _title_box(slide, "Visitors", size=36)
     theme_runtime.apply_theme_palette(prs, _theme())
     assert _run(box).font.size.pt == 36
-    assert round(_in(box.left), 3) == 2.588 and round(_in(box.left + box.width), 3) == 9.895
+    # R5 item 12: its ink never came near a zone, so the full-width box is left as built
+    # (P1.1 clipped it to the free span, which put it 0.43 in left of the slide centre)
+    assert round(_in(box.left), 3) == 0.5 and round(_in(box.left + box.width), 3) == 12.833
     assert not _hits_zone(box)
 
 

@@ -683,9 +683,9 @@ def test_member_text_measurement_scales_with_the_slot_font_size():
 
 def test_member_text_measurement_scales_with_the_slot_width():
     from templates_weekly import _fit_member_size
-    # 14 x 0.5 em (Arial "x") fit 4.0 in up to 41 pt, which native PowerPoint agrees with
-    # (the earlier approximate table said 43 pt and wrapped).
-    assert _fit_member_size("x" * 14, 44, 4.0, "name", "referrals_testimonials") == 41
+    # 14 x 0.5 em (Arial "x") fit 4.0 in up to 41 pt in PowerPoint; the 1 % width safety margin (R5 item 13)
+    # keeps it one point clear of that limit, so it is 40 pt.
+    assert _fit_member_size("x" * 14, 44, 4.0, "name", "referrals_testimonials") == 40
     # The same text in the 8.3 in Weekly column still fits at the cap.
     assert _fit_member_size("x" * 14, 44, 8.3, "name", "weekly_presentation") == 44
     # A slot narrower than the reference column must shrink sooner.
@@ -707,9 +707,9 @@ def test_long_company_category_and_next_presenter_shrink_on_selected_masters():
     next_pt = _first_run(_shape_with(slide, "Next Presenter – " + next_presenter)).font.size
     # Slots without a font fall back to the existing 24 pt body size. Their
     # measured glyph widths, rather than raw length, choose the largest fit. The
-    # Calibri Regular advances give 23, 18 and 17 pt: each is native PowerPoint's own
-    # one-line limit for these strings (the earlier approximate table said 16 pt, a
-    # point too small, for the next-presenter line).
+    # Calibri Regular advances give 23, 18 and 17 pt, native PowerPoint's own one-line
+    # limits for these strings; the 1 % width safety margin (R5 item 13) keeps the
+    # company and next-presenter lines one point clear of that limit.
     assert category_pt == Pt(23)
-    assert company_pt == Pt(18)
-    assert next_pt == Pt(17)
+    assert company_pt == Pt(17)
+    assert next_pt == Pt(16)

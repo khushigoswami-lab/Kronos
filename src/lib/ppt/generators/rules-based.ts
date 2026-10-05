@@ -414,8 +414,11 @@ export async function buildRulesBasedSlides(
   // ── Champions of the Month — 4 auto-generated PALMS-based category slides ──
   // Source: previous calendar month PALMS, ACTIVE members only.
   // Categories: Most Referrals, Most 1-2-1s, Most Visitors, Most TYFCB.
-  // Skip a category if the top value is 0. Ties: join all tied names with " & "
-  // (Python champion template renders a single `name` field, not a people array).
+  // Skip a category if the top value is 0. Ties: every tied winner is kept and
+  // shown as a card; a category fills slides of up to 8 (hero, 2, 3, 4, 3+2,
+  // 3+3, 4+3, 4+4) and starts a new slide only past 8. These champions are
+  // rule-based, so the champions role's per-slide size and max-pages setting do
+  // not apply to them (they only govern the assignment-based fallback below).
   const champRows = await prisma.rawActivityData.findMany({
     where: {
       chapterId,
@@ -476,6 +479,7 @@ export async function buildRulesBasedSlides(
         value: winner.value,
       })),
     })),
+    // Only the assignment-based fallback reads the role settings.
     maxPerSlide: championMapping?.roleDefinition.maxPerSlide,
     advisoryPageCap: championMapping?.roleDefinition.maxSlidePages,
     month: prevMonth,
@@ -494,7 +498,6 @@ export async function buildRulesBasedSlides(
         members: page.members,
       };
     }
-    generationWarnings.push(...championPlan.warnings);
   } else {
     // The existing designation generator has already made every fallback page
     // before this PALMS pass. Its page cap is advisory too: retain those

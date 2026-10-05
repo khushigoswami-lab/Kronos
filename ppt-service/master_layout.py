@@ -497,14 +497,21 @@ def _is_video_asset(path: str) -> bool:
 
 def _render_movie(slide, bbox: dict, path: str, *, poster_path: Optional[str] = None,
                   autoplay: bool = True) -> None:
-    """Embed one video at the saved element geometry or show its placeholder."""
+    """Embed one video in the saved element slot (contain fit) or show its placeholder.
+
+    The video keeps its own aspect ratio and is centred in the saved box
+    (never stretched); a video whose size cannot be read fills the box.
+    """
     try:
+        from theme import _video_contain_rect, _video_display_size
+        fx, fy, fw, fh = _video_contain_rect(
+            bbox["x"], bbox["y"], bbox["w"], bbox["h"], *(_video_display_size(path) or (0, 0)))
         movie = slide.shapes.add_movie(
             path,
-            left=Inches(bbox["x"]),
-            top=Inches(bbox["y"]),
-            width=Inches(bbox["w"]),
-            height=Inches(bbox["h"]),
+            left=Inches(fx),
+            top=Inches(fy),
+            width=Inches(fw),
+            height=Inches(fh),
             mime_type="video/mp4",
             poster_frame_image=poster_path,
         )

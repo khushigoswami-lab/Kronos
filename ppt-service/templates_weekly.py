@@ -174,6 +174,12 @@ _MIN_MEMBER_FONT_PT = 8
 _ABSOLUTE_MIN_MEMBER_FONT_PT = 1
 _TEXT_LINE_HEIGHT = 1.10
 
+# The measured width is held back by this fraction of the usable slot width, so PowerPoint never wraps text
+# the model says fits. The model sums unkerned font advances; PowerPoint lays out hinted advances, and a
+# string that fits its box by 0.1 % (slide 114, "Dream Buildcon" 46 pt Arial, 4.545 in in a 4.55 in box)
+# wrapped into the line above. R5 item 13.
+_WIDTH_SAFETY_FRACTION = 0.01
+
 # Glyph advances for the four faces the master editor offers (Calibri and Arial,
 # Regular and Bold), in 1/2048 em, read from each font's ``hmtx`` table (the
 # metric-compatible Carlito and Liberation Sans advance identically). Columns:
@@ -383,7 +389,7 @@ def _fit_member_size(text, max_pt, slot_width_in, field, template_key="weekly_pr
     if not text or slot_width_in is None or slot_width_in <= 0 or max_pt <= 0:
         return max_pt
     left, right, top, bottom = _slot_insets(text_frame)
-    available_width = max(0, slot_width_in - left - right)
+    available_width = max(0, slot_width_in - left - right) * (1 - _WIDTH_SAFETY_FRACTION)
     if available_width <= 0:
         return _ABSOLUTE_MIN_MEMBER_FONT_PT
     largest = max(_MIN_MEMBER_FONT_PT, int(round(max_pt)))
@@ -418,6 +424,163 @@ def _fit_member_size(text, max_pt, slot_width_in, field, template_key="weekly_pr
     # An empty/invalid geometric slot cannot contain text at any point size.
     # Keep the complete value at the absolute floor instead of truncating it.
     return _ABSOLUTE_MIN_MEMBER_FONT_PT
+
+
+# --- text spacing (R5 item 1) -----------------------------------------------------------------------------
+# PowerPoint's own text bounds (TextRange.BoundTop/BoundHeight) are a line box of 1.2 x the point size for
+# Arial and 1.22 x for Calibri; the larger is used so a measured block is never shorter than PowerPoint's.
+_BOUND_LINE_HEIGHT = 1.22
+# Stacked text blocks keep this much clear between them (0.06 in inside the bottom of one slot plus 0.06 in
+# inside the top of the next). The owner's floor, checked on PowerPoint's bounds, is 0.10 in.
+_TEXT_BLOCK_GAP_IN = 0.12
+# A text slot keeps this much clear horizontally from the neighbouring text slot (R&T stat numbers).
+_NEIGHBOUR_CLEAR_IN = 0.10
+# Right content edge of the LT20 sample layouts (x 5.104 + 6.771): Weekly slots extend to it when the member
+# has no media for the side window (R5 item 2).
+_LT20_CONTENT_RIGHT_IN = 11.875
+_SLIDE_HEIGHT_IN = 7.5
+
+
+def _member_block_height(entry):
+    """PowerPoint-bound height of an entry's text at its current size and (widened) width."""
+    left, right, _top, _bottom = _slot_insets(entry["slot"].get("textFrame"))
+    usable = max(0.0, entry["w"] - left - right) * (1 - _WIDTH_SAFETY_FRACTION)
+    lines = _wrapped_line_count(entry["text"], entry["size"], usable, _measure_family(entry["family"]), entry["bold"])
+    return lines * entry["size"] * _BOUND_LINE_HEIGHT / 72
+
+
+def _natural_block_top(entry):
+    """Where PowerPoint puts the text block inside the slot box for the slot's anchor."""
+    bbox = entry["slot"]["bbox"]
+    _left, _right, top_inset, bottom_inset = _slot_insets(entry["slot"].get("textFrame"))
+    inner_top = bbox["y"] + top_inset
+    inner_bottom = bbox["y"] + bbox["h"] - bottom_inset
+    anchor = entry["slot"].get("verticalAlign", "middle")
+    if anchor == "top":
+        return inner_top
+    if anchor == "bottom":
+        return inner_bottom - entry["height"]
+    return (inner_top + inner_bottom) / 2 - entry["height"] / 2
+
+
+def _set_entry_size(entry, size):
+    entry["size"] = size
+    entry["height"] = _member_block_height(entry)
+    entry["natural_top"] = _natural_block_top(entry)
+
+
+def _separate_blocks(entries, obstacles):
+    """Move text blocks apart until neighbours are ``_TEXT_BLOCK_GAP_IN`` clear.
+
+    Returns ``(clear, stuck)``: whether every pair is clear, and the entries still too close if not.
+    Blocks that overlap horizontally are ordered by their natural centre. A pair that is too close is pushed
+    apart in proportion to the room each has to move (the slide edges and the fixed obstacles bound them).
+    """
+    blocks = [{"entry": e, "x0": e["x"], "x1": e["x"] + e["w"], "top": e["natural_top"], "h": e["height"],
+               "fixed": False} for e in entries]
+    blocks += [{"entry": None, "x0": o["x0"], "x1": o["x1"], "top": o["y0"], "h": o["y1"] - o["y0"], "fixed": True}
+               for o in obstacles]
+    blocks.sort(key=lambda b: b["top"] + b["h"] / 2)
+
+    def related(upper, lower):
+        if upper["fixed"] and lower["fixed"]:
+            return False
+        return min(upper["x1"], lower["x1"]) - max(upper["x0"], lower["x0"]) > 0
+
+    for _ in range(200):
+        moved = False
+        for i, upper in enumerate(blocks):
+            for lower in blocks[i + 1:]:
+                if not related(upper, lower):
+                    continue
+                gap = lower["top"] - (upper["top"] + upper["h"])
+                if gap >= _TEXT_BLOCK_GAP_IN - 1e-6:
+                    continue
+                room_up = 0.0 if upper["fixed"] else max(0.0, upper["top"])
+                room_down = 0.0 if lower["fixed"] else max(0.0, _SLIDE_HEIGHT_IN - lower["top"] - lower["h"])
+                total = room_up + room_down
+                if total <= 1e-9:
+                    continue
+                move = min(_TEXT_BLOCK_GAP_IN - gap, total)
+                upper["top"] -= move * room_up / total
+                lower["top"] += move * room_down / total
+                moved = True
+        if not moved:
+            break
+    clear = True
+    stuck = set()
+    for i, upper in enumerate(blocks):
+        for lower in blocks[i + 1:]:
+            if related(upper, lower) and lower["top"] - (upper["top"] + upper["h"]) < _TEXT_BLOCK_GAP_IN - 0.005:
+                clear = False
+                stuck.update(id(b["entry"]) for b in (upper, lower) if b["entry"] is not None)
+    for block in blocks:
+        if block["entry"] is not None:
+            block["entry"]["final_top"] = block["top"]
+    return clear, stuck
+
+
+def _plan_member_text(template_key, entries, obstacles, *, widen_to=None, widen_before=None):
+    """Size, width and vertical position of the fitted member text slots (name, category, company, next presenter).
+
+    Each text keeps the largest measured size that fits its slot; slots that sit closer than the text-block gap
+    (the saved LT20 masters overlap or abut) have their blocks moved apart, and only when there is no room left
+    do the largest texts step down. Nothing is truncated. A slot whose block does not move is rendered exactly
+    as its master draws it.
+    """
+    for entry in entries:
+        bbox = entry["slot"]["bbox"]
+        x, width = bbox["x"], bbox["w"]
+        if widen_to is not None and widen_before is not None and x + width <= widen_before + 0.01 and widen_to - x > width:
+            width = widen_to - x
+        for other in obstacles:
+            if (other["kind"] == "stat" and other["y1"] > bbox["y"] and other["y0"] < bbox["y"] + bbox["h"]
+                    and x <= other["x0"] < x + width + _NEIGHBOUR_CLEAR_IN
+                    and other["x0"] - _NEIGHBOUR_CLEAR_IN - x > 0):
+                width = min(width, other["x0"] - _NEIGHBOUR_CLEAR_IN - x)
+        entry["x"], entry["w"] = x, width
+        _set_entry_size(entry, _fit_member_size(
+            entry["text"], entry["cap"], width, entry["field"], entry["template_key"],
+            font_family=entry["family"], bold=entry["bold"], slot_height_in=bbox.get("h"),
+            text_frame=entry["slot"].get("textFrame"),
+        ))
+    for _ in range(200):
+        clear, stuck = _separate_blocks(entries, obstacles)
+        if clear:
+            break
+        shrinkable = [e for e in entries if id(e) in stuck and e["size"] > _MIN_MEMBER_FONT_PT]
+        if not shrinkable:
+            break
+        biggest = max(shrinkable, key=lambda e: e["height"])
+        _set_entry_size(biggest, biggest["size"] - 1)
+    return entries
+
+
+def _member_text_entry(template_key, binding, text, slot, fallback_font, field):
+    font = dict(slot.get("defaultFont", fallback_font))
+    return {"template_key": template_key, "binding": binding, "text": text, "slot": slot, "font": font,
+            "field": field, "family": font.get("family", "Arial"), "bold": font.get("weight", 400) >= 600,
+            "cap": font.get("size", 16)}
+
+
+def _render_member_text_entry(slide, entry):
+    slot, bbox = entry["slot"], dict(entry["slot"]["bbox"])
+    bbox["x"], bbox["w"] = entry["x"], entry["w"]
+    vertical = slot.get("verticalAlign", "middle")
+    if abs(entry["final_top"] - entry["natural_top"]) > 0.002:
+        _left, _right, top_inset, bottom_inset = _slot_insets(slot.get("textFrame"))
+        bbox["y"] = entry["final_top"] - top_inset
+        bbox["h"] = entry["height"] + top_inset + bottom_inset
+        vertical = "top"
+    font = dict(entry["font"])
+    font["size"] = entry["size"]
+    payload = {"bbox": bbox, "text": entry["text"], "font": font, "align": slot.get("align", "left"),
+               "verticalAlign": vertical}
+    if "textFrame" in slot:
+        payload["textFrame"] = slot["textFrame"]
+    start = len(slide.shapes)
+    _render_text(slide, payload)
+    bind_new_shapes(slide, entry["binding"], start)
 
 
 def _render_direct_member_text(slide, binding_name, value, slot, fallback_font, *, prefix="",
@@ -516,38 +679,64 @@ def render_selected_member_master(prs, template_key, data, document, asset_looku
         picture.line.width = Pt(photo["borderWidth"])
     bind_new_shapes(slide, "photo", photo_start)
 
-    _render_direct_member_text(slide, "name", data.get("name", ""), slots["name"],
-                               {"family": "Calibri", "size": 32, "weight": 700, "color": "#C8102E"},
-                               fit=(template_key, "name"))
-    if not is_fff:
-        category = data.get("business_type", "")
-        if ">" in category:
-            category = category.split(">")[-1].strip()
-        _render_direct_member_text(slide, "business_type", category, slots["business_type"], text_font,
-                                   fit=(template_key, "business_type"))
-        _render_direct_member_text(slide, "company", data.get("company", ""), slots["company"], text_font,
-                                   fit=(template_key, "company"))
-    if data.get("next_presenter"):
-        _render_direct_member_text(slide, "next_presenter", data["next_presenter"], slots["next_presenter"], text_font,
-                                   prefix="Next Presenter \u2013 ", fit=(template_key, "next_presenter"))
-
-    if template_key == "referrals_testimonials" and not is_fff:
-        for field, label in (("referrals", "Referrals"), ("one_to_ones", "1-2-1s"), ("ceus", "CEUs")):
-            value = data.get(field, "\u2014")
-            _render_direct_stat(slide, field, value, label, slots[field], text_font)
-
+    # Resolve the member's media first: whether it exists decides how wide the Weekly text slots may be.
+    media_box = None
+    video_path = ""
+    prepared = None
     if media_slot and has_requested_media and not is_fff:
         media_box = media_slot["bbox"]
         timer = int(data.get("timer", 30 if template_key == "weekly_presentation" else 15))
         prepared = _resolve_intro(data, timer, media_box, media_slot.get("mediaFit", "contain"))
         video_path = prepared or data.get("video_path", "")
+    has_media = bool(video_path and os.path.isfile(video_path))
+
+    entries = []
+    name_font = {"family": "Calibri", "size": 32, "weight": 700, "color": "#C8102E"}
+    if data.get("name"):
+        entries.append(_member_text_entry(template_key, "name", data["name"], slots["name"], name_font, "name"))
+    if not is_fff:
+        category = data.get("business_type", "")
+        if ">" in category:
+            category = category.split(">")[-1].strip()
+        if category:
+            entries.append(_member_text_entry(template_key, "business_type", category, slots["business_type"],
+                                              text_font, "business_type"))
+        if data.get("company"):
+            entries.append(_member_text_entry(template_key, "company", data["company"], slots["company"],
+                                              text_font, "company"))
+    if data.get("next_presenter"):
+        entries.append(_member_text_entry(template_key, "next_presenter", "Next Presenter – " + data["next_presenter"],
+                                          slots["next_presenter"], text_font, "next_presenter"))
+    obstacles = []
+    title_box = slots["title"]["bbox"]
+    obstacles.append({"kind": "title", "x0": title_box["x"], "x1": title_box["x"] + title_box["w"],
+                      "y0": title_box["y"], "y1": title_box["y"] + title_box["h"]})
+    if template_key == "referrals_testimonials" and not is_fff:
+        for field in ("referrals", "one_to_ones", "ceus"):
+            box = slots[field]["bbox"]
+            obstacles.append({"kind": "stat", "x0": box["x"], "x1": box["x"] + box["w"],
+                              "y0": box["y"], "y1": box["y"] + box["h"]})
+    # BASE_LAYOUT Weekly: with no media the side window stays empty, so the text uses the full sample width.
+    widen = (template_key == "weekly_presentation" and media_slot is not None and not has_media
+             and current_chapter_theme() is not None)
+    _plan_member_text(template_key, entries, obstacles,
+                      widen_to=_LT20_CONTENT_RIGHT_IN if widen else None,
+                      widen_before=media_slot["bbox"]["x"] if widen else None)
+    for entry in entries:
+        _render_member_text_entry(slide, entry)
+
+    if template_key == "referrals_testimonials" and not is_fff:
+        for field, label in (("referrals", "Referrals"), ("one_to_ones", "1-2-1s"), ("ceus", "CEUs")):
+            value = data.get(field, "—")
+            _render_direct_stat(slide, field, value, label, slots[field], text_font)
+
+    if has_media:
         media_start = len(slide.shapes)
-        if video_path and os.path.isfile(video_path):
-            _add_slot_movie(slide, video_path, media_box, prepare_intro_poster(video_path, _INTRO_CACHE_DIR))
-            bind_new_shapes(slide, "member_intro_media" if prepared else "video_path", media_start)
-        # Product media is optional. A stale upload reference must not add an
-        # ``Image not found`` card beside an otherwise valid member slide.
-        # The member portrait's intentional No Photo fallback is independent.
+        _add_slot_movie(slide, video_path, media_box, prepare_intro_poster(video_path, _INTRO_CACHE_DIR))
+        bind_new_shapes(slide, "member_intro_media" if prepared else "video_path", media_start)
+    # Product media is optional. A stale upload reference must not add an
+    # ``Image not found`` card beside an otherwise valid member slide.
+    # The member portrait's intentional No Photo fallback is independent.
 
     if (data.get("show_timer") or data.get("showTimer")) and not is_fff:
         timer = int(data.get("timer", 30 if template_key == "weekly_presentation" else 15))

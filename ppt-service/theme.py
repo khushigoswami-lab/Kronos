@@ -19,6 +19,8 @@ from pptx.enum.text import PP_ALIGN, MSO_ANCHOR
 from pptx.enum.shapes import MSO_SHAPE
 from pptx.oxml.ns import qn
 
+from theme_titles import mark_title
+
 
 # Pre-pass A: split "PREFIX.NAME" at the dot, regardless of case.
 # e.g. "DR.BINNY" -> "DR. BINNY", "CA.Saharsh" -> "CA. Saharsh".
@@ -580,11 +582,58 @@ def _generate_countdown_poster(duration=30, size=400, style=None):
     return poster_path
 
 
+_VIDEO_SIZE_RE = re.compile(r'Stream #.*Video:.*?[,\s](\d{2,5})x(\d{2,5})')
+# Anchored to ffmpeg's stream metadata lines so a file path containing "rotat..."
+# can never be mistaken for a rotation tag.
+_VIDEO_ROTATION_RE = re.compile(
+    r'^\s*(?:displaymatrix:\s*rotation of|rotate\s*:)\s*(-?\d+(?:\.\d+)?)', re.M)
+
+
+def _video_display_size(video_path):
+    """Return the displayed (width, height) of a video in pixels, or None.
+
+    Reads the container header with ffmpeg (no decode). A 90/270 degree
+    rotation tag (phone portrait clips) swaps the stored dimensions, since the
+    player shows the rotated frame. None when the file is not a readable video.
+    """
+    try:
+        from member_intro_media import FFMPEG as ffmpeg
+        proc = subprocess.run([ffmpeg, '-hide_banner', '-i', video_path],
+                              capture_output=True, text=True, timeout=30)
+    except Exception:
+        return None
+    header = proc.stderr or ''
+    match = _VIDEO_SIZE_RE.search(header)
+    if not match:
+        return None
+    width, height = int(match.group(1)), int(match.group(2))
+    rotation = _VIDEO_ROTATION_RE.search(header)
+    if rotation and round(abs(float(rotation.group(1)))) % 180 == 90:
+        width, height = height, width
+    return (width, height) if width > 0 and height > 0 else None
+
+
+def _video_contain_rect(left, top, width, height, video_w, video_h):
+    """Contain-fit (left, top, width, height) of a video_w x video_h video in a slot.
+
+    Same rule as the linked-layout media window (``linked_layout._contain``):
+    aspect ratio kept, centred, never cropped. Unknown video size = the slot.
+    """
+    if not video_w or not video_h:
+        return left, top, width, height
+    from linked_layout import _contain
+    fitted = _contain({'x': left, 'y': top, 'w': width, 'h': height}, video_w, video_h)
+    return fitted['x'], fitted['y'], fitted['w'], fitted['h']
+
+
 def _add_video_with_black_bg(slide, video_path, left, top, width, height, autoplay=False):
     """
     Add a video to a slide with a black rectangle background.
     If video file doesn't exist, just shows the black rectangle.
     Always uses a black poster frame instead of the speaker icon.
+
+    The black rectangle fills the whole slot; the movie is contain-fit inside
+    it (aspect ratio kept, centred) so a portrait video is never stretched.
     """
     # Always add black rectangle as background
     bg = slide.shapes.add_shape(
@@ -602,10 +651,13 @@ def _add_video_with_black_bg(slide, video_path, left, top, width, height, autopl
         return None
     if video_path and os.path.exists(video_path):
         poster_path = _generate_black_poster()
+        size = _video_display_size(video_path)
+        m_left, m_top, m_width, m_height = _video_contain_rect(
+            left, top, width, height, *(size or (0, 0)))
         movie_shape = slide.shapes.add_movie(
             video_path,
-            left=int(left), top=int(top),
-            width=int(width), height=int(height),
+            left=int(m_left), top=int(m_top),
+            width=int(m_width), height=int(m_height),
             mime_type='video/mp4',
             poster_frame_image=poster_path,
         )
@@ -735,6 +787,7 @@ def _add_title(slide, text, font_size=38, color=RED, top=0.35, bold=True, italic
     p.font.bold = bold
     p.font.italic = italic
     p.alignment = PP_ALIGN.CENTER
+    mark_title(slide, txBox)        # R5: BASE_LAYOUT restyles every title from this mark
     return txBox
 
 
@@ -779,6 +832,36 @@ def compute_crop_fractions(src_w, src_h, crop_x, crop_y, zoom, target_aspect):
     right = max(0.0, 1.0 - left - visible_w)
     bottom = max(0.0, 1.0 - top - visible_h)
     return left, top, right, bottom
+
+
+def compute_trimmed_crop_fractions(src_w, src_h, crop_x, crop_y, zoom, target_aspect, inset=0):
+    """``compute_crop_fractions`` on the image minus ``inset`` px on every side (a baked-in red frame).
+
+    ``crop_x`` / ``crop_y`` stay fractions of the FULL image (what the member saw in the form); they are
+    re-expressed against the usable area, the usual crop is computed there, and the result is mapped back to
+    fractions of the full image.  ``inset <= 0`` is exactly ``compute_crop_fractions``.
+    """
+    if inset <= 0 or src_w - 2 * inset < 1 or src_h - 2 * inset < 1:
+        return compute_crop_fractions(src_w, src_h, crop_x, crop_y, zoom, target_aspect)
+    uw, uh = src_w - 2.0 * inset, src_h - 2.0 * inset
+    ux = max(0.0, min(1.0, (float(crop_x) * src_w - inset) / uw))
+    uy = max(0.0, min(1.0, (float(crop_y) * src_h - inset) / uh))
+    l, t, r, b = compute_crop_fractions(uw, uh, ux, uy, zoom, target_aspect)
+    return (
+        (inset + l * uw) / src_w, (inset + t * uh) / src_h,
+        (inset + r * uw) / src_w, (inset + b * uh) / src_h,
+    )
+
+
+def _baked_frame_inset(image_path):
+    """Rect mode only: pixels of a baked-in red frame to crop off every side of ``image_path`` (0 = none).
+
+    Stored files are never modified; the crop is applied through the picture's source rectangle.
+    """
+    if not photo_rect_mode():
+        return 0
+    from photo_trim import baked_frame_inset
+    return baked_frame_inset(image_path)
 
 
 # Aspect (w/h) above which a person photo box is narrowed in rect mode, and the aspect it is narrowed to.
@@ -857,6 +940,15 @@ def _remember_portrait_crop(slide, pic, crop_x, crop_y, crop_zoom, fit):
     registry[pic.shape_id] = (0.5, 0.35, 1.0)
 
 
+def _remember_trim_inset(slide, pic, inset):
+    """Record (rect mode) the baked-frame inset of a portrait so ``refit_portrait_crop`` keeps trimming it."""
+    if inset > 0:
+        insets = getattr(slide, '_portrait_trim_inset', None)
+        if insets is None:
+            insets = slide._portrait_trim_inset = {}
+        insets[pic.shape_id] = int(inset)
+
+
 def refit_portrait_crop(slide, pic):
     """Recompute a portrait's crop for the frame it currently occupies.
 
@@ -876,9 +968,10 @@ def refit_portrait_crop(slide, pic):
         src_w, src_h = pic.image.size
     except Exception:
         return False
-    left, top, right, bottom = compute_crop_fractions(
+    inset = (getattr(slide, '_portrait_trim_inset', None) or {}).get(pic.shape_id, 0)
+    left, top, right, bottom = compute_trimmed_crop_fractions(
         src_w=src_w, src_h=src_h, crop_x=crop_x, crop_y=crop_y, zoom=zoom,
-        target_aspect=float(pic.width) / float(pic.height),
+        target_aspect=float(pic.width) / float(pic.height), inset=inset,
     )
     pic.crop_left, pic.crop_top, pic.crop_right, pic.crop_bottom = left, top, right, bottom
     return True
@@ -973,6 +1066,9 @@ def _add_rounded_photo(
         # Remember how this portrait is cropped so a bound layout that later
         # resizes the picture can recompute the crop for the FINAL frame.
         _remember_portrait_crop(slide, pic, crop_x, crop_y, crop_zoom, fit)
+        # Rect mode: a thin red frame baked into the photo's pixels is cropped away (stored file untouched).
+        trim_inset = _baked_frame_inset(image_path)
+        _remember_trim_inset(slide, pic, trim_inset)
         # Apply per-member crop positioning when all three coords are set.
         # NULL on any → fall back to default fit (whole image scaled into
         # the destination box, cropped only by the pill shape below).
@@ -982,11 +1078,11 @@ def _add_rounded_photo(
                 with Image.open(image_path) as src_img:
                     src_w, src_h = src_img.size
                 target_aspect = float(width) / float(height) if height else 1.0
-                cl, ct, cr, cb = compute_crop_fractions(
+                cl, ct, cr, cb = compute_trimmed_crop_fractions(
                     src_w=src_w, src_h=src_h,
                     crop_x=float(crop_x), crop_y=float(crop_y),
                     zoom=float(crop_zoom),
-                    target_aspect=target_aspect,
+                    target_aspect=target_aspect, inset=trim_inset,
                 )
                 pic.crop_left = cl
                 pic.crop_top = ct
@@ -1006,16 +1102,24 @@ def _add_rounded_photo(
                     src_w, src_h = src_img.size
                 target_aspect = float(width) / float(height) if height else 1.0
                 src_aspect = float(src_w) / float(src_h) if src_h else 1.0
-                if abs(src_aspect - target_aspect) >= 0.005:
-                    cl, ct, cr, cb = compute_crop_fractions(
+                if trim_inset > 0 or abs(src_aspect - target_aspect) >= 0.005:
+                    cl, ct, cr, cb = compute_trimmed_crop_fractions(
                         src_w=src_w, src_h=src_h,
                         crop_x=0.5, crop_y=0.35, zoom=1.0,
-                        target_aspect=target_aspect,
+                        target_aspect=target_aspect, inset=trim_inset,
                     )
                     pic.crop_left = cl
                     pic.crop_top = ct
                     pic.crop_right = cr
                     pic.crop_bottom = cb
+            except Exception:
+                pass
+        elif trim_inset > 0:
+            # fit='stretch' without a member crop: still drop the baked-in frame (uniform inset).
+            try:
+                src_w, src_h = pic.image.size
+                pic.crop_left = pic.crop_right = trim_inset / float(src_w)
+                pic.crop_top = pic.crop_bottom = trim_inset / float(src_h)
             except Exception:
                 pass
         spPr = pic._element.spPr
