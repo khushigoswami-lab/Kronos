@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Optional
 
 import imageio_ffmpeg
+from PIL import Image, ImageOps
 
 log = logging.getLogger(__name__)
 
@@ -150,7 +151,14 @@ def prepare_intro_media(
         if mode == "video":
             _trim_video(video, timer_seconds, tmp_path, target_w, target_h, fit)
         else:
-            _stitch_photos(photos, timer_seconds, tmp_path, target_w, target_h, fit)
+            # Normalised copies live only for this job; the member's uploads
+            # are never touched.
+            with tempfile.TemporaryDirectory(prefix="intro-photos-") as work_dir:
+                usable = _normalise_photos(photos, work_dir, member_id)
+                if not usable:
+                    log.warning("intro media unavailable for member %s (mode=photos): no readable photos", member_id)
+                    return None
+                _stitch_photos(usable, timer_seconds, tmp_path, target_w, target_h, fit)
     except subprocess.CalledProcessError as exc:
         # The deck must still build, but a missing media window must never be
         # silent: say which member and why.
@@ -172,6 +180,40 @@ def prepare_intro_media(
     # content is deterministic from the fingerprint so both are equivalent.
     os.replace(tmp_path, out_path)
     return out_path
+
+
+def _normalise_photo(src: str, work_dir: str, index: int) -> str:
+    """Write an upright, opaque RGB PNG copy of a photo and return its path.
+
+    Phone photos store their rotation in EXIF; ffmpeg builds differ on whether
+    they honour it, so apply it here. CMYK/palette/alpha sources become RGB,
+    with transparency flattened onto black (the media window's background).
+    """
+    with Image.open(src) as opened:
+        image = ImageOps.exif_transpose(opened)
+        if image.mode in ("RGBA", "LA", "PA") or (image.mode == "P" and "transparency" in image.info):
+            rgba = image.convert("RGBA")
+            flat = Image.new("RGB", rgba.size, (0, 0, 0))
+            flat.paste(rgba, mask=rgba.getchannel("A"))
+            image = flat
+        else:
+            image = image.convert("RGB")
+        dest = os.path.join(work_dir, f"photo_{index}.png")
+        image.save(dest, "PNG")
+    return dest
+
+
+def _normalise_photos(photos: list, work_dir: str, member_id: str) -> list:
+    usable = []
+    for index, src in enumerate(photos):
+        try:
+            usable.append(_normalise_photo(src, work_dir, index))
+        except Exception as exc:
+            log.warning(
+                "skipping unreadable intro photo for member %s (%s): %s: %s",
+                member_id, src, type(exc).__name__, exc,
+            )
+    return usable
 
 
 def _existing(path: Optional[str]) -> Optional[str]:
@@ -197,7 +239,7 @@ def _fingerprint(
     target_height: int,
     fit: str,
 ) -> str:
-    parts = [f"v2|{member_id}|{timer}|{mode}|{target_width}x{target_height}|{fit}"]
+    parts = [f"v3|{member_id}|{timer}|{mode}|{target_width}x{target_height}|{fit}"]
     if video:
         st = os.stat(video)
         parts.append(f"video:{video}:{st.st_mtime_ns}:{st.st_size}")
