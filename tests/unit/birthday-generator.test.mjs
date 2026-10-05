@@ -173,6 +173,25 @@ test("dateOfBirth 1990-05-12 → role = '12-May'", async () => {
   assert.equal(card.role, "12-May", `Expected '12-May', got '${card.role}'`);
 });
 
+test("birthday date also travels as assignment, and pages select ROLE_TITLE for paired masters", async () => {
+  const prisma = makePrisma({
+    members: [makeMember("Ravi", "Patel", "1990-05-12")],
+  });
+
+  const result = await generateBirthdaySlides({
+    chapterId: "c1",
+    anchorDate: "2026-05-06",
+    prisma,
+  });
+
+  assert.ok(result, "should return pages");
+  assert.equal(result[0].roleDisplayMode, "ROLE_TITLE");
+  const card = result[0].people[0];
+  assert.equal(card.assignment, "12-May");
+  // The legacy master-less builder still reads `role`.
+  assert.equal(card.role, "12-May");
+});
+
 // ─────────────────────────────────────────────────────────────────────────────
 // 7. nextMeetingDay helper: given Wednesday (3), next day after Mon = Wed
 // ─────────────────────────────────────────────────────────────────────────────

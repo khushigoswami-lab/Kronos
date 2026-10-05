@@ -111,3 +111,22 @@ def test_reference_portrait_respects_the_saved_rectangular_shape_and_crop(tmp_pa
     picture = next(s for s in deck.slides[0].shapes if hasattr(s, "image"))
     assert picture._element.spPr.find(qn("a:prstGeom")).get("prst") == "rect"
     assert picture.crop_bottom > 0 or picture.crop_top > 0
+
+
+def test_birthday_dates_render_as_captions_on_a_paired_master():
+    """The birthday generator's payload (assignment + ROLE_TITLE) keeps the date."""
+    document = _member_card_document(capacity=8, detail_mode="assignment", member_identity=True)
+    document["slots"][0]["framePolicy"]["referenceLayout"] = True
+    people = [
+        {"name": "Ravi Patel", "photo": "", "role": "12-May", "assignment": "12-May"},
+        {"name": "Mira Shah", "photo": "", "role": "13-May", "assignment": "13-May"},
+    ]
+    deck = Presentation(build_full_presentation(
+        [{"template": "multi_person", "_origin_id": "team", "data": {
+            "title": "Birthday Announcement", "roleDisplayMode": "ROLE_TITLE", "people": people,
+        }}], resolved_layouts={"team": document}, linked_layout_keys=["team"],
+    ))
+    texts = [s.text for s in deck.slides[0].shapes if s.has_text_frame]
+    for name, date in (("Ravi Patel", "12-May"), ("Mira Shah", "13-May")):
+        assert texts.count(name) == 1
+        assert texts.count(date) == 1
