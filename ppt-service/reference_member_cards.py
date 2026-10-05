@@ -72,6 +72,7 @@ def reference_card_geometry(
     name_pt: float = 16,
     detail_pt: float = 12,
     caption_lines: Optional[Sequence[int]] = None,
+    caption_sizes: Optional[Sequence[float]] = None,
 ) -> Dict[str, Any]:
     """Pure Python implementation of resolveReferenceMemberCardPageGeometry.
 
@@ -99,7 +100,7 @@ def reference_card_geometry(
 
     bounds_dict = _extract_bounds(content_bounds)
     if style == "lt20":
-        return _lt20_card_geometry(count, field_list, bounds_dict, name_pt, detail_pt, caption_lines)
+        return _lt20_card_geometry(count, field_list, bounds_dict, name_pt, detail_pt, caption_lines, caption_sizes)
     if style != "reference":
         raise ValueError("Unknown reference card style")
     bx = bounds_dict["x"]
@@ -246,7 +247,7 @@ def _lt20_hero_geometry(field_list, b):
                                     "portrait": {"bbox": photo}, "text": text}]}
 
 
-def _lt20_card_geometry(count, field_list, b, name_pt, detail_pt, caption_lines):
+def _lt20_card_geometry(count, field_list, b, name_pt, detail_pt, caption_lines, caption_sizes):
     if count == 1:
         return _lt20_hero_geometry(field_list, b)
     # All rect-mode member-grid families share the measured LT20 master body.
@@ -259,10 +260,15 @@ def _lt20_card_geometry(count, field_list, b, name_pt, detail_pt, caption_lines)
         and abs(b["h"] - 4.15) <= 0.001
     ):
         b = _bounds(b["x"], LT20_GRID_TOP, b["w"], LT20_GRID_BOTTOM - LT20_GRID_TOP)
-    point_sizes = [float(name_pt)] + [float(detail_pt)] * len(field_list)
+    maximum_sizes = [float(name_pt)] + [float(detail_pt)] * len(field_list)
+    point_sizes = list(caption_sizes) if caption_sizes is not None else maximum_sizes
     lines = list(caption_lines) if caption_lines is not None else [1] * len(point_sizes)
-    if len(lines) != len(point_sizes) or any(n not in (1, 2) for n in lines):
-        raise ValueError("caption_lines must give 1 or 2 lines for the name and each detail")
+    if (
+        len(lines) != len(point_sizes)
+        or any(n not in (1, 2) for n in lines)
+        or any(not isinstance(size, (int, float)) or not math.isfinite(size) or size <= 0 for size in point_sizes)
+    ):
+        raise ValueError("caption sizes and lines must describe every name and detail caption")
     caption_h = (
         LT20_PHOTO_NAME_GAP
         + sum(n * lt20_line_height(pt) for n, pt in zip(lines, point_sizes))

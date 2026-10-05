@@ -14,7 +14,7 @@ from pptx.enum.text import MSO_ANCHOR, MSO_AUTO_SIZE, PP_ALIGN
 from pptx.util import Inches, Pt
 
 from linked_bindings import register_shape
-from reference_member_cards import lt20_card_width, reference_card_geometry
+from reference_member_cards import lt20_card_width, lt20_line_height, reference_card_geometry
 from theme import DARK_GRAY, RED, _add_rounded_photo, _add_title
 from theme_runtime import current_chapter_theme
 
@@ -67,25 +67,42 @@ def _caption_lines(people: Sequence[Mapping[str, Any]], fields: Sequence[str], c
     return lines
 
 
-def _uniform_sizes(people: Sequence[Mapping[str, Any]], fields: Sequence[str], geometry):
-    """Return the one measured size used for each normal-card caption role."""
+def _uniform_sizes(people: Sequence[Mapping[str, Any]], fields: Sequence[str], card_width: float, lines):
+    """Fit each normal-card role before its text-height box is laid out."""
     from templates_weekly import _fit_member_size
 
     family = _measure_family()
-    first_card = geometry["cards"][0]
     sizes = {}
-    for caption in first_card["text"]:
-        field = caption["field"]
-        max_pt = caption["max_pt"]
-        height = caption["bbox"]["h"] if caption.get("lines", 1) > 1 else None
+    maximums = [_NAME_PT] + [_DETAIL_PT] * len(fields)
+    for field, max_pt, line_count in zip(("name", *fields), maximums, lines):
+        # Two-line fallback fitting needs a provisional maximum-height box;
+        # geometry is then rebuilt from the emitted fitted size below.
+        height = line_count * lt20_line_height(max_pt) if line_count > 1 else None
         sizes[field] = min(
             _fit_member_size(
-                str(person.get(field, "") or ""), max_pt, caption["bbox"]["w"], field,
-                font_family=family, bold=field == "name", slot_height_in=height,
+                str(person.get(field, "") or ""), max_pt, card_width, field,
+                font_family=family, bold=field == "name", slot_height_in=height, max_lines=line_count,
             )
             for person in people
         )
     return sizes
+
+
+def _hero_uniform_sizes(people: Sequence[Mapping[str, Any]], geometry):
+    """Keep the separate LT20 hero fitting contract unchanged."""
+    from templates_weekly import _fit_member_size
+
+    family = _measure_family()
+    return {
+        caption["field"]: min(
+            _fit_member_size(
+                str(person.get(caption["field"], "") or ""), caption["max_pt"], caption["bbox"]["w"],
+                caption["field"], font_family=family, bold=caption["field"] == "name",
+            )
+            for person in people
+        )
+        for caption in geometry["cards"][0]["text"]
+    }
 
 
 def _add_caption(slide, text: str, bbox, *, size: float, color: RGBColor, bold: bool, align: str):
@@ -146,15 +163,16 @@ def render_standard_people_slide(
     fields = list(_CANONICAL_DETAIL_FIELDS)
     if len(people) == 1:
         geometry = reference_card_geometry(1, fields, LT20_PEOPLE_BBOX, style="lt20")
-        sizes = _uniform_sizes(people, fields, geometry)
+        sizes = _hero_uniform_sizes(people, geometry)
     else:
         card_width = lt20_card_width(len(people), LT20_PEOPLE_BBOX)
         lines = _caption_lines(people, fields, card_width)
+        sizes = _uniform_sizes(people, fields, card_width, lines)
         geometry = reference_card_geometry(
             len(people), fields, LT20_PEOPLE_BBOX, style="lt20",
             name_pt=_NAME_PT, detail_pt=_DETAIL_PT, caption_lines=lines,
+            caption_sizes=[sizes[field] for field in ("name", *fields)],
         )
-        sizes = _uniform_sizes(people, fields, geometry)
 
     primary, muted, text_color = _theme_colors()
     for card, person in zip(geometry["cards"], people):

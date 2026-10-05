@@ -317,8 +317,53 @@ def test_r6_long_normal_detail_uses_the_measured_two_line_fallback():
     size = shape.text_frame.paragraphs[0].font.size.pt
     width = shape.width / EMU_PER_INCH
     assert shape.text_frame.text == detail
-    assert shape.height / EMU_PER_INCH == pytest.approx(2 * lt20_line_height(12), abs=0.002)
+    assert shape.height / EMU_PER_INCH == pytest.approx(2 * lt20_line_height(size), abs=0.002)
     assert _wrapped_line_count(detail, size, width, "Arial", False) <= 2
+
+
+def test_r6_two_line_caption_box_uses_the_fitted_font_height():
+    """A fallback box must hug its emitted fitted font, not the 12pt maximum."""
+    detail = "Extraordinarily Long Membership Committee Assignment " * 4
+    people = [
+        {"name": f"Member {index}", "detail": detail if index == 1 else f"Role {index}",
+         "company": f"Company {index}", "photo": ""}
+        for index in range(1, 6)
+    ]
+    prs = _presentation()
+    with theme_build_context(RECT_THEME):
+        render_standard_people_slide(
+            prs, title="People", people=people, detail_fields=["detail", "company"],
+        )
+
+    shape = _text_shape(prs.slides[0], detail)
+    size = shape.text_frame.paragraphs[0].font.size.pt
+    assert 1 <= size < 12
+    assert shape.height / EMU_PER_INCH == pytest.approx(2 * lt20_line_height(size), abs=0.002)
+
+
+@pytest.mark.parametrize("count", range(2, 9))
+def test_r6_three_caption_two_line_fallback_keeps_the_p11_photo_floor(count):
+    """Fitted fallback captions must not shrink n=2..8 portraits below P1.1."""
+    long_name = "Chandrasekhar Venkataraghavan Subramaniam Iyer " * 4
+    people = [
+        {"name": long_name if index == 1 else f"Member {index}", "detail": f"Role {index}",
+         "company": f"Company {index}", "photo": ""}
+        for index in range(1, count + 1)
+    ]
+    floors = {
+        2: (3.270, 3.633), 3: (3.270, 3.633), 4: (2.590, 2.878),
+        5: (1.357, 1.508), 6: (1.357, 1.508), 7: (1.357, 1.508), 8: (1.357, 1.508),
+    }
+    prs = _presentation()
+    with theme_build_context(RECT_THEME):
+        render_standard_people_slide(
+            prs, title="People", people=people, detail_fields=["detail", "company"],
+        )
+
+    photos = _no_photo_boxes(prs.slides[0])
+    floor_w, floor_h = floors[count]
+    assert len(photos) == count
+    assert all(photo[2] >= floor_w and photo[3] >= floor_h for photo in photos)
 
 
 @pytest.mark.parametrize("count", [1, 2, 4, 8])

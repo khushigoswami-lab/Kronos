@@ -79,6 +79,24 @@ def test_three_caption_grid_photos_never_regress_below_the_p11_floors(count):
     assert height >= floor_height
 
 
+@pytest.mark.parametrize("caption_lines, caption_sizes", [
+    ([1, 1, 1], [16, 12, 12]),
+    ([2, 1, 1], [8, 12, 12]),
+])
+@pytest.mark.parametrize("count", range(2, 9))
+def test_three_caption_grid_one_and_two_line_fallbacks_keep_the_p11_photo_floors(
+    count, caption_lines, caption_sizes,
+):
+    """Photos are sized after each role's fitted caption size is known."""
+    width, height = photo_size(
+        count, ["category", "company"],
+        caption_lines=caption_lines, caption_sizes=caption_sizes,
+    )
+    floor_width, floor_height = P11_PHOTO_FLOORS[count]
+    assert width >= floor_width
+    assert height >= floor_height
+
+
 # --- patterns and spacing ---------------------------------------------------------------------------
 
 @pytest.mark.parametrize("count, rows", [
@@ -283,8 +301,9 @@ def test_a_long_caption_shrinks_to_fit_one_line_before_anything_else_changes():
     assert 8 <= _size_pt(long_name) < 16
     card_w = lt20_card_width(6, BBOX)
     assert _member_width_in(long_name.text_frame.text, _size_pt(long_name), "Arial", True) <= card_w
-    # one-line plan: photos keep their one-line size
-    assert _holders(slide)[0].height / EMU == pytest.approx(SIZES_ONE_DETAIL[6][1], abs=2e-3)
+    # Fitted one-line captions use their emitted size when sizing the photo.
+    expected = photo_size(6, ["company"], caption_sizes=[_size_pt(long_name), 12])[1]
+    assert _holders(slide)[0].height / EMU == pytest.approx(expected, abs=2e-3)
     _assert_nothing_overflows(slide, 6)
 
 
@@ -294,13 +313,15 @@ def test_a_caption_that_cannot_fit_at_the_floor_reserves_two_lines_on_every_card
     slide = _deck(RECT_THEME, people).slides[0]
     holders = _holders(slide)
     one_line = SIZES_ONE_DETAIL[6][1]
-    expected = photo_size(6, ["company"], caption_lines=[1, 2])[1]
-    assert expected < one_line
-    assert len({h.height for h in holders}) == 1  # uniform
-    assert holders[0].height / EMU == pytest.approx(expected, abs=2e-3)
     long_company = next(s for s in slide.shapes if s.has_text_frame and s.text_frame.text.startswith("Extraordinarily"))
     short_company = _text(slide, "Company 1")
-    assert long_company.height == short_company.height  # every card reserves the same two lines
+    expected = photo_size(
+        6, ["company"], caption_lines=[1, 2], caption_sizes=[16, _size_pt(long_company)],
+    )[1]
+    assert expected >= P11_PHOTO_FLOORS[6][1]
+    assert len({h.height for h in holders}) == 1  # uniform
+    assert holders[0].height / EMU == pytest.approx(expected, abs=2e-3)
+    assert long_company.height == short_company.height  # every card reserves the same fitted two-line box
     assert long_company.text_frame.text == people[1]["company"]  # whole value kept
     _assert_nothing_overflows(slide, 6)
 
