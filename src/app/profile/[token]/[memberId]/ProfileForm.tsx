@@ -35,6 +35,9 @@ import {
   serializeFormToDraftData,
   parseDraftDataToFormData,
   formatRelativeTime,
+  mergeProfileDraftPayload,
+  resolveProfileDraftConflict,
+  type ProfileDraftPayload,
 } from "./profileDraft";
 import { useDebouncedEffect } from "./useDebouncedEffect";
 import type { MemberReviewDecision } from "@/lib/profile-reviews/member-review-decision";
@@ -93,6 +96,36 @@ interface PendingDraftAttempt {
   memberId: string;
   fingerprint: string;
   requestId: string;
+}
+
+interface DraftBase {
+  id: string;
+  revision: number;
+  payload: ProfileDraftPayload;
+}
+
+interface DraftConflictMergeRecovery {
+  base: DraftBase;
+  local: ProfileDraftPayload;
+  remote: ProfileDraftPayload;
+  remoteRevision: number;
+  fields: string[];
+  kind: "MERGED" | "OVERLAP";
+}
+
+type DraftConflictRecovery = DraftConflictMergeRecovery | { kind: "UNAVAILABLE" };
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return value !== null && typeof value === "object" && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : null;
+}
+
+function profileDraftFieldLabel(field: string): string {
+  if (field === "hasChildren") return "Children";
+  return field
+    .replace(/([A-Z])/g, " $1")
+    .replace(/^./, (letter) => letter.toUpperCase());
 }
 
 interface ProfileFormProps {
@@ -157,6 +190,7 @@ export function ProfileForm({
   // re-verification kicks off a retry of the pending submission.
   const otpReverifyForSubmitRef = useRef(false);
   const otpReverifyForAutosaveRef = useRef(false);
+  const otpReverifyForConflictRef = useRef(false);
   // A server can accept a submission while its 200 is lost, then consume the
   // OTP before the browser retries. Keep this key until an acknowledged
   // terminal result (or an intentionally different logical submission).
@@ -170,10 +204,16 @@ export function ProfileForm({
   // network (i.e. after abort, before reaching the server) are an
   // accepted-rare edge case — the cleanup PUT after submit covers that.
   const autosaveAbortRef = useRef<AbortController | null>(null);
+  // An abort cannot stop a response already arriving from the server. Submit
+  // and member selection advance this epoch so an older autosave cannot alter
+  // the newer session's terminal state.
+  const draftLifecycleEpochRef = useRef(0);
+  const draftBaseRef = useRef<DraftBase | null>(null);
 
   // Autosave + restore-prompt + pending-banner state.
   const [autosaveStatus, setAutosaveStatus] = useState<AutosaveStatus>("idle");
   const [autosaveRetryAt, setAutosaveRetryAt] = useState<number | null>(null);
+  const [draftConflictRecovery, setDraftConflictRecovery] = useState<DraftConflictRecovery | null>(null);
   const [draftRestorable, setDraftRestorable] = useState<{
     payload: ReturnType<typeof parseDraftDataToFormData>;
     updatedAt: string;
@@ -266,6 +306,8 @@ export function ProfileForm({
       const epoch = ++profileBundleEpochRef.current;
       setDraftRestorable(null);
       setPreviousChapterDraft(null);
+      setDraftConflictRecovery(null);
+      draftBaseRef.current = null;
       setLoadingProfile(true);
       setError("");
       try {
@@ -323,12 +365,16 @@ export function ProfileForm({
         if (draftRes.ok) {
           const draftJson = await draftRes.json();
           if (epoch !== profileBundleEpochRef.current) return;
+          const closedDraft = asRecord(draftJson.closedDraft);
+          const closedDraftId = typeof closedDraft?.id === "string" ? closedDraft.id : null;
+          const closedDraftRevision = typeof closedDraft?.revision === "number" ? closedDraft.revision : null;
           setDraftVersion({
-            id: typeof draftJson.draftId === "string" ? draftJson.draftId : null,
-            revision: typeof draftJson.revision === "number" ? draftJson.revision : null,
+            id: typeof draftJson.draftId === "string" ? draftJson.draftId : closedDraftId,
+            revision: typeof draftJson.revision === "number" ? draftJson.revision : closedDraftRevision,
             // A user who opens the form after a sealed head begins an explicit
-            // next draft on their first edit; an old open form retains its ID.
-            startNewDraft: !draftJson.draftId && !!draftJson.closedDraft,
+            // next draft with the exact sealed ID/revision; an old open form
+            // retains its editable head instead.
+            startNewDraft: !draftJson.draftId && !!closedDraftId && closedDraftRevision !== null,
           });
           if (draftJson.consolidatedDraft?.draftData) {
             setPreviousChapterDraft(parseDraftDataToFormData(draftJson.consolidatedDraft.draftData));
@@ -336,6 +382,13 @@ export function ProfileForm({
           if (draftJson.data && draftJson.updatedAt) {
             const parsed = parseDraftDataToFormData(draftJson.data);
             if (parsed) {
+              if (typeof draftJson.draftId === "string" && typeof draftJson.revision === "number") {
+                draftBaseRef.current = {
+                  id: draftJson.draftId,
+                  revision: draftJson.revision,
+                  payload: parsed,
+                };
+              }
               setDraftRestorable({
                 payload: parsed,
                 updatedAt: draftJson.updatedAt,
@@ -352,6 +405,113 @@ export function ProfileForm({
     [token],
   );
 
+  const reconcileDraftConflict = useCallback(async (
+    memberId: string,
+    lifecycleEpoch: number,
+    localPayload: ProfileDraftPayload | null,
+  ): Promise<boolean> => {
+    const [draftRes, statusRes] = await Promise.all([
+      fetch(`/api/public/${token}/members/${memberId}/profile/draft`),
+      fetch(`/api/public/${token}/members/${memberId}/profile/status`),
+    ]);
+    if (lifecycleEpoch !== draftLifecycleEpochRef.current || memberId !== selectedMemberId) {
+      return false;
+    }
+
+    const [draftJson, statusJson] = await Promise.all([
+      draftRes.ok ? draftRes.json().catch(() => null) : Promise.resolve(null),
+      statusRes.ok ? statusRes.json().catch(() => null) : Promise.resolve(null),
+    ]);
+    if (lifecycleEpoch !== draftLifecycleEpochRef.current || memberId !== selectedMemberId) {
+      return false;
+    }
+
+    const draft = asRecord(draftJson);
+    const status = asRecord(statusJson);
+    const sealedDraft = asRecord(draft?.closedDraft);
+    const pending = asRecord(status?.pendingSubmission);
+    const pendingSubmissionInfo = pending &&
+      typeof pending.id === "string" &&
+      typeof pending.submittedAt === "string" &&
+      typeof pending.fieldCount === "number"
+      ? { id: pending.id, submittedAt: pending.submittedAt, fieldCount: pending.fieldCount }
+      : null;
+
+    if (pendingSubmissionInfo) setPendingSubmission(pendingSubmissionInfo);
+    if (draftRes.status === 401) {
+      pendingDraftAttemptRef.current = null;
+      setDraftConflictRecovery({ kind: "UNAVAILABLE" });
+      setAutosaveStatus("error");
+      setError("Profile verification expired while checking this draft. Verify, then reload the latest draft before saving.");
+      setVerifiedOtp(false);
+      setOtpRequiredNow(true);
+      otpReverifyForConflictRef.current = true;
+      setOtpModalKey((key) => key + 1);
+      setOtpModalOpen(true);
+      return false;
+    }
+    if (sealedDraft && typeof sealedDraft.id === "string" && typeof sealedDraft.revision === "number") {
+      setDraftVersion({ id: sealedDraft.id, revision: sealedDraft.revision, startNewDraft: true });
+      setDraftConflictRecovery({ kind: "UNAVAILABLE" });
+      setError("Another session submitted this draft. Your edits remain here; reload the latest draft before starting a new update.");
+    } else if (
+      draft &&
+      typeof draft.draftId === "string" &&
+      typeof draft.revision === "number" &&
+      localPayload
+    ) {
+      const remotePayload = parseDraftDataToFormData(draft.data);
+      const base = draftBaseRef.current;
+      if (remotePayload && base?.id === draft.draftId) {
+        const merged = mergeProfileDraftPayload(base.payload, localPayload, remotePayload);
+        setDraftVersion({ id: draft.draftId, revision: draft.revision, startNewDraft: false });
+        draftBaseRef.current = { id: draft.draftId, revision: draft.revision, payload: remotePayload };
+        if (merged.kind === "MERGED") {
+          if (JSON.stringify(merged.payload) === JSON.stringify(remotePayload)) {
+            setForm(remotePayload.form);
+            setHasChildren(remotePayload.hasChildren);
+            setDraftConflictRecovery(null);
+            setAutosaveStatus("saved");
+            setError("");
+            pendingDraftAttemptRef.current = null;
+            return false;
+          }
+          setForm(merged.payload.form);
+          setHasChildren(merged.payload.hasChildren);
+          setDraftConflictRecovery({
+            kind: "MERGED",
+            base,
+            local: localPayload,
+            remote: remotePayload,
+            remoteRevision: draft.revision,
+            fields: [],
+          });
+          setError("Changes from both sessions were combined. Review them before saving.");
+        } else {
+          setDraftConflictRecovery({
+            kind: "OVERLAP",
+            base,
+            local: localPayload,
+            remote: remotePayload,
+            remoteRevision: draft.revision,
+            fields: merged.fields,
+          });
+          setError("The same profile fields changed in another session. Choose which values to keep before saving.");
+        }
+      } else {
+        setDraftConflictRecovery({ kind: "UNAVAILABLE" });
+        setDraftVersion({ id: draft.draftId, revision: draft.revision, startNewDraft: false });
+        setError("This draft was changed in another session. Reload the latest draft before saving again.");
+      }
+    } else {
+      setDraftConflictRecovery({ kind: "UNAVAILABLE" });
+      setError("This draft was changed in another session. Reload the latest draft before saving again.");
+    }
+    pendingDraftAttemptRef.current = null;
+    setAutosaveStatus("error");
+    return false;
+  }, [selectedMemberId, token]);
+
   // OFF chapters load directly. An ON transition makes the next protected
   // request re-open verification while preserving in-memory form state.
   useEffect(() => {
@@ -361,10 +521,12 @@ export function ProfileForm({
   }, [otpRequiredNow, selectedMemberId, fetchProfileBundle]);
 
   function handleSelectMember(member: MemberOption) {
+    draftLifecycleEpochRef.current += 1;
     pendingSubmissionAttemptRef.current = null;
     pendingDraftAttemptRef.current = null;
     otpReverifyForSubmitRef.current = false;
     otpReverifyForAutosaveRef.current = false;
+    otpReverifyForConflictRef.current = false;
     setSelectedMemberId(member.id);
     setSelectedMemberName(member.name);
     setDropdownOpen(false);
@@ -384,6 +546,8 @@ export function ProfileForm({
     setForm(EMPTY_FORM);
     setDraftRestorable(null);
     setPreviousChapterDraft(null);
+    setDraftConflictRecovery(null);
+    draftBaseRef.current = null;
     setDraftVersion({ id: null, revision: null, startNewDraft: false });
     setPendingSubmission(null);
     setLastApprovedAt(null);
@@ -425,6 +589,14 @@ export function ProfileForm({
       return;
     }
 
+    if (otpReverifyForConflictRef.current) {
+      otpReverifyForConflictRef.current = false;
+      // The 409 has not been correlated to this browser's submitted draft.
+      // Keep the local form and leave the guarded reload decision to the user.
+      setSessionStatus("formReady");
+      return;
+    }
+
     setSessionStatus("otpVerified");
     if (selectedMemberId) {
       await fetchProfileBundle(selectedMemberId);
@@ -463,7 +635,7 @@ export function ProfileForm({
   // identity so the debounce hook only re-fires on actual content change,
   // not on object-identity churn from React's state updates.
   const draftSnapshot =
-    sessionStatus === "formReady" && !draftRestorable && !previousChapterDraft
+    sessionStatus === "formReady" && !draftRestorable && !previousChapterDraft && !draftConflictRecovery
       ? JSON.stringify({ form, hasChildren, autosaveRetryNonce })
       : null;
 
@@ -473,6 +645,7 @@ export function ProfileForm({
 
     const controller = new AbortController();
     autosaveAbortRef.current = controller;
+    const lifecycleEpoch = draftLifecycleEpochRef.current;
     const draftData = serializeFormToDraftData(form, hasChildren);
 
     const draftFingerprint = JSON.stringify({
@@ -513,20 +686,30 @@ export function ProfileForm({
       },
     )
       .then(async (res) => {
+        if (lifecycleEpoch !== draftLifecycleEpochRef.current) return;
         if (res.ok) {
           const saved = await res.json();
+          const savedId = typeof saved.data?.id === "string" ? saved.data.id : draftVersion.id;
+          const savedRevision = typeof saved.data?.revision === "number" ? saved.data.revision : draftVersion.revision;
           setDraftVersion({
-            id: typeof saved.data?.id === "string" ? saved.data.id : draftVersion.id,
-            revision: typeof saved.data?.revision === "number" ? saved.data.revision : draftVersion.revision,
+            id: savedId,
+            revision: savedRevision,
             startNewDraft: false,
           });
+          if (savedId && typeof savedRevision === "number") {
+            draftBaseRef.current = { id: savedId, revision: savedRevision, payload: draftData };
+          }
           pendingDraftAttemptRef.current = null;
+          setDraftConflictRecovery(null);
           setAutosaveRetryAt(null);
           setAutosaveStatus("saved");
         } else if (res.status === 409) {
-          pendingDraftAttemptRef.current = null;
-          setAutosaveStatus("error");
-          setError("This draft was submitted in another session. Reload to start a new draft.");
+          const conflict = asRecord(await res.json().catch(() => null));
+          if (typeof conflict?.canonicalUrl === "string" && conflict.canonicalUrl.startsWith("/profile/")) {
+            router.replace(conflict.canonicalUrl);
+            return;
+          }
+          await reconcileDraftConflict(selectedMemberId, lifecycleEpoch, draftData);
         } else if (res.status === 401) {
           // The chapter can be switched from OFF to ON while the form is
           // dirty. Keep the exact in-memory draft/version and obtain a cookie
@@ -546,7 +729,9 @@ export function ProfileForm({
         }
       })
       .catch((err) => {
-        if (err?.name !== "AbortError") setAutosaveStatus("error");
+        if (lifecycleEpoch === draftLifecycleEpochRef.current && err?.name !== "AbortError") {
+          setAutosaveStatus("error");
+        }
       })
       .finally(() => {
         if (autosaveAbortRef.current === controller) {
@@ -569,7 +754,66 @@ export function ProfileForm({
   }
 
   // ── Submission ──────────────────────────────────────────────────────────
+  function resolveDraftOverlap(preference: "LOCAL" | "REMOTE") {
+    if (!draftConflictRecovery || draftConflictRecovery.kind !== "OVERLAP") return;
+    const currentLocal = serializeFormToDraftData(form, hasChildren);
+    const payload = resolveProfileDraftConflict(
+      draftConflictRecovery.base.payload,
+      currentLocal,
+      draftConflictRecovery.remote,
+      preference,
+    );
+    setForm(payload.form);
+    setHasChildren(payload.hasChildren);
+    setDraftConflictRecovery({ ...draftConflictRecovery, kind: "MERGED", local: payload, fields: [] });
+    setError("Your selection was combined with the other session's non-conflicting changes. Review before saving.");
+  }
+
+  function saveReconciledDraft() {
+    if (!draftConflictRecovery || draftConflictRecovery.kind !== "MERGED") return;
+    setDraftConflictRecovery(null);
+    setError("");
+    setAutosaveRetryNonce((nonce) => nonce + 1);
+  }
+
+  function startProfileUpdate() {
+    if (!selectedMemberId) return;
+    draftLifecycleEpochRef.current += 1;
+    pendingSubmissionAttemptRef.current = null;
+    pendingDraftAttemptRef.current = null;
+    otpReverifyForConflictRef.current = false;
+    setDraftRestorable(null);
+    setPreviousChapterDraft(null);
+    setDraftConflictRecovery(null);
+    setPendingSubmission(null);
+    setError("");
+    if (otpRequiredNow) {
+      setVerifiedOtp(false);
+      setSessionStatus("otpSending");
+      setOtpModalKey((key) => key + 1);
+      setOtpModalOpen(true);
+      return;
+    }
+
+    setSessionStatus("formReady");
+    void fetchProfileBundle(selectedMemberId);
+  }
+
+  function reloadLatestDraft() {
+    if (!selectedMemberId) return;
+    draftLifecycleEpochRef.current += 1;
+    autosaveAbortRef.current?.abort();
+    autosaveAbortRef.current = null;
+    setDraftConflictRecovery(null);
+    setError("");
+    void fetchProfileBundle(selectedMemberId);
+  }
+
   async function submitProfile() {
+    if (draftConflictRecovery) {
+      setError("Resolve the draft changes before submitting.");
+      return;
+    }
     if (draftRestorable || previousChapterDraft) {
       setError("Choose a draft to restore, or keep the saved profile, before submitting.");
       return;
@@ -580,6 +824,8 @@ export function ProfileForm({
     // confusing the member with a "you have unsaved changes" prompt on next
     // entry. Setting sessionStatus to "submitting" below also prevents new
     // autosaves from being scheduled (the snapshot becomes null).
+    const lifecycleEpoch = draftLifecycleEpochRef.current + 1;
+    draftLifecycleEpochRef.current = lifecycleEpoch;
     autosaveAbortRef.current?.abort();
     autosaveAbortRef.current = null;
     setSessionStatus("submitting");
@@ -643,11 +889,25 @@ export function ProfileForm({
         if ([400, 403, 409, 422].includes(res.status)) {
           pendingSubmissionAttemptRef.current = null;
         }
+        if (
+          res.status === 409 &&
+          typeof data?.canonicalUrl === "string" &&
+          data.canonicalUrl.startsWith("/profile/")
+        ) {
+          router.replace(data.canonicalUrl);
+          return;
+        }
+        if (res.status === 409) {
+          await reconcileDraftConflict(selectedMemberId, lifecycleEpoch, null);
+          setSessionStatus("formReady");
+          return;
+        }
         throw new Error(data.error || "Submission failed");
       }
 
-      pendingSubmissionAttemptRef.current = null;
-      pendingDraftAttemptRef.current = null;
+    pendingSubmissionAttemptRef.current = null;
+    pendingDraftAttemptRef.current = null;
+    otpReverifyForConflictRef.current = false;
       setSessionStatus("submitted");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Submission failed");
@@ -725,13 +985,22 @@ export function ProfileForm({
             Your profile has been submitted for review. You&apos;ll be notified
             once it&apos;s approved.
           </p>
-          <button
-            type="button"
-            onClick={() => router.push(`/profile/${token}`)}
-            className="w-full py-3 rounded-xl bg-primary hover:bg-primary/85 text-primary-foreground font-semibold text-sm transition-colors cursor-pointer"
-          >
-            Back to Members
-          </button>
+          <div className="space-y-2">
+            <button
+              type="button"
+              onClick={startProfileUpdate}
+              className="w-full py-3 rounded-xl bg-primary hover:bg-primary/85 text-primary-foreground font-semibold text-sm transition-colors cursor-pointer"
+            >
+              Update profile
+            </button>
+            <button
+              type="button"
+              onClick={() => router.push(`/profile/${token}`)}
+              className="w-full py-3 rounded-xl bg-muted hover:bg-accent text-foreground font-semibold text-sm transition-colors cursor-pointer"
+            >
+              Back to Members
+            </button>
+          </div>
         </div>
 
         {/* Footer */}
@@ -1722,7 +1991,19 @@ export function ProfileForm({
                     <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-status-warning text-status-warning-text">
                       <AlertCircle className="w-3 h-3" />
                       Couldn&apos;t save draft
-                      <button type="button" onClick={retryAutosave} className="underline font-medium">Retry saving draft</button>
+                      {draftConflictRecovery?.kind === "OVERLAP" ? (
+                        <>
+                          <span className="block">Conflicting fields: {draftConflictRecovery.fields.map(profileDraftFieldLabel).join(", ")}</span>
+                          <button type="button" onClick={() => resolveDraftOverlap("LOCAL")} className="underline font-medium">Keep my values for all conflicts</button>
+                          <button type="button" onClick={() => resolveDraftOverlap("REMOTE")} className="underline font-medium">Use latest values for all conflicts</button>
+                        </>
+                      ) : draftConflictRecovery?.kind === "MERGED" ? (
+                        <button type="button" onClick={saveReconciledDraft} className="underline font-medium">Save combined draft</button>
+                      ) : draftConflictRecovery?.kind === "UNAVAILABLE" ? (
+                        <button type="button" onClick={reloadLatestDraft} className="underline font-medium">Reload latest draft</button>
+                      ) : (
+                        <button type="button" onClick={retryAutosave} className="underline font-medium">Retry saving draft</button>
+                      )}
                     </span>
                   )}
                 </div>
@@ -1731,7 +2012,7 @@ export function ProfileForm({
               <button
                 type="button"
                 onClick={handleSubmit}
-                disabled={isSubmitting}
+                disabled={isSubmitting || Boolean(draftConflictRecovery)}
                 className="w-full py-3.5 rounded-xl bg-primary hover:bg-primary/85 text-primary-foreground font-bold text-base transition-all shadow-lg shadow-primary/20 hover:shadow-primary/30 disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2 active:scale-[0.99] cursor-pointer"
               >
                 {isSubmitting ? (

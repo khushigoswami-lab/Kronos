@@ -13,16 +13,18 @@ import {
 import { ProfileForm } from "./ProfileForm";
 import { renderToString } from "react-dom/server";
 
+const routerMock = vi.hoisted(() => ({
+  push: vi.fn(),
+  replace: vi.fn(),
+  refresh: vi.fn(),
+  back: vi.fn(),
+  forward: vi.fn(),
+  prefetch: vi.fn(),
+}));
+
 // next/navigation router stub.
 vi.mock("next/navigation", () => ({
-  useRouter: () => ({
-    push: vi.fn(),
-    replace: vi.fn(),
-    refresh: vi.fn(),
-    back: vi.fn(),
-    forward: vi.fn(),
-    prefetch: vi.fn(),
-  }),
+  useRouter: () => routerMock,
 }));
 
 // Stub the AddressField (Google Places dependency would error in jsdom).
@@ -33,7 +35,16 @@ vi.mock("./AddressField", () => ({
 // Stub MediaPreviewCard so the form renders without trying to mount FileUpload
 // (which has its own browser-only behaviour we don't need to test here).
 vi.mock("./MediaPreviewCard", () => ({
-  MediaPreviewCard: () => null,
+  MediaPreviewCard: ({ category, values, onChangeMulti }: {
+    category?: string;
+    values?: string[];
+    onChangeMulti?: (next: string[]) => void;
+  }) => category === "product" ? (
+    <div>
+      <span data-testid="product-media-values">{values?.join(",")}</span>
+      <button type="button" onClick={() => onChangeMulti?.(["/uploads/local-product.jpg"])}>Set local product media</button>
+    </div>
+  ) : null,
 }));
 
 // Stub DatePicker — the real component pulls in a calendar UI that's noisy in
@@ -96,6 +107,12 @@ const membersBody = {
 afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllEnvs();
+  routerMock.push.mockClear();
+  routerMock.replace.mockClear();
+  routerMock.refresh.mockClear();
+  routerMock.back.mockClear();
+  routerMock.forward.mockClear();
+  routerMock.prefetch.mockClear();
 });
 
 describe("ProfileForm — OTP-first flow", () => {
@@ -540,6 +557,71 @@ describe("ProfileForm — submission OTP-expired retry", () => {
       expect(screen.getByText(/Profile Submitted!/i)).toBeInTheDocument();
     });
   });
+
+  it("starts a guarded fresh draft when a member updates after submitting", async () => {
+    let draftReads = 0;
+    const draftWrites: Array<Record<string, unknown>> = [];
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      const method = (init?.method ?? "GET").toUpperCase();
+      if (url === `/api/public/${TOKEN}/members`) return { ok: true, status: 200, json: async () => membersBody } as Response;
+      if (url.endsWith(`/${MEMBER_ID}/profile`) && method === "GET") {
+        return { ok: true, status: 200, json: async () => baseProfileBody } as Response;
+      }
+      if (url.endsWith(`/${MEMBER_ID}/profile`) && method === "POST") {
+        return { ok: true, status: 200, json: async () => ({ data: { id: "submission-1" } }) } as Response;
+      }
+      if (url.endsWith("/profile/draft") && method === "GET") {
+        draftReads += 1;
+        return {
+          ok: true,
+          status: 200,
+          json: async () => draftReads === 1
+            ? ({ data: null, updatedAt: null, draftId: null, revision: null })
+            : ({
+                data: null,
+                updatedAt: null,
+                draftId: null,
+                revision: null,
+                closedDraft: { id: "sealed-draft", revision: 5, state: "SUBMITTED" },
+              }),
+        } as Response;
+      }
+      if (url.endsWith("/profile/draft") && method === "PUT") {
+        const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+        draftWrites.push(body);
+        return { ok: true, status: 200, json: async () => ({ data: { id: "sealed-draft", revision: 6 } }) } as Response;
+      }
+      if (url.endsWith("/profile/status")) {
+        return { ok: true, status: 200, json: async () => ({ pendingSubmission: null, lastApprovedAt: "2026-10-05T06:00:00.000Z" }) } as Response;
+      }
+      return { ok: false, status: 404, json: async () => ({}) } as Response;
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<ProfileForm token={TOKEN} chapterName="Kronos" preSelectedMemberId={MEMBER_ID} requireProfileOtp={false} />);
+    await waitFor(() => screen.getByPlaceholderText("First name"));
+    fireEvent.click(screen.getByRole("button", { name: /Submit Profile/i }));
+    await waitFor(() => expect(screen.getByText(/Profile Submitted!/i)).toBeInTheDocument());
+
+    fireEvent.click(screen.getByRole("button", { name: /Update profile/i }));
+    await waitFor(() => expect(draftReads).toBe(2));
+    fireEvent.change(screen.getByPlaceholderText("First name"), { target: { value: "Updated Sasha" } });
+
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      act(() => { vi.advanceTimersByTime(600); });
+    } finally {
+      vi.useRealTimers();
+    }
+
+    await waitFor(() => expect(draftWrites.some((body) => body.startNewDraft === true)).toBe(true));
+    expect(draftWrites.find((body) => body.startNewDraft === true)).toMatchObject({
+      draftId: "sealed-draft",
+      expectedRevision: 5,
+      startNewDraft: true,
+    });
+  });
+
   it("reuses one submission key and draft revision after a lost response, consumed OTP, and reverify", async () => {
     const submissionBodies: Array<Record<string, unknown>> = [];
     const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
@@ -670,6 +752,409 @@ describe("ProfileForm — autosave/submit race", () => {
     // The submission should fire AND the autosave should be aborted.
     await waitFor(() => expect(postProfileCalled).toBe(true));
     await waitFor(() => expect(draftPutAborts).toContain(true));
+  });
+});
+
+describe("ProfileForm — sealed draft reconciliation", () => {
+  it("preserves a stale tab when an expired draft read sees an unrelated pending submission", async () => {
+    let draftReads = 0;
+    let statusReads = 0;
+    let draftWrites = 0;
+    const baseDraft = {
+      form: { displayFirstName: "Draft first", displayLastName: "Goyal", companyName: "Base Company", presentingCategory: "Base Category" },
+      hasChildren: false,
+    };
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      const method = (init?.method ?? "GET").toUpperCase();
+      if (url === `/api/public/${TOKEN}/members`) return { ok: true, status: 200, json: async () => membersBody } as Response;
+      if (url.endsWith("/otp/send") && method === "POST") return { ok: true, status: 200, json: async () => ({ maskedEmail: "sa****@example.com" }) } as Response;
+      if (url.endsWith("/otp/verify") && method === "POST") return { ok: true, status: 200, json: async () => ({}) } as Response;
+      if (url.endsWith(`/${MEMBER_ID}/profile`) && method === "GET") return { ok: true, status: 200, json: async () => baseProfileBody } as Response;
+      if (url.endsWith("/profile/draft") && method === "GET") {
+        draftReads += 1;
+        return draftReads === 1
+          ? ({ ok: true, status: 200, json: async () => ({ data: baseDraft, updatedAt: "2026-10-05T06:00:00.000Z", draftId: "draft-open", revision: 5 }) } as Response)
+          : ({ ok: false, status: 401, json: async () => ({ error: "verification required" }) } as Response);
+      }
+      if (url.endsWith("/profile/status")) {
+        statusReads += 1;
+        return {
+          ok: true,
+          status: 200,
+          json: async () => statusReads === 1
+            ? ({ pendingSubmission: null, lastApprovedAt: null })
+            : ({ pendingSubmission: { id: "older-pending", submittedAt: "2026-10-05T05:00:00.000Z", fieldCount: 4 }, lastApprovedAt: null }),
+        } as Response;
+      }
+      if (url.endsWith("/profile/draft") && method === "PUT") {
+        draftWrites += 1;
+        return { ok: false, status: 409, json: async () => ({ recoverable: true, currentRevision: 6 }) } as Response;
+      }
+      return { ok: false, status: 404, json: async () => ({}) } as Response;
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<ProfileForm token={TOKEN} chapterName="Kronos" preSelectedMemberId={MEMBER_ID} requireProfileOtp={false} />);
+    await waitFor(() => screen.getByRole("button", { name: "Restore" }));
+    fireEvent.click(screen.getByRole("button", { name: "Restore" }));
+    fireEvent.change(screen.getByPlaceholderText("First name"), { target: { value: "Local unsaved edit" } });
+
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      act(() => { vi.advanceTimersByTime(600); });
+    } finally {
+      vi.useRealTimers();
+    }
+
+    await waitFor(() => expect(screen.getByText(/Email Verification/i)).toBeInTheDocument());
+    expect(screen.getByPlaceholderText("First name")).toHaveValue("Local unsaved edit");
+    expect(screen.queryByText(/Profile Submitted!/i)).toBeNull();
+    expect(screen.getByRole("button", { name: /Reload latest draft/i })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /Send Verification Code/i }));
+    await waitFor(() => screen.getByPlaceholderText("------"));
+    fireEvent.change(screen.getByPlaceholderText("------"), { target: { value: "123456" } });
+    fireEvent.click(screen.getByRole("button", { name: /Verify & Submit/i }));
+
+    await waitFor(() => expect(screen.getByPlaceholderText("First name")).toHaveValue("Local unsaved edit"));
+    expect(screen.queryByText(/Profile Submitted!/i)).toBeNull();
+    expect(screen.getByRole("button", { name: /Reload latest draft/i })).toBeInTheDocument();
+    expect(draftWrites).toBe(1);
+  });
+
+  it("moves a stale consolidated tab to the server-supplied canonical profile URL", async () => {
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      const method = (init?.method ?? "GET").toUpperCase();
+      if (url === `/api/public/${TOKEN}/members`) return { ok: true, status: 200, json: async () => membersBody } as Response;
+      if (url.endsWith(`/${MEMBER_ID}/profile`) && method === "GET") return { ok: true, status: 200, json: async () => baseProfileBody } as Response;
+      if (url.endsWith("/profile/draft") && method === "GET") {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            data: { form: { displayFirstName: "Current draft" }, hasChildren: false },
+            updatedAt: "2026-10-05T06:00:00.000Z", draftId: "draft-open", revision: 5,
+          }),
+        } as Response;
+      }
+      if (url.endsWith("/profile/status")) return { ok: true, status: 200, json: async () => ({ pendingSubmission: null, lastApprovedAt: null }) } as Response;
+      if (url.endsWith("/profile/draft") && method === "PUT") {
+        return {
+          ok: false,
+          status: 409,
+          json: async () => ({ canonicalUrl: `/profile/${TOKEN}/canonical-member` }),
+        } as Response;
+      }
+      return { ok: false, status: 404, json: async () => ({}) } as Response;
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<ProfileForm token={TOKEN} chapterName="Kronos" preSelectedMemberId={MEMBER_ID} requireProfileOtp={false} />);
+    await waitFor(() => screen.getByRole("button", { name: "Restore" }));
+    fireEvent.click(screen.getByRole("button", { name: "Restore" }));
+    fireEvent.change(screen.getByPlaceholderText("First name"), { target: { value: "Stale local edit" } });
+
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      act(() => { vi.advanceTimersByTime(600); });
+    } finally {
+      vi.useRealTimers();
+    }
+
+    await waitFor(() => expect(routerMock.replace).toHaveBeenCalledWith(`/profile/${TOKEN}/canonical-member`));
+    expect(screen.queryByRole("button", { name: /Retry saving draft/i })).toBeNull();
+  });
+
+  it("preserves local text and media when another session sealed the draft", async () => {
+    let draftReads = 0;
+    let statusReads = 0;
+    const baseDraft = {
+      form: {
+        displayFirstName: "Draft first",
+        displayLastName: "Goyal",
+        companyName: "Base Company",
+        presentingCategory: "Base Category",
+        productPhotos: ["/uploads/base-product.jpg"],
+      },
+      hasChildren: false,
+    };
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      const method = (init?.method ?? "GET").toUpperCase();
+      if (url === `/api/public/${TOKEN}/members`) {
+        return { ok: true, status: 200, json: async () => membersBody } as Response;
+      }
+      if (url.endsWith(`/${MEMBER_ID}/profile`) && method === "GET") {
+        return { ok: true, status: 200, json: async () => baseProfileBody } as Response;
+      }
+      if (url.endsWith("/profile/draft") && method === "GET") {
+        draftReads += 1;
+        return draftReads === 1
+          ? ({ ok: true, status: 200, json: async () => ({ data: baseDraft, updatedAt: "2026-10-05T06:00:00.000Z", draftId: "draft-open", revision: 7 }) } as Response)
+          : ({
+              ok: true,
+              status: 200,
+              json: async () => ({
+                data: null,
+                updatedAt: null,
+                draftId: null,
+                revision: null,
+                closedDraft: { id: "draft-open", revision: 8, state: "SUBMITTED" },
+                consolidatedDraft: null,
+              }),
+            } as Response);
+      }
+      if (url.endsWith("/profile/status")) {
+        statusReads += 1;
+        return statusReads === 1
+          ? ({ ok: true, status: 200, json: async () => ({ pendingSubmission: null, lastApprovedAt: null }) } as Response)
+          : ({
+              ok: true,
+              status: 200,
+              json: async () => ({
+                pendingSubmission: { id: "submission-current", submittedAt: "2026-10-05T06:00:00.000Z", fieldCount: 4 },
+                lastApprovedAt: null,
+              }),
+            } as Response);
+      }
+      if (url.endsWith("/profile/draft") && method === "PUT") {
+        return { ok: false, status: 409, json: async () => ({ recoverable: true, currentRevision: 8 }) } as Response;
+      }
+      return { ok: false, status: 404, json: async () => ({}) } as Response;
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(
+      <ProfileForm
+        token={TOKEN}
+        chapterName="Kronos"
+        preSelectedMemberId={MEMBER_ID}
+        requireProfileOtp={false}
+      />,
+    );
+    await waitFor(() => screen.getByRole("button", { name: "Restore" }));
+    fireEvent.click(screen.getByRole("button", { name: "Restore" }));
+    await waitFor(() => expect(screen.getByPlaceholderText("First name")).toHaveValue("Draft first"));
+    fireEvent.click(screen.getByRole("button", { name: /Set local product media/i }));
+
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      fireEvent.change(screen.getByPlaceholderText("First name"), { target: { value: "Stale browser tab" } });
+      act(() => {
+        vi.advanceTimersByTime(600);
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+
+    await waitFor(() => expect(screen.getByRole("button", { name: /Reload latest draft/i })).toBeInTheDocument());
+    expect(draftReads).toBeGreaterThanOrEqual(2);
+    expect(statusReads).toBeGreaterThanOrEqual(2);
+    expect(screen.getByPlaceholderText("First name")).toHaveValue("Stale browser tab");
+    expect(screen.getByTestId("product-media-values")).toHaveTextContent("/uploads/local-product.jpg");
+    expect(screen.getByRole("button", { name: /Submit Profile/i })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: /Retry saving draft/i })).toBeNull();
+    expect(screen.queryByText(/Profile Submitted!/i)).toBeNull();
+  });
+
+  it("does not mark a failed submission as this browser's success from an existing pending record", async () => {
+    let draftReads = 0;
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      const method = (init?.method ?? "GET").toUpperCase();
+      if (url === `/api/public/${TOKEN}/members`) return { ok: true, status: 200, json: async () => membersBody } as Response;
+      if (url.endsWith(`/${MEMBER_ID}/profile`) && method === "GET") return { ok: true, status: 200, json: async () => baseProfileBody } as Response;
+      if (url.endsWith(`/${MEMBER_ID}/profile`) && method === "POST") {
+        return { ok: false, status: 409, json: async () => ({ error: "Draft conflict", recoverable: true }) } as Response;
+      }
+      if (url.endsWith("/profile/draft") && method === "GET") {
+        draftReads += 1;
+        return draftReads === 1
+          ? ({ ok: true, status: 200, json: async () => ({ data: null, updatedAt: null, draftId: "draft-open", revision: 5 }) } as Response)
+          : ({
+              ok: true,
+              status: 200,
+              json: async () => ({
+                data: null,
+                updatedAt: null,
+                draftId: null,
+                revision: null,
+                closedDraft: { id: "draft-open", revision: 6, state: "SUBMITTED" },
+              }),
+            } as Response);
+      }
+      if (url.endsWith("/profile/status")) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            pendingSubmission: { id: "other-pending", submittedAt: "2026-10-05T06:00:00.000Z", fieldCount: 4 },
+            lastApprovedAt: null,
+          }),
+        } as Response;
+      }
+      return { ok: false, status: 404, json: async () => ({}) } as Response;
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<ProfileForm token={TOKEN} chapterName="Kronos" preSelectedMemberId={MEMBER_ID} requireProfileOtp={false} />);
+    await waitFor(() => screen.getByPlaceholderText("First name"));
+    fireEvent.change(screen.getByPlaceholderText("First name"), { target: { value: "Local submit text" } });
+    fireEvent.click(screen.getByRole("button", { name: /Submit Profile/i }));
+
+    await waitFor(() => expect(screen.getByRole("button", { name: /Reload latest draft/i })).toBeInTheDocument());
+    expect(screen.getByPlaceholderText("First name")).toHaveValue("Local submit text");
+    expect(screen.queryByText(/Profile Submitted!/i)).toBeNull();
+    expect(screen.getByRole("button", { name: /Submit Profile/i })).toBeDisabled();
+  });
+
+  it("blocks a stale tab from retrying over the newer editable draft", async () => {
+    let draftReads = 0;
+    const baseDraft = {
+      form: {
+        displayFirstName: "Draft first",
+        displayLastName: "Goyal",
+        companyName: "Base Company",
+        presentingCategory: "Base Category",
+      },
+      hasChildren: false,
+    };
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      const method = (init?.method ?? "GET").toUpperCase();
+      if (url === `/api/public/${TOKEN}/members`) {
+        return { ok: true, status: 200, json: async () => membersBody } as Response;
+      }
+      if (url.endsWith(`/${MEMBER_ID}/profile`) && method === "GET") {
+        return { ok: true, status: 200, json: async () => baseProfileBody } as Response;
+      }
+      if (url.endsWith("/profile/draft") && method === "GET") {
+        draftReads += 1;
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            data: draftReads === 1
+              ? baseDraft
+              : { ...baseDraft, form: { ...baseDraft.form, displayFirstName: "Newer session first" } },
+            updatedAt: "2026-10-05T06:00:00.000Z",
+            draftId: "draft-open",
+            revision: draftReads === 1 ? 5 : 6,
+          }),
+        } as Response;
+      }
+      if (url.endsWith("/profile/status")) {
+        return { ok: true, status: 200, json: async () => ({ pendingSubmission: null, lastApprovedAt: null }) } as Response;
+      }
+      if (url.endsWith("/profile/draft") && method === "PUT") {
+        return { ok: false, status: 409, json: async () => ({ recoverable: true, currentRevision: 6 }) } as Response;
+      }
+      return { ok: false, status: 404, json: async () => ({}) } as Response;
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(
+      <ProfileForm
+        token={TOKEN}
+        chapterName="Kronos"
+        preSelectedMemberId={MEMBER_ID}
+        requireProfileOtp={false}
+      />,
+    );
+    await waitFor(() => screen.getByRole("button", { name: "Restore" }));
+    fireEvent.click(screen.getByRole("button", { name: "Restore" }));
+    await waitFor(() => expect(screen.getByPlaceholderText("First name")).toHaveValue("Draft first"));
+
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      fireEvent.change(screen.getByPlaceholderText("First name"), { target: { value: "Old tab edit" } });
+      act(() => {
+        vi.advanceTimersByTime(600);
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+
+    await waitFor(() => expect(screen.getByRole("button", { name: /Keep my values for all conflicts/i })).toBeInTheDocument());
+    expect(screen.getByRole("button", { name: /Use latest values for all conflicts/i })).toBeInTheDocument();
+    expect(screen.getByText(/same profile fields changed/i)).toBeInTheDocument();
+    expect(screen.getByText(/Conflicting fields: Display First Name/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Submit Profile/i })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: /Retry saving draft/i })).toBeNull();
+    expect(screen.queryByText(/Profile Submitted!/i)).toBeNull();
+  });
+
+  it("keeps a newer server field when it combines a disjoint local field", async () => {
+    let draftReads = 0;
+    const writes: Array<Record<string, any>> = [];
+    const baseDraft = {
+      form: {
+        displayFirstName: "Draft first",
+        displayLastName: "Goyal",
+        companyName: "Base Company",
+        presentingCategory: "Base Category",
+      },
+      hasChildren: false,
+    };
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      const method = (init?.method ?? "GET").toUpperCase();
+      if (url === `/api/public/${TOKEN}/members`) return { ok: true, status: 200, json: async () => membersBody } as Response;
+      if (url.endsWith(`/${MEMBER_ID}/profile`) && method === "GET") return { ok: true, status: 200, json: async () => baseProfileBody } as Response;
+      if (url.endsWith("/profile/draft") && method === "GET") {
+        draftReads += 1;
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            data: draftReads === 1
+              ? baseDraft
+              : { ...baseDraft, form: { ...baseDraft.form, companyName: "Server Company" } },
+            updatedAt: "2026-10-05T06:00:00.000Z",
+            draftId: "draft-open",
+            revision: draftReads === 1 ? 5 : 6,
+          }),
+        } as Response;
+      }
+      if (url.endsWith("/profile/status")) return { ok: true, status: 200, json: async () => ({ pendingSubmission: null, lastApprovedAt: null }) } as Response;
+      if (url.endsWith("/profile/draft") && method === "PUT") {
+        const body = JSON.parse(String(init?.body)) as Record<string, any>;
+        writes.push(body);
+        return writes.length === 1
+          ? ({ ok: false, status: 409, json: async () => ({ recoverable: true, currentRevision: 6 }) } as Response)
+          : ({ ok: true, status: 200, json: async () => ({ data: { id: "draft-open", revision: 7 } }) } as Response);
+      }
+      return { ok: false, status: 404, json: async () => ({}) } as Response;
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<ProfileForm token={TOKEN} chapterName="Kronos" preSelectedMemberId={MEMBER_ID} requireProfileOtp={false} />);
+    await waitFor(() => screen.getByRole("button", { name: "Restore" }));
+    fireEvent.click(screen.getByRole("button", { name: "Restore" }));
+    await waitFor(() => expect(screen.getByPlaceholderText("First name")).toHaveValue("Draft first"));
+
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      fireEvent.change(screen.getByPlaceholderText("First name"), { target: { value: "Local first" } });
+      act(() => { vi.advanceTimersByTime(600); });
+    } finally {
+      vi.useRealTimers();
+    }
+
+    await waitFor(() => expect(screen.getByRole("button", { name: /Save combined draft/i })).toBeInTheDocument());
+    expect(screen.getByRole("button", { name: /Submit Profile/i })).toBeDisabled();
+    expect(writes).toHaveLength(1);
+
+    fireEvent.click(screen.getByRole("button", { name: /Save combined draft/i }));
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      act(() => { vi.advanceTimersByTime(600); });
+    } finally {
+      vi.useRealTimers();
+    }
+
+    await waitFor(() => expect(writes).toHaveLength(2));
+    expect(writes[1]).toMatchObject({
+      draftId: "draft-open",
+      expectedRevision: 6,
+      draftData: { form: expect.objectContaining({ displayFirstName: "Local first", companyName: "Server Company" }) },
+    });
   });
 });
 

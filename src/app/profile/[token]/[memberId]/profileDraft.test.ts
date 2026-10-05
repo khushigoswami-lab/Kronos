@@ -7,6 +7,8 @@ import {
   serializeFormToDraftData,
   parseDraftDataToFormData,
   formatRelativeTime,
+  mergeProfileDraftPayload,
+  resolveProfileDraftConflict,
   type ProfileDraftPayload,
 } from "./profileDraft";
 import { EMPTY_PROFILE_FORM, type ProfileFormData } from "./profilePayload";
@@ -79,6 +81,88 @@ describe("parseDraftDataToFormData", () => {
     });
     expect(back).not.toBeNull();
     expect(back!.hasChildren).toBe(true);
+  });
+});
+
+describe("mergeProfileDraftPayload", () => {
+  const base: ProfileDraftPayload = {
+    form: { ...FILLED, companyName: "Base Company", presentingCategory: "Base Category" },
+    hasChildren: true,
+  };
+
+  it("preserves disjoint local and server field changes", () => {
+    const result = mergeProfileDraftPayload(
+      base,
+      { ...base, form: { ...base.form, companyName: "Local Company" } },
+      { ...base, form: { ...base.form, presentingCategory: "Server Category" } },
+    );
+
+    expect(result).toEqual({
+      kind: "MERGED",
+      payload: {
+        form: expect.objectContaining({ companyName: "Local Company", presentingCategory: "Server Category" }),
+        hasChildren: true,
+      },
+    });
+  });
+
+  it("does not select a winner when both sessions changed the same field", () => {
+    const result = mergeProfileDraftPayload(
+      base,
+      { ...base, form: { ...base.form, companyName: "Local Company" } },
+      { ...base, form: { ...base.form, companyName: "Server Company" } },
+    );
+
+    expect(result).toEqual({ kind: "CONFLICT", fields: ["companyName"] });
+  });
+
+  it("keeps every non-overlapping server change while applying an explicit overlap choice", () => {
+    const local = { ...base, form: { ...base.form, companyName: "Local Company" } };
+    const remote = { ...base, form: { ...base.form, companyName: "Server Company", presentingCategory: "Server Category" } };
+
+    expect(resolveProfileDraftConflict(base, local, remote, "LOCAL")).toEqual({
+      form: expect.objectContaining({ companyName: "Local Company", presentingCategory: "Server Category" }),
+      hasChildren: true,
+    });
+    expect(resolveProfileDraftConflict(base, local, remote, "REMOTE")).toEqual({
+      form: expect.objectContaining({ companyName: "Server Company", presentingCategory: "Server Category" }),
+      hasChildren: true,
+    });
+  });
+
+  it("applies the declared global choice to every overlapping field while retaining disjoint server fields", () => {
+    const local = {
+      ...base,
+      form: { ...base.form, companyName: "Local Company", presentingCategory: "Local Category" },
+    };
+    const remote = {
+      ...base,
+      form: {
+        ...base.form,
+        companyName: "Server Company",
+        presentingCategory: "Server Category",
+        specificAsk: "Server-only referral",
+      },
+    };
+
+    expect(mergeProfileDraftPayload(base, local, remote)).toEqual({
+      kind: "CONFLICT",
+      fields: ["companyName", "presentingCategory"],
+    });
+    expect(resolveProfileDraftConflict(base, local, remote, "LOCAL")).toMatchObject({
+      form: {
+        companyName: "Local Company",
+        presentingCategory: "Local Category",
+        specificAsk: "Server-only referral",
+      },
+    });
+    expect(resolveProfileDraftConflict(base, local, remote, "REMOTE")).toMatchObject({
+      form: {
+        companyName: "Server Company",
+        presentingCategory: "Server Category",
+        specificAsk: "Server-only referral",
+      },
+    });
   });
 });
 

@@ -18,6 +18,93 @@ export interface ProfileDraftPayload {
   hasChildren: boolean;
 }
 
+export type ProfileDraftMergeResult =
+  | { kind: "MERGED"; payload: ProfileDraftPayload }
+  | { kind: "CONFLICT"; fields: string[] };
+
+function sameValue(left: unknown, right: unknown): boolean {
+  return JSON.stringify(left) === JSON.stringify(right);
+}
+
+function setProfileField(
+  target: ProfileFormData,
+  field: keyof ProfileFormData,
+  value: ProfileFormData[keyof ProfileFormData],
+): void {
+  Object.assign(target, { [field]: value });
+}
+
+/**
+ * Merges only independently changed top-level form fields. Nested profile
+ * values are atomic here: a simultaneous edit to (for example) two address
+ * properties remains a visible conflict instead of guessing a hybrid address.
+ */
+export function mergeProfileDraftPayload(
+  base: ProfileDraftPayload,
+  local: ProfileDraftPayload,
+  remote: ProfileDraftPayload,
+): ProfileDraftMergeResult {
+  const merged = { ...base.form } as ProfileFormData;
+  const conflicts: string[] = [];
+
+  for (const field of Object.keys(EMPTY_PROFILE_FORM) as Array<keyof ProfileFormData>) {
+    const localChanged = !sameValue(local.form[field], base.form[field]);
+    const remoteChanged = !sameValue(remote.form[field], base.form[field]);
+    if (localChanged && remoteChanged && !sameValue(local.form[field], remote.form[field])) {
+      conflicts.push(field);
+      continue;
+    }
+    setProfileField(merged, field, remoteChanged ? remote.form[field] : local.form[field]);
+  }
+
+  const localChildrenChanged = local.hasChildren !== base.hasChildren;
+  const remoteChildrenChanged = remote.hasChildren !== base.hasChildren;
+  if (localChildrenChanged && remoteChildrenChanged && local.hasChildren !== remote.hasChildren) {
+    conflicts.push("hasChildren");
+  }
+  if (conflicts.length > 0) return { kind: "CONFLICT", fields: conflicts };
+
+  return {
+    kind: "MERGED",
+    payload: {
+      form: merged,
+      hasChildren: remoteChildrenChanged ? remote.hasChildren : local.hasChildren,
+    },
+  };
+}
+
+/** Resolves only the fields that the caller has explicitly chosen after a conflict. */
+export function resolveProfileDraftConflict(
+  base: ProfileDraftPayload,
+  local: ProfileDraftPayload,
+  remote: ProfileDraftPayload,
+  preference: "LOCAL" | "REMOTE",
+): ProfileDraftPayload {
+  const resolved = { ...base.form } as ProfileFormData;
+  for (const field of Object.keys(EMPTY_PROFILE_FORM) as Array<keyof ProfileFormData>) {
+    const localChanged = !sameValue(local.form[field], base.form[field]);
+    const remoteChanged = !sameValue(remote.form[field], base.form[field]);
+    const overlap = localChanged && remoteChanged && !sameValue(local.form[field], remote.form[field]);
+    setProfileField(
+      resolved,
+      field,
+      overlap
+        ? preference === "LOCAL" ? local.form[field] : remote.form[field]
+        : remoteChanged ? remote.form[field] : local.form[field],
+    );
+  }
+
+  const localChildrenChanged = local.hasChildren !== base.hasChildren;
+  const remoteChildrenChanged = remote.hasChildren !== base.hasChildren;
+  const childrenOverlap = localChildrenChanged && remoteChildrenChanged && local.hasChildren !== remote.hasChildren;
+  return {
+    form: resolved,
+    hasChildren: childrenOverlap
+      ? preference === "LOCAL" ? local.hasChildren : remote.hasChildren
+      : remoteChildrenChanged ? remote.hasChildren : local.hasChildren,
+  };
+}
+
 /** Serialize the editable form state into a draft payload. */
 export function serializeFormToDraftData(
   form: ProfileFormData,
