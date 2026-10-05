@@ -92,6 +92,8 @@ def _blocks(slide):
             continue
         frame = shape.text_frame
         paragraphs = [p for p in frame.paragraphs if p.runs]
+        if not paragraphs or any(p.runs[0].font.size is None for p in paragraphs):
+            continue
         mt, mb = frame.margin_top / Inches(1), frame.margin_bottom / Inches(1)
         ml, mr = frame.margin_left / Inches(1), frame.margin_right / Inches(1)
         usable = shape.width / Inches(1) - ml - mr
