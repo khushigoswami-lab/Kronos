@@ -536,7 +536,8 @@ def _separate_blocks(entries, obstacles):
     return clear, stuck
 
 
-def _plan_member_text(template_key, entries, obstacles, *, widen_to=None, widen_before=None):
+def _plan_member_text(template_key, entries, obstacles, *, widen_to=None, widen_before=None,
+                      keep_out=None):
     """Size, width and vertical position of the fitted member text slots (name, category, company, next presenter).
 
     Each text keeps the largest measured size that fits its slot; slots that sit closer than the text-block gap
@@ -549,6 +550,14 @@ def _plan_member_text(template_key, entries, obstacles, *, widen_to=None, widen_
         x, width = bbox["x"], bbox["w"]
         if widen_to is not None and widen_before is not None and x + width <= widen_before + 0.01 and widen_to - x > width:
             width = widen_to - x
+        if keep_out is not None:
+            vertically_overlaps = (
+                bbox["y"] < keep_out["y"] + keep_out["h"]
+                and bbox["y"] + bbox["h"] > keep_out["y"]
+            )
+            clear_right = keep_out["x"] - _NEIGHBOUR_CLEAR_IN
+            if vertically_overlaps and x < clear_right < x + width:
+                width = clear_right - x
         for other in obstacles:
             if (other["kind"] == "stat" and other["y1"] > bbox["y"] and other["y0"] < bbox["y"] + bbox["h"]
                     and x <= other["x0"] < x + width + _NEIGHBOUR_CLEAR_IN
@@ -739,7 +748,8 @@ def render_selected_member_master(prs, template_key, data, document, asset_looku
              and current_chapter_theme() is not None)
     _plan_member_text(template_key, entries, obstacles,
                       widen_to=_LT20_CONTENT_RIGHT_IN if widen else None,
-                      widen_before=media_slot["bbox"]["x"] if widen else None)
+                      widen_before=media_slot["bbox"]["x"] if widen else None,
+                      keep_out=media_box if template_key == "weekly_presentation" and has_media else None)
     for entry in entries:
         _render_member_text_entry(slide, entry)
 
