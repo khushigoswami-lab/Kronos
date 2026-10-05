@@ -135,7 +135,7 @@ describe("weekly Referrals & Testimonials month selection", () => {
     expect(fff).not.toHaveProperty("show_timer");
   });
 
-  it("does not pass a malformed mixed approved-media record to the renderer", async () => {
+  it("passes only the approved video when a record also has approved photos (video wins)", async () => {
     const slides: Record<string, SlideData> = {};
     const mixedMember = {
       ...MEMBER_A,
@@ -148,8 +148,8 @@ describe("weekly Referrals & Testimonials month selection", () => {
     await buildRulesBasedSlides(slides, CHAPTER_A, [mixedMember], { meetingDate: "2026-10-03" }, [mixedMember]);
 
     const card = (slides.slide_46_weekly_presentation as { _cards: Array<Record<string, unknown>> })._cards[0];
-    expect(card.video_path).toBe("");
-    expect(card.productServiceVideo).toBe("");
+    expect(String(card.video_path)).toMatch(/approved-video\.mp4$/);
+    expect(card.productServiceVideo).toBe(card.video_path);
     expect(card.productPhotos).toEqual([]);
   });
 
