@@ -1206,7 +1206,7 @@ export default function SlideManagerPage() {
         <PresentationInterludesDialog key={selectedChapterId} chapterId={selectedChapterId} onSaved={() => {
           toast.success("Presentation breaks saved. Generate the deck to refresh slide positions.");
           void queryClient.invalidateQueries({queryKey:["slide-definitions", selectedChapterId]});
-          void queryClient.invalidateQueries({queryKey:["slide-health", selectedChapterId]});
+          void queryClient.invalidateQueries({queryKey:["ppt", "slide-health", selectedChapterId]});
         }} />
       )}
       <SequencesPanel
