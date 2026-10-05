@@ -68,6 +68,7 @@ CROSSFADE_MAX = 0.3
 SLIDESHOW_FPS = 30
 FILL_TOLERANCE = 0.02
 FFMPEG_TIMEOUT = 180
+CACHE_FORMAT_VERSION = "v4"
 
 _SCALE_PAD = (
     f"scale={PANEL_W}:{PANEL_H}:force_original_aspect_ratio=decrease,"
@@ -146,14 +147,14 @@ def prepare_intro_media(
     target_w, target_h = _target_dimensions(target_width, target_height)
     fingerprint = _fingerprint(member_id, timer_seconds, mode, video, photos, target_w, target_h, fit)
     suffix = fingerprint[:16]
-    out_path = Path(cache_dir) / (
-        f"intro_{_safe(member_id)}_{timer_seconds}s_{target_w}x{target_h}_{fit}_{suffix}.mp4"
-    )
+    out_path = Path(cache_dir) / f"intro_{suffix}.mp4"
 
-    if out_path.exists():
+    if _valid_cache_entry(out_path):
         return out_path
 
-    tmp_path = out_path.with_suffix(".mp4.tmp")
+    fd, temporary = tempfile.mkstemp(prefix=f".{suffix}-", suffix=".mp4.tmp", dir=cache_dir)
+    os.close(fd)
+    tmp_path = Path(temporary)
     try:
         if mode == "video":
             _trim_video(video, timer_seconds, tmp_path, target_w, target_h, fit)
@@ -246,14 +247,36 @@ def _fingerprint(
     target_height: int,
     fit: str,
 ) -> str:
-    parts = [f"v3|{member_id}|{timer}|{mode}|{target_width}x{target_height}|{fit}"]
+    orientation = "landscape" if target_width > target_height else "portrait" if target_height > target_width else "square"
+    parts = [
+        f"{CACHE_FORMAT_VERSION}|{timer}|{mode}|{target_width}x{target_height}|"
+        f"{fit}|{orientation}"
+    ]
     if video:
-        st = os.stat(video)
-        parts.append(f"video:{video}:{st.st_mtime_ns}:{st.st_size}")
+        parts.append(f"video:{_source_sha256(video)}")
     for p in photos:
-        st = os.stat(p)
-        parts.append(f"photo:{p}:{st.st_mtime_ns}:{st.st_size}")
+        parts.append(f"photo:{_source_sha256(p)}")
     return hashlib.sha256("|".join(parts).encode("utf-8")).hexdigest()
+
+
+def _source_sha256(path: str) -> str:
+    digest = hashlib.sha256()
+    with open(path, "rb") as source:
+        for chunk in iter(lambda: source.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _valid_cache_entry(path: Path) -> bool:
+    """Accept only non-empty ISO-BMFF derivatives; a corrupt entry is rebuilt."""
+    try:
+        if not path.is_file() or path.stat().st_size < 12:
+            return False
+        with path.open("rb") as cached:
+            header = cached.read(12)
+        return header[4:8] == b"ftyp"
+    except OSError:
+        return False
 
 
 def _trim_video(src: str, timer: int, out: Path, width: int, height: int, fit: str) -> None:

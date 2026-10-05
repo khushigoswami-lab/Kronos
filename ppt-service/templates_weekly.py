@@ -11,7 +11,7 @@ from pptx.enum.shapes import MSO_SHAPE
 
 from theme import (
     RED, DARK_RED, BLACK, WHITE, GRAY, DARK_GRAY, NEXT_GRAY,
-    SLIDE_W, SLIDE_H, BNI_LOGO,
+    SLIDE_W, SLIDE_H, BNI_LOGO, ASSETS_DIR,
     _add_rounded_photo,
     _add_video_with_black_bg, _set_video_autoplay,
     generate_countdown_video, _generate_countdown_poster,
@@ -26,9 +26,7 @@ from theme_runtime import (
 
 log = logging.getLogger(__name__)
 
-_INTRO_CACHE_DIR = os.path.join(
-    os.path.dirname(os.path.abspath(__file__)), 'static', 'assets', 'members'
-)
+_INTRO_CACHE_DIR = os.path.join(ASSETS_DIR, 'intro-media')
 
 
 def _merge_slide_timing(slide, incoming):
