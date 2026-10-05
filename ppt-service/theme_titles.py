@@ -1,4 +1,4 @@
-"""BASE_LAYOUT slide-title styling (R5 item 4).
+"""BASE_LAYOUT slide-title styling and the welcome-slide axis (R5 items 4 and 8).
 
 Titles are identified by what the builders say they are, never by size or colour:
 
@@ -12,6 +12,8 @@ without a usable primary keeps each title's colour and only loses the italics). 
 is written on the paragraph defaults and on every run, because PowerPoint ignores
 ``a:pPr/a:defRPr`` for existing runs.
 
+:func:`centre_welcome_slides` centres the welcome slide's title / date / tagline boxes on
+the BNI logo picture's axis (layout slot data can sit 0.17 in off it).
 """
 from __future__ import annotations
 
@@ -19,10 +21,13 @@ import re
 from typing import Any, Iterator, List, Optional
 
 from pptx.dml.color import RGBColor
+from pptx.enum.text import PP_ALIGN
 from pptx.oxml.ns import qn
 
 _HEX_RE = re.compile(r"^#?([0-9A-Fa-f]{6})$")
 _TITLE_PLACEHOLDERS = {"title", "ctrTitle"}
+_WELCOME_BINDINGS = ("chapter_name", "meeting_details")
+_CENTRED_BINDINGS = ("chapter_name", "meeting_details", "tagline")
 _MARK_ATTR = "_r5_title_elements"
 
 
@@ -91,3 +96,42 @@ def apply_title_style(prs, chapter_theme: Any) -> int:
             style_title(shape, colour)
             count += 1
     return count
+
+
+# ── slide 1 ──────────────────────────────────────────────────────────────────
+
+def _logo(slide, texts):
+    """The centre BNI logo: the largest picture sitting under the welcome text."""
+    best = None
+    for shape in slide.shapes:
+        if shape._element.tag != qn("p:pic"):
+            continue
+        area = int(shape.width) * int(shape.height)
+        if best is None or area > best[0]:
+            best = (area, shape)
+    return best[1] if best else None
+
+
+def centre_welcome_slides(prs) -> int:
+    """Centre the welcome slide's text boxes on the logo axis; returns boxes moved."""
+    moved = 0
+    for slide in prs.slides:
+        bindings = [_bound(slide, name) for name in _WELCOME_BINDINGS]
+        if not all(bindings):
+            continue
+        logo = _logo(slide, bindings)
+        if logo is None:
+            continue
+        axis = int(logo.left) + int(logo.width) // 2
+        for name in _CENTRED_BINDINGS:
+            for shape in _bound(slide, name):
+                if shape._element.tag != qn("p:sp") or not shape.has_text_frame:
+                    continue
+                if any(p.alignment != PP_ALIGN.CENTER for p in shape.text_frame.paragraphs):
+                    continue        # only centred text rides the axis
+                width = int(shape.width)
+                left = axis - width // 2
+                if left != int(shape.left):
+                    shape.left = left
+                    moved += 1
+    return moved

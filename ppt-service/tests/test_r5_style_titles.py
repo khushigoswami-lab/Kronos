@@ -1,4 +1,4 @@
-"""R5 item 4: LT20 (BASE_LAYOUT) titles are blue and upright.
+"""R5 items 4 and 8: LT20 (BASE_LAYOUT) titles are blue and upright; slide 1 is centred on the logo axis.
 
 Titles are identified by the title helper (``theme._add_title``), the builders' ``title``
 binding and layout title placeholders -- never by font size or colour.  LEGACY output is
@@ -186,3 +186,65 @@ def test_bound_title_binding_is_restyled_even_without_the_helper():
     theme_runtime.apply_theme_palette(prs, _lt20())
     assert box.text_frame.paragraphs[0].runs[0].font.italic is False
     assert other.text_frame.paragraphs[0].font.italic is True        # not a title: untouched
+
+
+# -- item 8: slide 1 -------------------------------------------------------------------
+
+def _logo_centre(slide):
+    for shape in slide.shapes:
+        if shape.shape_type == 13:
+            return (shape.left + shape.width / 2) / EMU
+    raise AssertionError("no logo")
+
+
+def _welcome_prs(data):
+    from templates_content import build_welcome_slide
+    prs = Presentation(THEME_PATH)
+    prs.slide_width, prs.slide_height = SLIDE_W, SLIDE_H
+    build_welcome_slide(prs, data)
+    return prs
+
+
+def _displace(slide):
+    """Emulate layout slot data that puts both boxes 0.167 in right of the logo."""
+    for shape in slide.shapes:
+        if shape.has_text_frame and shape.text_frame.text.strip():
+            shape.left = int(Inches(2.834))
+            shape.width = int(Inches(8.0))
+
+
+def test_welcome_title_and_date_are_centred_on_the_logo_axis():
+    prs = _welcome_prs({"chapter_name": "Kronos", "date": "07 October 2026", "meeting_number": 1})
+    slide = prs.slides[0]
+    axis = _logo_centre(slide)
+    _displace(slide)
+    theme_runtime.apply_theme_palette(prs, _lt20())
+    texts = [s for s in slide.shapes if s.has_text_frame and s.text_frame.text.strip()]
+    assert len(texts) == 2
+    for shape in texts:
+        assert (shape.left + shape.width / 2) / EMU == pytest.approx(axis, abs=0.003)
+        assert shape.width == int(Inches(8.0))                         # width kept
+
+
+def test_welcome_builder_output_stays_centred_on_the_logo():
+    prs = _build("welcome", {"chapter_name": "Kronos", "date": "07 October 2026", "tagline": "Ek Dor Ek Udaan"},
+                 _lt20())
+    slide = prs.slides[0]
+    axis = _logo_centre(slide)
+    for shape in slide.shapes:
+        if shape.has_text_frame and shape.text_frame.text.strip():
+            assert (shape.left + shape.width / 2) / EMU == pytest.approx(axis, abs=0.003)
+
+
+def test_welcome_legacy_is_byte_identical():
+    prs = _welcome_prs({"chapter_name": "Kronos", "date": "07 October 2026"})
+    _displace(prs.slides[0])
+    before = _xml(prs)
+    theme_runtime.apply_theme_palette(prs, LEGACY)
+    assert _xml(prs) == before
+
+
+def test_other_slides_with_text_and_a_picture_are_not_recentred():
+    prs = _build("image_slide", {"title": "Door Prizes", "title_color": "black"}, _lt20())
+    title = _shape_with_text(prs.slides[0], "Door Prizes")
+    assert title.left == int(Inches(0.5))
