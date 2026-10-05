@@ -60,6 +60,17 @@ function positiveTiedWinners(members) {
     .sort(compareChampions);
 }
 
+/**
+ * Rule-based (PALMS) champions are not role assignments, so no role setting
+ * limits them: every category uses the standard 1-8 member arrangement
+ * (hero, 2, 3, 4, 3+2, 3+3, 4+3, 4+4) and starts a new slide only past 8.
+ */
+export const CHAMPION_PALMS_MAX_PER_PAGE = 8;
+
+/**
+ * Capacity for assignment-based (DESIGNATION) champions, which still follow
+ * the role's maxPerSlide.
+ */
 export function clampChampionPageCapacity(maxPerSlide) {
   if (!Number.isFinite(maxPerSlide)) return 6;
   return Math.min(6, Math.max(1, Math.floor(maxPerSlide)));
@@ -69,12 +80,13 @@ export function clampChampionPageCapacity(maxPerSlide) {
  * Count physical PALMS pages from already-selected tied-winner counts. This
  * deliberately preserves the one-category-per-page contract used by the full
  * page planner without manufacturing card data for numbering or health.
+ * The page size is fixed (CHAMPION_PALMS_MAX_PER_PAGE); role settings do not apply.
  *
- * @param {{ categoryWinnerCounts?: Record<string, number>; maxPerSlide?: number }} args
+ * @param {{ categoryWinnerCounts?: Record<string, number> }} args
  * @returns {number}
  */
-export function countChampionPages({ categoryWinnerCounts = {}, maxPerSlide } = {}) {
-  const capacity = clampChampionPageCapacity(maxPerSlide);
+export function countChampionPages({ categoryWinnerCounts = {} } = {}) {
+  const capacity = CHAMPION_PALMS_MAX_PER_PAGE;
   return CHAMPION_CATEGORY_ORDER.reduce((pageCount, category) => {
     const rawCount = Number(categoryWinnerCounts?.[category]);
     const winnerCount = Number.isFinite(rawCount) && rawCount > 0
@@ -86,8 +98,10 @@ export function countChampionPages({ categoryWinnerCounts = {}, maxPerSlide } = 
 
 /**
  * Produce the final champion source and physical-page plan shared by
- * generation, health, and numbering. A page cap informs a durable warning but
- * never removes a winner from the plan.
+ * generation, health, and numbering. PALMS champions ignore the role's
+ * maxPerSlide / max-pages settings entirely (8 per slide, no cap warning);
+ * the assignment-based fallback keeps them, and its page cap only warns,
+ * never removing a winner from the plan.
  *
  * @param {{ palmsGroups?: Array<{ category: string; members: Array<Record<string, unknown> & { value?: number }> }>; designationMembers?: Array<Record<string, unknown>>; maxPerSlide?: number; advisoryPageCap?: number|null; slideKey?: string; month?: string }} args
  */
@@ -99,7 +113,6 @@ export function buildChampionPagePlan({
   slideKey = "slide_37_champions",
   month,
 } = {}) {
-  const capacity = clampChampionPageCapacity(maxPerSlide);
   const palms = (Array.isArray(palmsGroups) ? palmsGroups : [])
     .map((group) => ({
       category: String(group?.category ?? ""),
@@ -113,6 +126,9 @@ export function buildChampionPagePlan({
     });
 
   const source = palms.length > 0 ? "PALMS" : "DESIGNATION";
+  const capacity = source === "PALMS"
+    ? CHAMPION_PALMS_MAX_PER_PAGE
+    : clampChampionPageCapacity(maxPerSlide);
   const groups = palms.length > 0
     ? palms
     : [{
@@ -141,7 +157,7 @@ export function buildChampionPagePlan({
     }
   }
 
-  const configuredCap = Number.isFinite(advisoryPageCap) && advisoryPageCap > 0
+  const configuredCap = source === "DESIGNATION" && Number.isFinite(advisoryPageCap) && advisoryPageCap > 0
     ? Math.floor(advisoryPageCap)
     : undefined;
   const warnings = configuredCap && pages.length > configuredCap
