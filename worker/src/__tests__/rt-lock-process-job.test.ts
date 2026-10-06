@@ -241,3 +241,71 @@ describe("processJob — persisting what Slips Audit read", () => {
     expect(logger.warn).toHaveBeenCalledWith("RT lock Slips Audit stamp not persisted: the job is no longer claimed by this worker", expect.objectContaining({ jobId: "lock-1" }));
   });
 });
+
+// T3: a job the claim filter marked as able to become the lock (job.rtLockTarget, set only inside the
+// window when no effective lock exists) reads Slips Audit strictly for that meeting too, and keeps what
+// it read on the row so a retry that skips the report still has the proof.
+describe("processJob — promotion candidates (T3)", () => {
+  const candidate = (overrides: Partial<ClaimedJob> = {}) =>
+    makeJob({
+      id: "manual-1",
+      triggerType: "MANUAL",
+      resultData: null,
+      reportTypes: ["PALMS", "SPONSOR", "SLIPS_AUDIT", "VISITOR"],
+      rtLockTarget: M,
+      ...overrides,
+    });
+
+  test("a candidate reads Slips Audit for exactly the target meeting (strict), and PALMS as usual", async () => {
+    await processJob(candidate(), browserManager);
+
+    expect(slipsDownloadCall()?.[3]).toBe(M);
+    expect(vi.mocked(downloadReport).mock.calls.find((c) => c[1] === "PALMS")?.[3]).toBeNull();
+  });
+
+  test("without a target a MANUAL job keeps today's non-strict download", async () => {
+    await processJob(candidate({ rtLockTarget: undefined }), browserManager);
+
+    expect(slipsDownloadCall()?.[3]).toBeNull();
+  });
+
+  test("an RT_LOCK job's own meeting wins over a target", async () => {
+    await processJob(makeJob({ rtLockTarget: "2026-10-14" }), browserManager);
+
+    expect(slipsDownloadCall()?.[3]).toBe(M);
+  });
+
+  test("the candidate persists a partial stamp (no meetingDate yet, so it is not a lock row) right after the download, keeping the receipts", async () => {
+    vi.mocked(prisma.bniFetchJob.findUnique).mockResolvedValue({
+      resultData: { bniWorkerSubmissionReceipts: { PALMS: { v: 1, payloadHash: "p", result: { success: true } } } },
+    } as never);
+
+    await processJob(candidate(), browserManager);
+
+    expect(prisma.bniFetchJob.updateMany).toHaveBeenCalledTimes(1);
+    const call = vi.mocked(prisma.bniFetchJob.updateMany).mock.calls[0][0] as UpdateManyArgs;
+    expect(call.where).toEqual({ id: "manual-1", lockedBy: config.workerId, status: "PROCESSING" });
+    expect(call.data.resultData.rtLock).toEqual({ v: 1, slipsMeetingDate: M, slipsOutcome: "IMPORTED" });
+    expect(call.data.resultData.rtLock?.meetingDate).toBeUndefined();
+    expect(call.data.resultData.bniWorkerSubmissionReceipts?.PALMS?.result?.success).toBe(true);
+  });
+
+  test("an earlier attempt's partial stamp on the candidate is overwritten by this attempt's (it never gains a meetingDate here)", async () => {
+    vi.mocked(prisma.bniFetchJob.findUnique).mockResolvedValue({
+      resultData: { rtLock: { v: 1, slipsMeetingDate: "2026-09-30", slipsOutcome: "IMPORTED" } },
+    } as never);
+
+    await processJob(candidate(), browserManager);
+
+    const call = vi.mocked(prisma.bniFetchJob.updateMany).mock.calls[0][0] as UpdateManyArgs;
+    expect(call.data.resultData.rtLock).toMatchObject({ slipsMeetingDate: M, slipsOutcome: "IMPORTED" });
+  });
+
+  test("a candidate whose Slips Audit read failed persists nothing", async () => {
+    downloads({ PALMS: palmsOk, SLIPS_AUDIT: { success: false, reportType: "SLIPS_AUDIT", error: "Slips Audit: no row for 07/10/2026 (rows: none)" } });
+
+    await processJob(candidate(), browserManager);
+
+    expect(prisma.bniFetchJob.updateMany).not.toHaveBeenCalled();
+  });
+});

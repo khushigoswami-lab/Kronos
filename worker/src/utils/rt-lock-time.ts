@@ -157,6 +157,18 @@ export function getRtLockCycle(now: Date, chapter: RtLockChapter): RtLockCycle {
   return cycleForMeeting(addDaysYmd(today, daysUntilMeeting), chapter);
 }
 
+/**
+ * The cycle of a NAMED meeting ("YYYY-MM-DD", the chapter's own calendar date), independent of
+ * today. The lock job records its meeting, and the claim filter needs that meeting's window even
+ * when the job is claimed after the meeting day has ended (an RT_LOCK claimed a week late must be
+ * recognised as expired, not mistaken for next week's lock).
+ */
+export function getRtLockCycleForMeeting(meetingDate: string, chapter: RtLockChapter): RtLockCycle {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(meetingDate);
+  if (!m) throw new Error(`Expected YYYY-MM-DD, received "${meetingDate}"`);
+  return cycleForMeeting({ year: parseInt(m[1], 10), month: parseInt(m[2], 10), day: parseInt(m[3], 10) }, chapter);
+}
+
 /** True from the cutoff (inclusive) to the end of the meeting day (inclusive). */
 export function isInRtLockWindow(now: Date, cycle: RtLockCycle): boolean {
   const t = now.getTime();

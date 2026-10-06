@@ -4,9 +4,11 @@ import { logger } from "../utils/logger";
 import { ClaimedJob, completeJob, rescheduleJob } from "./poller";
 import {
   RT_LOCK_TRIGGER,
+  completeJobWithPromotion,
   rtLockGaps,
   rtLockMeetingDateOf,
   slipsStampFromResults,
+  withCandidateSlipsStamp,
   withRtLockSlipsStamp,
   type RtLockSlipsStamp,
 } from "./rt-lock";
@@ -185,8 +187,11 @@ export async function processJob(
 
     // R&T lock: read Slips Audit for exactly the meeting this lock was created for (strict mode:
     // no fallback to another meeting's Draft row, no silent success when the row is missing).
+    // A job the claim filter marked as a promotion candidate (job.rtLockTarget: claimed inside the
+    // lock window with no effective lock yet) reads strictly for that meeting too, so what it
+    // imports is provably the meeting's own slips, never another meeting's Draft row.
     const rtLockTarget =
-      job.triggerType === RT_LOCK_TRIGGER ? rtLockMeetingDateOf(job.resultData) : null;
+      job.triggerType === RT_LOCK_TRIGGER ? rtLockMeetingDateOf(job.resultData) : (job.rtLockTarget ?? null);
     if (job.triggerType === RT_LOCK_TRIGGER && !rtLockTarget) {
       logger.error("RT lock job has no valid meeting date; Slips Audit is read non-strictly and the job cannot become the lock", {
         jobId: job.id,
@@ -430,7 +435,10 @@ async function persistRtLockSlipsStamp(job: ClaimedJob, stamp: RtLockSlipsStamp)
   try {
     const row = await prisma.bniFetchJob.findUnique({ where: { id: job.id }, select: { resultData: true } });
     const base = row?.resultData ?? job.resultData;
-    const next = withRtLockSlipsStamp(base, stamp);
+    // A lock job already carries its rtLock marker. A promotion candidate does not: it gets a partial
+    // marker (the stamp only, no meetingDate) that does not make the row a lock until it is promoted.
+    const next =
+      job.triggerType === RT_LOCK_TRIGGER ? withRtLockSlipsStamp(base, stamp) : withCandidateSlipsStamp(base, stamp);
     if (next === base) {
       logger.warn("RT lock Slips Audit stamp not persisted: the job has no rtLock marker", { jobId: job.id });
       return;
@@ -517,18 +525,29 @@ export async function handleJobResult(
       };
     });
 
-    // Routes persist replay receipts while this job is still claimed. Read the
-    // final row before completion so this worker adds report outcomes without
-    // overwriting receipt or command namespaces.
-    const persisted = await prisma.bniFetchJob.findUnique({
-      where: { id: job.id },
-      select: { resultData: true },
-    });
-    let finalResultData = mergeWorkerResultData(persisted?.resultData ?? job.resultData, resultData);
-    if (job.triggerType === RT_LOCK_TRIGGER) {
-      finalResultData = stampRtLockProof(job, finalResultData, result.results);
+    if (job.triggerType !== RT_LOCK_TRIGGER && job.rtLockTarget) {
+      // A promotion candidate (the claim filter found no effective lock for the meeting): if it
+      // imported both PALMS and SLIPS_AUDIT for that meeting it becomes the lock. The same merge as
+      // below, but inside the transaction that takes the lock's advisory lock.
+      await completeJobWithPromotion(
+        job,
+        (persistedResultData) => mergeWorkerResultData(persistedResultData ?? job.resultData, resultData),
+        result.results,
+      );
+    } else {
+      // Routes persist replay receipts while this job is still claimed. Read the
+      // final row before completion so this worker adds report outcomes without
+      // overwriting receipt or command namespaces.
+      const persisted = await prisma.bniFetchJob.findUnique({
+        where: { id: job.id },
+        select: { resultData: true },
+      });
+      let finalResultData = mergeWorkerResultData(persisted?.resultData ?? job.resultData, resultData);
+      if (job.triggerType === RT_LOCK_TRIGGER) {
+        finalResultData = stampRtLockProof(job, finalResultData, result.results);
+      }
+      await completeJob(job.id, true, finalResultData);
     }
-    await completeJob(job.id, true, finalResultData);
 
     // A successful validation records the connection result. Schedule activation
     // and initial synchronization are explicit operator commands.

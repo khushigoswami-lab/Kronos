@@ -40,6 +40,7 @@ function makeDeps(overrides: Partial<LoopDeps> = {}) {
     reconcileChaptersWithCredentials: track("reconcile", undefined),
     evaluateSchedules: track("evaluateSchedules", undefined),
     claimNextJob: track<ClaimedJob | null>("claimNextJob", null),
+    applyRtLockToClaimedJob: track<"RUN" | "DONE">("applyRtLockToClaimedJob", "RUN"),
     computeIdleSleepMs: track("computeIdleSleepMs", 12_345),
     processJob: track("processJob", { success: true, results: new Map() }),
     handleJobResult: track("handleJobResult", undefined),
@@ -163,6 +164,55 @@ describe("runLoopIteration — idle and job handling", () => {
       handleCrash: vi.fn(async () => { throw new Error("cleanup failed too"); }),
     });
     await expect(runLoopIteration(deps)).resolves.toBeUndefined();
+  });
+});
+
+describe("runLoopIteration — the R&T lock claim filter (T3)", () => {
+  test("a claimed job goes through the lock filter, with the loop clock, before it is processed", async () => {
+    const { deps, calls } = makeDeps({ claimNextJob: vi.fn(async () => { calls.push("claimNextJob"); return JOB; }) });
+    await runLoopIteration(deps);
+
+    expect(deps.applyRtLockToClaimedJob).toHaveBeenCalledWith(JOB, NOW);
+    expect(calls.indexOf("applyRtLockToClaimedJob")).toBeGreaterThan(calls.indexOf("claimNextJob"));
+    expect(calls.indexOf("applyRtLockToClaimedJob")).toBeLessThan(calls.indexOf("processJob"));
+    expect(deps.processJob).toHaveBeenCalledWith(JOB);
+  });
+
+  test("DONE (completed with nothing left, or expired): the job is not processed, no browser work, no crash handling, no sleep", async () => {
+    const { deps } = makeDeps({
+      claimNextJob: vi.fn(async () => JOB),
+      applyRtLockToClaimedJob: vi.fn(async () => "DONE" as const),
+    });
+    await runLoopIteration(deps);
+
+    expect(deps.processJob).not.toHaveBeenCalled();
+    expect(deps.handleJobResult).not.toHaveBeenCalled();
+    expect(deps.markJobCompleted).not.toHaveBeenCalled();
+    expect(deps.handleCrash).not.toHaveBeenCalled();
+    expect(deps.sleep).not.toHaveBeenCalled(); // the next iteration claims the next job straight away
+  });
+
+  test("no claimed job: the filter is not called", async () => {
+    const { deps } = makeDeps();
+    await runLoopIteration(deps);
+    expect(deps.applyRtLockToClaimedJob).not.toHaveBeenCalled();
+  });
+
+  test("a filter failure fails closed: the job is NOT run unfiltered, it fails this attempt through the normal retry path, and the browser is left alone", async () => {
+    const { deps } = makeDeps({
+      claimNextJob: vi.fn(async () => JOB),
+      applyRtLockToClaimedJob: vi.fn(async () => { throw new Error("lock lookup down"); }),
+    });
+    await runLoopIteration(deps);
+
+    expect(deps.processJob).not.toHaveBeenCalled();
+    expect(deps.handleCrash).not.toHaveBeenCalled();
+    expect(deps.handleJobResult).toHaveBeenCalledTimes(1);
+    const [job, result] = deps.handleJobResult.mock.calls[0] as [ClaimedJob, { success: boolean; error?: string }];
+    expect(job).toBe(JOB);
+    expect(result.success).toBe(false);
+    expect(result.error).toContain("lock lookup down");
+    expect(logger.error).toHaveBeenCalledWith("RT lock claim filter failed; job not run", expect.objectContaining({ jobId: "job-1", error: "lock lookup down" }));
   });
 });
 

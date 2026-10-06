@@ -138,9 +138,10 @@ describe("meeting-day mode", () => {
 
     await evaluateSchedules();
 
-    // Inside the chapter's window the cadence is SLIPS_AUDIT only. Read through the UTC schedule
-    // clock (cutoff 21:30 UTC) this tick would have looked like an ordinary full fetch.
-    expect(created().filter((j) => j.triggerType === "SCHEDULED").map((j) => j.reportTypes)).toEqual([["SLIPS_AUDIT"]]);
+    // Inside the chapter's window nothing is queued (T3: the lock job owns PALMS and Slips Audit). Read
+    // through the UTC schedule clock (cutoff 21:30 UTC) this tick would have looked like an ordinary
+    // full fetch of all four report types.
+    expect(created().filter((j) => j.triggerType === "SCHEDULED")).toEqual([]);
   });
 
   test("defect #4: Thu 00:30 IST with schedule timezone UTC is already the NEXT meeting's default phase", async () => {

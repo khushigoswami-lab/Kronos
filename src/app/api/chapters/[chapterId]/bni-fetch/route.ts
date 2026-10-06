@@ -13,6 +13,10 @@ import {
   failStaleChapterFetchJobs,
   BNI_FETCH_STALE_MS,
 } from "@/lib/bni-fetch-job-cleanup";
+import { getRtLockGateForChapter, planFetchNow } from "@/lib/bni-automation/rt-lock-guard";
+import { rtLockMeetingDateOf } from "@/lib/bni-automation/rt-lock";
+import { formatMeetingDay } from "@/lib/bni-automation/rt-lock-time";
+import { RT_LOCK_TRIGGER_TYPE } from "@/lib/bni-automation/supersede-fetch-jobs";
 
 interface RouteParams {
   params: Promise<{ chapterId: string }>;
@@ -79,6 +83,17 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
 
     const { reportTypes, reportMonth } = result.data;
 
+    // R&T lock: once the lock for the upcoming meeting is effective, PALMS and Slips Audit cannot be
+    // fetched again until the meeting day ends. A request made only of them is refused; a mixed one
+    // queues the rest and says what was skipped. While the lock is still on its way the request is
+    // queued unchanged, with a note.
+    const now = new Date();
+    const gate = await getRtLockGateForChapter(prisma, chapter, now);
+    const plan = planFetchNow(gate, reportTypes as BniReportType[], chapter.timezone, now);
+    if (plan.kind === "REJECT") {
+      return NextResponse.json({ error: plan.message, code: plan.code }, { status: 409 });
+    }
+
     // Clean up any stale or exhausted jobs for this chapter so they don't block manual triggers
     await failStaleChapterFetchJobs(chapterId).catch(() => {});
 
@@ -103,9 +118,15 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     });
 
     if (existingJob) {
+      const lockMeeting =
+        existingJob.triggerType === RT_LOCK_TRIGGER_TYPE
+          ? rtLockMeetingDateOf(existingJob.resultData) ?? gate.meetingDate
+          : null;
       return NextResponse.json(
         {
-          error: "A fetch job is already in progress for this chapter",
+          error: lockMeeting
+            ? `The R&T lock fetch for ${formatMeetingDay(lockMeeting)} is running now. Try again after it finishes.`
+            : "A fetch job is already in progress for this chapter",
           jobId: existingJob.id,
         },
         { status: 409 }
@@ -116,21 +137,24 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     const job = await prisma.bniFetchJob.create({
       data: {
         chapterId,
-        reportTypes: reportTypes as BniReportType[],
+        reportTypes: plan.reportTypes,
         reportMonth: reportMonth || null,
         priority: 100, // Highest priority for manual triggers
         status: "PENDING",
         triggeredBy: authorization.actor.userId,
         triggerType: "MANUAL",
+        ...(plan.resultData ? { resultData: plan.resultData } : {}),
       },
     });
 
     return NextResponse.json({
       success: true,
       jobId: job.id,
-      message: "Fetch job created successfully",
-      reportTypes,
+      message: plan.message ?? "Fetch job created successfully",
+      reportTypes: plan.reportTypes,
       reportMonth: reportMonth || "current",
+      ...(plan.droppedReportTypes.length > 0 ? { droppedReportTypes: plan.droppedReportTypes } : {}),
+      ...(plan.rtLock ? { rtLock: plan.rtLock } : {}),
     });
   } catch (error) {
     console.error("Error creating fetch job:", error);

@@ -1,15 +1,19 @@
 // @vitest-environment node
 import { vi, describe, test, expect, beforeEach, afterEach } from "vitest";
 
-// R14 MR-B: scheduler must restrict the regular-cadence reportTypes to
-// SLIPS_AUDIT only while we are inside the chapter's cutoff window, AND
-// suppress the pre-meeting CHAPTER_ROSTER+MEMBER_TRAINING profile fetch
-// while inside the window.
+// R14 MR-B: while the chapter is inside its cutoff window the meeting-day scheduler must
+// not queue PALMS / SPONSOR / VISITOR, and must suppress the pre-meeting
+// CHAPTER_ROSTER+MEMBER_TRAINING profile fetch.
 //
 // R&T lock (T1): the T1_EVENING_ANCHOR job is gone. The guaranteed fetch at
 // the cutoff is now the RT_LOCK job created by ensureRtLockJobs()
 // (rt-lock-scheduler.test.ts), independent of the schedule mode, so this
 // scheduler must never create an anchor any more.
+//
+// R&T lock (T3): the post-cutoff Slips Audit cadence (a SLIPS_AUDIT job about every two hours
+// through the meeting day) is gone as well. After the cutoff the lock job owns Slips Audit and
+// PALMS; a cadence job would only be gutted by the claim filter, or, if the lock failed, would
+// re-import slips behind the owner's back. Inside the window this scheduler queues nothing.
 //
 // All test times are pinned in chapter-local IST so phase computation and
 // the cutoff-window check both see the same date components. The host
@@ -155,54 +159,38 @@ describe("evaluateSchedules — R14 cutoff-window restriction", () => {
 
   // --------------------------------------------------------------------------
   // 2. At-cutoff Tuesday 21:30 IST exactly. Inside cutoff window.
-  //    Cadence creates SLIPS_AUDIT-only (priority 0). The evening anchor no
-  //    longer exists (the RT_LOCK job replaced it). Profile fetch skipped.
+  //    Nothing is queued: no cadence job (the RT_LOCK job, created by
+  //    ensureRtLockJobs(), owns Slips Audit now), no anchor, no profile fetch.
   // --------------------------------------------------------------------------
-  test("Tue 21:30 IST — window opens: SLIPS_AUDIT-only cadence, no anchor, no profile fetch", async () => {
+  test("Tue 21:30 IST — window opens: no cadence job, no anchor, no profile fetch", async () => {
     vi.useFakeTimers().setSystemTime(new Date("2026-05-12T16:00:00Z"));
     primeMocks();
 
     await evaluateSchedules();
 
-    // One create: the cadence SLIPS_AUDIT job. No anchor; profile fetch suppressed.
-    expect(prisma.bniFetchJob.create).toHaveBeenCalledTimes(1);
-
-    const cadence = findCreateCallByTriggerType("SCHEDULED");
-    expect(cadence).toBeDefined();
-    expect(cadence?.reportTypes).toEqual(["SLIPS_AUDIT"]);
-    expect(cadence?.priority).toBe(0);
-
+    expect(prisma.bniFetchJob.create).not.toHaveBeenCalled();
     expect(findCreateCallByTriggerType("T1_EVENING_ANCHOR")).toBeUndefined();
     expect(findCreateCallByTriggerType("RT_LOCK")).toBeUndefined(); // created by ensureRtLockJobs, not here
-
-    // No profile fetch (CHAPTER_ROSTER + MEMBER_TRAINING) created inside the window.
-    const allCalls = vi.mocked(prisma.bniFetchJob.create).mock.calls.map(
-      c => (c[0] as { data: { reportTypes: string[] } }).data.reportTypes
-    );
-    expect(allCalls.some(rt => rt.includes("CHAPTER_ROSTER"))).toBe(false);
+    // the schedule still advances, so it is not re-evaluated on every poll
+    expect(prisma.bniFetchSchedule.update).toHaveBeenCalledTimes(1);
   });
 
   // --------------------------------------------------------------------------
   // 3. Mid-window Wednesday 14:00 IST (meeting day, still in window).
-  //    Cadence creates SLIPS_AUDIT-only. Anchor false (it's not T-1 anymore).
-  //    Profile fetch skipped (in window).
+  //    Same: the Slips Audit cadence that used to run here is removed.
   // --------------------------------------------------------------------------
-  test("Wed 14:00 IST — mid window on meeting day: SLIPS_AUDIT-only, no anchor, no profile fetch", async () => {
-    vi.useFakeTimers().setSystemTime(new Date("2026-05-13T08:30:00Z"));
+  test.each([
+    ["Wed 00:30 IST", "2026-05-12T19:00:00Z"],
+    ["Wed 14:00 IST", "2026-05-13T08:30:00Z"],
+    ["Wed 23:59 IST", "2026-05-13T18:29:00Z"],
+  ])("%s — inside the window on the meeting day: nothing is queued (no Slips Audit cadence)", async (_label, iso) => {
+    vi.useFakeTimers().setSystemTime(new Date(iso));
     primeMocks();
 
     await evaluateSchedules();
 
-    // Exactly one create — the SLIPS_AUDIT cadence job.
-    expect(prisma.bniFetchJob.create).toHaveBeenCalledTimes(1);
-
-    const cadence = findCreateCallByTriggerType("SCHEDULED");
-    expect(cadence).toBeDefined();
-    expect(cadence?.reportTypes).toEqual(["SLIPS_AUDIT"]);
-    expect(cadence?.priority).toBe(0);
-
-    // No anchor on meeting day.
-    expect(findCreateCallByTriggerType("T1_EVENING_ANCHOR")).toBeUndefined();
+    expect(prisma.bniFetchJob.create).not.toHaveBeenCalled();
+    expect(prisma.bniFetchSchedule.update).toHaveBeenCalledTimes(1);
   });
 
   // --------------------------------------------------------------------------

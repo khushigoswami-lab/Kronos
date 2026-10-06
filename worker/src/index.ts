@@ -11,7 +11,7 @@ import { processJob, handleJobResult } from "./queue/processor";
 import { evaluateSchedules } from "./queue/scheduler";
 import { reconcileChaptersWithCredentials } from "./queue/reconcile";
 import { pollChapterProvisioningNotifications } from "./queue/chapter-provisioning-notifications";
-import { ensureRtLockJobs, computeClaimGate, computeIdleSleepMs } from "./queue/rt-lock";
+import { applyRtLockToClaimedJob, ensureRtLockJobs, computeClaimGate, computeIdleSleepMs } from "./queue/rt-lock";
 import { runLoopIteration, type LoopDeps } from "./queue/main-loop";
 import { BrowserManager } from "./browser/manager";
 import { createShutdownHandler } from "./shutdown-handler";
@@ -59,6 +59,7 @@ async function main(): Promise<void> {
     reconcileChaptersWithCredentials,
     evaluateSchedules,
     claimNextJob,
+    applyRtLockToClaimedJob,
     computeIdleSleepMs,
     processJob: (job) => processJob(job, browserManager),
     handleJobResult,

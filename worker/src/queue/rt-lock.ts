@@ -20,11 +20,11 @@
  * the import transaction's own receipts plus the Slips Audit stamp the completion
  * path writes (`rtLock.slipsMeetingDate`), never a mere COMPLETED status.
  *
- * SHIP GATE: this file only ORDERS the queue around the lock. It does not yet stop an
- * ordinary job from importing PALMS / SLIPS_AUDIT AFTER the lock (that is T3's claim-time
- * filter). T1 must not be merged or deployed without T3; see
- * docs/plans/2026-10-06-rt-lock-t1-t3-ship-gate.md and the "SHIP GATE" tests in
- * __tests__/rt-lock-simulation.test.ts.
+ * After the lock (T3, bottom of this file) nothing may change the meeting's R&T data until the
+ * meeting day ends: `applyRtLockToClaimedJob` drops PALMS / SLIPS_AUDIT from any other job at
+ * claim time, `applyRtLockToNewJob` does the same when a job is created, and when no lock job
+ * succeeded `completeJobWithPromotion` makes the first job that imports both for the meeting
+ * the lock. See docs/plans/2026-10-06-rt-lock-t1-t3-ship-gate.md.
  */
 
 import type { BniReportType, Prisma } from "@prisma/client";
@@ -32,12 +32,15 @@ import type { DownloadResult, SlipsOutcome } from "../browser/report-download";
 import { prisma } from "../db/prisma";
 import { config } from "../config";
 import { logger } from "../utils/logger";
+import { completeJob, type ClaimedJob } from "./poller";
 import {
   getRtLockCycle,
+  getRtLockCycleForMeeting,
   isInRtLockWindow,
   nextRtLockCutoff,
   quietStartAt,
   type RtLockChapter,
+  type RtLockCycle,
 } from "../utils/rt-lock-time";
 
 export const RT_LOCK_TRIGGER = "RT_LOCK";
@@ -450,4 +453,357 @@ export async function computeIdleSleepMs(now: Date, pollMs: number): Promise<num
     logger.error("RT lock idle sleep calculation failed", { error: errorMessage(error) });
     return pollMs;
   }
+}
+
+// ---------------------------------------------------------------------------
+// T3: nothing after the lock may change the R&T data of the meeting
+// ---------------------------------------------------------------------------
+//
+// From the moment the lock for meeting M is effective until M's day ends, no job may fetch
+// PALMS or SLIPS_AUDIT for the chapter (the lock job itself excepted). The same rule is applied at
+// four places, so that a gap in one cannot reopen the lock:
+//   - when the scheduler creates a job            (applyRtLockToNewJob)
+//   - when "Fetch now" creates one                (the app: src/lib/bni-automation/rt-lock-guard.ts)
+//   - right after the worker claims a job         (applyRtLockToClaimedJob, below): the structural
+//     guarantee. It rewrites the PERSISTED reportTypes, and the app's claim check
+//     (validateNewClaim) refuses any report type missing from them;
+//   - in the app's submit route                   (assertRtLockAllowsImport): the last line of defence.
+// And when no lock job succeeded, the first job that imports both types for M after the cutoff
+// becomes the lock (completeJobWithPromotion).
+
+/** Where a drop was decided; recorded on the job so an operator can see why a type did not run. */
+export type RtLockSkipStage = "CREATE" | "CLAIM";
+
+/** `resultData.rtLockSkipped`: written when PALMS / SLIPS_AUDIT were left out of a job because the lock is effective. */
+export interface RtLockSkipped {
+  v: 1;
+  stage: RtLockSkipStage;
+  meetingDate: string;
+  lockJobId: string;
+  lockedAt: string;
+  dropped: BniReportType[];
+  at: string;
+}
+
+export type ClaimDecision = "RUN" | "DONE";
+
+/** Splits `types` into what survives the lock and what is frozen by it, keeping their order. */
+export function splitLockedTypes(types: readonly BniReportType[]): { remaining: BniReportType[]; dropped: BniReportType[] } {
+  const remaining: BniReportType[] = [];
+  const dropped: BniReportType[] = [];
+  for (const type of types) (RT_LOCKED_TYPES.includes(type) ? dropped : remaining).push(type);
+  return { remaining, dropped };
+}
+
+function skippedMarker(
+  stage: RtLockSkipStage,
+  meetingDate: string,
+  lock: EffectiveRtLock,
+  dropped: BniReportType[],
+  now: Date,
+): RtLockSkipped {
+  return {
+    v: 1,
+    stage,
+    meetingDate,
+    lockJobId: lock.id,
+    lockedAt: lock.completedAt.toISOString(),
+    dropped,
+    at: now.toISOString(),
+  };
+}
+
+/** `resultData` as an object we can add keys to; a legacy scalar is kept as data, never discarded. */
+function asResultRecord(value: unknown): Record<string, unknown> {
+  if (value === null || value === undefined) return {};
+  if (isRecord(value)) return value;
+  return { bniWorkerLegacyResultData: value };
+}
+
+export interface NewJobFilterResult {
+  reportTypes: BniReportType[];
+  dropped: BniReportType[];
+  /** Present only when something was dropped: `{ rtLockSkipped }`, to be stored on the new job. */
+  resultData: Prisma.InputJsonValue | undefined;
+  meetingDate?: string;
+  lockJobId?: string;
+}
+
+/**
+ * Creation-time filter: the report types a NEW job may carry. Inside the lock window of a chapter
+ * whose lock for the meeting is effective, PALMS and SLIPS_AUDIT are left out and the drop is
+ * recorded in `resultData.rtLockSkipped`. Before the lock is effective nothing is dropped: the lock
+ * may still fail, and this job may then become the lock. The claim filter has the last word.
+ * Throws if the lock lookup fails: the caller must not create the job on a guess.
+ */
+export async function applyRtLockToNewJob(
+  chapter: RtLockChapter & { id: string },
+  reportTypes: readonly BniReportType[],
+  now: Date = new Date(),
+): Promise<NewJobFilterResult> {
+  const untouched: NewJobFilterResult = { reportTypes: [...reportTypes], dropped: [], resultData: undefined };
+  const { remaining, dropped } = splitLockedTypes(reportTypes);
+  if (dropped.length === 0) return untouched;
+
+  const cycle = getRtLockCycle(now, chapter);
+  if (!isInRtLockWindow(now, cycle)) return untouched;
+  const lock = await findEffectiveRtLock(prisma, chapter.id, cycle.meetingDate);
+  if (!lock) return untouched;
+
+  return {
+    reportTypes: remaining,
+    dropped,
+    resultData: { rtLockSkipped: skippedMarker("CREATE", cycle.meetingDate, lock, dropped, now) } as unknown as Prisma.InputJsonValue,
+    meetingDate: cycle.meetingDate,
+    lockJobId: lock.id,
+  };
+}
+
+/** A lock job claimed after its meeting day ended is final: FAILED, no attempts left, never run. */
+async function failExpiredLockJob(job: ClaimedJob, meetingDate: string, windowEndAt: Date): Promise<void> {
+  const updated = await prisma.bniFetchJob.updateMany({
+    where: { id: job.id, lockedBy: config.workerId, status: "PROCESSING" },
+    data: {
+      status: "FAILED",
+      // Final: nothing may claim it again (it would be "expired" again, and a FAILED row with
+      // attempts left would keep the claim gate closed).
+      attempts: job.maxAttempts,
+      completedAt: new Date(),
+      lastError: "RT lock expired: claimed after the meeting day ended",
+      lockedAt: null,
+      lockedBy: null,
+    },
+  });
+  logger.warn("RT lock job expired: claimed after the meeting day ended, not run", {
+    jobId: job.id,
+    chapterId: job.chapterId,
+    meetingDate,
+    windowEndAt: windowEndAt.toISOString(),
+    claimUpdated: updated.count,
+  });
+}
+
+/**
+ * Claim-time filter, called right after `claimNextJob` and before anything is processed.
+ *
+ *  1. An RT_LOCK job claimed after its meeting day ended is FAILED ("expired") and not run.
+ *  2. Outside the chapter's lock window nothing is filtered.
+ *  3. Inside it, with an effective lock whose id is not this job's: PALMS and SLIPS_AUDIT are
+ *     dropped from the job's PERSISTED reportTypes (so the app's claim check agrees), the drop is
+ *     recorded in `resultData.rtLockSkipped`, and a job with nothing left is COMPLETED without a
+ *     login ("DONE"). A VALIDATION job is never completed this way: it must still log in to validate
+ *     the credentials, it just fetches nothing.
+ *  4. Inside it, with no effective lock: the job reads Slips Audit strictly for this meeting
+ *     (`job.rtLockTarget`) when it is the lock job or fetches Slips Audit, which also makes it a
+ *     promotion candidate if it imports PALMS too.
+ *
+ * Returns "DONE" when the job was finished here (or its claim was lost) and must not be processed.
+ */
+export async function applyRtLockToClaimedJob(job: ClaimedJob, now: Date = new Date()): Promise<ClaimDecision> {
+  const chapter = job.chapter as RtLockChapter;
+  const isLockJob = job.triggerType === RT_LOCK_TRIGGER;
+  const lockMeeting = isLockJob ? rtLockMeetingDateOf(job.resultData) : null;
+
+  const cycle = lockMeeting ? getRtLockCycleForMeeting(lockMeeting, chapter) : getRtLockCycle(now, chapter);
+
+  if (isLockJob && lockMeeting && now.getTime() > cycle.windowEndAt.getTime()) {
+    await failExpiredLockJob(job, lockMeeting, cycle.windowEndAt);
+    return "DONE";
+  }
+
+  if (!isInRtLockWindow(now, cycle)) return "RUN";
+  const meetingDate = cycle.meetingDate;
+
+  const lock = await findEffectiveRtLock(prisma, job.chapterId, meetingDate);
+  if (!lock) {
+    if (isLockJob ? lockMeeting !== null : job.reportTypes.includes("SLIPS_AUDIT")) job.rtLockTarget = meetingDate;
+    return "RUN";
+  }
+  if (lock.id === job.id) return "RUN";
+
+  const { remaining, dropped } = splitLockedTypes(job.reportTypes);
+  if (dropped.length === 0) return "RUN";
+
+  const persisted = await prisma.bniFetchJob.findUnique({ where: { id: job.id }, select: { resultData: true } });
+  const nextData = {
+    ...asResultRecord(persisted?.resultData ?? job.resultData),
+    rtLockSkipped: skippedMarker("CLAIM", meetingDate, lock, dropped, now),
+  } as unknown as Prisma.InputJsonValue;
+
+  const updated = await prisma.bniFetchJob.updateMany({
+    where: { id: job.id, lockedBy: config.workerId, status: "PROCESSING" },
+    data: { reportTypes: remaining, resultData: nextData },
+  });
+  if (updated.count === 0) {
+    logger.warn("RT lock claim filter: the claim on this job was lost, not running it", {
+      jobId: job.id,
+      chapterId: job.chapterId,
+      meetingDate,
+    });
+    return "DONE";
+  }
+  job.reportTypes = remaining;
+  job.resultData = nextData as ClaimedJob["resultData"];
+
+  logger.info("R&T locked: dropped report types from job", {
+    jobId: job.id,
+    chapterId: job.chapterId,
+    triggerType: job.triggerType,
+    meetingDate,
+    lockJobId: lock.id,
+    dropped,
+    remaining,
+  });
+
+  if (remaining.length === 0 && job.triggerType !== "VALIDATION") {
+    await completeJob(job.id, true, nextData);
+    return "DONE";
+  }
+  return "RUN";
+}
+
+// ---------------------------------------------------------------------------
+// Promotion
+// ---------------------------------------------------------------------------
+
+/**
+ * The slips stamp of an attempt on a job that is NOT a lock job (a promotion candidate), merged into
+ * a partial `rtLock` object: `{ v: 1, slipsMeetingDate, slipsOutcome }` with NO `meetingDate`, so the row
+ * is not a lock row (`rtLockMeetingDateOf` is null, the predicate is false) until it is actually promoted.
+ * It exists so a retry that skips Slips Audit as "already fetched" still has the proof.
+ */
+export function withCandidateSlipsStamp(resultData: unknown, stamp: RtLockSlipsStamp): Record<string, unknown> {
+  const base = asResultRecord(resultData);
+  const prior = isRecord(base.rtLock) ? base.rtLock : {};
+  return { ...base, rtLock: { v: 1, ...prior, ...stamp } };
+}
+
+type PromotionResults = ReadonlyMap<string, Pick<DownloadResult, "success" | "slipsMeetingDate" | "slipsOutcome">>;
+
+/** Why this job cannot be promoted, or the lock cycle it would be promoted for. */
+function promotionCycle(job: ClaimedJob, now: Date): { cycle: RtLockCycle } | { reason: string } {
+  const target = job.rtLockTarget;
+  if (!target) return { reason: "not a candidate: no strict meeting target" };
+  if (job.triggerType === RT_LOCK_TRIGGER) return { reason: "the lock job itself" };
+  if (!job.reportTypes.includes("PALMS") || !job.reportTypes.includes("SLIPS_AUDIT")) {
+    return { reason: "the job does not import both PALMS and SLIPS_AUDIT" };
+  }
+  const cycle = getRtLockCycleForMeeting(target, job.chapter as RtLockChapter);
+  // The claim time of THIS attempt, not startedAt (COALESCEd at the first claim): an attempt that
+  // started before the cutoff read BNI before the cutoff.
+  if (!job.lockedAt || job.lockedAt.getTime() < cycle.cutoffAt.getTime()) {
+    return { reason: "this attempt was claimed before the cutoff" };
+  }
+  if (!isInRtLockWindow(now, cycle)) return { reason: "the meeting day ended before the job finished" };
+  return { cycle };
+}
+
+/**
+ * Completes a successful job, promoting it to the effective lock when it qualifies. All must hold:
+ *  - it is not the RT_LOCK job, and the claim filter marked it (`rtLockTarget`: claimed inside the
+ *    window with no effective lock);
+ *  - its types include BOTH PALMS and SLIPS_AUDIT;
+ *  - THIS attempt's claim time (`job.lockedAt`) is at or after the cutoff;
+ *  - it finishes inside the window.
+ * Then, in one transaction under the same advisory lock the lock job's creation uses: the persisted
+ * `resultData` (receipts included) is re-read, and unless an effective lock appeared in the meantime
+ * the `rtLock` marker (role PROMOTED, with the slips stamp) is merged in and the job is completed.
+ * Whether it is EFFECTIVE is then decided by the same predicate everything else uses: a missing PALMS
+ * receipt, say, leaves the marker on a job that is not a lock, and a warning says why.
+ * A failure of the promotion transaction never fails the job: it is completed without a marker.
+ *
+ * `buildResultData` receives the persisted resultData (or null) and returns what to store; it is the
+ * processor's own merge of the per-report outcomes.
+ */
+export async function completeJobWithPromotion(
+  job: ClaimedJob,
+  buildResultData: (persisted: unknown) => Prisma.InputJsonValue,
+  results: PromotionResults,
+  now: Date = new Date(),
+): Promise<void> {
+  const verdict = promotionCycle(job, now);
+  if (!("cycle" in verdict)) {
+    logger.info("R&T lock: job is not a promotion candidate", { jobId: job.id, chapterId: job.chapterId, reason: verdict.reason });
+    await completePlain(job, buildResultData);
+    return;
+  }
+  const { cycle } = verdict;
+  const meetingDate = cycle.meetingDate;
+
+  let outcome:
+    | { kind: "PROMOTED"; gaps: string[] }
+    | { kind: "NOT_EFFECTIVE"; gaps: string[] }
+    | { kind: "ALREADY_LOCKED"; lockJobId: string };
+  try {
+    outcome = await prisma.$transaction(async (tx) => {
+      // Same key as lock creation (ensureForChapter): creation and promotion cannot interleave.
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`rt-lock:${job.chapterId}:${meetingDate}`}))`;
+      const persisted = await tx.bniFetchJob.findUnique({ where: { id: job.id }, select: { resultData: true } });
+      let data = buildResultData(persisted?.resultData ?? null);
+
+      const existing = await findEffectiveRtLock(tx, job.chapterId, meetingDate);
+      if (existing) {
+        await completeJob(job.id, true, data, undefined, tx);
+        return { kind: "ALREADY_LOCKED" as const, lockJobId: existing.id };
+      }
+
+      const base = asResultRecord(data);
+      const prior = isRecord(base.rtLock) ? base.rtLock : {};
+      const stamp = slipsStampFromResults(results);
+      data = {
+        ...base,
+        rtLock: {
+          ...prior,
+          ...(stamp ?? {}),
+          v: 1,
+          meetingDate,
+          cutoffAt: cycle.cutoffAt.toISOString(),
+          timezone: (job.chapter as RtLockChapter).timezone,
+          role: "PROMOTED",
+          promotedFromTriggerType: job.triggerType,
+          attemptClaimedAt: (job.lockedAt as Date).toISOString(),
+        },
+      } as unknown as Prisma.InputJsonValue;
+      await completeJob(job.id, true, data, undefined, tx);
+      const gaps = rtLockGaps(data, meetingDate);
+      return gaps.length === 0 ? { kind: "PROMOTED" as const, gaps } : { kind: "NOT_EFFECTIVE" as const, gaps };
+    });
+  } catch (error) {
+    logger.error("R&T lock promotion failed; job completed without a lock marker", {
+      jobId: job.id,
+      chapterId: job.chapterId,
+      meetingDate,
+      error: errorMessage(error),
+    });
+    await completePlain(job, buildResultData);
+    return;
+  }
+
+  if (outcome.kind === "PROMOTED") {
+    logger.info("R&T lock promoted", {
+      jobId: job.id,
+      chapterId: job.chapterId,
+      meetingDate,
+      promotedFromTriggerType: job.triggerType,
+    });
+  } else if (outcome.kind === "NOT_EFFECTIVE") {
+    logger.warn("R&T lock not promoted: the job's proof is incomplete", {
+      jobId: job.id,
+      chapterId: job.chapterId,
+      meetingDate,
+      gaps: outcome.gaps,
+    });
+  } else {
+    logger.info("R&T lock already effective: job completed without a lock marker", {
+      jobId: job.id,
+      chapterId: job.chapterId,
+      meetingDate,
+      lockJobId: outcome.lockJobId,
+    });
+  }
+}
+
+async function completePlain(job: ClaimedJob, buildResultData: (persisted: unknown) => Prisma.InputJsonValue): Promise<void> {
+  const persisted = await prisma.bniFetchJob.findUnique({ where: { id: job.id }, select: { resultData: true } });
+  await completeJob(job.id, true, buildResultData(persisted?.resultData ?? null));
 }

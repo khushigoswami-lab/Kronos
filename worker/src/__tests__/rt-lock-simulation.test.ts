@@ -15,6 +15,9 @@
 // becomes effective if the production completion path stamps the proof the
 // predicate needs (rtLock.slipsMeetingDate / slipsOutcome). An earlier version
 // of this file faked that stamp and so hid that no production code wrote it.
+// The T3 claim filter (applyRtLockToClaimedJob) is the REAL one as well: what a
+// job fetches after the lock is whatever survives it, and a job claimed while no
+// lock is effective can be promoted by the real completion path.
 //
 // Next meeting: Wed 2026-10-07. Cutoff: Tue 2026-10-06T16:00:00Z (21:30 IST).
 import { vi, describe, test, expect, afterEach } from "vitest";
@@ -36,7 +39,8 @@ import type { DownloadResult } from "../browser/report-download";
 import { logger } from "../utils/logger";
 import { runLoopIteration, type LoopDeps } from "../queue/main-loop";
 import { handleJobResult } from "../queue/processor";
-import { ensureRtLockJobs, computeClaimGate, computeIdleSleepMs, findEffectiveRtLock, isEffectiveRtLockRow, type ClaimGate } from "../queue/rt-lock";
+import { config } from "../config";
+import { applyRtLockToClaimedJob, ensureRtLockJobs, computeClaimGate, computeIdleSleepMs, findEffectiveRtLock, isEffectiveRtLockRow, type ClaimGate } from "../queue/rt-lock";
 import { evaluateSchedules } from "../queue/scheduler";
 import { fakeDb, kronosSchedule, KRONOS_CHAPTER } from "./helpers/fake-job-db";
 
@@ -113,7 +117,7 @@ function runSimulation(sc: Scenario) {
     if (!row) return null;
     row.status = "PROCESSING";
     row.lockedAt = new Date(now);
-    row.lockedBy = "sim-worker";
+    row.lockedBy = config.workerId;
     row.startedAt = row.startedAt ?? new Date(now);
     row.attempts += 1;
     return { ...row, chapter: KRONOS_CHAPTER } as never;
@@ -138,6 +142,7 @@ function runSimulation(sc: Scenario) {
     reconcileChaptersWithCredentials: async () => undefined,
     evaluateSchedules,
     claimNextJob,
+    applyRtLockToClaimedJob,
     computeIdleSleepMs,
     // MODEL of processJob for one attempt: what the download returns and what the app's import
     // transaction (the submit route) persists. A successful lock attempt downloads PALMS and, in
@@ -150,24 +155,30 @@ function runSimulation(sc: Scenario) {
       outcomes.set(job.id, ok);
       setClock(clock.now + (sc.durationMs ? sc.durationMs(job) : 10 * MINUTE));
       const results = new Map<BniReportType, DownloadResult>();
-      if (ok && job.triggerType === "RT_LOCK") {
+      // What a successful attempt imports: the lock job (always) and a promotion candidate (the claim
+      // filter set rtLockTarget: inside the window, no effective lock, Slips Audit in its types) read
+      // Slips Audit strictly for that meeting; the app writes the import receipts of the types that
+      // survived the claim filter. Every other job just "succeeds".
+      const lockTarget: string | null | undefined =
+        job.triggerType === "RT_LOCK" ? fakeDb.state.jobs.find((j) => j.id === job.id)!.resultData.rtLock.meetingDate : job.rtLockTarget;
+      if (ok && lockTarget) {
         const row = fakeDb.state.jobs.find((j) => j.id === job.id)!;
-        const meetingDate: string = row.resultData.rtLock.meetingDate;
-        results.set("PALMS", { success: true, reportType: "PALMS", htmlContent: "<palms/>" });
-        results.set("SLIPS_AUDIT", {
-          success: true,
-          reportType: "SLIPS_AUDIT",
-          htmlContent: "<slips/>",
-          slipsOutcome: "IMPORTED",
-          slipsMeetingDate: meetingDate,
-        });
-        row.resultData = {
-          ...row.resultData,
-          bniWorkerSubmissionReceipts: {
-            PALMS: { v: 1, payloadHash: "p", result: { success: true } },
-            SLIPS_AUDIT: { v: 1, payloadHash: "s", result: { success: true } },
-          },
-        };
+        const receipts: Record<string, unknown> = { ...(row.resultData?.bniWorkerSubmissionReceipts ?? {}) };
+        if (job.reportTypes.includes("PALMS")) {
+          results.set("PALMS", { success: true, reportType: "PALMS", htmlContent: "<palms/>" });
+          receipts.PALMS = { v: 1, payloadHash: "p", result: { success: true } };
+        }
+        if (job.reportTypes.includes("SLIPS_AUDIT")) {
+          results.set("SLIPS_AUDIT", {
+            success: true,
+            reportType: "SLIPS_AUDIT",
+            htmlContent: "<slips/>",
+            slipsOutcome: "IMPORTED",
+            slipsMeetingDate: lockTarget,
+          });
+          receipts.SLIPS_AUDIT = { v: 1, payloadHash: "s", result: { success: true } };
+        }
+        row.resultData = { ...(row.resultData ?? {}), bniWorkerSubmissionReceipts: receipts };
       }
       return { success: ok, results, error: ok ? undefined : "simulated failure" };
     },
@@ -404,22 +415,16 @@ describe("a full week", () => {
 });
 
 // ---------------------------------------------------------------------------
-// SHIP GATE: T1 is NOT shippable on its own. It must land together with T3.
+// R&T is frozen after the lock (was: "SHIP GATE: T1 needs T3").
 //
-// T1 deletes the post-claim cutoff guard (decideCutoffWindowAction / computeRescheduleAfterWindow)
-// and adds a quiet-period gate that only ORDERS the queue around the lock. Nothing yet stops an
-// ordinary job from importing PALMS or SLIPS_AUDIT AFTER the lock finished, which breaks the owner
-// rule "nothing after the lock may change the R&T data". T3 adds the missing pieces: a claim-time
-// filter that drops PALMS/SLIPS_AUDIT from any other job once the lock is effective
-// (applyRtLockToClaimedJob), the same filter when jobs are created, and the submit-route guard.
-//
-// The three scenarios below are what the live Kronos settings do today. They assert the REQUIRED
-// behaviour and are wrapped in test.fails, so this file stays green while the gap exists and
-// documents it. The moment T3 closes it they will start passing, vitest will report
-// "Expect test to fail", and whoever lands T3 must turn them into plain tests.
+// T1 alone only ORDERED the queue around the lock: an ordinary job claimed after it still imported
+// PALMS and SLIPS_AUDIT, which breaks the owner rule "nothing after the lock may change the R&T data".
+// T3 closes it with the claim-time filter (applyRtLockToClaimedJob), the same filter when jobs are
+// created, and the submit-route guard. These scenarios are what the live Kronos settings do; the first
+// three were test.fails while the gap existed and are plain tests now.
 // See docs/plans/2026-10-06-rt-lock-t1-t3-ship-gate.md.
 // ---------------------------------------------------------------------------
-describe("SHIP GATE (T1 needs T3): no PALMS / SLIPS_AUDIT import after the lock", () => {
+describe("no PALMS / SLIPS_AUDIT import after the lock (T3 closed the T1 ship gate)", () => {
   const WINDOW_END_7_OCT = t("2026-10-07T18:29:59.999Z");
   const WINDOW_END_14_OCT = t("2026-10-14T18:29:59.999Z");
 
@@ -436,14 +441,19 @@ describe("SHIP GATE (T1 needs T3): no PALMS / SLIPS_AUDIT import after the lock"
     );
   }
 
-  test.fails("cron mode, live Kronos: Wed 06:00Z (11:30 IST) SCHEDULED [PALMS,SPONSOR,VISITOR,SLIPS_AUDIT] must not import PALMS/SLIPS_AUDIT", async () => {
+  test("cron mode, live Kronos: the Wed 06:00Z (11:30 IST) daily job runs, but only for [SPONSOR, VISITOR]", async () => {
     const { events } = await runSimulation({ ...LIVE_WINDOW, schedule: kronosSchedule() });
 
     expect(locks()).toHaveLength(1);
     expect(lockedTypeRunsAfterLock(events, WINDOW_END_7_OCT)).toEqual([]);
+    const wednesday = events.find((e) => e.trigger === "SCHEDULED" && e.at >= t("2026-10-07T06:00:00Z"));
+    expect(wednesday?.reportTypes.slice().sort()).toEqual(["SPONSOR", "VISITOR"]);
+    // the dropped types are on the job, from the moment it was created
+    const job = fakeDb.state.jobs.find((j) => j.triggerType === "SCHEDULED" && j.createdAt.getTime() >= t("2026-10-07T06:00:00Z"))!;
+    expect(job.resultData.rtLockSkipped).toMatchObject({ stage: "CREATE", dropped: ["PALMS", "SLIPS_AUDIT"] });
   });
 
-  test.fails("cron mode, next week: the Tue 13 Oct 16:00Z cutoff tick queues a 4-type job that runs behind the lock and must not import PALMS/SLIPS_AUDIT", async () => {
+  test("cron mode, next week: the Tue 13 Oct 16:00Z cutoff tick queues a 4-type job behind the lock, and the claim filter reduces it to [SPONSOR, VISITOR]", async () => {
     const { events } = await runSimulation({
       startIso: "2026-10-13T15:00:07Z",
       endIso: "2026-10-14T08:30:07Z",
@@ -456,9 +466,14 @@ describe("SHIP GATE (T1 needs T3): no PALMS / SLIPS_AUDIT import after the lock"
 
     expect(locks()).toHaveLength(1);
     expect(lockedTypeRunsAfterLock(events, WINDOW_END_14_OCT)).toEqual([]);
+    const tick = events.find((e) => e.trigger === "SCHEDULED" && e.at >= t("2026-10-13T16:00:00Z"));
+    expect(tick?.reportTypes.slice().sort()).toEqual(["SPONSOR", "VISITOR"]);
+    // it was created in full (the lock did not exist yet) and was reduced at claim time
+    const job = fakeDb.state.jobs.find((j) => j.triggerType === "SCHEDULED" && j.createdAt.getTime() >= t("2026-10-13T16:00:00Z"))!;
+    expect(job.resultData.rtLockSkipped).toMatchObject({ stage: "CLAIM", dropped: ["PALMS", "SLIPS_AUDIT"] });
   });
 
-  test.fails("meeting-day mode: the SLIPS_AUDIT job queued at the cutoff tick runs behind the lock and must not import it again", async () => {
+  test("meeting-day mode: no Slips Audit job is queued behind the lock any more, all the way through the meeting day", async () => {
     const { events } = await runSimulation({
       ...LIVE_WINDOW,
       schedule: kronosSchedule({ useMeetingDayScheduling: true, timezone: "Asia/Kolkata", nextScheduledAt: null, lastScheduledAt: null }),
@@ -467,5 +482,66 @@ describe("SHIP GATE (T1 needs T3): no PALMS / SLIPS_AUDIT import after the lock"
 
     expect(locks()).toHaveLength(1);
     expect(lockedTypeRunsAfterLock(events, WINDOW_END_7_OCT)).toEqual([]);
+    const lockedAt = locks()[0].completedAt.getTime();
+    // nothing at all is created between the lock and the end of the window (the profile fetch is suppressed too)
+    expect(fakeDb.state.jobs.filter((j) => j.triggerType !== "RT_LOCK" && j.createdAt.getTime() >= lockedAt && j.createdAt.getTime() <= WINDOW_END_7_OCT)).toEqual([]);
+  });
+
+  test("a manual job queued after the lock loses PALMS and SLIPS_AUDIT and runs the rest", async () => {
+    const { events } = await runSimulation({
+      ...LIVE_WINDOW,
+      schedule: kronosSchedule(),
+      injectJobs: [{ atIso: "2026-10-06T17:00:00Z", id: "manual-after", reportTypes: ["PALMS", "SPONSOR", "SLIPS_AUDIT", "VISITOR"], triggerType: "MANUAL" }],
+    });
+
+    const ran = events.find((e) => e.jobId === "manual-after");
+    expect(ran?.reportTypes.slice().sort()).toEqual(["SPONSOR", "VISITOR"]);
+    expect(jobById("manual-after").reportTypes.slice().sort()).toEqual(["SPONSOR", "VISITOR"]);
+    expect(jobById("manual-after").status).toBe("COMPLETED");
+  });
+
+  test("a manual Slips Audit-only job queued after the lock completes at claim without ever running", async () => {
+    const { events } = await runSimulation({
+      ...LIVE_WINDOW,
+      schedule: kronosSchedule(),
+      injectJobs: [{ atIso: "2026-10-06T17:00:00Z", id: "manual-slips", reportTypes: ["SLIPS_AUDIT"], triggerType: "MANUAL" }],
+    });
+
+    expect(events.some((e) => e.jobId === "manual-slips")).toBe(false);
+    expect(jobById("manual-slips").status).toBe("COMPLETED");
+    expect(jobById("manual-slips").reportTypes).toEqual([]);
+  });
+});
+
+describe("when the lock job itself fails, the first successful run with PALMS and SLIPS_AUDIT becomes the lock", () => {
+  // The lock job fails every attempt; a manual 4-type job queued during the retries runs as soon as the gate reopens,
+  // which is before the one replacement lock job would be created (15 minutes after the final failure).
+  const lockAlwaysFails = (job: { triggerType: string }) => job.triggerType !== "RT_LOCK";
+
+  test("the manual job is promoted, later jobs lose PALMS and SLIPS_AUDIT, and the lock time is the manual job's completion", async () => {
+    const { events } = await runSimulation({
+      ...LIVE_WINDOW,
+      schedule: kronosSchedule(),
+      durationMs: (job) => (job.triggerType === "RT_LOCK" ? 2 * MINUTE : 8 * MINUTE),
+      attemptSucceeds: lockAlwaysFails,
+      injectJobs: [{ atIso: "2026-10-06T16:05:00Z", id: "manual-1", reportTypes: ["PALMS", "SPONSOR", "SLIPS_AUDIT", "VISITOR"], triggerType: "MANUAL" }],
+    });
+
+    // the promotion makes the replacement lock job unnecessary: none is created
+    expect(locks()).toHaveLength(1);
+    expect(locks()[0].status).toBe("FAILED");
+
+    const manual = jobById("manual-1");
+    expect(manual.status).toBe("COMPLETED");
+    expect(manual.resultData.rtLock).toMatchObject({ meetingDate: "2026-10-07", role: "PROMOTED", promotedFromTriggerType: "MANUAL", slipsMeetingDate: "2026-10-07" });
+    expect(manual.startedAt.getTime()).toBeGreaterThanOrEqual(CUTOFF);
+    const lock = await findEffectiveRtLock(fakeDb.prisma, KRONOS_CHAPTER.id, "2026-10-07");
+    expect(lock?.id).toBe("manual-1");
+    expect(lock?.completedAt.getTime()).toBe(manual.completedAt.getTime());
+
+    // everything that ran after it, through the meeting day, had PALMS and SLIPS_AUDIT dropped
+    const after = events.filter((e) => e.at >= manual.completedAt.getTime() && e.trigger !== "RT_LOCK");
+    expect(after.length).toBeGreaterThan(0);
+    expect(after.filter((e) => e.reportTypes.some((x) => x === "PALMS" || x === "SLIPS_AUDIT"))).toEqual([]);
   });
 });

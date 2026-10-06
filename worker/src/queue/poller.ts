@@ -17,6 +17,13 @@ export interface ClaimedJob extends BniFetchJob {
     slipCutoffDayOffset: number;
     slipCutoffTimeOfDay: string;
   };
+  /**
+   * In-memory only, never persisted. Set by the R&T lock claim filter (applyRtLockToClaimedJob) when
+   * this attempt was claimed inside the chapter's lock window with no effective lock yet and fetches
+   * Slips Audit: the meeting ("YYYY-MM-DD") Slips Audit must be read for strictly. A job that also
+   * imports PALMS can then be promoted to the lock when it completes (see completeJobWithPromotion).
+   */
+  rtLockTarget?: string | null;
 }
 
 /**
@@ -28,11 +35,9 @@ export interface ClaimedJob extends BniFetchJob {
  * are not incremented (the old post-claim reschedule burned one of three
  * attempts per hold).
  *
- * SHIP GATE: the post-claim guard that used to hold ordinary jobs until the meeting day ended
- * is gone, and nothing replaces it yet. Until T3's claim-time filter (drop PALMS/SLIPS_AUDIT
- * from any other job once the lock is effective) exists, an ordinary job claimed after the lock
- * still imports them. Do not ship this without T3:
- * docs/plans/2026-10-06-rt-lock-t1-t3-ship-gate.md.
+ * What a job may still fetch AFTER the lock is decided right after the claim, by
+ * applyRtLockToClaimedJob (rt-lock.ts): PALMS and SLIPS_AUDIT are dropped from any job other than
+ * the lock itself until the meeting day ends.
  */
 export async function claimNextJob(gate: ClaimGate = "ALL"): Promise<ClaimedJob | null> {
   const workerId = config.workerId;
@@ -107,15 +112,20 @@ export async function claimNextJob(gate: ClaimGate = "ALL"): Promise<ClaimedJob 
   }
 }
 
+/**
+ * `db` is the Prisma client or a transaction client: the R&T lock promotion completes the job inside
+ * the transaction that holds the lock's advisory lock.
+ */
 export async function completeJob(
   jobId: string,
   success: boolean,
   resultData?: Prisma.InputJsonValue,
-  error?: string
+  error?: string,
+  db: Pick<Prisma.TransactionClient, "bniFetchJob"> = prisma
 ): Promise<void> {
   const status: BniFetchJobStatus = success ? "COMPLETED" : "FAILED";
 
-  await prisma.bniFetchJob.update({
+  await db.bniFetchJob.update({
     where: { id: jobId },
     data: {
       status,

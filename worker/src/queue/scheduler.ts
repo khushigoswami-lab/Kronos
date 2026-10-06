@@ -12,6 +12,7 @@ import {
   type SchedulingPhase,
 } from "../utils/meeting-schedule";
 import { getRtLockCycle, isInRtLockWindow, nextRtLockCutoff } from "../utils/rt-lock-time";
+import { applyRtLockToNewJob } from "./rt-lock";
 
 /**
  * The chapter columns the scheduler needs besides the schedule itself.
@@ -147,21 +148,23 @@ async function evaluateMeetingDaySchedule(
 
   // Are we currently inside the chapter's R&T lock window? Window = [cutoff time on the
   // cutoff day, end of the meeting day] on the chapter's clock. The lock itself is an
-  // RT_LOCK job created by ensureRtLockJobs() (rt-lock.ts) in both schedule modes; this
-  // only restricts the regular cadence afterwards.
+  // RT_LOCK job created by ensureRtLockJobs() (rt-lock.ts) in both schedule modes.
+  // Inside the window the regular cadence queues NOTHING: the lock job owns PALMS and Slips
+  // Audit (it used to be a Slips Audit job about every two hours through the meeting day,
+  // which re-imported slips after the lock), and Sponsor / Visitor / profile fetches wait for
+  // the window to close.
   const rtCycle = getRtLockCycle(now, schedule.chapter);
   const inCutoffWindow = isInRtLockWindow(now, rtCycle);
 
   // Build report types list
   const reportTypes: BniReportType[] = [];
   if (inCutoffWindow) {
-    if (schedule.autoFetchSlipsAudit) reportTypes.push("SLIPS_AUDIT");
-    // PALMS, SPONSOR, CHAPTER_ROSTER, MEMBER_TRAINING skipped during cutoff window.
     const skipped: BniReportType[] = [];
     if (schedule.autoFetchPalms) skipped.push("PALMS");
     if (schedule.autoFetchSponsor) skipped.push("SPONSOR", "VISITOR");
+    if (schedule.autoFetchSlipsAudit) skipped.push("SLIPS_AUDIT");
     if (skipped.length > 0) {
-      logger.debug("Skipping non-SLIPS_AUDIT reportTypes during cutoff window", {
+      logger.debug("Skipping scheduled reportTypes during the R&T lock window", {
         scheduleId: schedule.id,
         chapterId: schedule.chapterId,
         skippedReportTypes: skipped,
@@ -311,11 +314,30 @@ async function evaluateCronSchedule(
 
   // If last scheduled is before the previous cron time, we missed a run
   if (!lastScheduled || lastScheduled < prevRun) {
-    // Create a job for this schedule
-    const reportTypes: BniReportType[] = [];
-    if (schedule.autoFetchPalms) reportTypes.push("PALMS");
-    if (schedule.autoFetchSponsor) reportTypes.push("SPONSOR", "VISITOR");
-    if (schedule.autoFetchSlipsAudit) reportTypes.push("SLIPS_AUDIT");
+    // Which report types this schedule wants
+    const wanted: BniReportType[] = [];
+    if (schedule.autoFetchPalms) wanted.push("PALMS");
+    if (schedule.autoFetchSponsor) wanted.push("SPONSOR", "VISITOR");
+    if (schedule.autoFetchSlipsAudit) wanted.push("SLIPS_AUDIT");
+
+    // R&T lock: once the lock for the upcoming meeting is effective, PALMS and Slips Audit are
+    // left out until the meeting day ends (Kronos, Wed 06:00Z: [SPONSOR, VISITOR]). Throws if the
+    // lookup fails, in which case nothing is created and the schedule stays due for the next try.
+    const guarded = await applyRtLockToNewJob({ id: schedule.chapterId, ...schedule.chapter }, wanted, now);
+    const reportTypes = guarded.reportTypes;
+
+    if (guarded.dropped.length > 0) {
+      const context = {
+        scheduleId: schedule.id,
+        chapterId: schedule.chapterId,
+        meetingDate: guarded.meetingDate,
+        lockJobId: guarded.lockJobId,
+        dropped: guarded.dropped,
+        remaining: reportTypes,
+      };
+      if (reportTypes.length > 0) logger.info("R&T locked: left report types out of new job", context);
+      else logger.info("R&T locked: no report types left for new job, not created", context);
+    }
 
     if (reportTypes.length > 0) {
       await prisma.bniFetchJob.create({
@@ -326,6 +348,7 @@ async function evaluateCronSchedule(
           priority: 0,
           triggeredBy: "SYSTEM",
           triggerType: "SCHEDULED",
+          ...(guarded.resultData ? { resultData: guarded.resultData } : {}),
         },
       });
 

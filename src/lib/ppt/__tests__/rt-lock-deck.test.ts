@@ -15,8 +15,11 @@
 // FIRST inserted between the computed cutoff and the lock's completion (for example a
 // member's first SLIPS_AUDIT or MONTHLY row of the month). A row that already existed keeps
 // its old importedAt and carries whatever was last written into it, by the lock or by anyone
-// after it. That last part is the remaining leak (defect #5): see the "KNOWN LEAK" test
-// below, which is pinned as known-broken until T3 stops post-lock writes.
+// after it. That last part was the leak (defect #5). T3 closes it at the source: after the lock no
+// PALMS / SLIPS_AUDIT write is accepted until the meeting day ends (worker claim filter, creation
+// filter and the submit-route guard). The deck read itself has no defence of its own, so the test
+// "the in-place write that used to leak ... is refused" runs the REAL submit guard in front of the
+// write and shows the deck cannot move; the control test beside it shows it does move without the guard.
 //
 // RawActivityData below is an in-memory table that honours the where-shape the generator
 // sends (equality, `in`, `lt`, orderBy importedAt desc, distinct memberId). Every row
@@ -99,6 +102,7 @@ vi.mock("@/lib/ppt/generators/birthdays.mjs", () => ({ generateBirthdaySlides: v
 
 import { buildRulesBasedSlides } from "@/lib/ppt/generators/rules-based";
 import { resolveDeckCutoff } from "@/app/api/ppt/auto-generate/cutoff";
+import { assertRtLockAllowsImport } from "@/lib/bni-automation/rt-lock-guard";
 
 const CH = "289a3115-e6a5-4836-af88-f85cf1afc58e";
 const M = "2026-10-07";
@@ -323,26 +327,40 @@ describe("T2 deck cutoff with the real generator", () => {
     expect(unfiltered["slide_84_referrals_this_week"].value).toBe("17");
   });
 
-  // KNOWN LEAK, pinned as known-broken (same pattern as the T1 SHIP GATE tests in
-  // worker/src/__tests__/rt-lock-simulation.test.ts). The lock cutoff only filters on
-  // importedAt, and importedAt is set once, at the first insert. A re-import after the lock
-  // that updates a member's EXISTING row in place keeps the old importedAt, so the row stays
-  // inside the cutoff and the deck changes (defect #5). The write below is what T3 must stop
-  // at the source (claim filter, create filter, submit-route guard); the deck read has no
-  // defence of its own. Because this test performs that write itself, T3's guards will not
-  // flip it: when T3 lands, turn it into the guard's own test, or delete it if the R&T numbers
-  // are snapshotted per meeting (design risk 2). See
-  // docs/plans/2026-10-06-rt-lock-t1-t3-ship-gate.md.
-  it.fails("KNOWN LEAK (T3): an in-place update to an existing row after the lock must not change the deck", async () => {
-    const first = await buildDeck([lockJob()]);
+  // The leak (defect #5): the deck cutoff only filters on importedAt, and importedAt is set once, at the
+  // first insert. A re-import after the lock that updates a member's EXISTING row in place keeps the old
+  // importedAt, so the row stays inside the cutoff and the deck changes. T3 stops that write at the source.
+  // `reimportAfterLock` is what the submit route does for a job that reached it: the guard first, and only
+  // if it lets the import through, the upsert (modelled by updateInPlace).
+  const reimportAfterLock = async (reportType: "SLIPS_AUDIT" | "PALMS", guarded: boolean) => {
+    if (guarded) {
+      await assertRtLockAllowsImport(jobsDb([lockJob()]), { job: { id: "later-job", chapterId: CH }, chapter: KRONOS }, reportType, new Date(T_AFTER_LOCK));
+    }
     // Wednesday 08:00 IST re-import: the upsert updates anna's rows in place; importedAt stays at the first insert.
     updateInPlace("m-anna", "SLIPS_AUDIT", { referralsGiven: 7, oneToOnes: 7 });
     updateInPlace("m-anna", "MONTHLY", { rawRowData: { slipsDraft: { meetingDate: M, referralsGiven: 7, oneToOnes: 7, ceus: 1 } } });
+  };
+
+  it("the in-place write that used to leak (defect #5) is refused by the submit guard after the lock, so the deck does not change", async () => {
+    const first = await buildDeck([lockJob()]);
+
+    for (const reportType of ["SLIPS_AUDIT", "PALMS"] as const) {
+      await expect(reimportAfterLock(reportType, true)).rejects.toMatchObject({ status: 409 });
+    }
     const later = await buildDeck([lockJob()]);
 
     expect(later.cards).toEqual(first.cards);
     expect(later.slides["slide_84_referrals_this_week"]).toEqual(first.slides["slide_84_referrals_this_week"]);
     expect(later.slides["slide_83_121_this_week"]).toEqual(first.slides["slide_83_121_this_week"]);
+  });
+
+  it("control: without the guard the same in-place write DOES change the deck, so the guard is what holds it", async () => {
+    const first = await buildDeck([lockJob()]);
+
+    await reimportAfterLock("SLIPS_AUDIT", false);
+    const later = await buildDeck([lockJob()]);
+
+    expect(later.cards).not.toEqual(first.cards);
   });
 
   it("a COMPLETED lock job without proof of the Slips Audit import is not a lock: back to the computed cutoff", async () => {

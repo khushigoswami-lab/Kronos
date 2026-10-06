@@ -8,12 +8,18 @@
  * claim, so a failure in any housekeeping step skipped the claim, ran
  * `browserManager.handleCrash()` and slept — exactly what must not happen at the
  * R&T cutoff. `handleCrash` is now reserved for errors while PROCESSING a job.
+ *
+ * T3: a claimed job goes through the R&T lock claim filter before anything is processed. It can
+ * finish the job itself ("DONE": completed with nothing left, expired lock, lost claim), in which
+ * case no browser work happens. If the filter itself fails the job is NOT run unfiltered (that
+ * could re-import PALMS / SLIPS_AUDIT after the lock): it fails this attempt through the normal
+ * retry path, and the browser is left alone.
  */
 
 import { logger } from "../utils/logger";
 import type { ClaimedJob } from "./poller";
 import type { ProcessResult } from "./processor";
-import type { ClaimGate } from "./rt-lock";
+import type { ClaimDecision, ClaimGate } from "./rt-lock";
 
 export interface LoopDeps {
   now: () => Date;
@@ -25,6 +31,8 @@ export interface LoopDeps {
   reconcileChaptersWithCredentials: () => Promise<unknown>;
   evaluateSchedules: () => Promise<unknown>;
   claimNextJob: (gate: ClaimGate) => Promise<ClaimedJob | null>;
+  /** The R&T lock claim filter: may rewrite `job.reportTypes`, or finish the job itself ("DONE"). */
+  applyRtLockToClaimedJob: (job: ClaimedJob, now: Date) => Promise<ClaimDecision>;
   computeIdleSleepMs: (now: Date, pollMs: number) => Promise<number>;
   processJob: (job: ClaimedJob) => Promise<ProcessResult>;
   handleJobResult: (job: ClaimedJob, result: ProcessResult) => Promise<void>;
@@ -74,6 +82,25 @@ export async function runLoopIteration(deps: LoopDeps): Promise<void> {
     await deps.sleep(idleMs);
     return;
   }
+
+  let decision: ClaimDecision;
+  try {
+    decision = await deps.applyRtLockToClaimedJob(job, deps.now());
+  } catch (error) {
+    logger.error("RT lock claim filter failed; job not run", { jobId: job.id, error: errorMessage(error) });
+    try {
+      await deps.handleJobResult(job, {
+        success: false,
+        results: new Map(),
+        error: `RT lock claim filter failed: ${errorMessage(error)}`,
+      });
+    } catch (handleError) {
+      // The job stays PROCESSING and the stale-job release returns it to the queue.
+      logger.error("Could not record the RT lock claim filter failure", { jobId: job.id, error: errorMessage(handleError) });
+    }
+    return;
+  }
+  if (decision === "DONE") return;
 
   try {
     logger.info("Processing job", {

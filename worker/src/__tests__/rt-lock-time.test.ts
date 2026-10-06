@@ -19,6 +19,7 @@ vi.mock("../utils/logger", () => ({
 
 import {
   getRtLockCycle,
+  getRtLockCycleForMeeting,
   isInRtLockWindow,
   nextRtLockCutoff,
   quietStartAt,
@@ -92,6 +93,36 @@ describe("getRtLockCycle", () => {
       timezone: "Asia/Kolkata",
     });
     expect(iso(cycle.cutoffAt)).toBe("2026-10-06T16:00:00.000Z");
+  });
+});
+
+describe("getRtLockCycleForMeeting (T3: the lock job names its meeting, the claim filter needs that meeting's window)", () => {
+  test("Kronos 2026-10-07 gives the same instants getRtLockCycle derives on the Tuesday before", () => {
+    const named = getRtLockCycleForMeeting("2026-10-07", KRONOS);
+    expect(named.meetingDate).toBe("2026-10-07");
+    expect(iso(named.cutoffAt)).toBe("2026-10-06T16:00:00.000Z");
+    expect(iso(named.windowEndAt)).toBe("2026-10-07T18:29:59.999Z");
+    const derived = getRtLockCycle(new Date("2026-10-06T04:30:00Z"), KRONOS);
+    expect(iso(named.cutoffAt)).toBe(iso(derived.cutoffAt));
+    expect(iso(named.windowEndAt)).toBe(iso(derived.windowEndAt));
+  });
+
+  test("it does not depend on today: a past meeting keeps its own window (an RT_LOCK claimed a week late can be recognised as expired)", () => {
+    const named = getRtLockCycleForMeeting("2026-09-30", KRONOS);
+    expect(iso(named.cutoffAt)).toBe("2026-09-29T16:00:00.000Z");
+    expect(iso(named.windowEndAt)).toBe("2026-09-30T18:29:59.999Z");
+  });
+
+  test("America/New_York 2026-11-04 matches the cycle fixture (cutoff 02:30Z on the 4th)", () => {
+    const ny: RtLockChapter = { ...KRONOS, timezone: "America/New_York" };
+    const named = getRtLockCycleForMeeting("2026-11-04", ny);
+    expect(iso(named.cutoffAt)).toBe("2026-11-04T02:30:00.000Z");
+    expect(iso(named.windowEndAt)).toBe("2026-11-05T04:59:59.999Z");
+  });
+
+  test("rejects anything that is not YYYY-MM-DD", () => {
+    expect(() => getRtLockCycleForMeeting("07/10/2026", KRONOS)).toThrow();
+    expect(() => getRtLockCycleForMeeting("", KRONOS)).toThrow();
   });
 });
 

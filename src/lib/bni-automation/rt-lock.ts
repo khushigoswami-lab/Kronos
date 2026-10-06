@@ -59,6 +59,15 @@ export function isEffectiveRtLockRow(resultData: unknown, meetingDate: string): 
   return rtLockGaps(resultData, meetingDate).length === 0;
 }
 
+const YMD = /^\d{4}-\d{2}-\d{2}$/;
+
+/** The meeting date ("YYYY-MM-DD") a job's `rtLock` marker was created for, or null if it has none. */
+export function rtLockMeetingDateOf(resultData: unknown): string | null {
+  if (!isRecord(resultData) || !isRecord(resultData.rtLock)) return null;
+  const date = resultData.rtLock.meetingDate;
+  return typeof date === "string" && YMD.test(date) ? date : null;
+}
+
 export interface EffectiveRtLock {
   id: string;
   /** When the lock happened: the `completedAt` of the job that carries the proof. */
