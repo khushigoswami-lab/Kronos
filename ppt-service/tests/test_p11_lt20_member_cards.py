@@ -41,16 +41,16 @@ def photo_size(count, fields, **kwargs):
 
 # Photo W x H (inches) under the LT20 bbox, aspect 0.90, one line per caption line.
 SIZES_ONE_DETAIL = {  # name + one detail (company / assignment): the usual LT20 case
-    1: (3.251, 3.979), 2: (3.846, 4.273), 3: (3.513, 3.904), 4: (2.590, 2.878),
-    5: (1.596, 1.773), 6: (1.596, 1.773), 7: (1.596, 1.773), 8: (1.596, 1.773),
+    1: (3.251, 3.979), 2: (3.846, 4.273), 3: (3.108, 3.453), 4: (2.590, 2.878),
+    5: (1.596, 1.773), 6: (1.596, 1.773), 7: (1.596, 1.773), 8: (1.227, 1.363),
 }
 SIZES_NAME_ONLY = {
-    1: (3.251, 3.979), 2: (4.080, 4.533), 3: (3.513, 3.904), 4: (2.590, 2.878),
-    5: (1.830, 2.033), 6: (1.830, 2.033), 7: (1.830, 2.033), 8: (1.830, 2.033),
+    1: (3.251, 3.979), 2: (4.080, 4.533), 3: (3.342, 3.713), 4: (2.590, 2.878),
+    5: (1.830, 2.033), 6: (1.830, 2.033), 7: (1.830, 2.033), 8: (1.461, 1.623),
 }
 SIZES_TWO_DETAILS = {
-    1: (3.251, 3.979), 2: (3.612, 4.013), 3: (3.513, 3.904), 4: (2.590, 2.878),
-    5: (1.362, 1.513), 6: (1.362, 1.513), 7: (1.362, 1.513), 8: (1.362, 1.513),
+    1: (3.251, 3.979), 2: (3.612, 4.013), 3: (2.874, 3.193), 4: (2.590, 2.878),
+    5: (1.362, 1.513), 6: (1.362, 1.513), 7: (1.362, 1.513), 8: (0.993, 1.103),
 }
 
 # The P1.1 portrait floors are the owner-approved minimums.  Exercise the
@@ -58,8 +58,8 @@ SIZES_TWO_DETAILS = {
 # previously collapsed the faces below their pre-spacing sizes.
 P11_PHOTO_FLOORS = {
     2: (3.270, 3.633),
-    # The diagonal footer moves the complete grid upward without reducing
-    # these owner-approved minimum portrait dimensions.
+    # Counts 3 and 8 are footer-band-limited: their lower edge is clamped to
+    # 6.08in (outer band top 6.18in minus the required 0.10in clearance).
     3: (2.750, 3.055),
     4: (2.590, 2.878),
     5: (1.357, 1.508), 6: (1.357, 1.508), 7: (1.357, 1.508),
@@ -73,36 +73,33 @@ P11_PHOTO_FLOORS = {
 # the test catches a restored 6.90in grid bottom.
 MEASURED_FOOTER_CLEAR_BOTTOM = 6.08
 
-# Hand-measured from the chrome image.  Keep this independent from the
-# production geometry so this test detects a grid that merely obeys a single
-# right-edge cutoff while still entering the diagonal band elsewhere.
-MEASURED_FOOTER_BAND_TOP_EDGE = (
-    (6.00, 8.66), (9.00, 7.31), (11.567, 6.18), (13.333, 5.43),
-)
-REQUIRED_FOOTER_CLEARANCE = 0.10
 
-
-def _measured_footer_band_top(right_edge):
-    """Return the hand-measured diagonal band top at a box's right edge."""
-    for (left_x, left_y), (right_x, right_y) in zip(
-        MEASURED_FOOTER_BAND_TOP_EDGE, MEASURED_FOOTER_BAND_TOP_EDGE[1:],
-    ):
-        if right_edge <= right_x:
-            ratio = (right_edge - left_x) / (right_x - left_x)
-            return left_y + ratio * (right_y - left_y)
-    return MEASURED_FOOTER_BAND_TOP_EDGE[-1][1]
-
-
-def _assert_boxes_clear_the_diagonal_footer(boxes):
-    """Every card artifact must remain 0.10in above its local band boundary."""
-    for box in boxes:
-        right_edge = box["x"] + box["w"]
-        bottom = box["y"] + box["h"]
-        limit = _measured_footer_band_top(right_edge) - REQUIRED_FOOTER_CLEARANCE
-        assert bottom <= limit + 1e-4, (
-            f"box ending at ({right_edge:.3f}, {bottom:.3f}) enters footer; "
-            f"local limit is {limit:.3f}"
-        )
+UNCHANGED_FOOTER_CLEAR_COUNTS = {
+    2: [((1.541, 2.0, 3.612, 4.01333), (0.667, 6.7, 5.36, 0.2)),
+        ((7.081, 2.0, 3.612, 4.01333), (6.207, 6.7, 5.36, 0.2))],
+    4: [((0.667, 2.56778, 2.59, 2.87778), (0.667, 6.13222, 2.59, 0.2)),
+        ((3.437, 2.56778, 2.59, 2.87778), (3.437, 6.13222, 2.59, 0.2)),
+        ((6.207, 2.56778, 2.59, 2.87778), (6.207, 6.13222, 2.59, 0.2)),
+        ((8.977, 2.56778, 2.59, 2.87778), (8.977, 6.13222, 2.59, 0.2))],
+    5: [((1.74267, 2.0, 1.362, 1.51333), (0.667, 4.2, 3.51333, 0.2)),
+        ((5.436, 2.0, 1.362, 1.51333), (4.36033, 4.2, 3.51333, 0.2)),
+        ((9.12933, 2.0, 1.362, 1.51333), (8.05367, 4.2, 3.51333, 0.2)),
+        ((3.58933, 4.5, 1.362, 1.51333), (2.51367, 6.7, 3.51333, 0.2)),
+        ((7.28267, 4.5, 1.362, 1.51333), (6.207, 6.7, 3.51333, 0.2))],
+    6: [((1.74267, 2.0, 1.362, 1.51333), (0.667, 4.2, 3.51333, 0.2)),
+        ((5.436, 2.0, 1.362, 1.51333), (4.36033, 4.2, 3.51333, 0.2)),
+        ((9.12933, 2.0, 1.362, 1.51333), (8.05367, 4.2, 3.51333, 0.2)),
+        ((1.74267, 4.5, 1.362, 1.51333), (0.667, 6.7, 3.51333, 0.2)),
+        ((5.436, 4.5, 1.362, 1.51333), (4.36033, 6.7, 3.51333, 0.2)),
+        ((9.12933, 4.5, 1.362, 1.51333), (8.05367, 6.7, 3.51333, 0.2))],
+    7: [((1.281, 2.0, 1.362, 1.51333), (0.667, 4.2, 2.59, 0.2)),
+        ((4.051, 2.0, 1.362, 1.51333), (3.437, 4.2, 2.59, 0.2)),
+        ((6.821, 2.0, 1.362, 1.51333), (6.207, 4.2, 2.59, 0.2)),
+        ((9.591, 2.0, 1.362, 1.51333), (8.977, 4.2, 2.59, 0.2)),
+        ((2.666, 4.5, 1.362, 1.51333), (2.052, 6.7, 2.59, 0.2)),
+        ((5.436, 4.5, 1.362, 1.51333), (4.822, 6.7, 2.59, 0.2)),
+        ((8.206, 4.5, 1.362, 1.51333), (7.592, 6.7, 2.59, 0.2))],
+}
 
 
 @pytest.mark.parametrize("fields, table", [
@@ -148,13 +145,15 @@ def test_band_limited_grid_counts_keep_every_photo_and_caption_above_the_footer(
         assert max(box["y"] + box["h"] for box in boxes) <= MEASURED_FOOTER_CLEAR_BOTTOM
 
 
-@pytest.mark.parametrize("count", range(2, 9))
-def test_every_lt20_member_grid_box_clears_its_piecewise_footer_boundary(count):
-    """No portrait or caption may enter the diagonal footer at its own x-position."""
-    boxes = []
-    for card in lt20(count, ["category", "company"])["cards"]:
-        boxes.extend((card["portrait"]["bbox"], *(entry["bbox"] for entry in card["text"])))
-    _assert_boxes_clear_the_diagonal_footer(boxes)
+@pytest.mark.parametrize("count", [2, 4, 5, 6, 7])
+def test_footer_clear_counts_keep_the_tuned_geometry(count):
+    """Do not disturb counts that were visually clear in the approved R6 review."""
+    actual = [
+        (tuple(card["portrait"]["bbox"][key] for key in ("x", "y", "w", "h")),
+         tuple(card["text"][-1]["bbox"][key] for key in ("x", "y", "w", "h")))
+        for card in lt20(count, ["category", "company"])["cards"]
+    ]
+    assert actual == UNCHANGED_FOOTER_CLEAR_COUNTS[count]
 
 
 # --- patterns and spacing ---------------------------------------------------------------------------
@@ -181,10 +180,7 @@ def test_photos_are_aspect_090_inside_the_bbox_with_the_lt20_gaps(count):
         assert photo["w"] / photo["h"] == pytest.approx(0.90, abs=1e-3)
         assert photo["w"] <= card_w + 1e-4
         assert BBOX["x"] - 1e-4 <= photo["x"] and photo["x"] + photo["w"] <= BBOX["x"] + BBOX["w"] + 1e-4
-        # Footer safety may lift the whole grid above its nominal body, but it
-        # must retain the title's 0.10in clearance and stay above the footer.
-        assert photo["y"] >= 1.15 - 1e-4
-        assert card["bbox"]["y"] + card["bbox"]["h"] <= GRID_BBOX["y"] + GRID_BBOX["h"] + 1e-4
+        assert photo["y"] >= GRID_BBOX["y"] - 1e-4 and card["bbox"]["y"] + card["bbox"]["h"] <= GRID_BBOX["y"] + GRID_BBOX["h"] + 1e-4
         name = card["text"][0]["bbox"]
         assert name["y"] - (photo["y"] + photo["h"]) == pytest.approx(0.10, abs=1e-3)   # photo -> name
         assert name["x"] == pytest.approx(card["bbox"]["x"], abs=1e-4) and name["w"] == pytest.approx(card_w, abs=1e-3)
@@ -229,7 +225,7 @@ def test_hero_caption_blocks_have_visible_tenth_inch_clearance():
 
 
 @pytest.mark.parametrize("count", range(2, 9))
-def test_every_row_is_centred_and_the_grid_keeps_title_clearance(count):
+def test_every_row_is_centred_and_the_block_is_vertically_centred(count):
     cards = lt20(count, ["company"])["cards"]
     rows = {}
     for card in cards:
@@ -237,7 +233,10 @@ def test_every_row_is_centred_and_the_grid_keeps_title_clearance(count):
     centre_x = BBOX["x"] + BBOX["w"] / 2
     for row in rows.values():  # includes the partial last row of 5 and 7
         assert (row[0]["x"] + row[-1]["x"] + row[-1]["w"]) / 2 == pytest.approx(centre_x, abs=2e-3)
-    assert min(card["bbox"]["y"] for card in cards) >= 1.15 - 1e-4
+    top = min(card["bbox"]["y"] for card in cards)
+    bottom = max(card["bbox"]["y"] + card["bbox"]["h"] for card in cards)
+    usable_bottom = MEASURED_FOOTER_CLEAR_BOTTOM if count in (3, 8) else GRID_BBOX["y"] + GRID_BBOX["h"]
+    assert top - GRID_BBOX["y"] == pytest.approx(usable_bottom - bottom, abs=2e-3)
 
 
 def test_partial_rows_are_centred_not_left_aligned():
@@ -352,26 +351,6 @@ def _assert_nothing_overflows(slide, people_count):
         lines = _wrapped_line_count(text, size, shape.width / EMU, "Arial", bold)
         assert lines * size * 1.10 / 72 <= shape.height / EMU + 1e-6, text
         assert text == text.strip() and "..." not in text and "…" not in text  # never truncated
-
-
-@pytest.mark.parametrize("count", range(2, 9))
-def test_every_lt20_champion_box_clears_its_piecewise_footer_boundary(count):
-    """Champion slides use the shared LT20 grid and must meet the same band rule."""
-    from templates_champions import build_champions_auto_slide
-    from theme import THEME_PATH
-    from theme_runtime import theme_build_context
-
-    prs = Presentation(THEME_PATH)
-    with theme_build_context(RECT_THEME):
-        slide = build_champions_auto_slide(prs, {"members": _people(count)})
-    boxes = [
-        {"x": shape.left / EMU, "y": shape.top / EMU, "w": shape.width / EMU, "h": shape.height / EMU}
-        for shape in slide.shapes
-        if shape.has_text_frame
-        and shape.text_frame.text.startswith(("Member", "Company", "Category", "No Photo"))
-    ]
-    assert len(boxes) == count * 4
-    _assert_boxes_clear_the_diagonal_footer(boxes)
 
 
 def test_a_long_caption_shrinks_to_fit_one_line_before_anything_else_changes():

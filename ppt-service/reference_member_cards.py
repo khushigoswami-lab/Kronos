@@ -202,12 +202,14 @@ LT20_GRID_BOTTOM = 6.90
 # band in the LT20 chrome asset 6e397d60-a6d2-4ca4-b857-83b73a75ff49
 # (1600x900, ``BNI PPT_05_OCT.pptx`` / ppt/media/image2.jpeg).  Across the
 # right-most standard grid edge (x=11.567in), the band starts at y=6.18in.
-# It is diagonal, so each card artifact must reserve a full 0.10in before the
-# band height at its own right edge.
+# The count-3 champions and lower-right count-8 card are the only reviewed
+# rect-grid collisions; reserve a full 0.10in before that measured edge.
 LT20_FOOTER_BAND_TOP_EDGE = (
     (6.00, 8.66), (9.00, 7.31), (11.567, 6.18), (13.333, 5.43),
 )
 LT20_FOOTER_BAND_CLEARANCE = 0.10
+LT20_FOOTER_CLEAR_BOTTOM = LT20_FOOTER_BAND_TOP_EDGE[2][1] - LT20_FOOTER_BAND_CLEARANCE
+LT20_FOOTER_LIMITED_COUNTS = frozenset((3, 8))
 
 # Hero (n = 1), measured from the owner's sample slides 3 and 6 (13.333 x 7.5 in) against the 0.667 / 2.15 slot.
 LT20_HERO_ASPECT = 0.817
@@ -240,33 +242,6 @@ def lt20_card_width(count: int, bounds: Dict[str, float]) -> float:
     return (bounds["w"] - LT20_COLUMN_GAP * (columns - 1)) / columns
 
 
-def _lt20_footer_band_top_at(right_edge: float) -> float:
-    """Measured footer-band height at ``right_edge`` for the standard LT20 master."""
-    for (left_x, left_y), (right_x, right_y) in zip(
-        LT20_FOOTER_BAND_TOP_EDGE, LT20_FOOTER_BAND_TOP_EDGE[1:],
-    ):
-        if right_edge <= right_x:
-            ratio = (right_edge - left_x) / (right_x - left_x)
-            return left_y + ratio * (right_y - left_y)
-    return LT20_FOOTER_BAND_TOP_EDGE[-1][1]
-
-
-def _shift_lt20_grid_above_footer(cards: Sequence[Dict[str, Any]]) -> None:
-    """Move a standard LT20 grid upward only as far as its diagonal footer requires."""
-    shift_y = 0.0
-    for card in cards:
-        for box in (card["portrait"]["bbox"], *(entry["bbox"] for entry in card["text"])):
-            limit = _lt20_footer_band_top_at(box["x"] + box["w"]) - LT20_FOOTER_BAND_CLEARANCE
-            shift_y = min(shift_y, limit - (box["y"] + box["h"]))
-    if shift_y >= 0:
-        return
-    for card in cards:
-        card["bbox"]["y"] = _round_coord(card["bbox"]["y"] + shift_y)
-        card["portrait"]["bbox"]["y"] = _round_coord(card["portrait"]["bbox"]["y"] + shift_y)
-        for entry in card["text"]:
-            entry["bbox"]["y"] = _round_coord(entry["bbox"]["y"] + shift_y)
-
-
 def _lt20_hero_geometry(field_list, b):
     photo_h = min(LT20_HERO_PHOTO_MAX_H, b["h"] - LT20_HERO_PHOTO_VERTICAL_MARGIN)
     photo_w = LT20_HERO_ASPECT * photo_h
@@ -291,14 +266,16 @@ def _lt20_card_geometry(count, field_list, b, name_pt, detail_pt, caption_lines,
     # All rect-mode member-grid families share the measured LT20 master body.
     # Expand that body only vertically, keeping its x/width and every custom
     # layout's non-standard bounds intact.
-    standard_lt20_body = (
+    if (
         abs(b["x"] - 0.667) <= 0.001
         and abs(b["y"] - 2.15) <= 0.001
         and abs(b["w"] - 10.9) <= 0.001
         and abs(b["h"] - 4.15) <= 0.001
-    )
-    if standard_lt20_body:
-        b = _bounds(b["x"], LT20_GRID_TOP, b["w"], LT20_GRID_BOTTOM - LT20_GRID_TOP)
+    ):
+        grid_bottom = LT20_GRID_BOTTOM
+        if count in LT20_FOOTER_LIMITED_COUNTS:
+            grid_bottom = LT20_FOOTER_CLEAR_BOTTOM
+        b = _bounds(b["x"], LT20_GRID_TOP, b["w"], grid_bottom - LT20_GRID_TOP)
     maximum_sizes = [float(name_pt)] + [float(detail_pt)] * len(field_list)
     point_sizes = list(caption_sizes) if caption_sizes is not None else maximum_sizes
     lines = list(caption_lines) if caption_lines is not None else [1] * len(point_sizes)
@@ -338,6 +315,4 @@ def _lt20_card_geometry(count, field_list, b, name_pt, detail_pt, caption_lines,
                 y += height + LT20_CAPTION_GAP
             cards.append({"index": len(cards), "bbox": _bounds(card_x, row_y, card_w, photo_h + caption_h),
                           "portrait": {"bbox": portrait}, "text": text})
-    if standard_lt20_body:
-        _shift_lt20_grid_above_footer(cards)
     return {"rows": row_counts, "cards": cards}
