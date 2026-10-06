@@ -6,6 +6,7 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
+import { getDeployedBuildVersion } from "@/lib/deployed-build-version";
 import {
   collectExternalAttachments,
   prepareExternalPptxPayload,
@@ -322,6 +323,7 @@ export async function POST(request: NextRequest) {
       chapterId,
       payload: payloadToSubmit,
       attachments,
+      rendererVersion: getDeployedBuildVersion(),
     });
 
     try {

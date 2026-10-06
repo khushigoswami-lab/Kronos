@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { getDeployedBuildVersion } from "@/lib/deployed-build-version";
 
 import {
   applyGeneratedSlideDefinitionConfig,
@@ -754,6 +755,7 @@ export async function POST(request: NextRequest) {
         chapterId,
         payload: payloadToSubmit,
         attachments,
+        rendererVersion: getDeployedBuildVersion(),
       });
       markAutoGenerateStep("fingerprint", { fingerprint: fingerprint.slice(0, 12) });
       const job = await submitPptJob({

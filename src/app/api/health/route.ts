@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { auth } from '@/lib/auth'
 import { authorizePlatformAction } from '@/lib/authorization/chapter-action'
+import { getDeployedBuildVersion } from '@/lib/deployed-build-version'
 import { prisma } from '@/lib/prisma'
 
 export async function GET(request: Request) {
@@ -89,7 +90,7 @@ export async function GET(request: Request) {
       });
     }
 
-    return NextResponse.json({ status: 'ok', db: 'connected', version: process.env.IMAGE_TAG || 'dev' })
+    return NextResponse.json({ status: 'ok', db: 'connected', version: getDeployedBuildVersion() })
   } catch {
     return NextResponse.json(
       { status: 'error', db: 'error' },

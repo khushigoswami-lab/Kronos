@@ -11,6 +11,7 @@
  */
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { getDeployedBuildVersion } from "@/lib/deployed-build-version";
 import {
   authorizeChapterAction,
   authorizePlatformAction,
@@ -271,6 +272,7 @@ export async function GET(request: NextRequest) {
         chapterId,
         payload: resolved,
         attachments,
+        rendererVersion: getDeployedBuildVersion(),
       });
     } catch {
       return NextResponse.json(

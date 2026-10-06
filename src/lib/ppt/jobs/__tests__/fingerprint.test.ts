@@ -27,10 +27,25 @@ function fingerprint(attachments: PptExternalAttachment[]) {
     chapterId: "chapter-1",
     payload: { slides: {}, enabled: {} },
     attachments,
+    rendererVersion: "build-1",
   });
 }
 
 describe("createPptJobFingerprint", () => {
+  it("includes the renderer version while retaining stable hashes for the same version", () => {
+    const base = {
+      chapterId: "chapter-1",
+      payload: { enabled: { opening: true } },
+      attachments: [attachment()],
+      rendererVersion: "build-1",
+    };
+
+    expect(createPptJobFingerprint(base)).toBe(createPptJobFingerprint({ ...base }));
+    expect(createPptJobFingerprint(base)).not.toBe(
+      createPptJobFingerprint({ ...base, rendererVersion: "build-2" }),
+    );
+  });
+
   it("produces one fingerprint for recursively equivalent object order", () => {
     const left = createPptJobFingerprint({
       chapterId: "chapter-1",
@@ -39,6 +54,7 @@ describe("createPptJobFingerprint", () => {
         slides: { x: { z: 1, y: 2 } },
       },
       attachments: [],
+      rendererVersion: "build-1",
     });
     const right = createPptJobFingerprint({
       chapterId: "chapter-1",
@@ -47,6 +63,7 @@ describe("createPptJobFingerprint", () => {
         enabled: { a: false, b: true },
       },
       attachments: [],
+      rendererVersion: "build-1",
     });
 
     expect(left).toBe(right);
@@ -58,11 +75,13 @@ describe("createPptJobFingerprint", () => {
       chapterId: "chapter-1",
       payload: { order: ["opening", "weekly"] },
       attachments: [],
+      rendererVersion: "build-1",
     });
     const right = createPptJobFingerprint({
       chapterId: "chapter-1",
       payload: { order: ["weekly", "opening"] },
       attachments: [],
+      rendererVersion: "build-1",
     });
 
     expect(left).not.toBe(right);
@@ -94,6 +113,7 @@ describe("createPptJobFingerprint", () => {
       chapterId: "chapter-1",
       payload: { enabled: { opening: true } },
       attachments: [attachment()],
+      rendererVersion: "build-1",
     };
 
     expect(createPptJobFingerprint(base)).not.toBe(

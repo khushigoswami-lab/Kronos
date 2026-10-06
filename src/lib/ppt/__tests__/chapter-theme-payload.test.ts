@@ -202,7 +202,7 @@ describe("buildChapterThemePayload", () => {
 
   it("is a plain JSON value (no undefined) so the job fingerprint can canonicalise it", () => {
     const payload = buildChapterThemePayload(effective(rowTheme({}, { chromeMode: "BASE_LAYOUT" })));
-    expect(() => createPptJobFingerprint({ chapterId: CHAPTER, payload: { chapter_theme: payload }, attachments: [] })).not.toThrow();
+    expect(() => createPptJobFingerprint({ chapterId: CHAPTER, payload: { chapter_theme: payload }, attachments: [], rendererVersion: "test-build" })).not.toThrow();
   });
 });
 
@@ -316,7 +316,7 @@ describe("resolveEffectiveChapterTheme", () => {
 });
 
 describe("job fingerprint", () => {
-  const base = { chapterId: CHAPTER, attachments: [] };
+  const base = { chapterId: CHAPTER, attachments: [], rendererVersion: "test-build" };
 
   it("changes when the chapter theme changes and not otherwise", () => {
     const lt19 = buildChapterThemePayload(effective(rowTheme({ colorPrimary: "#C8102E" }, { chromeMode: "BASE_LAYOUT" })));
