@@ -25,7 +25,7 @@ from master_layout import (
     render_elements,
     suppress_managed_full_slide_chrome,
 )
-from theme import _add_rounded_photo, _set_video_autoplay, photo_rect_mode
+from theme import _add_rounded_photo, _content_video_poster, _set_video_autoplay, photo_rect_mode
 from reference_member_cards import lt20_card_width, lt20_line_height, reference_card_geometry
 
 
@@ -565,12 +565,13 @@ def _video(slide, path, box, fit, autoplay=True, empty_state=None):
             width, height = next(reader)["size"]
         finally:
             reader.close()
-        target = _contain(box, width, height) if fit == "contain" else box
-        # Match legacy black poster and autoplay. Contain embeds original bytes;
-        # cover crops actual playback frames, not merely the poster XML.
+        # A content video must retain its aspect ratio.  Old layout records
+        # can still say stretch/fill, but those display modes are image-only.
+        target = _contain(box, width, height) if fit in ("contain", "stretch", "fill") else box
+        # Contain embeds original bytes; cover crops actual playback frames,
+        # not merely the poster XML. The poster is a bounded real frame with a
+        # black fallback and the same aspect as the displayed movie.
         with tempfile.TemporaryDirectory(prefix="ppt-linked-media-") as folder:
-            poster = os.path.join(folder, "poster.png")
-            Image.new("RGB", (640, 360), "black").save(poster)
             prepared = path
             if fit == "cover" and abs(width / height - box["w"] / box["h"]) > .0001:
                 from member_intro_media import _target_dimensions, _fit_filter
@@ -580,6 +581,7 @@ def _video(slide, path, box, fit, autoplay=True, empty_state=None):
                                 "-vf", _fit_filter(output_width, output_height, "cover"),
                                 "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac",
                                 "-y", prepared], check=True, capture_output=True, timeout=180)
+            poster = _content_video_poster(prepared, target["w"], target["h"])
             movie = slide.shapes.add_movie(prepared, *_coords(target), mime_type="video/mp4",
                                            poster_frame_image=poster)
             if autoplay:
@@ -633,12 +635,13 @@ def render_linked_template(prs, template_key, data, *, resolved_layout, asset_lo
         if len(candidates) > 1:
             raise ValueError("conflicting image slot aliases")
         media = candidates[0] if candidates else None
-    fit = (media or {}).get("mediaFit", "contain")
-    if fit not in ("contain", "cover", "stretch"):
-        raise ValueError("invalid linked media fit")
     media_type = (media or {}).get("mediaType", "video" if template_key == "video" else "image")
     if media_type not in ("image", "video"):
         raise ValueError("invalid linked media type")
+    fit = (media or {}).get("mediaFit", "contain")
+    valid_fits = ("contain", "cover", "stretch", "fill") if media_type == "video" else ("contain", "cover", "stretch")
+    if fit not in valid_fits:
+        raise ValueError("invalid linked media fit")
     autoplay = (media or {}).get("autoPlay", True)
     if not isinstance(autoplay, bool):
         raise ValueError("invalid linked media autoplay")

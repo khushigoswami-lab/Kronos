@@ -8,8 +8,10 @@ import io
 import json
 import math
 import re
+import logging
 import subprocess
 import tempfile
+import hashlib
 from datetime import datetime
 
 from pptx import Presentation
@@ -20,6 +22,9 @@ from pptx.enum.shapes import MSO_SHAPE
 from pptx.oxml.ns import qn
 
 from theme_titles import mark_title
+
+
+log = logging.getLogger(__name__)
 
 
 # Pre-pass A: split "PREFIX.NAME" at the dot, regardless of case.
@@ -626,6 +631,77 @@ def _video_contain_rect(left, top, width, height, video_w, video_h):
     return fitted['x'], fitted['y'], fitted['w'], fitted['h']
 
 
+def _video_duration_seconds(video_path):
+    """Return a video duration from ffmpeg metadata, or None when unavailable."""
+    try:
+        from member_intro_media import FFMPEG as ffmpeg
+        proc = subprocess.run([ffmpeg, '-hide_banner', '-i', video_path],
+                              capture_output=True, text=True, timeout=30)
+    except Exception:
+        return None
+    match = re.search(r'Duration:\s*(\d+):(\d+):([\d.]+)', proc.stderr or '')
+    if not match:
+        return None
+    hours, minutes, seconds = match.groups()
+    return int(hours) * 3600 + int(minutes) * 60 + float(seconds)
+
+
+def _video_poster_dimensions(width, height):
+    """Return a bounded PNG size with exactly the contained movie's aspect."""
+    aspect = float(width) / float(height) if width and height else 16 / 9
+    if aspect >= 1:
+        poster_w = 1280
+        poster_h = max(2, round(poster_w / aspect))
+    else:
+        poster_h = 720
+        poster_w = max(2, round(poster_h * aspect))
+    return int(poster_w), int(poster_h)
+
+
+def _content_video_poster(video_path, movie_width, movie_height):
+    """Return a cached real frame for a contained content movie, or black on failure."""
+    poster_w, poster_h = _video_poster_dimensions(movie_width, movie_height)
+    fallback = _generate_black_poster(poster_w, poster_h)
+    try:
+        digest = hashlib.sha256()
+        with open(video_path, 'rb') as source:
+            for chunk in iter(lambda: source.read(1024 * 1024), b''):
+                digest.update(chunk)
+        duration = _video_duration_seconds(video_path)
+        timestamp = min(1.0, duration / 2) if duration is not None else 1.0
+        token = f"content-poster-v1-{digest.hexdigest()[:16]}-{poster_w}x{poster_h}-{round(timestamp * 1000)}"
+        poster_path = os.path.join(ASSETS_DIR, f'{token}.png')
+        if os.path.isfile(poster_path) and os.path.getsize(poster_path) > 0:
+            return poster_path
+        os.makedirs(ASSETS_DIR, exist_ok=True)
+        fd, temporary = tempfile.mkstemp(suffix='.png', dir=ASSETS_DIR)
+        os.close(fd)
+        try:
+            from member_intro_media import FFMPEG as ffmpeg
+            result = subprocess.run(
+                [
+                    ffmpeg, '-y', '-ss', f'{timestamp:.3f}', '-i', video_path,
+                    '-frames:v', '1', '-vf', f'scale={poster_w}:{poster_h},setsar=1',
+                    temporary,
+                ],
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+            if result.returncode != 0 or os.path.getsize(temporary) == 0:
+                return fallback
+            os.replace(temporary, poster_path)
+            return poster_path
+        finally:
+            try:
+                os.unlink(temporary)
+            except FileNotFoundError:
+                pass
+    except Exception as exc:
+        log.warning('content video poster unavailable for %s: %s', video_path, exc)
+        return fallback
+
+
 def _add_video_with_black_bg(slide, video_path, left, top, width, height, autoplay=False):
     """
     Add a video to a slide with a black rectangle background.
@@ -650,10 +726,13 @@ def _add_video_with_black_bg(slide, video_path, left, top, width, height, autopl
         # URL-hosted videos cannot be embedded directly -- skip silently
         return None
     if video_path and os.path.exists(video_path):
-        poster_path = _generate_black_poster()
         size = _video_display_size(video_path)
+        if size is None:
+            log.warning("skipping content video with unavailable display dimensions: %s", video_path)
+            return None
         m_left, m_top, m_width, m_height = _video_contain_rect(
-            left, top, width, height, *(size or (0, 0)))
+            left, top, width, height, *size)
+        poster_path = _content_video_poster(video_path, m_width, m_height)
         movie_shape = slide.shapes.add_movie(
             video_path,
             left=int(m_left), top=int(m_top),

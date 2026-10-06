@@ -100,7 +100,7 @@ def test_linked_image_contains_or_crops_without_modifying_source(media):
     assert picture.crop_right == pytest.approx(.25)
 
 
-def test_linked_video_one_movie_actual_hash_autoplay_and_orphan_not_overlaid(media):
+def test_linked_video_uses_a_real_aspect_matched_poster_and_autoplay(media):
     _, video = media
     layout = doc("video")
     layout["slots"].append(slot("video_path", "photo_grid", {"x": 2, "y": 2, "w": 4, "h": 2}, mediaFit="contain"))
@@ -118,7 +118,9 @@ def test_linked_video_one_movie_actual_hash_autoplay_and_orphan_not_overlaid(med
     poster_rid = movies[0]._element.xpath(".//a:blip")[0].get(qn("r:embed"))
     poster_bytes = slide.part.related_part(poster_rid).blob
     with Image.open(io.BytesIO(poster_bytes)) as poster:
-        assert poster.convert("RGB").getextrema() == ((0, 0), (0, 0), (0, 0))
+        poster = poster.convert("RGB")
+        assert poster.width / poster.height == pytest.approx(4 / 2, rel=.01)
+        assert poster.getpixel((poster.width // 2, poster.height // 2))[0] > 100
     with zipfile.ZipFile(io.BytesIO(raw)) as z:
         blobs = [z.read(n) for n in z.namelist() if n.startswith("ppt/media/")]
         assert video.read_bytes() in blobs
