@@ -27,6 +27,12 @@ export interface ClaimedJob extends BniFetchJob {
  * never selected: it is not locked, not updated and, above all, its `attempts`
  * are not incremented (the old post-claim reschedule burned one of three
  * attempts per hold).
+ *
+ * SHIP GATE: the post-claim guard that used to hold ordinary jobs until the meeting day ended
+ * is gone, and nothing replaces it yet. Until T3's claim-time filter (drop PALMS/SLIPS_AUDIT
+ * from any other job once the lock is effective) exists, an ordinary job claimed after the lock
+ * still imports them. Do not ship this without T3:
+ * docs/plans/2026-10-06-rt-lock-t1-t3-ship-gate.md.
  */
 export async function claimNextJob(gate: ClaimGate = "ALL"): Promise<ClaimedJob | null> {
   const workerId = config.workerId;

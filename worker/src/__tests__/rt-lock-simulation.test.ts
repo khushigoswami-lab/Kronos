@@ -9,7 +9,12 @@
 // "0 6 1-7 * *" / "0 6 8-24 * *" / "0 6,18 25-31 * *"; chapter Asia/Kolkata,
 // WEDNESDAY, offset -1, "21:30"). Only two things are modelled by hand, both
 // documented where they are defined: the claim SQL (poller.claimNextJob) and
-// what processing/finishing a job does to its row.
+// what processing a job does (the browser download and the app's import
+// transaction). Finishing a job is NOT modelled: the REAL handleJobResult,
+// mergeWorkerResultData, completeJob and rescheduleJob run, so a lock only
+// becomes effective if the production completion path stamps the proof the
+// predicate needs (rtLock.slipsMeetingDate / slipsOutcome). An earlier version
+// of this file faked that stamp and so hid that no production code wrote it.
 //
 // Next meeting: Wed 2026-10-07. Cutoff: Tue 2026-10-06T16:00:00Z (21:30 IST).
 import { vi, describe, test, expect, afterEach } from "vitest";
@@ -20,8 +25,17 @@ vi.mock("../db/prisma", async () => ({
 vi.mock("../utils/logger", () => ({
   logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
 }));
+// processor.ts imports the browser stack; the simulation never reaches it (processJob is modelled).
+vi.mock("../browser/manager", () => ({ BrowserManager: class {} }));
+vi.mock("../browser/bni-login", () => ({ loginToBniConnect: vi.fn(), isSessionValid: vi.fn() }));
+vi.mock("../browser/report-download", () => ({ downloadReport: vi.fn() }));
+vi.mock("../crypto/credentials", () => ({ decryptCredentials: vi.fn() }));
 
+import type { BniReportType } from "@prisma/client";
+import type { DownloadResult } from "../browser/report-download";
+import { logger } from "../utils/logger";
 import { runLoopIteration, type LoopDeps } from "../queue/main-loop";
+import { handleJobResult } from "../queue/processor";
 import { ensureRtLockJobs, computeClaimGate, computeIdleSleepMs, findEffectiveRtLock, isEffectiveRtLockRow, type ClaimGate } from "../queue/rt-lock";
 import { evaluateSchedules } from "../queue/scheduler";
 import { fakeDb, kronosSchedule, KRONOS_CHAPTER } from "./helpers/fake-job-db";
@@ -73,6 +87,7 @@ function runSimulation(sc: Scenario) {
   }
 
   fakeDb.reset();
+  for (const fn of [logger.info, logger.warn, logger.error, logger.debug]) vi.mocked(fn).mockClear();
   vi.useFakeTimers();
   if (sc.random !== undefined) vi.spyOn(Math, "random").mockReturnValue(sc.random);
   setClock(clock.now);
@@ -124,51 +139,50 @@ function runSimulation(sc: Scenario) {
     evaluateSchedules,
     claimNextJob,
     computeIdleSleepMs,
+    // MODEL of processJob for one attempt: what the download returns and what the app's import
+    // transaction (the submit route) persists. A successful lock attempt downloads PALMS and, in
+    // strict mode, the Slips Audit row for exactly the lock's meeting (the meeting date passed as
+    // the 4th downloadReport argument), and the app writes both import receipts. A failed attempt
+    // writes nothing (the submit's transaction rolled back).
     processJob: async (job) => {
       events.push({ at: clock.now, jobId: job.id, trigger: job.triggerType, attempt: job.attempts, reportTypes: [...job.reportTypes] });
       const ok = sc.attemptSucceeds ? sc.attemptSucceeds(job) : true;
       outcomes.set(job.id, ok);
       setClock(clock.now + (sc.durationMs ? sc.durationMs(job) : 10 * MINUTE));
-      return { success: ok, results: new Map(), error: ok ? undefined : "simulated failure" };
-    },
-    // MODEL of handleJobResult + the submit route's receipts: success completes the job (a lock
-    // job that fetched both PALMS and SLIPS_AUDIT also carries the import receipts the app writes
-    // in the import transaction); failure retries with backoff (60 s x 3^(attempts-1)) until the
-    // attempts are spent.
-    handleJobResult: async (job, result) => {
-      const row = fakeDb.state.jobs.find((j) => j.id === job.id)!;
-      const now = new Date(clock.now);
-      if (result.success) {
-        row.status = "COMPLETED";
-        row.completedAt = now;
-        if (row.triggerType === "RT_LOCK") {
-          row.resultData = {
-            ...row.resultData,
-            rtLock: { ...row.resultData.rtLock, slipsMeetingDate: row.resultData.rtLock.meetingDate, slipsOutcome: "IMPORTED" },
-            bniWorkerSubmissionReceipts: {
-              PALMS: { v: 1, payloadHash: "p", result: { success: true } },
-              SLIPS_AUDIT: { v: 1, payloadHash: "s", result: { success: true } },
-            },
-          };
-        }
-      } else if (row.attempts < row.maxAttempts) {
-        row.status = "PENDING";
-        row.scheduledFor = new Date(clock.now + Math.min(60_000 * 3 ** (row.attempts - 1), 900_000));
-        row.lockedAt = null;
-        row.lockedBy = null;
-        row.lastError = result.error ?? null;
-      } else {
-        row.status = "FAILED";
-        row.completedAt = now;
-        row.lockedAt = null;
-        row.lockedBy = null;
+      const results = new Map<BniReportType, DownloadResult>();
+      if (ok && job.triggerType === "RT_LOCK") {
+        const row = fakeDb.state.jobs.find((j) => j.id === job.id)!;
+        const meetingDate: string = row.resultData.rtLock.meetingDate;
+        results.set("PALMS", { success: true, reportType: "PALMS", htmlContent: "<palms/>" });
+        results.set("SLIPS_AUDIT", {
+          success: true,
+          reportType: "SLIPS_AUDIT",
+          htmlContent: "<slips/>",
+          slipsOutcome: "IMPORTED",
+          slipsMeetingDate: meetingDate,
+        });
+        row.resultData = {
+          ...row.resultData,
+          bniWorkerSubmissionReceipts: {
+            PALMS: { v: 1, payloadHash: "p", result: { success: true } },
+            SLIPS_AUDIT: { v: 1, payloadHash: "s", result: { success: true } },
+          },
+        };
       }
+      return { success: ok, results, error: ok ? undefined : "simulated failure" };
+    },
+    // The REAL handleJobResult (merge, stamp, complete, or reschedule with backoff), followed by
+    // bookkeeping for the assertions below.
+    handleJobResult: async (job, result) => {
+      await handleJobResult(job, result);
+      const row = fakeDb.state.jobs.find((j) => j.id === job.id)!;
       if (row.triggerType === "RT_LOCK") {
         for (const inj of sc.injectJobs ?? []) {
           const held = fakeDb.state.jobs.find((j) => j.id === inj.id);
           if (held) snapshots[`${inj.id}@lockAttempt${row.attempts}`] = held.attempts;
         }
-        snapshots[`effectiveAfterLockAttempt${row.attempts}`] = isEffectiveRtLockRow(row.resultData, row.resultData.rtLock.meetingDate) && row.status === "COMPLETED" ? 1 : 0;
+        snapshots[`effectiveAfterLockAttempt${row.attempts}`] =
+          row.status === "COMPLETED" && isEffectiveRtLockRow(row.resultData, row.resultData.rtLock.meetingDate) ? 1 : 0;
       }
     },
     setCurrentJob: () => undefined,
@@ -250,8 +264,14 @@ describe("live Kronos settings, cron mode, schedule timezone UTC", () => {
     const lockedAt = lock.completedAt.getTime();
     expect(lockedAt).toBe(lock.startedAt.getTime() + 10 * MINUTE);
 
-    // the lock is effective only through persisted proof
+    // the lock is effective only through persisted proof, and the proof was written by the
+    // production completion path (this simulation runs the real handleJobResult), not by the model
+    expect(lock.resultData.rtLock).toMatchObject({ slipsMeetingDate: "2026-10-07", slipsOutcome: "IMPORTED" });
     expect((await findEffectiveRtLock(fakeDb.prisma, KRONOS_CHAPTER.id, "2026-10-07"))?.id).toBe(lock.id);
+    // so the gate stays open, no replacement lock is created 15 minutes later, and nothing is
+    // logged as an exhausted lock (the review finding: a fully successful job was never effective)
+    expect(logger.error).not.toHaveBeenCalledWith("RT lock exhausted for meeting", expect.anything());
+    expect(logger.warn).not.toHaveBeenCalledWith("RT lock job completed but is not an effective lock", expect.anything());
 
     // quiet period: no other job was claimed from 15:40Z until the lock completed
     const duringQuiet = events.filter((e) => e.at >= QUIET_START && e.at < lockedAt && e.trigger !== "RT_LOCK");
@@ -380,5 +400,72 @@ describe("a full week", () => {
       expect(lock.status).toBe("COMPLETED");
       expect(lock.startedAt.getTime() - t(lock.resultData.rtLock.cutoffAt)).toBeLessThanOrEqual(MINUTE);
     }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// SHIP GATE: T1 is NOT shippable on its own. It must land together with T3.
+//
+// T1 deletes the post-claim cutoff guard (decideCutoffWindowAction / computeRescheduleAfterWindow)
+// and adds a quiet-period gate that only ORDERS the queue around the lock. Nothing yet stops an
+// ordinary job from importing PALMS or SLIPS_AUDIT AFTER the lock finished, which breaks the owner
+// rule "nothing after the lock may change the R&T data". T3 adds the missing pieces: a claim-time
+// filter that drops PALMS/SLIPS_AUDIT from any other job once the lock is effective
+// (applyRtLockToClaimedJob), the same filter when jobs are created, and the submit-route guard.
+//
+// The three scenarios below are what the live Kronos settings do today. They assert the REQUIRED
+// behaviour and are wrapped in test.fails, so this file stays green while the gap exists and
+// documents it. The moment T3 closes it they will start passing, vitest will report
+// "Expect test to fail", and whoever lands T3 must turn them into plain tests.
+// See docs/plans/2026-10-06-rt-lock-t1-t3-ship-gate.md.
+// ---------------------------------------------------------------------------
+describe("SHIP GATE (T1 needs T3): no PALMS / SLIPS_AUDIT import after the lock", () => {
+  const WINDOW_END_7_OCT = t("2026-10-07T18:29:59.999Z");
+  const WINDOW_END_14_OCT = t("2026-10-14T18:29:59.999Z");
+
+  /** Jobs other than the lock that start AFTER it finished, inside the window, and import locked types. */
+  function lockedTypeRunsAfterLock(events: RunEvent[], windowEnd: number) {
+    const lock = locks()[0];
+    const lockedAt = lock.completedAt.getTime();
+    return events.filter(
+      (e) =>
+        e.trigger !== "RT_LOCK" &&
+        e.at >= lockedAt &&
+        e.at <= windowEnd &&
+        e.reportTypes.some((type) => type === "PALMS" || type === "SLIPS_AUDIT"),
+    );
+  }
+
+  test.fails("cron mode, live Kronos: Wed 06:00Z (11:30 IST) SCHEDULED [PALMS,SPONSOR,VISITOR,SLIPS_AUDIT] must not import PALMS/SLIPS_AUDIT", async () => {
+    const { events } = await runSimulation({ ...LIVE_WINDOW, schedule: kronosSchedule() });
+
+    expect(locks()).toHaveLength(1);
+    expect(lockedTypeRunsAfterLock(events, WINDOW_END_7_OCT)).toEqual([]);
+  });
+
+  test.fails("cron mode, next week: the Tue 13 Oct 16:00Z cutoff tick queues a 4-type job that runs behind the lock and must not import PALMS/SLIPS_AUDIT", async () => {
+    const { events } = await runSimulation({
+      startIso: "2026-10-13T15:00:07Z",
+      endIso: "2026-10-14T08:30:07Z",
+      // state after the Wed 7 Oct 06:00Z tick: next tick is the 13 Oct cutoff
+      schedule: kronosSchedule({
+        lastScheduledAt: new Date("2026-10-07T06:00:07Z"),
+        nextScheduledAt: new Date("2026-10-13T16:00:00Z"),
+      }),
+    });
+
+    expect(locks()).toHaveLength(1);
+    expect(lockedTypeRunsAfterLock(events, WINDOW_END_14_OCT)).toEqual([]);
+  });
+
+  test.fails("meeting-day mode: the SLIPS_AUDIT job queued at the cutoff tick runs behind the lock and must not import it again", async () => {
+    const { events } = await runSimulation({
+      ...LIVE_WINDOW,
+      schedule: kronosSchedule({ useMeetingDayScheduling: true, timezone: "Asia/Kolkata", nextScheduledAt: null, lastScheduledAt: null }),
+      random: 0.5,
+    });
+
+    expect(locks()).toHaveLength(1);
+    expect(lockedTypeRunsAfterLock(events, WINDOW_END_7_OCT)).toEqual([]);
   });
 });

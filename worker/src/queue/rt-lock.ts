@@ -17,10 +17,18 @@
  *  - `computeIdleSleepMs` clamps the idle sleep so the loop is awake at the cutoff.
  *
  * "Effective lock" is defined only by persisted proof (`isEffectiveRtLockRow`):
- * the import transaction's own receipts, never a mere COMPLETED status.
+ * the import transaction's own receipts plus the Slips Audit stamp the completion
+ * path writes (`rtLock.slipsMeetingDate`), never a mere COMPLETED status.
+ *
+ * SHIP GATE: this file only ORDERS the queue around the lock. It does not yet stop an
+ * ordinary job from importing PALMS / SLIPS_AUDIT AFTER the lock (that is T3's claim-time
+ * filter). T1 must not be merged or deployed without T3; see
+ * docs/plans/2026-10-06-rt-lock-t1-t3-ship-gate.md and the "SHIP GATE" tests in
+ * __tests__/rt-lock-simulation.test.ts.
  */
 
 import type { BniReportType, Prisma } from "@prisma/client";
+import type { DownloadResult, SlipsOutcome } from "../browser/report-download";
 import { prisma } from "../db/prisma";
 import { config } from "../config";
 import { logger } from "../utils/logger";
@@ -78,20 +86,79 @@ function errorMessage(error: unknown): string {
  * Identical on the app side (src/lib/bni-automation/rt-lock.ts); fixtures are shared.
  */
 export function isEffectiveRtLockRow(resultData: unknown, meetingDate: string): boolean {
+  return rtLockGaps(resultData, meetingDate).length === 0;
+}
+
+/**
+ * Why `resultData` is NOT an effective lock for `meetingDate`: one human-readable entry per
+ * missing piece of proof, empty when it is effective. `isEffectiveRtLockRow` is defined as
+ * "no gaps", so the predicate and the explanation cannot drift apart.
+ */
+export function rtLockGaps(resultData: unknown, meetingDate: string): string[] {
   if (!isRecord(resultData) || !isRecord(resultData.rtLock) || resultData.rtLock.meetingDate !== meetingDate) {
-    return false;
+    return ["no rtLock marker for this meeting"];
   }
   const receipts = isRecord(resultData.bniWorkerSubmissionReceipts) ? resultData.bniWorkerSubmissionReceipts : {};
   const imported = (type: string): boolean => {
     const receipt = receipts[type];
     return isRecord(receipt) && isRecord(receipt.result) && receipt.result.success === true;
   };
-  const slipsForMeeting = resultData.rtLock.slipsMeetingDate === meetingDate;
-  return (
-    imported("PALMS") &&
-    slipsForMeeting &&
-    (imported("SLIPS_AUDIT") || resultData.rtLock.slipsOutcome === "MEETING_COMPLETE")
-  );
+  const gaps: string[] = [];
+  if (!imported("PALMS")) gaps.push("no successful PALMS import receipt");
+  const slipsDate = resultData.rtLock.slipsMeetingDate;
+  if (slipsDate !== meetingDate) {
+    gaps.push(
+      typeof slipsDate === "string"
+        ? `Slips Audit was read for ${slipsDate}, not ${meetingDate}`
+        : "Slips Audit meeting date was never recorded",
+    );
+  } else if (!imported("SLIPS_AUDIT") && resultData.rtLock.slipsOutcome !== "MEETING_COMPLETE") {
+    gaps.push("no successful Slips Audit import receipt and the meeting is not marked Complete");
+  }
+  return gaps;
+}
+
+// ---------------------------------------------------------------------------
+// Slips proof stamp (written by the production completion path)
+// ---------------------------------------------------------------------------
+
+const YMD = /^\d{4}-\d{2}-\d{2}$/;
+
+/** What Slips Audit read, recorded on the job as `resultData.rtLock.{slipsMeetingDate,slipsOutcome}`. */
+export interface RtLockSlipsStamp {
+  slipsMeetingDate: string;
+  slipsOutcome: SlipsOutcome;
+}
+
+/** The meeting date a job's `rtLock` marker was created for, or null if it has none. */
+export function rtLockMeetingDateOf(resultData: unknown): string | null {
+  if (!isRecord(resultData) || !isRecord(resultData.rtLock)) return null;
+  const date = resultData.rtLock.meetingDate;
+  return typeof date === "string" && YMD.test(date) ? date : null;
+}
+
+/**
+ * The stamp for this attempt, taken from the Slips Audit download result; null when the step did
+ * not read a meeting (failed, skipped as "already fetched" on a retry, or a non-strict download
+ * that reported no date). A null result must never erase a stamp persisted by an earlier attempt.
+ */
+export function slipsStampFromResults(
+  results: ReadonlyMap<string, Pick<DownloadResult, "success" | "slipsMeetingDate" | "slipsOutcome">>,
+): RtLockSlipsStamp | null {
+  const slips = results.get("SLIPS_AUDIT");
+  if (!slips || !slips.success) return null;
+  if (slips.slipsOutcome !== "IMPORTED" && slips.slipsOutcome !== "MEETING_COMPLETE") return null;
+  if (typeof slips.slipsMeetingDate !== "string" || !YMD.test(slips.slipsMeetingDate)) return null;
+  return { slipsMeetingDate: slips.slipsMeetingDate, slipsOutcome: slips.slipsOutcome };
+}
+
+/**
+ * Returns `resultData` with the stamp merged into its `rtLock` marker, every other key (the
+ * import receipts above all) untouched. A job without an `rtLock` marker is returned as is.
+ */
+export function withRtLockSlipsStamp<T>(resultData: T, stamp: RtLockSlipsStamp): T | Record<string, unknown> {
+  if (!isRecord(resultData) || !isRecord(resultData.rtLock)) return resultData;
+  return { ...resultData, rtLock: { ...resultData.rtLock, ...stamp } };
 }
 
 export interface EffectiveRtLock {

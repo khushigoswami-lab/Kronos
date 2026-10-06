@@ -2,6 +2,14 @@ import { prisma } from "../db/prisma";
 import { config } from "../config";
 import { logger } from "../utils/logger";
 import { ClaimedJob, completeJob, rescheduleJob } from "./poller";
+import {
+  RT_LOCK_TRIGGER,
+  rtLockGaps,
+  rtLockMeetingDateOf,
+  slipsStampFromResults,
+  withRtLockSlipsStamp,
+  type RtLockSlipsStamp,
+} from "./rt-lock";
 import { BrowserManager } from "../browser/manager";
 import { loginToBniConnect, isSessionValid, LoginResult } from "../browser/bni-login";
 import { downloadReport, DownloadResult } from "../browser/report-download";
@@ -175,6 +183,16 @@ export async function processJob(
       }
     }
 
+    // R&T lock: read Slips Audit for exactly the meeting this lock was created for (strict mode:
+    // no fallback to another meeting's Draft row, no silent success when the row is missing).
+    const rtLockTarget =
+      job.triggerType === RT_LOCK_TRIGGER ? rtLockMeetingDateOf(job.resultData) : null;
+    if (job.triggerType === RT_LOCK_TRIGGER && !rtLockTarget) {
+      logger.error("RT lock job has no valid meeting date; Slips Audit is read non-strictly and the job cannot become the lock", {
+        jobId: job.id,
+      });
+    }
+
     // Download remaining report types
     for (const reportType of remainingReportTypes) {
       const startTime = Date.now();
@@ -247,7 +265,9 @@ export async function processJob(
           page,
           reportType,
           job.reportMonth,
-          null, // meetingDate - let the function calculate from meetingDay
+          // meetingDate: null lets the function calculate it from meetingDay (non-strict); the
+          // R&T lock passes its meeting so Slips Audit reads exactly that one (strict).
+          reportType === "SLIPS_AUDIT" ? rtLockTarget : null,
           chapterMeetingDay,
           bniChapterName
         );
@@ -282,6 +302,14 @@ export async function processJob(
             reportType,
             contentLength: downloadResult.htmlContent?.length || downloadResult.fileBuffer?.length,
           });
+
+          // R&T lock: persist which meeting Slips Audit read BEFORE submitting, so a retry that
+          // skips the report as already fetched (or a submit whose response was lost) still has
+          // the proof the lock needs.
+          if (rtLockTarget && reportType === "SLIPS_AUDIT") {
+            const stamp = slipsStampFromResults(new Map([[reportType, downloadResult]]));
+            if (stamp) await persistRtLockSlipsStamp(job, stamp);
+          }
 
           // Submit scraped HTML to main app for processing
           // Profile reports (CHAPTER_ROSTER, MEMBER_TRAINING) are submitted together after the loop
@@ -392,6 +420,38 @@ export async function processJob(
   }
 }
 
+/**
+ * Merges the Slips Audit stamp into the persisted `rtLock` marker while this worker still owns the
+ * claim. The worker is the only writer between claim and completion except the app's own submit
+ * (which it awaits), and the app's receipt write spreads the previous resultData, so the stamp
+ * survives. Never throws: a failed stamp makes the lock ineffective (visibly), it must not fail the job.
+ */
+async function persistRtLockSlipsStamp(job: ClaimedJob, stamp: RtLockSlipsStamp): Promise<void> {
+  try {
+    const row = await prisma.bniFetchJob.findUnique({ where: { id: job.id }, select: { resultData: true } });
+    const base = row?.resultData ?? job.resultData;
+    const next = withRtLockSlipsStamp(base, stamp);
+    if (next === base) {
+      logger.warn("RT lock Slips Audit stamp not persisted: the job has no rtLock marker", { jobId: job.id });
+      return;
+    }
+    const updated = await prisma.bniFetchJob.updateMany({
+      where: { id: job.id, lockedBy: config.workerId, status: "PROCESSING" },
+      data: { resultData: next as Prisma.InputJsonValue },
+    });
+    if (updated.count === 0) {
+      logger.warn("RT lock Slips Audit stamp not persisted: the job is no longer claimed by this worker", {
+        jobId: job.id,
+      });
+    }
+  } catch (error) {
+    logger.warn("Could not persist the RT lock Slips Audit stamp", {
+      jobId: job.id,
+      error: error instanceof Error ? error.message : String(error),
+    });
+  }
+}
+
 function mergeWorkerResultData(
   existing: unknown,
   outcomes: Record<string, { success: boolean; fileSize: number | null; error: string | null }>,
@@ -412,6 +472,37 @@ function preserveWorkerResultData(existing: unknown): Prisma.InputJsonValue | un
   }
   return { bniWorkerLegacyResultData: existing } as Prisma.InputJsonValue;
 }
+
+/**
+ * R&T lock jobs only: records which meeting Slips Audit actually read
+ * (`rtLock.slipsMeetingDate` / `slipsOutcome`). `isEffectiveRtLockRow` needs that stamp next to
+ * the import receipts the app wrote in its own transaction; without it a fully successful lock job
+ * would never count as the lock, the gate would reopen and a second lock job would re-import PALMS
+ * and Slips Audit after the cutoff. A retry that skipped Slips Audit ("already fetched") has no
+ * fresh stamp and keeps the one an earlier attempt persisted (see persistRtLockSlipsStamp).
+ */
+function stampRtLockProof(
+  job: ClaimedJob,
+  resultData: Prisma.InputJsonValue,
+  results: ProcessResult["results"],
+): Prisma.InputJsonValue {
+  const meetingDate = rtLockMeetingDateOf(resultData);
+  if (!meetingDate) {
+    logger.error("RT lock job has no meeting marker; it cannot become the lock", { jobId: job.id });
+    return resultData;
+  }
+  const stamp = slipsStampFromResults(results);
+  const stamped = (stamp ? withRtLockSlipsStamp(resultData, stamp) : resultData) as Prisma.InputJsonValue;
+
+  const gaps = rtLockGaps(stamped, meetingDate);
+  if (gaps.length === 0) {
+    logger.info("RT lock job completed and is an effective lock", { jobId: job.id, meetingDate });
+  } else {
+    logger.warn("RT lock job completed but is not an effective lock", { jobId: job.id, meetingDate, gaps });
+  }
+  return stamped;
+}
+
 export async function handleJobResult(
   job: ClaimedJob,
   result: ProcessResult
@@ -433,7 +524,10 @@ export async function handleJobResult(
       where: { id: job.id },
       select: { resultData: true },
     });
-    const finalResultData = mergeWorkerResultData(persisted?.resultData ?? job.resultData, resultData);
+    let finalResultData = mergeWorkerResultData(persisted?.resultData ?? job.resultData, resultData);
+    if (job.triggerType === RT_LOCK_TRIGGER) {
+      finalResultData = stampRtLockProof(job, finalResultData, result.results);
+    }
     await completeJob(job.id, true, finalResultData);
 
     // A successful validation records the connection result. Schedule activation
