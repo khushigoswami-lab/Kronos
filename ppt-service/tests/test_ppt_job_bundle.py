@@ -167,7 +167,13 @@ def test_publish_rejects_attachment_symlink_escaping_allowed_root(tmp_path):
 
 @pytest.mark.parametrize(
     "member_name",
-    ["../escape.pptx", "presentations/../escape.pptx", "presentations/bad.name.pptx"],
+    [
+        "../escape.pptx",
+        "presentations/../escape.pptx",
+        "presentations/bad.name.pptx",
+        "presentations/slide/c2xpZGVfMzRfZWR1Y2F0aW9uX3Nsb3Q.pptx",
+        "presentations/power/c2xpZGVfNDZfd2Vla2x5X3ByZXNlbnRhdGlvbg-0.pptx",
+    ],
 )
 def test_publish_rejects_unsafe_attachment_member_and_cleans_outputs(tmp_path, member_name):
     """A traversal or non-contract member cannot leave a downloadable artifact behind."""
@@ -188,6 +194,36 @@ def test_publish_rejects_unsafe_attachment_member_and_cleans_outputs(tmp_path, m
 
     assert not (downloads / "job-3.zip.tmp").exists()
     assert not (downloads / "job-3.zip").exists()
+
+
+def test_publish_accepts_flat_education_and_power_members(tmp_path):
+    """The exact flat names emitted by TS satisfy the worker bundle contract."""
+    allowed_root = tmp_path / "mounted"
+    allowed_root.mkdir()
+    main = tmp_path / "main.pptx"
+    main.write_bytes(b"main")
+    attachments = []
+    for member_name, filename in [
+        ("presentations/slide_34_education_slot.pptx", "education.pptx"),
+        ("presentations/power-slide_46_weekly_presentation-0.pptx", "power.pptx"),
+        ("presentations/power-slide_46_weekly_presentation-0-1.pptx", "power-collision.pptx"),
+    ]:
+        source = allowed_root / filename
+        source.write_bytes(b"pptx")
+        attachments.append(
+            ExternalAttachment(member_name, str(source), source.stat().st_size, source.stat().st_mtime_ns)
+        )
+
+    artifact = publish_bundle(
+        "job-flat-members",
+        main,
+        attachments,
+        tmp_path / "downloads",
+        allowed_attachment_roots=[allowed_root],
+    )
+
+    with ZipFile(artifact.path) as archive:
+        assert archive.namelist() == ["main.pptx", *(attachment.member_name for attachment in attachments)]
 
 
 @pytest.mark.parametrize("change", ["missing", "size", "mtime", "outside-root", "empty", "not-pptx"])

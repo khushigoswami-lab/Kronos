@@ -99,6 +99,55 @@ describe("prepareExternalPptxPayload — canonical upload boundary", () => {
 });
 
 describe("prepareExternalPptxPayload — Power Slot attachments", () => {
+  test("produces flat server-valid members for Education, Power Slot, and a colliding slide key", async () => {
+    const payload: { slides: Record<string, Record<string, unknown>> } = {
+      slides: {
+        slide_34_education_slot: {
+          pptx_path: "/uploads/hotfix-education/education.pptx",
+        },
+        "power-slide_46_weekly_presentation-0": {
+          pptx_path: "/uploads/hotfix-education/adversarial.pptx",
+        },
+        slide_46_weekly_presentation: {
+          _cards: [{
+            __unit: "power_slot",
+            media_type: "pptx",
+            media_path: "/uploads/hotfix-education/power-slot.pptx",
+          }],
+        },
+      },
+    };
+    const sourcePaths = ["education.pptx", "adversarial.pptx", "power-slot.pptx"]
+      .map((filename) => path.join(process.cwd(), "public", "uploads", "hotfix-education", filename));
+
+    try {
+      await Promise.all(sourcePaths.map(async (sourcePath) => {
+        await mkdir(path.dirname(sourcePath), { recursive: true });
+        await writeFile(sourcePath, "pptx");
+      }));
+
+      const attachments = await collectExternalAttachments(prepareExternalPptxPayload(payload));
+      const members = attachments.map(({ memberName }) => memberName).sort();
+
+      expect(members).toEqual([
+        "presentations/power-slide_46_weekly_presentation-0-1.pptx",
+        "presentations/power-slide_46_weekly_presentation-0.pptx",
+        "presentations/slide_34_education_slot.pptx",
+      ]);
+      expect(members.every((member) => /^presentations\/[A-Za-z0-9_-]+\.pptx$/.test(member)))
+        .toBe(true);
+      expect(payload.slides.slide_34_education_slot.pptx_rel_target)
+        .toBe("./presentations/slide_34_education_slot.pptx");
+      expect(payload.slides.slide_46_weekly_presentation._cards).toEqual([
+        expect.objectContaining({
+          pptx_rel_target: "./presentations/power-slide_46_weekly_presentation-0-1.pptx",
+        }),
+      ]);
+    } finally {
+      await Promise.all(sourcePaths.map((sourcePath) => rm(sourcePath, { force: true })));
+    }
+  });
+
   test("assigns each rendered Power Slot card a distinct bundled presentation target", () => {
     const payload: {
       slides: Record<string, { _cards: Array<Record<string, unknown>> }>;
@@ -131,16 +180,16 @@ describe("prepareExternalPptxPayload — Power Slot attachments", () => {
     const external = prepareExternalPptxPayload(payload);
 
     expect(Object.keys(external)).toEqual([
-      "power/c2xpZGVfNDZfd2Vla2x5X3ByZXNlbnRhdGlvbg-0",
-      "power/c2xpZGVfNDZfd2Vla2x5X3ByZXNlbnRhdGlvbg-1",
-      "power/c2xpZGVfNDdfd2Vla2x5X3ByZXNlbnRhdGlvbg-0",
+      "power-slide_46_weekly_presentation-0",
+      "power-slide_46_weekly_presentation-1",
+      "power-slide_47_weekly_presentation-0",
     ]);
     expect(payload.slides.slide_46_weekly_presentation._cards[0].pptx_rel_target)
-      .toBe("./presentations/power/c2xpZGVfNDZfd2Vla2x5X3ByZXNlbnRhdGlvbg-0.pptx");
+      .toBe("./presentations/power-slide_46_weekly_presentation-0.pptx");
     expect(payload.slides.slide_46_weekly_presentation._cards[1].pptx_rel_target)
-      .toBe("./presentations/power/c2xpZGVfNDZfd2Vla2x5X3ByZXNlbnRhdGlvbg-1.pptx");
+      .toBe("./presentations/power-slide_46_weekly_presentation-1.pptx");
     expect(payload.slides.slide_47_weekly_presentation._cards[0].pptx_rel_target)
-      .toBe("./presentations/power/c2xpZGVfNDdfd2Vla2x5X3ByZXNlbnRhdGlvbg-0.pptx");
+      .toBe("./presentations/power-slide_47_weekly_presentation-0.pptx");
   });
 
   test("uses the same Power Slot name for the link target and ZIP member", async () => {
@@ -166,8 +215,8 @@ describe("prepareExternalPptxPayload — Power Slot attachments", () => {
       const [attachment] = await collectExternalAttachments(external);
 
       expect(payload.slides.slide_46_weekly_presentation._cards[0].pptx_rel_target)
-        .toBe("./presentations/power/c2xpZGVfNDZfd2Vla2x5X3ByZXNlbnRhdGlvbg-0.pptx");
-      expect(attachment.memberName).toBe("presentations/power/c2xpZGVfNDZfd2Vla2x5X3ByZXNlbnRhdGlvbg-0.pptx");
+        .toBe("./presentations/power-slide_46_weekly_presentation-0.pptx");
+      expect(attachment.memberName).toBe("presentations/power-slide_46_weekly_presentation-0.pptx");
     } finally {
       await rm(sourcePath, { force: true });
     }
@@ -194,17 +243,17 @@ describe("prepareExternalPptxPayload — Power Slot attachments", () => {
     const external = prepareExternalPptxPayload(payload);
 
     expect(external).toEqual({
-      "slide/cG93ZXItc2xpZGVfNDZfd2Vla2x5X3ByZXNlbnRhdGlvbi0w": expect.any(String),
-      "power/c2xpZGVfNDZfd2Vla2x5X3ByZXNlbnRhdGlvbg-0": expect.any(String),
+      "power-slide_46_weekly_presentation-0": expect.any(String),
+      "power-slide_46_weekly_presentation-0-1": expect.any(String),
     });
     expect(payload.slides.slide_46_weekly_presentation._cards).toEqual([
       expect.objectContaining({
-        pptx_rel_target: "./presentations/power/c2xpZGVfNDZfd2Vla2x5X3ByZXNlbnRhdGlvbg-0.pptx",
+        pptx_rel_target: "./presentations/power-slide_46_weekly_presentation-0-1.pptx",
       }),
     ]);
   });
 
-  test("keeps slash-containing slide keys separate from Power Slot attachments", () => {
+  test("rejects slash-containing slide keys before submitting an external bundle", async () => {
     const payload: {
       slides: Record<string, Record<string, unknown>>;
     } = {
@@ -224,15 +273,14 @@ describe("prepareExternalPptxPayload — Power Slot attachments", () => {
 
     const external = prepareExternalPptxPayload(payload);
 
-    expect(external).toEqual({
-      "slide/cG93ZXIvZm9vLTA": expect.any(String),
-      "power/Zm9v-0": expect.any(String),
-    });
+    await expect(collectExternalAttachments(external)).rejects.toThrow(
+      "Unsafe external PPT slide key",
+    );
     expect(payload.slides["power/foo-0"].pptx_rel_target)
-      .toBe("./presentations/slide/cG93ZXIvZm9vLTA.pptx");
+      .toBe("./presentations/power/foo-0.pptx");
     expect(payload.slides.foo._cards).toEqual([
       expect.objectContaining({
-        pptx_rel_target: "./presentations/power/Zm9v-0.pptx",
+        pptx_rel_target: "./presentations/power-foo-0.pptx",
       }),
     ]);
   });
