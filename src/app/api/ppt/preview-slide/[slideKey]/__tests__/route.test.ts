@@ -196,6 +196,68 @@ describe.skipIf(!fixtureUrl)("GET /api/ppt/preview-slide/[slideKey] on owned Pos
     expect((capturedBody!.data as Record<string, unknown>).date).toMatch(/^\d{1,2} - \w+ - \d{4}$/);
   });
 
+  it("sends a custom designation's mapped assignee to the preview renderer", async () => {
+    const chapter = await fixtureChapter("Custom designation fixture");
+    const slideKey = `custom-designation-${randomUUID()}`;
+    await fixturePrisma!.slideDefinition.create({
+      data: {
+        chapterId: chapter.id,
+        slideKey,
+        label: "Custom designation",
+        slideType: "DESIGNATION",
+        section: "Test",
+        templateKey: "single_person",
+        displayOrder: 0,
+        isCustom: true,
+        config: { title: "Custom designation" },
+      },
+    });
+    const member = await fixturePrisma!.member.create({
+      data: {
+        chapterId: chapter.id,
+        firstName: "Asha",
+        lastName: "Shah",
+        email: `custom-designation-${randomUUID()}@fixture.test`,
+        company: "Fixture Co",
+        category: "Accounting",
+        joinDate: new Date("2026-01-01T00:00:00.000Z"),
+      },
+    });
+    const role = await fixturePrisma!.roleDefinition.create({
+      data: {
+        chapterId: chapter.id,
+        name: "Test role",
+        slug: `test-role-${randomUUID()}`,
+        maxPerSlide: 1,
+        displayMode: "COMPANY_INFO",
+      },
+    });
+    await fixturePrisma!.chapterDesignation.create({
+      data: { chapterId: chapter.id, roleDefinitionId: role.id, memberId: member.id },
+    });
+    await fixturePrisma!.roleSlideMapping.create({
+      data: { chapterId: chapter.id, roleDefinitionId: role.id, slideId: slideKey, templateKey: "single_person" },
+    });
+
+    let capturedBody: Record<string, unknown> | null = null;
+    global.fetch = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.includes("/preview-slide")) {
+        capturedBody = JSON.parse(init?.body as string);
+        return new Response(new ArrayBuffer(4), { status: 200, headers: { "Content-Type": "image/png" } });
+      }
+      throw new Error(`Unexpected fetch: ${url}`);
+    }) as typeof fetch;
+
+    const response = await GET(
+      new NextRequest(`http://x/api/ppt/preview-slide/${slideKey}?chapterId=${chapter.id}`),
+      { params: Promise.resolve({ slideKey }) },
+    );
+
+    expect(response.status).toBe(200);
+    expect(capturedBody).not.toBeNull();
+    expect((capturedBody!.data as Record<string, unknown>).name).toBe("Asha Shah");
+  });
+
   it("resolves a designation preview from its runtime RoleSlideMapping template, not the catalog fallback", async () => {
     const chapter = await fixtureChapter("Runtime mapping fixture");
     const slideKey = "slide_70_st_report_2";
@@ -230,6 +292,13 @@ describe.skipIf(!fixtureUrl)("GET /api/ppt/preview-slide/[slideKey] on owned Pos
         { chapterId: chapter.id, name: "Default — sponsor_card", document: targetDoc },
         { chapterId: chapter.id, name: "Default — title_only", document: fallbackDoc },
       ],
+    });
+    const targetLayout = await fixturePrisma!.masterLayout.create({
+      data: { chapterId: chapter.id, name: "Explicit sponsor layout", document: targetDoc },
+    });
+    await fixturePrisma!.slideDefinition.updateMany({
+      where: { chapterId: chapter.id, slideKey },
+      data: { masterLayoutId: targetLayout.id, appliedLayoutSnapshot: targetDoc },
     });
     const applied = await fixturePrisma!.masterLayout.create({
       data: { chapterId: chapter.id, name: "Applied source", document: selectedSource },

@@ -107,16 +107,15 @@ describe("resolveChapterSlideLayouts", () => {
     expect(result.resolvedLayouts.slide_a?.templateKey).toBe("welcome");
   });
 
-  it("a concrete preset overrides the snapshot for slides without an override", () => {
+  it("drops a concrete preset that the welcome renderer cannot bind", () => {
     const result = resolveChapterSlideLayouts(
       makeContext({ pptLayoutOption: "EXECUTIVE_VIEW" }),
       [],
     );
     const preset = getPptLayoutPresetDocument("EXECUTIVE_VIEW");
-    expect(result.resolvedLayouts.slide_a).toEqual({
-      ...preset!,
-      templateKey: preset?.templateKey ?? "welcome",
-    });
+    expect(preset).not.toBeNull();
+    expect(result.resolvedLayouts.slide_a).toBeNull();
+    expect(result.linkedLayoutKeys).toEqual([]);
   });
 
   it("per-slide override wins over the preset", () => {
@@ -167,6 +166,26 @@ describe("resolveChapterSlideLayouts", () => {
       ...appliedDocument,
       templateKey: "welcome",
     });
+  });
+
+  it("drops an incompatible external-presentation layout link and keeps the slide on its builtin template", () => {
+    const titleOnlyDocument: MasterLayoutDocument = {
+      ...blankDoc,
+      templateKey: "title_only",
+    };
+    const result = resolveChapterSlideLayouts(makeContext({
+      activeLayoutSnapshot: null,
+      slideDefs: [{
+        slideKey: "slide_embed",
+        templateKey: "external_pptx",
+        label: "Embed",
+        masterLayoutId: "title-only-layout",
+      }],
+      masterLayouts: [{ id: "title-only-layout", name: "Title only", document: titleOnlyDocument }],
+    }), []);
+
+    expect(result.resolvedLayouts.slide_embed).toBeNull();
+    expect(result.linkedLayoutKeys).toEqual([]);
   });
 
   it("does not override a published chapter snapshot from a matching catalog layout", () => {

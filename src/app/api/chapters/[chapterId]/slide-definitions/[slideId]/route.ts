@@ -10,6 +10,9 @@ import {
   filterUnreferencedPaths,
 } from "@/lib/slide-content-assets";
 import { z } from "zod";
+import { isLayoutCompatible } from "@/lib/ppt/layout-compat";
+import type { MasterLayoutDocument } from "@/lib/ppt/master-layout";
+import { SLIDE_TEMPLATE_MAP } from "@/lib/ppt-slides";
 
 interface RouteParams {
   params: Promise<{ chapterId: string; slideId: string }>;
@@ -70,6 +73,13 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
         select: { id: true, document: true },
       });
       if (!layout) return NextResponse.json({ error: "Master layout not found" }, { status: 404 });
+      const templateKey = validated.templateKey?.trim() || existing.templateKey?.trim() || SLIDE_TEMPLATE_MAP[existing.slideKey] || null;
+      if (!isLayoutCompatible(templateKey, layout.document as MasterLayoutDocument)) {
+        return NextResponse.json(
+          { error: `${templateKey ?? existing.slideType} slides require an ${templateKey ?? "compatible"}-compatible layout` },
+          { status: 422 },
+        );
+      }
       appliedLayoutSnapshot = layout.document as Prisma.InputJsonValue;
     } else if (Object.prototype.hasOwnProperty.call(validated, "masterLayoutId")) {
       appliedLayoutSnapshot = Prisma.DbNull;

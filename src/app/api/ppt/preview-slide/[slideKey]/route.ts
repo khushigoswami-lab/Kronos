@@ -139,12 +139,17 @@ export async function GET(
   let customSlideDef: { template: string; label: string; fields: unknown[] } | null = null;
 
   if (slide.isCustom && slide.templateKey) {
-    // User-created custom slides: data lives entirely in config.
+    // Custom definitions still tell ppt-service which otherwise-unknown
+    // template to render. DESIGNATION data itself is generated below so its
+    // mapped assignee is shown just as it is in the deck.
     customSlideDef = {
       template: slide.templateKey,
       label: slide.label,
       fields: [],
     };
+  }
+
+  if (slide.isCustom && slide.slideType !== "DESIGNATION" && slide.templateKey) {
     data = (slide.config ?? {}) as Record<string, unknown>;
   } else {
     // System / designation / data-driven / rules-based slides use the same
