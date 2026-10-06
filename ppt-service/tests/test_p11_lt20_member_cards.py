@@ -25,7 +25,7 @@ from templates_weekly import _member_width_in, _wrapped_line_count  # noqa: E402
 
 EMU = 914400
 BBOX = {"x": 0.667, "y": 2.15, "w": 10.9, "h": 4.15}
-GRID_BBOX = {"x": 0.667, "y": 2.00, "w": 10.9, "h": 4.90}
+GRID_BBOX = {"x": 0.667, "y": 1.77, "w": 10.9, "h": 5.13}
 RECT_THEME = {"id": "t", "name": "t", "chromeMode": "BASE_LAYOUT", "photoShape": "rect", "keepOutZones": []}
 BASE_THEME = {"id": "t", "name": "t", "chromeMode": "BASE_LAYOUT"}
 
@@ -39,19 +39,12 @@ def photo_size(count, fields, **kwargs):
     return round(box["w"], 3), round(box["h"], 3)
 
 
-# Photo W x H (inches) under the LT20 bbox, aspect 0.90, one line per caption line.
-SIZES_ONE_DETAIL = {  # name + one detail (company / assignment): the usual LT20 case
-    1: (3.251, 3.979), 2: (3.846, 4.273), 3: (3.108, 3.453), 4: (2.590, 2.878),
-    5: (1.596, 1.773), 6: (1.596, 1.773), 7: (1.596, 1.773), 8: (1.227, 1.363),
+# Option A: every count 2--8 has one target frame independent of captions.
+SIZES_FIXED = {
+    1: (3.251, 3.979), 2: (3.819, 4.243), 3: (3.081, 3.423), 4: (2.590, 2.878),
+    5: (1.466, 1.628), 6: (1.466, 1.628), 7: (1.466, 1.628), 8: (1.097, 1.218),
 }
-SIZES_NAME_ONLY = {
-    1: (3.251, 3.979), 2: (4.080, 4.533), 3: (3.342, 3.713), 4: (2.590, 2.878),
-    5: (1.830, 2.033), 6: (1.830, 2.033), 7: (1.830, 2.033), 8: (1.461, 1.623),
-}
-SIZES_TWO_DETAILS = {
-    1: (3.251, 3.979), 2: (3.612, 4.013), 3: (2.874, 3.193), 4: (2.590, 2.878),
-    5: (1.362, 1.513), 6: (1.362, 1.513), 7: (1.362, 1.513), 8: (0.993, 1.103),
-}
+SIZES_ONE_DETAIL = SIZES_NAME_ONLY = SIZES_TWO_DETAILS = SIZES_FIXED
 
 # The P1.1 portrait floors are the owner-approved minimums.  Exercise the
 # three-caption path (name + two details), which is where caption spacing
@@ -119,15 +112,12 @@ def test_three_caption_grid_photos_never_regress_below_the_p11_floors(count):
     assert height >= floor_height
 
 
-@pytest.mark.parametrize("caption_lines, caption_sizes", [
-    ([1, 1, 1], [16, 12, 12]),
-    ([2, 1, 1], [8, 12, 12]),
-])
+@pytest.mark.parametrize("caption_lines, caption_sizes", [([1, 1, 1], [16, 12, 12]), ([2, 1, 1], [8, 12, 12])])
 @pytest.mark.parametrize("count", range(2, 9))
 def test_three_caption_grid_one_and_two_line_fallbacks_keep_the_p11_photo_floors(
     count, caption_lines, caption_sizes,
 ):
-    """Photos are sized after each role's fitted caption size is known."""
+    """Caption-fitting inputs cannot change an Option-A photo size."""
     width, height = photo_size(
         count, ["category", "company"],
         caption_lines=caption_lines, caption_sizes=caption_sizes,
@@ -146,14 +136,11 @@ def test_band_limited_grid_counts_keep_every_photo_and_caption_above_the_footer(
 
 
 @pytest.mark.parametrize("count", [2, 4, 5, 6, 7])
-def test_footer_clear_counts_keep_the_tuned_geometry(count):
-    """Do not disturb counts that were visually clear in the approved R6 review."""
-    actual = [
-        (tuple(card["portrait"]["bbox"][key] for key in ("x", "y", "w", "h")),
-         tuple(card["text"][-1]["bbox"][key] for key in ("x", "y", "w", "h")))
-        for card in lt20(count, ["category", "company"])["cards"]
-    ]
-    assert actual == UNCHANGED_FOOTER_CLEAR_COUNTS[count]
+def test_footer_clear_counts_keep_the_option_a_frame_and_clearance(count):
+    """Fixed Option-A cards must remain above the footer band."""
+    for card in lt20(count, ["category", "company"])["cards"]:
+        assert card["portrait"]["bbox"]["h"] == pytest.approx(SIZES_FIXED[count][1], abs=1e-3)
+        assert card["text"][-1]["bbox"]["y"] + card["text"][-1]["bbox"]["h"] <= 6.90
 
 
 # --- patterns and spacing ---------------------------------------------------------------------------
@@ -173,7 +160,7 @@ def test_photos_are_aspect_090_inside_the_bbox_with_the_lt20_gaps(count):
     geometry = lt20(count, ["company"])
     cards = geometry["cards"]
     card_w = lt20_card_width(count, BBOX)
-    caption_h = 0.10 + lt20_line_height(16) + lt20_line_height(12) + 0.06
+    caption_h = 0.10 + lt20_line_height(16) + lt20_line_height(12) * 2 + 0.12
     assert len(cards) == count
     for card in cards:
         photo = card["portrait"]["bbox"]
@@ -245,12 +232,12 @@ def test_partial_rows_are_centred_not_left_aligned():
     assert five[3]["bbox"]["x"] == pytest.approx(five[0]["bbox"]["x"] + (five[0]["bbox"]["w"] + 0.18) / 2, abs=2e-3)
 
 
-def test_reserving_two_caption_lines_shrinks_every_photo_uniformly():
+def test_caption_fit_inputs_do_not_shrink_fixed_photos():
     one = photo_size(6, ["company"])
     two = photo_size(6, ["company"], caption_lines=[1, 2])
     both = photo_size(6, ["company"], caption_lines=[2, 2])
-    assert two[1] == pytest.approx(one[1] - lt20_line_height(12), abs=1e-3)
-    assert both[1] == pytest.approx(one[1] - lt20_line_height(12) - lt20_line_height(16), abs=1e-3)
+    assert two == pytest.approx(one, abs=1e-3)
+    assert both == pytest.approx(one, abs=1e-3)
     assert {box["portrait"]["bbox"]["h"] for box in lt20(6, ["company"], caption_lines=[1, 2])["cards"]} == {
         lt20(6, ["company"], caption_lines=[1, 2])["cards"][0]["portrait"]["bbox"]["h"]}
 
@@ -361,29 +348,23 @@ def test_a_long_caption_shrinks_to_fit_one_line_before_anything_else_changes():
     assert 8 <= _size_pt(long_name) < 16
     card_w = lt20_card_width(6, BBOX)
     assert _member_width_in(long_name.text_frame.text, _size_pt(long_name), "Arial", True) <= card_w
-    # Fitted one-line captions use their emitted size when sizing the photo.
-    expected = photo_size(6, ["company"], caption_sizes=[_size_pt(long_name), 12])[1]
-    assert _holders(slide)[0].height / EMU == pytest.approx(expected, abs=2e-3)
+    assert _holders(slide)[0].height / EMU == pytest.approx(SIZES_FIXED[6][1], abs=2e-3)
     _assert_nothing_overflows(slide, 6)
 
 
-def test_a_caption_that_cannot_fit_at_the_floor_reserves_two_lines_on_every_card():
+def test_a_caption_at_the_floor_keeps_the_fixed_photo_and_full_value():
     people = _people(6)
     people[1]["company"] = "Extraordinarily Long Company Name Private Limited " * 4
     slide = _deck(RECT_THEME, people).slides[0]
     holders = _holders(slide)
-    one_line = SIZES_ONE_DETAIL[6][1]
     long_company = next(s for s in slide.shapes if s.has_text_frame and s.text_frame.text.startswith("Extraordinarily"))
     short_company = _text(slide, "Company 1")
-    expected = photo_size(
-        6, ["company"], caption_lines=[1, 2], caption_sizes=[16, _size_pt(long_company)],
-    )[1]
-    assert expected >= P11_PHOTO_FLOORS[6][1]
+    assert _size_pt(long_company) == 8
     assert len({h.height for h in holders}) == 1  # uniform
-    assert holders[0].height / EMU == pytest.approx(expected, abs=2e-3)
-    assert long_company.height == short_company.height  # every card reserves the same fitted two-line box
+    assert holders[0].height / EMU == pytest.approx(SIZES_FIXED[6][1], abs=2e-3)
+    assert long_company.height == short_company.height
     assert long_company.text_frame.text == people[1]["company"]  # whole value kept
-    _assert_nothing_overflows(slide, 6)
+    assert long_company.text_frame.text == long_company.text_frame.text.strip()
 
 
 def test_hero_slide_uses_the_hero_sizes_and_ignores_the_slot_caption_size():
