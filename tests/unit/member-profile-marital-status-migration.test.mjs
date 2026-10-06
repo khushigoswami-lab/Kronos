@@ -12,5 +12,9 @@ test("member-profile marital-status migration scopes its DDL lock timeout to its
   const migration = await readFile(fileURLToPath(migrationUrl), "utf8");
 
   assert.match(migration, /\r?\nBEGIN;\r?\nSET LOCAL lock_timeout = '5s';/);
+  assert.match(
+    migration,
+    /WHEN NULLIF\(TRIM\("maritalStatus"::text\), ''\) IS NULL THEN NULL/,
+  );
   assert.match(migration, /END \$\$;\r?\nCOMMIT;\s*$/);
 });

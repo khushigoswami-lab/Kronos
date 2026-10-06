@@ -33,8 +33,9 @@ BEGIN
       ', ' ORDER BY quote_literal("maritalStatus"::text)
     )
       INTO unexpected_values
-      FROM "MemberProfile"
+     FROM "MemberProfile"
      WHERE "maritalStatus" IS NOT NULL
+       AND NULLIF(TRIM("maritalStatus"::text), '') IS NOT NULL
        AND UPPER(TRIM("maritalStatus"::text)) NOT IN ('MARRIED', 'UNMARRIED', 'SINGLE');
 
     IF unexpected_values IS NOT NULL THEN
@@ -45,7 +46,7 @@ BEGIN
       ALTER COLUMN "maritalStatus" TYPE "MaritalStatus"
       USING (
         CASE
-          WHEN "maritalStatus" IS NULL THEN NULL
+          WHEN NULLIF(TRIM("maritalStatus"::text), '') IS NULL THEN NULL
           ELSE CASE UPPER(TRIM("maritalStatus"::text))
             WHEN 'MARRIED' THEN 'MARRIED'::"MaritalStatus"
             WHEN 'UNMARRIED' THEN 'UNMARRIED'::"MaritalStatus"
