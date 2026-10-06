@@ -52,19 +52,8 @@ def _measure_family() -> str:
 
 
 def _caption_lines(people: Sequence[Mapping[str, Any]], fields: Sequence[str], card_width: float):
-    """Reserve two lines for a whole field on every card only when required."""
-    from templates_weekly import _MIN_MEMBER_FONT_PT, _member_width_in
-
-    family = _measure_family()
-    lines = []
-    for field in ("name", *fields):
-        bold = field == "name"
-        lines.append(2 if any(
-            (value := str(person.get(field, "") or ""))
-            and _member_width_in(value, _MIN_MEMBER_FONT_PT, family, bold) > card_width
-            for person in people
-        ) else 1)
-    return lines
+    """Option A never adds caption rows: fit text at the font floor instead."""
+    return [1] * (1 + len(fields))
 
 
 def _uniform_sizes(people: Sequence[Mapping[str, Any]], fields: Sequence[str], card_width: float, lines):

@@ -371,23 +371,8 @@ def _lt20_caption_style(slot, field):
 
 
 def _lt20_caption_plan(chunk, fields, data, slot, card_width):
-    """Lines (1 or 2) reserved for the name and each detail of EVERY card on this slide.
-
-    A line that cannot fit one line at the documented floor size for any member makes every card on the slide
-    reserve two lines for that line, so the portraits shrink uniformly. Nothing is ever truncated.
-    """
-    from templates_weekly import _MIN_MEMBER_FONT_PT, _member_width_in
-    lines = []
-    for field in ["name"] + list(fields):
-        _, font, bold = _lt20_caption_style(slot, field)
-        family = _caption_measure_family(font.get("family", "Arial"))
-        needs_two = any(
-            (text := str(_reference_member_value(person, field, data.get("roleDisplayMode"))))
-            and _member_width_in(text, _MIN_MEMBER_FONT_PT, family, bold) > card_width
-            for person in chunk
-        )
-        lines.append(2 if needs_two else 1)
-    return lines
+    """Reserve exactly one line per caption; long text shrinks instead of moving a photo."""
+    return [1] * (1 + len(fields))
 
 
 def _lt20_caption_size(text, caption, family, bold):

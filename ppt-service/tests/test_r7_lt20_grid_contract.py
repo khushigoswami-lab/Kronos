@@ -16,6 +16,7 @@ if str(PPT_SERVICE_DIR) not in sys.path:
 from templates_weekly import render_selected_member_master  # noqa: E402
 from theme import THEME_PATH  # noqa: E402
 from theme_runtime import theme_build_context  # noqa: E402
+from reference_member_cards import reference_card_geometry  # noqa: E402
 
 
 EMU_PER_PT = 12700
@@ -101,3 +102,42 @@ def test_legacy_member_master_keeps_the_zero_width_slot_override():
             prs, "weekly_presentation", _ring_data("#4CAF50"), _member_master("weekly_presentation")
         )
     assert _photo_line(prs.slides[0]).get("w") is None
+
+
+LT20_BODY = {"x": 0.667, "y": 2.15, "w": 10.9, "h": 4.15}
+FIXED_PHOTO_SIZES = {
+    2: (3.819, 4.243),
+    3: (3.081, 3.423),
+    4: (2.590, 2.878),
+    5: (1.466, 1.628),
+    6: (1.466, 1.628),
+    7: (1.466, 1.628),
+    8: (1.097, 1.218),
+}
+
+
+@pytest.mark.parametrize("count", range(2, 9))
+def test_lt20_photo_size_is_fixed_per_count_despite_caption_content(count):
+    """Changing caption values or requested detail fields must not resize photos."""
+    sparse = reference_card_geometry(count, [], LT20_BODY, style="lt20")
+    crowded = reference_card_geometry(
+        count, ["assignment", "company"], LT20_BODY, style="lt20",
+        caption_lines=[2, 2, 2], caption_sizes=[8, 8, 8],
+    )
+    expected = FIXED_PHOTO_SIZES[count]
+    for geometry in (sparse, crowded):
+        assert len(geometry["cards"]) == count
+        assert all(
+            card["portrait"]["bbox"]["w"] == pytest.approx(expected[0], abs=0.002)
+            and card["portrait"]["bbox"]["h"] == pytest.approx(expected[1], abs=0.002)
+            for card in geometry["cards"]
+        )
+
+
+def test_lt20_fixed_cards_reserve_three_caption_rows_when_a_detail_is_empty():
+    """A company-only card keeps its company on row three, below an empty role row."""
+    both = reference_card_geometry(6, ["assignment", "company"], LT20_BODY, style="lt20")
+    company_only = reference_card_geometry(6, ["company"], LT20_BODY, style="lt20")
+    both_company = both["cards"][0]["text"][2]["bbox"]
+    only_company = company_only["cards"][0]["text"][1]["bbox"]
+    assert only_company == both_company

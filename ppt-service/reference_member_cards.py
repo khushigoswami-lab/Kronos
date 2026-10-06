@@ -195,8 +195,23 @@ LT20_LINE_FACTOR = 1.2  # text line box height as a multiple of the font size
 # two-row, three-caption page retain the P1.1 portrait floor without entering
 # the footer wedge (x > 11.6, y > 5.6).  The n=1 hero deliberately keeps its
 # measured sample geometry.
-LT20_GRID_TOP = 2.00
+LT20_GRID_TOP = 1.77
 LT20_GRID_BOTTOM = 6.90
+
+# Option A (owner decision 2026-10-06): every two-to-eight-person LT20 page
+# reserves the same three caption rows (name, role/category, company), then
+# uses one fixed portrait frame for its member count.  These are the measured
+# S2 values; the public contract rounds them to the two decimal places in the
+# packet (3.82x4.24, 3.08x3.42, 2.59x2.88, 1.47x1.63, 1.10x1.22).
+LT20_FIXED_PHOTO_SIZES = {
+    2: (3.819, 4.243),
+    3: (3.081, 3.423),
+    4: (2.590, 2.878),
+    5: (1.466, 1.628),
+    6: (1.466, 1.628),
+    7: (1.466, 1.628),
+    8: (1.097, 1.218),
+}
 
 # Measured from the outer light-gray edge of the diagonal navy/orange footer
 # band in the LT20 chrome asset 6e397d60-a6d2-4ca4-b857-83b73a75ff49
@@ -285,19 +300,25 @@ def _lt20_card_geometry(count, field_list, b, name_pt, detail_pt, caption_lines,
         or any(not isinstance(size, (int, float)) or not math.isfinite(size) or size <= 0 for size in point_sizes)
     ):
         raise ValueError("caption sizes and lines must describe every name and detail caption")
+    # The geometry deliberately uses three *reserved* caption rows even if a
+    # renderer has no role/category or company value to emit. Text fitting is
+    # independent of these boxes, so long content cannot move a photo.
     caption_h = (
         LT20_PHOTO_NAME_GAP
-        + sum(n * lt20_line_height(pt) for n, pt in zip(lines, point_sizes))
-        + LT20_CAPTION_GAP * (len(point_sizes) - 1)
+        + lt20_line_height(name_pt)
+        + LT20_CAPTION_GAP
+        + lt20_line_height(detail_pt)
+        + LT20_CAPTION_GAP
+        + lt20_line_height(detail_pt)
     )
     columns, row_counts = lt20_grid_shape(count)
     card_w = lt20_card_width(count, b)
-    row_h_avail = (b["h"] - LT20_ROW_GAP * (len(row_counts) - 1)) / len(row_counts)
-    photo_h = min(row_h_avail - caption_h, card_w / LT20_PHOTO_ASPECT)
-    if photo_h <= 0 or card_w <= 0:
+    photo_w, photo_h = LT20_FIXED_PHOTO_SIZES[count]
+    if photo_h <= 0 or photo_w <= 0 or card_w <= 0:
         raise ValueError("Reference cards do not fit the selected body")
-    photo_w = photo_h * LT20_PHOTO_ASPECT
     block_h = len(row_counts) * (photo_h + caption_h) + (len(row_counts) - 1) * LT20_ROW_GAP
+    if block_h > b["h"] + 1e-5:
+        raise ValueError("Reference cards do not fit the selected body")
     top = b["y"] + (b["h"] - block_h) / 2
     cards: List[Dict[str, Any]] = []
     for row_idx, row_count in enumerate(row_counts):
@@ -309,10 +330,24 @@ def _lt20_card_geometry(count, field_list, b, name_pt, detail_pt, caption_lines,
             portrait = _bounds(card_x + (card_w - photo_w) / 2, row_y, photo_w, photo_h)
             y = row_y + photo_h + LT20_PHOTO_NAME_GAP
             text = []
-            for field, pt, n in zip(["name"] + list(field_list), point_sizes, lines):
-                height = n * lt20_line_height(pt)
-                text.append({"field": field, "bbox": _bounds(card_x, y, card_w, height), "max_pt": pt, "lines": n})
+            reserved = [
+                ("name", float(name_pt)),
+                ("detail", float(detail_pt)),
+                ("company", float(detail_pt)),
+            ]
+            reserved_boxes = []
+            for _name, pt in reserved:
+                height = lt20_line_height(pt)
+                reserved_boxes.append(_bounds(card_x, y, card_w, height))
                 y += height + LT20_CAPTION_GAP
+            text.append({"field": "name", "bbox": reserved_boxes[0], "max_pt": float(name_pt), "lines": 1})
+            for ordinal, field in enumerate(field_list):
+                # Company always owns the third row. Every other supplied
+                # role/category-like field owns the middle row; the generic
+                # ordinal fallback preserves custom two-detail masters.
+                slot_index = 2 if field == "company" else min(1 + ordinal, 2)
+                text.append({"field": field, "bbox": reserved_boxes[slot_index],
+                             "max_pt": float(detail_pt), "lines": 1})
             cards.append({"index": len(cards), "bbox": _bounds(card_x, row_y, card_w, photo_h + caption_h),
                           "portrait": {"bbox": portrait}, "text": text})
     return {"rows": row_counts, "cards": cards}
