@@ -337,6 +337,51 @@ describe("PUT approve — allowedFields whitelist coverage", () => {
     );
   });
 
+  it("normalizes Dolly's title-case marital status while retaining her eight product photos", async () => {
+    vi.mocked(prisma.profileSubmission.findFirst).mockResolvedValue({
+      id: SUBMISSION_ID,
+      revision: 7,
+      memberProfile: { memberId: MEMBER_ID },
+      submittedData: {
+        displayFirstName: "Dolly",
+        displayLastName: "Makwana",
+        maritalStatus: "Married",
+        productServiceVideo: null,
+        productPhotos: Array.from({ length: 8 }, (_, index) => `/uploads/products/product-v${index + 1}.jpg`),
+      },
+    } as never);
+
+    const res = await PUT(makePutRequest({ action: "approve" }), { params });
+
+    expect(res.status).toBe(200);
+    expect(prisma.memberProfile.update).toHaveBeenCalledWith(expect.objectContaining({
+      where: { memberId: MEMBER_ID },
+      data: expect.objectContaining({
+        maritalStatus: "MARRIED",
+        productServiceVideo: null,
+        productPhotos: Array.from({ length: 8 }, (_, index) => `/uploads/products/product-v${index + 1}.jpg`),
+      }),
+    }));
+  });
+
+  it("returns JSON when approval persistence fails", async () => {
+    vi.mocked(prisma.profileSubmission.findFirst).mockResolvedValue({
+      id: SUBMISSION_ID,
+      revision: 7,
+      memberProfile: { memberId: MEMBER_ID },
+      submittedData: { maritalStatus: "Married" },
+    } as never);
+    vi.mocked(prisma.$transaction).mockRejectedValueOnce(new Error("database write failed"));
+
+    const res = await PUT(makePutRequest({ action: "approve" }), { params });
+
+    expect(res.status).toBe(500);
+    expect(res.headers.get("content-type")).toContain("application/json");
+    await expect(res.json()).resolves.toEqual({
+      error: "Unable to review profile submission. Please retry.",
+    });
+  });
+
   it("preserves immutable before and after envelopes around the established approval write", async () => {
     vi.mocked(prisma.profileSubmission.findFirst).mockResolvedValue({
       id: SUBMISSION_ID,

@@ -66,25 +66,26 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
 
 // PUT approve or reject
 export async function PUT(request: NextRequest, { params }: RouteParams) {
-  const session = await auth();
-  const { chapterId, id } = await params;
+  try {
+    const session = await auth();
+    const { chapterId, id } = await params;
 
-  if (!session?.user) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
+    if (!session?.user) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
 
-  const authorization = await authorizeChapterAction(session, chapterId, "profile.review.approve");
-  if (!authorization.ok) return authorization.response;
-  const actor = authorization.actor;
+    const authorization = await authorizeChapterAction(session, chapterId, "profile.review.approve");
+    if (!authorization.ok) return authorization.response;
+    const actor = authorization.actor;
 
-  const body = await request.json();
-  const { action, rejectReason } = body;
+    const body = await request.json();
+    const { action, rejectReason } = body;
 
-  if (!["approve", "reject"].includes(action)) {
-    return NextResponse.json({ error: "Invalid action" }, { status: 400 });
-  }
+    if (!["approve", "reject"].includes(action)) {
+      return NextResponse.json({ error: "Invalid action" }, { status: 400 });
+    }
 
-  const submission = await prisma.profileSubmission.findFirst({
+    const submission = await prisma.profileSubmission.findFirst({
     where: {
       id,
       status: "PENDING",
@@ -95,11 +96,11 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
     },
   });
 
-  if (!submission) {
-    return NextResponse.json({ error: "Submission not found or already reviewed" }, { status: 404 });
-  }
+    if (!submission) {
+      return NextResponse.json({ error: "Submission not found or already reviewed" }, { status: 404 });
+    }
 
-  if (action === "reject") {
+    if (action === "reject") {
     const updated = await prisma.profileSubmission.update({
       where: { id },
       data: {
@@ -109,16 +110,16 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
         rejectReason: rejectReason || null,
       },
     });
-    return NextResponse.json({ data: updated });
-  }
+      return NextResponse.json({ data: updated });
+    }
 
   // Approve: write submitted data to MemberProfile
-  const profileData = submission.submittedData as Record<string, unknown>;
-  const memberId = submission.memberProfile.memberId;
+    const profileData = submission.submittedData as Record<string, unknown>;
+    const memberId = submission.memberProfile.memberId;
 
   // Build update object from submitted fields (only include non-null values)
-  const profileUpdate: Record<string, unknown> = {};
-  const allowedFields = [
+    const profileUpdate: Record<string, unknown> = {};
+    const allowedFields = [
     "displayFirstName", "displayLastName", "companyName", "phoneNumber", "email",
     "bniCategory", "presentingCategory", "productsServices", "businessDescription",
     // BNI Asks & Gives — three one-line networking fields. Must be in the
@@ -135,32 +136,37 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
     "residenceMapsLink",
   ];
 
-  for (const field of allowedFields) {
-    if (field in profileData) {
-      profileUpdate[field] = profileData[field];
+    for (const field of allowedFields) {
+      if (field in profileData) {
+        profileUpdate[field] = profileData[field];
+      }
     }
-  }
 
   // Normalize Display Names to our casing/title convention before save.
-  if (typeof profileUpdate.displayFirstName === "string") {
-    profileUpdate.displayFirstName = titleCaseName(profileUpdate.displayFirstName);
-  }
-  if (typeof profileUpdate.displayLastName === "string") {
-    profileUpdate.displayLastName = titleCaseName(profileUpdate.displayLastName);
-  }
+    if (typeof profileUpdate.displayFirstName === "string") {
+      profileUpdate.displayFirstName = titleCaseName(profileUpdate.displayFirstName);
+    }
+    if (typeof profileUpdate.displayLastName === "string") {
+      profileUpdate.displayLastName = titleCaseName(profileUpdate.displayLastName);
+    }
+    if (profileUpdate.maritalStatus === "Married") {
+      profileUpdate.maritalStatus = "MARRIED";
+    } else if (profileUpdate.maritalStatus === "Unmarried") {
+      profileUpdate.maritalStatus = "UNMARRIED";
+    }
 
   // Handle date fields separately
-  if (profileData.joinDate) {
-    profileUpdate.joinDate = new Date(profileData.joinDate as string);
-  }
-  if (profileData.dateOfBirth) {
-    profileUpdate.dateOfBirth = new Date(profileData.dateOfBirth as string);
-  }
-  if ("hasChildren" in profileData) {
-    profileUpdate.hasChildren = profileData.hasChildren === true || profileData.hasChildren === "true";
-  }
+    if (profileData.joinDate) {
+      profileUpdate.joinDate = new Date(profileData.joinDate as string);
+    }
+    if (profileData.dateOfBirth) {
+      profileUpdate.dateOfBirth = new Date(profileData.dateOfBirth as string);
+    }
+    if ("hasChildren" in profileData) {
+      profileUpdate.hasChildren = profileData.hasChildren === true || profileData.hasChildren === "true";
+    }
 
-  await prisma.$transaction(async (tx) => {
+    await prisma.$transaction(async (tx) => {
     await acquireProfileMemberLock(tx, chapterId, memberId);
     const beforeProfile = await tx.memberProfile.findUnique({ where: { memberId } });
     await snapshotMemberProfile(tx, {
@@ -227,7 +233,14 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
         payload: updatedProfile,
       }),
     });
-  });
+    });
 
-  return NextResponse.json({ data: { status: "APPROVED" } });
+    return NextResponse.json({ data: { status: "APPROVED" } });
+  } catch (error) {
+    console.error("Error reviewing profile submission:", error);
+    return NextResponse.json(
+      { error: "Unable to review profile submission. Please retry." },
+      { status: 500 },
+    );
+  }
 }
