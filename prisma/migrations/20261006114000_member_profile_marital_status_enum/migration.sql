@@ -1,5 +1,6 @@
 -- The staging database already has this enum, but the checked-in Prisma
 -- schema and fresh environments previously described the column as TEXT.
+BEGIN;
 SET LOCAL lock_timeout = '5s';
 
 DO $$
@@ -54,3 +55,4 @@ BEGIN
       );
   END IF;
 END $$;
+COMMIT;
