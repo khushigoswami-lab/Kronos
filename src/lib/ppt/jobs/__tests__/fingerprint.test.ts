@@ -190,17 +190,17 @@ describe("collectExternalAttachments", () => {
     ]);
 
     await expect(collectExternalAttachments({
-      "slide/Yg": slideBPath,
-      "slide/YQ": slideAPath,
+      slide_Yg: slideBPath,
+      slide_YQ: slideAPath,
     })).resolves.toEqual([
       {
-        memberName: "presentations/slide/YQ.pptx",
+        memberName: "presentations/slide_YQ.pptx",
         sourcePath: slideAPath,
         size: 10,
         mtimeNs: slideAInfo.mtimeNs.toString(),
       },
       {
-        memberName: "presentations/slide/Yg.pptx",
+        memberName: "presentations/slide_Yg.pptx",
         sourcePath: slideBPath,
         size: 20,
         mtimeNs: slideBInfo.mtimeNs.toString(),
@@ -216,13 +216,13 @@ describe("collectExternalAttachments", () => {
 
   it("rejects a source whose filename is not a pptx", async () => {
     await expect(
-      collectExternalAttachments({ "slide/YQ": textPath }),
-    ).rejects.toThrow("External PPT must be a .pptx file: slide/YQ");
+      collectExternalAttachments({ slide_YQ: textPath }),
+    ).rejects.toThrow("External PPT must be a .pptx file: slide_YQ");
   });
 
   it("rejects a non-regular source", async () => {
     await expect(
-      collectExternalAttachments({ "slide/YQ": directoryPath }),
-    ).rejects.toThrow("External PPT is not a file: slide/YQ");
+      collectExternalAttachments({ slide_YQ: directoryPath }),
+    ).rejects.toThrow("External PPT is not a file: slide_YQ");
   });
 });

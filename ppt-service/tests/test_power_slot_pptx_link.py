@@ -11,7 +11,7 @@ from templates_power_slot import build_power_slot_slide
 
 def test_power_slot_uses_supplied_bundle_target_for_external_presentation(tmp_path):
     """The Power Slot uses the TS-assigned target, not the uploaded basename."""
-    target = "./presentations/power/slide_46_weekly_presentation-1.pptx"
+    target = "./presentations/power-slide_46_weekly_presentation-1.pptx"
     output = tmp_path / "power-slot.pptx"
     presentation = Presentation(THEME_PATH) if THEME_PATH else Presentation()
     build_power_slot_slide(
