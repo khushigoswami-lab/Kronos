@@ -15,7 +15,7 @@ from theme import (
     _add_rounded_photo,
     _add_video_with_black_bg, _set_video_autoplay,
     _video_contain_rect, _video_display_size,
-    generate_countdown_video, _generate_countdown_poster,
+    generate_countdown_video, _generate_countdown_poster, photo_rect_mode,
     fit_font_size,
 )
 from member_intro_media import prepare_intro_media, prepare_intro_poster
@@ -28,6 +28,16 @@ from theme_runtime import (
 log = logging.getLogger(__name__)
 
 _INTRO_CACHE_DIR = os.path.join(ASSETS_DIR, 'intro-media')
+
+
+def _status_ring_pt():
+    """LT20 status rings are 12pt inside; every legacy renderer stays at 6pt."""
+    return 12 if photo_rect_mode() else 6
+
+
+def _has_lt20_status_ring(data):
+    """A zero-width LT20 master border is neutral-only, never a status override."""
+    return photo_rect_mode() and bool(data.get("photo_ring_color"))
 
 
 def _merge_slide_timing(slide, incoming):
@@ -698,14 +708,14 @@ def render_selected_member_master(prs, template_key, data, document, asset_looku
     photo_start = len(slide.shapes)
     picture = _add_rounded_photo(
         slide, data.get("photo", ""), Inches(photo_box["x"]), Inches(photo_box["y"]),
-        Inches(photo_box["w"]), Inches(photo_box["h"]), ring_color_hex=data.get("photo_ring_color"), ring_pt=6,
+        Inches(photo_box["w"]), Inches(photo_box["h"]), ring_color_hex=data.get("photo_ring_color"), ring_pt=_status_ring_pt(),
         crop_x=data.get("photo_crop_x"), crop_y=data.get("photo_crop_y"), crop_zoom=data.get("photo_crop_zoom"),
     )
     if picture is not None:
         apply_photo_shape(picture, photo.get("photoShape", "pill"), photo.get("cornerRadius"))
-    if picture and photo.get("borderColor"):
+    if picture and photo.get("borderColor") and not _has_lt20_status_ring(data):
         picture.line.color.rgb = _hex_to_rgb(photo["borderColor"])
-    if picture and photo.get("borderWidth") is not None:
+    if picture and photo.get("borderWidth") is not None and not _has_lt20_status_ring(data):
         picture.line.width = Pt(photo["borderWidth"])
     bind_new_shapes(slide, "photo", photo_start)
 
@@ -826,13 +836,13 @@ def _render_linked_weekly_slide(prs, data, document, asset_lookup):
         bbox = photo["bbox"]
         picture = _add_rounded_photo(
             slide, data.get("photo", ""), Inches(bbox["x"]), Inches(bbox["y"]),
-            Inches(bbox["w"]), Inches(bbox["h"]), ring_color_hex=data.get("photo_ring_color"), ring_pt=6,
+            Inches(bbox["w"]), Inches(bbox["h"]), ring_color_hex=data.get("photo_ring_color"), ring_pt=_status_ring_pt(),
             crop_x=data.get("photo_crop_x"), crop_y=data.get("photo_crop_y"),
             crop_zoom=data.get("photo_crop_zoom"),
         )
-        if picture and photo.get("borderColor"):
+        if picture and photo.get("borderColor") and not _has_lt20_status_ring(data):
             picture.line.color.rgb = _hex_to_rgb(photo["borderColor"])
-        if picture and photo.get("borderWidth") is not None:
+        if picture and photo.get("borderWidth") is not None and not _has_lt20_status_ring(data):
             picture.line.width = Pt(photo["borderWidth"])
 
     category = data.get("business_type", "")
@@ -1294,7 +1304,7 @@ def build_weekly_presentation_slide(prs, data=None, resolved_layout=None, asset_
         photo_start = len(slide.shapes)
         _add_rounded_photo(
             slide, data.get('photo', ''), photo_left, photo_top, photo_w, photo_h,
-            ring_color_hex=data.get('photo_ring_color'), ring_pt=6,
+            ring_color_hex=data.get('photo_ring_color'), ring_pt=_status_ring_pt(),
             crop_x=data.get('photo_crop_x'),
             crop_y=data.get('photo_crop_y'),
             crop_zoom=data.get('photo_crop_zoom'),
@@ -1777,7 +1787,7 @@ def build_referrals_testimonials_slide(prs, data=None):
         photo_start = len(slide.shapes)
         _add_rounded_photo(
             slide, data.get('photo', ''), photo_left, photo_top, photo_w, photo_h,
-            ring_color_hex=data.get('photo_ring_color'), ring_pt=6,
+            ring_color_hex=data.get('photo_ring_color'), ring_pt=_status_ring_pt(),
             crop_x=data.get('photo_crop_x'),
             crop_y=data.get('photo_crop_y'),
             crop_zoom=data.get('photo_crop_zoom'),

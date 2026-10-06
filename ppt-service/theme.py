@@ -1214,6 +1214,10 @@ def _add_rounded_photo(
             ln = etree.SubElement(spPr, qn('a:ln'))
             if has_status_ring:
                 ln.set('w', str(line_width_emu))
+                # LT20's thick traffic-light ring must not grow beyond the
+                # saved photo frame: the adjacent timer and orange art touch
+                # that outer edge. Drawing inward keeps their geometry clear.
+                ln.set('algn', 'in')
                 lnFill = etree.SubElement(ln, qn('a:solidFill'))
                 lnClr = etree.SubElement(lnFill, qn('a:srgbClr'))
                 lnClr.set('val', line_hex_xml)
@@ -1255,6 +1259,7 @@ def _add_rounded_photo(
             if has_status_ring:
                 ph.line.color.rgb = ring_rgb
                 ph.line.width = Pt(line_width_pt)
+                ph._element.spPr.find(qn('a:ln')).set('algn', 'in')
             else:
                 ph.line.fill.background()
             _remember_person_photo(slide, ph)
