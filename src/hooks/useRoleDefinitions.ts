@@ -8,7 +8,7 @@ export class ApiError extends Error {
 }
 export function isConflictError(err: unknown): err is ApiError { return err instanceof ApiError && err.status === 409; }
 export type SlideDisplayMode = "ROLE_TITLE" | "COMPANY_INFO" | "MEMBER_NAME" | "COMPANY_ONLY" | "BLANK";
-export interface SlideMapping { id: string; slideId: string; displayOrder: number; displayMode: SlideDisplayMode; templateKey?: string | null }
+export interface SlideMapping { id: string; slideId: string; slideLabel?: string | null; displayOrder: number; displayMode: SlideDisplayMode; templateKey?: string | null }
 export type RoleMappingInput = { slideId: string; displayOrder: number; displayMode?: SlideDisplayMode; templateKey?: string | null };
 export interface RoleDefinition {
   id: string; chapterId: string; name: string; slug: string; allowMultiple: boolean; frequency: "WEEKLY" | "MONTHLY" | "TENURE"; displayOrder: number; isActive: boolean; maxPerSlide: number; maxSlidePages: number | null; displayMode: SlideDisplayMode; assigneeCount: number; lastUpdated: string | null; slideMappings: SlideMapping[]; mappingRevision: number; updatedAt: string; defaultTemplateSlug: string | null;
@@ -32,7 +32,7 @@ function useRoleTransport(chapterId: string | null) {
       if (current.current !== scope || controller.signal.aborted) throw new DOMException("Chapter or actor changed", "AbortError"); return result;
     } finally { controllers.current.delete(controller); }
   };
-  const invalidate = () => { void client.invalidateQueries({ queryKey: ["role-definitions", chapterId] }); void client.invalidateQueries({ queryKey: ["designations", chapterId] }); };
+  const invalidate = () => { void client.invalidateQueries({ queryKey: ["role-definitions", chapterId] }); void client.invalidateQueries({ queryKey: ["designations", chapterId] }); void client.invalidateQueries({ queryKey: ["ppt", "slide-health", chapterId] }); };
   return { actorId, scope, base, mutate, invalidate };
 }
 export function useRoleDefinitions(chapterId: string | null, options?: { includeInactive?: boolean }) {

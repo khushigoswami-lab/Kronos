@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useRoleDefinitions, useUpdateRole, useUpdateSlideMappings } from "../useRoleDefinitions";
 const state = vi.hoisted(() => ({ actor: "actor-a" as string | null, revision: "revision-a" }));
 vi.mock("next-auth/react", () => ({ useSession: () => ({ data: state.actor ? { user: { id: state.actor, permissionRevision: state.revision } } : null, status: state.actor ? "authenticated" : "unauthenticated" }) }));
-function wrapper() { const client = new QueryClient({ defaultOptions: { queries: { retry: false } } }); return function Provider({ children }: { children: ReactNode }) { return <QueryClientProvider client={client}>{children}</QueryClientProvider>; }; }
+function wrapper(client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) { return function Provider({ children }: { children: ReactNode }) { return <QueryClientProvider client={client}>{children}</QueryClientProvider>; }; }
 const response = (data: unknown, status = 200) => new Response(JSON.stringify(status === 200 ? { data } : data), { status });
 beforeEach(() => { state.actor = "actor-a"; state.revision = "revision-a"; }); afterEach(() => vi.unstubAllGlobals());
 describe("individual role transport preserves atomic edits and private scope", () => {
@@ -31,6 +31,12 @@ describe("individual role transport preserves atomic edits and private scope", (
     const fetch = vi.fn().mockResolvedValue(response([])); vi.stubGlobal("fetch", fetch); const { result } = renderHook(() => useUpdateSlideMappings("chapter-a"), { wrapper: wrapper() });
     const mappings = [{ slideId: "slide", templateKey: null, displayMode: "COMPANY_ONLY" as const, displayOrder: 3 }]; await act(async () => { await result.current.mutateAsync({ roleId: "role", expectedMappingRevision: 2, mappings }); });
     expect(fetch).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ body: JSON.stringify({ mappings, expectedMappingRevision: 2 }) }));
+  });
+  it("invalidates Slide Manager health after a successful mapping update", async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } }); client.setQueryData(["ppt", "slide-health", "chapter-a"], []);
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(response([]))); const { result } = renderHook(() => useUpdateSlideMappings("chapter-a"), { wrapper: wrapper(client) });
+    await act(async () => { await result.current.mutateAsync({ roleId: "role", mappings: [] }); });
+    expect(client.getQueryState(["ppt", "slide-health", "chapter-a"])?.isInvalidated).toBe(true);
   });
   it("chapter switch aborts the pending write and rejects its late result", async () => {
     let release: ((response: Response) => void) | undefined; let signal: AbortSignal | undefined;

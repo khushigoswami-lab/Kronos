@@ -904,7 +904,7 @@ function RoleSection({ role, chapterId, assignments, members, justAddedClientId,
                       className="text-xs text-muted-foreground pl-2 truncate"
                       title={m.slideId}
                     >
-                      · {(m as typeof m & { slideLabel?: string | null }).slideLabel ?? SLIDE_LABEL_MAP.get(m.slideId) ?? m.slideId}
+                      · {m.slideLabel ?? SLIDE_LABEL_MAP.get(m.slideId) ?? m.slideId}
                     </p>
                   ))}
                 </div>
