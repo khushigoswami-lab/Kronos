@@ -870,6 +870,39 @@ def _add_title(slide, text, font_size=38, color=RED, top=0.35, bold=True, italic
     return txBox
 
 
+def place_lt20_grid_title(title_shape, text):
+    """Apply the owner's raised LT20 photo-grid title position and measured fit.
+
+    This is called only for BASE_LAYOUT rectangular grids with two to eight
+    people; hero and champion title positions intentionally remain untouched.
+    """
+    sizes = {
+        "visitor host team - members": 33,
+        "double diamond club members": 29,
+    }
+    point_size = sizes.get(str(text or "").strip().casefold(), 35)
+    # Keep the sample's title axis while letting the box hug its one-line
+    # text. That keeps the *box* clear too, so the later keep-out pass does
+    # not move a visually centred title to the right.
+    from templates_weekly import _member_width_in
+    axis = 2.263 + 7.133 / 2
+    # The title helper normally carries 0.05-in side margins.  Remove them
+    # here and retain only a 0.02-in measured breathing room, so a long title
+    # remains centred on the sample axis without its *box* entering a header
+    # keep-out zone.
+    title_shape.text_frame.margin_left = Inches(0)
+    title_shape.text_frame.margin_right = Inches(0)
+    width = min(7.133, _member_width_in(str(text or ""), point_size, "Arial", True) + 0.02)
+    title_shape.left = Inches(axis - width / 2)
+    title_shape.top = Inches(0.988)
+    title_shape.width = Inches(width)
+    title_shape.height = Inches(0.677)
+    title_shape.text_frame.word_wrap = False
+    for paragraph in title_shape.text_frame.paragraphs:
+        paragraph.font.size = Pt(point_size)
+    return title_shape
+
+
 def compute_crop_fractions(src_w, src_h, crop_x, crop_y, zoom, target_aspect):
     """Convert (cropX, cropY, zoom) form coords into python-pptx
     crop_left/top/right/bottom fractions, honoring the source image's

@@ -35,6 +35,10 @@ _LT20_TITLE_PT = 35
 _TITLE_ONE_LINE_FLOOR_PT = 24
 _ARIAL_TITLE_LINE_HEIGHT = 1.15
 _SINGLE_LINE_HEIGHT_TOLERANCE = 0.10
+_LT20_GRID_TITLE_SPECIAL_SIZES = {
+    "visitor host team - members": 33,
+    "double diamond club members": 29,
+}
 log = logging.getLogger(__name__)
 
 
@@ -122,6 +126,16 @@ def _fit_title_size(shape, family: str) -> tuple[int, bool]:
     from templates_weekly import _TEXT_LINE_HEIGHT, _member_width_in, _wrapped_line_count
 
     text = " ".join(shape.text_frame.text.split())
+    # These two title reductions were measured for the raised LT20 photo-grid
+    # box. Keep them scoped to that box so hero/champion titles continue
+    # through the ordinary fitter unchanged.
+    special = _LT20_GRID_TITLE_SPECIAL_SIZES.get(text.casefold())
+    if (
+        special is not None
+        and abs(shape.top / Inches(1) - 0.988) < 0.01
+        and abs(((shape.left + shape.width / 2) / Inches(1)) - (2.263 + 7.133 / 2)) < 0.01
+    ):
+        return special, False
     usable_w = max(0.01, shape.width / Inches(1) -
                    (shape.text_frame.margin_left + shape.text_frame.margin_right) / Inches(1))
     usable_h = max(0.01, shape.height / Inches(1) -

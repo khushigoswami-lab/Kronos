@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 from pptx import Presentation
 from pptx.oxml.ns import qn
+from pptx.util import Inches
 
 
 PPT_SERVICE_DIR = Path(__file__).resolve().parent.parent
@@ -16,7 +17,9 @@ if str(PPT_SERVICE_DIR) not in sys.path:
 from templates_weekly import render_selected_member_master  # noqa: E402
 from theme import THEME_PATH  # noqa: E402
 from theme_runtime import theme_build_context  # noqa: E402
+from theme_runtime import apply_theme_palette  # noqa: E402
 from reference_member_cards import reference_card_geometry  # noqa: E402
+from standard_people import render_standard_people_slide  # noqa: E402
 
 
 EMU_PER_PT = 12700
@@ -141,3 +144,40 @@ def test_lt20_fixed_cards_reserve_three_caption_rows_when_a_detail_is_empty():
     both_company = both["cards"][0]["text"][2]["bbox"]
     only_company = company_only["cards"][0]["text"][1]["bbox"]
     assert only_company == both_company
+
+
+@pytest.mark.parametrize(("title", "size"), [
+    ("Chapter Partners", 35),
+    ("Visitor Host team - Members", 33),
+    ("Double Diamond Club Members", 29),
+])
+def test_lt20_multi_member_grid_title_uses_the_raised_sample_position(title, size):
+    """Photo-grid titles sit above the header art and leave room for the fixed grid."""
+    prs = _presentation()
+    people = [{"name": "A", "detail": "Role", "company": "Company", "photo": ""},
+              {"name": "B", "detail": "Role", "company": "Company", "photo": ""}]
+    with theme_build_context(RECT_THEME):
+        render_standard_people_slide(prs, title=title, people=people, detail_fields=["detail", "company"])
+    title_shape = next(shape for shape in prs.slides[0].shapes if shape.has_text_frame and shape.text == title)
+    assert title_shape.top == Inches(0.988)
+    assert title_shape.height == Inches(0.677)
+    assert title_shape.left + title_shape.width / 2 == pytest.approx(Inches(5.8295), abs=2)
+    assert title_shape.left / Inches(1) >= 2.688
+    assert (title_shape.left + title_shape.width) / Inches(1) <= 9.795
+    assert title_shape.text_frame.paragraphs[0].font.size.pt == size
+
+
+@pytest.mark.parametrize(("title", "size"), [
+    ("Visitor Host team - Members", 33),
+    ("Double Diamond Club Members", 29),
+])
+def test_lt20_grid_title_special_fit_survives_the_final_theme_title_pass(title, size):
+    """The global title fitter must not overwrite the owner-approved reductions."""
+    prs = _presentation()
+    people = [{"name": "A", "detail": "Role", "company": "Company", "photo": ""},
+              {"name": "B", "detail": "Role", "company": "Company", "photo": ""}]
+    with theme_build_context(RECT_THEME):
+        render_standard_people_slide(prs, title=title, people=people, detail_fields=["detail", "company"])
+    apply_theme_palette(prs, {**RECT_THEME, "fontFamily": "Arial"})
+    title_shape = next(shape for shape in prs.slides[0].shapes if shape.has_text_frame and shape.text == title)
+    assert title_shape.text_frame.paragraphs[0].font.size.pt == size

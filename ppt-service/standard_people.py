@@ -15,7 +15,7 @@ from pptx.util import Inches, Pt
 
 from linked_bindings import register_shape
 from reference_member_cards import lt20_card_width, lt20_line_height, reference_card_geometry
-from theme import DARK_GRAY, RED, _add_rounded_photo, _add_title
+from theme import DARK_GRAY, RED, _add_rounded_photo, _add_title, photo_rect_mode, place_lt20_grid_title
 from theme_runtime import current_chapter_theme
 
 
@@ -143,6 +143,8 @@ def render_standard_people_slide(
     if title:
         title_shape = _add_title(slide, title, font_size=title_font_size, color=title_color,
                                  top=title_top, italic=title_italic)
+        if photo_rect_mode() and 2 <= len(people) <= 8:
+            place_lt20_grid_title(title_shape, title)
         if (key := bindings.get("title", "title")):
             register_shape(slide, key, title_shape)
 

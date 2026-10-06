@@ -25,7 +25,7 @@ from master_layout import (
     render_elements,
     suppress_managed_full_slide_chrome,
 )
-from theme import _add_rounded_photo, _content_video_poster, _set_video_autoplay, photo_rect_mode
+from theme import _add_rounded_photo, _content_video_poster, _set_video_autoplay, photo_rect_mode, place_lt20_grid_title
 from reference_member_cards import lt20_card_width, lt20_line_height, reference_card_geometry
 
 
@@ -422,13 +422,15 @@ def _render_reference_member_cards(prs, data, document, asset_lookup, slot, peop
                          "defaultFont": {"size": 36, "weight": 700, "color": "#C8102E"}}
         start = len(slide.shapes)
         _text(slide, data.get("title"), title_slot, title_default)
+        rect_mode = photo_rect_mode()
         for shape in list(slide.shapes)[start:]:
             if shape.has_text_frame:
                 shape.text_frame.auto_size = MSO_AUTO_SIZE.TEXT_TO_FIT_SHAPE
+                if rect_mode and 2 <= len(chunk) <= 8:
+                    place_lt20_grid_title(shape, data.get("title"))
             register_shape(slide, "title", shape)
         if not chunk:
             continue
-        rect_mode = photo_rect_mode()
         if rect_mode:
             # LT20: plain 0.90 portrait rectangles; 1 person is the hero layout. The caption plan fixes how
             # many lines every card reserves BEFORE the portraits are sized.
