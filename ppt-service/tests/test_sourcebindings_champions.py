@@ -56,7 +56,7 @@ def test_single_subtitle_binds_its_conditional_accent_as_one_source_group():
     slide = _slide([{
         "name": "SYNTHETIC CHAMPION",
         "role": "SYNTHETIC ROLE",
-        "company": "SYNTHETIC COMPANY",
+        "company": "Synthetic Company",
         "photo": "",
     }])
 
@@ -64,7 +64,7 @@ def test_single_subtitle_binds_its_conditional_accent_as_one_source_group():
     assert len(subtitles) == 2
     subtitle, accent = subtitles
     assert subtitle.has_text_frame
-    assert subtitle.text == "SYNTHETIC ROLE · SYNTHETIC COMPANY"
+    assert subtitle.text == "SYNTHETIC ROLE · Synthetic Company"
     assert accent.has_text_frame and accent.text == ""
     assert (accent.left, accent.top, accent.width, accent.height) == (
         Inches(5.0), Inches(4.0), Inches(1.5), Inches(0.08),
@@ -103,7 +103,7 @@ def test_champions_binding_metadata_changes_no_serialized_source_package_part():
     members = [{
         "name": "SYNTHETIC CHAMPION",
         "role": "SYNTHETIC ROLE",
-        "company": "SYNTHETIC COMPANY",
+        "company": "Synthetic Company",
         "photo": "",
     }]
     baseline = _baseline()

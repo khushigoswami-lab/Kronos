@@ -124,7 +124,7 @@ def build_power_slot_slide(prs, data=None):
 
     else:
         # pptx — "Start Presentation" hyperlink button (external_pptx pattern)
-        _build_pptx_zone(slide, media_path)
+        _build_pptx_zone(slide, media_path, data.get("pptx_rel_target") or "")
 
     # Footer next-presenter line
     _add_next_presenter_line(slide, next_pres)
@@ -172,13 +172,9 @@ def _build_video_zone(slide, video_path: str):
     )
 
 
-def _build_pptx_zone(slide, pptx_path: str):
-    """Render a 'Start Presentation' hyperlink button, mirroring external_pptx."""
+def _build_pptx_zone(slide, pptx_path: str, pptx_rel_target: str = ""):
+    """Render a 'Start Presentation' button for the bundle-assigned member."""
     from theme import _add_pptx_hyperlink
-
-    pptx_rel_target = ""
-    if pptx_path:
-        pptx_rel_target = f"./presentations/{os.path.basename(pptx_path)}"
 
     btn_w = Inches(8.0)
     btn_h = Inches(3.0)

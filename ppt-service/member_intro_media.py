@@ -68,6 +68,7 @@ CROSSFADE_MAX = 0.3
 SLIDESHOW_FPS = 30
 FILL_TOLERANCE = 0.02
 FFMPEG_TIMEOUT = 180
+CACHE_FORMAT_VERSION = "v5"
 
 _SCALE_PAD = (
     f"scale={PANEL_W}:{PANEL_H}:force_original_aspect_ratio=decrease,"
@@ -134,6 +135,7 @@ def prepare_intro_media(
 
     Precedence: video (if the file exists on disk) wins over photos.
     """
+    fit = fit if isinstance(fit, str) and fit in ("contain", "cover") else "contain"
     os.makedirs(cache_dir, exist_ok=True)
 
     video = _existing(product_service_video)
@@ -146,14 +148,14 @@ def prepare_intro_media(
     target_w, target_h = _target_dimensions(target_width, target_height)
     fingerprint = _fingerprint(member_id, timer_seconds, mode, video, photos, target_w, target_h, fit)
     suffix = fingerprint[:16]
-    out_path = Path(cache_dir) / (
-        f"intro_{_safe(member_id)}_{timer_seconds}s_{target_w}x{target_h}_{fit}_{suffix}.mp4"
-    )
+    out_path = Path(cache_dir) / f"intro_{suffix}.mp4"
 
-    if out_path.exists():
+    if _valid_cache_entry(out_path):
         return out_path
 
-    tmp_path = out_path.with_suffix(".mp4.tmp")
+    fd, temporary = tempfile.mkstemp(prefix=f".{suffix}-", suffix=".mp4.tmp", dir=cache_dir)
+    os.close(fd)
+    tmp_path = Path(temporary)
     try:
         if mode == "video":
             _trim_video(video, timer_seconds, tmp_path, target_w, target_h, fit)
@@ -205,6 +207,11 @@ def _normalise_photo(src: str, work_dir: str, index: int) -> str:
             image = flat
         else:
             image = image.convert("RGB")
+        # The xfade graph receives every normalized PNG at once. Bound each
+        # frame before that graph is built so a single camera-original photo
+        # cannot make a 10/20-photo reel exceed the worker's memory limit.
+        if image.width > PANEL_W or image.height > PANEL_H:
+            image.thumbnail((PANEL_W, PANEL_H), Image.Resampling.LANCZOS)
         dest = os.path.join(work_dir, f"photo_{index}.png")
         image.save(dest, "PNG")
     return dest
@@ -246,14 +253,43 @@ def _fingerprint(
     target_height: int,
     fit: str,
 ) -> str:
-    parts = [f"v3|{member_id}|{timer}|{mode}|{target_width}x{target_height}|{fit}"]
+    orientation = "landscape" if target_width > target_height else "portrait" if target_height > target_width else "square"
+    parts = [
+        f"{CACHE_FORMAT_VERSION}|{timer}|{mode}|{target_width}x{target_height}|"
+        f"{fit}|{orientation}"
+    ]
     if video:
-        st = os.stat(video)
-        parts.append(f"video:{video}:{st.st_mtime_ns}:{st.st_size}")
+        parts.append(f"video:{_source_sha256(video)}")
     for p in photos:
-        st = os.stat(p)
-        parts.append(f"photo:{p}:{st.st_mtime_ns}:{st.st_size}")
+        parts.append(f"photo:{_source_sha256(p)}")
     return hashlib.sha256("|".join(parts).encode("utf-8")).hexdigest()
+
+
+def _source_sha256(path: str) -> str:
+    digest = hashlib.sha256()
+    with open(path, "rb") as source:
+        for chunk in iter(lambda: source.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _valid_cache_entry(path: Path) -> bool:
+    """Accept only derivatives whose first video frame can be decoded."""
+    try:
+        if not path.is_file() or path.stat().st_size == 0:
+            return False
+        result = subprocess.run(
+            [
+                FFMPEG, "-nostdin", "-v", "error", "-xerror", "-i", str(path),
+                "-map", "0:v:0", "-frames:v", "1", "-f", "null", "-",
+            ],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=30,
+        )
+        return result.returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
 
 
 def _trim_video(src: str, timer: int, out: Path, width: int, height: int, fit: str) -> None:

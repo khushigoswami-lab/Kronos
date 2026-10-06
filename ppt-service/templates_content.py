@@ -18,10 +18,11 @@ from theme import (
     SLIDE_W, SLIDE_H, BNI_LOGO, ICONS_DIR,
     SAFE_TOP, SAFE_BOTTOM, SAFE_LEFT, SAFE_RIGHT, SAFE_H, SAFE_W,
     _add_rounded_photo, _add_title, _add_label,
-    _add_video_with_black_bg, _add_pptx_hyperlink, fit_font_size,
+    _add_video_with_black_bg, _add_pptx_hyperlink, fit_font_size, photo_rect_mode,
 )
 from templates_weekly import _fit_member_size
 from linked_bindings import bind_new_shapes, register_shape
+from standard_people import render_standard_people_slide
 
 
 def build_welcome_slide(prs, data=None):
@@ -433,27 +434,44 @@ def build_person_stats_slide(prs, data=None):
         box.line.color.rgb = RGBColor(0xCC, 0xCC, 0xCC)
         box.line.width = Pt(1.5)
 
-        # Value + Label inside
+        # Value + label use measured fit and a real 0.10 in clear gap.  The
+        # older boxes overlapped by 0.10 in, which put the number on the label
+        # on slide 45 when PowerPoint used its actual line metrics.
+        value_width = (box_w - Inches(0.6)) / Inches(1)
+        value_height = 0.55
+        label_height = 0.35
+        value_text = str(stat.get('value', ''))
+        label_text = str(stat.get('label', ''))
+        value_pt = _fit_member_size(value_text, 32, value_width, 'value', 'person_stats',
+                                    font_family='Arial', bold=True, slot_height_in=value_height)
+        label_pt = _fit_member_size(label_text, 18, value_width, 'label', 'person_stats',
+                                    font_family='Arial', bold=False, slot_height_in=label_height)
         val_box = slide.shapes.add_textbox(
             left=int(box_left + Inches(0.3)), top=int(top + Inches(0.1)),
-            width=int(box_w - Inches(0.6)), height=Inches(0.6),
+            width=int(box_w - Inches(0.6)), height=Inches(value_height),
         )
         tf = val_box.text_frame
+        tf.word_wrap = True
+        tf.margin_left = tf.margin_right = tf.margin_top = tf.margin_bottom = 0
+        tf.vertical_anchor = MSO_ANCHOR.MIDDLE
         p = tf.paragraphs[0]
-        p.text = str(stat.get('value', ''))
-        p.font.size = Pt(32)
+        p.text = value_text
+        p.font.size = Pt(value_pt)
         p.font.color.rgb = RED
         p.font.bold = True
         p.alignment = PP_ALIGN.CENTER
 
         lbl_box = slide.shapes.add_textbox(
-            left=int(box_left + Inches(0.3)), top=int(top + Inches(0.6)),
-            width=int(box_w - Inches(0.6)), height=Inches(0.4),
+            left=int(box_left + Inches(0.3)), top=int(top + Inches(0.75)),
+            width=int(box_w - Inches(0.6)), height=Inches(label_height),
         )
         tf2 = lbl_box.text_frame
+        tf2.word_wrap = True
+        tf2.margin_left = tf2.margin_right = tf2.margin_top = tf2.margin_bottom = 0
+        tf2.vertical_anchor = MSO_ANCHOR.MIDDLE
         p2 = tf2.paragraphs[0]
-        p2.text = str(stat.get('label', ''))
-        p2.font.size = Pt(18)
+        p2.text = label_text
+        p2.font.size = Pt(label_pt)
         p2.font.color.rgb = BLACK
         p2.font.bold = False
         p2.alignment = PP_ALIGN.CENTER
@@ -758,6 +776,19 @@ def build_sponsor_slide(prs, data=None):
     }
     """
     data = data or {}
+    if photo_rect_mode():
+        company = (data.get('company_name', '') or '').strip()
+        return render_standard_people_slide(
+            prs, title=data.get('title', 'Sponsor'),
+            people=[{
+                'name': data.get('sponsor_name', ''), 'company': company,
+                'photo': data.get('photo', ''), 'photo_crop_x': data.get('photo_crop_x'),
+                'photo_crop_y': data.get('photo_crop_y'), 'photo_crop_zoom': data.get('photo_crop_zoom'),
+            }],
+            detail_fields=['company'] if company else [],
+            title_color=RED, title_font_size=40, title_top=0.15,
+            bindings={'title': 'title', 'photo': 'photo', 'name': 'sponsor_name', 'company': 'company_name'},
+        )
     slide = prs.slides.add_slide(prs.slide_layouts[11])
 
     title = data.get('title', 'Sponsor')

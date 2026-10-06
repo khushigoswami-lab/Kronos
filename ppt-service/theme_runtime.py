@@ -402,8 +402,9 @@ def apply_theme_palette(prs, chapter_theme: Any) -> None:
 
     # R5: titles take the theme primary and are never italic; the welcome slide's
     # text rides the logo axis.  Before the keep-out pass, which measures the result.
-    from theme_titles import apply_title_style, centre_welcome_slides
+    from theme_titles import apply_title_size, apply_title_style, centre_welcome_slides
     apply_title_style(prs, chapter_theme)
+    apply_title_size(prs, chapter_theme)
     centre_welcome_slides(prs)
 
     # keep text clear of the theme's keep-out zones, measured with the final font
