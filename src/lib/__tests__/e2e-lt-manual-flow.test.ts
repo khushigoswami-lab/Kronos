@@ -545,7 +545,6 @@ describe("E2E Manual Browser QA: Full Leadership Team User Flow", () => {
       mockPrisma.$transaction.mockImplementation(async (cb) => {
         return cb({
           memberProfile: { findUnique: vi.fn().mockResolvedValue(null), update: vi.fn().mockResolvedValue({ id: "profile-pres-1" }) },
-          member: { update: vi.fn().mockResolvedValue({ id: MEMBER_PRESIDENT }) },
           profileSubmission: { update: vi.fn(), updateMany: vi.fn() },
         });
       });
@@ -661,7 +660,6 @@ describe("E2E Manual Browser QA: Full Leadership Team User Flow", () => {
       mockPrisma.$transaction.mockImplementation(async (cb) => {
         return cb({
           memberProfile: { findUnique: vi.fn().mockResolvedValue(null), update: vi.fn().mockResolvedValue({ id: "profile-multi-1" }) },
-          member: { update: vi.fn().mockResolvedValue({ id: MEMBER_MULTI }) },
           profileSubmission: { update: vi.fn(), updateMany: vi.fn() },
         });
       });

@@ -73,7 +73,6 @@ describe("PUT /api/chapters/[chapterId]/profile-submissions/[id] review authoriz
         findUnique: vi.fn().mockResolvedValue({ id: "profile-target", displayFirstName: "Before" }),
         update: vi.fn().mockResolvedValue({ id: "profile-target", displayFirstName: "After" }),
       },
-      member: { update: vi.fn().mockResolvedValue({ id: "member-target" }) },
       profileSubmission: { update: vi.fn(), updateMany: vi.fn() },
     }));
   });
