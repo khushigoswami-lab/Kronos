@@ -65,15 +65,6 @@ describe("normalizeProfileSubmission", () => {
     });
     expect(result.profile.joinDate).toEqual(new Date("2019-04-20T00:00:00.000Z"));
     expect(result.profile.dateOfBirth).toEqual(new Date("1988-02-01T00:00:00.000Z"));
-    expect(result.member).toMatchObject({
-      firstName: "member",
-      lastName: "example",
-      email: "member@example.test",
-      company: "Example Co",
-      category: "Professional services",
-      phone: "9000000000",
-    });
-    expect(result.member.joinDate).toEqual(new Date("2019-04-20T00:00:00.000Z"));
   });
 
   it("skips only values that cannot be normalized and reports field warnings", () => {
@@ -90,7 +81,6 @@ describe("normalizeProfileSubmission", () => {
       displayFirstName: "Valid",
       productPhotos: ["/uploads/chapter/member/valid.jpg"],
     });
-    expect(result.member).toEqual({ firstName: "Valid" });
     expect(result.warnings).toEqual([
       { field: "joinDate", reason: "invalid date" },
       { field: "hasChildren", reason: "invalid boolean" },

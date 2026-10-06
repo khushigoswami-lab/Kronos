@@ -14,9 +14,6 @@ import type { Session } from "next-auth";
 
 vi.mock("@/lib/prisma", () => ({
   prisma: {
-    member: {
-      update: vi.fn(),
-    },
     profileSubmission: {
       findFirst: vi.fn(),
       update: vi.fn(),
@@ -371,6 +368,53 @@ describe("PUT approve — allowedFields whitelist coverage", () => {
     }));
   });
 
+  it("approves Dolly's normalized profile without writing BNI-owned member records", async () => {
+    const memberUpdate = vi.fn();
+    const memberUpdateMany = vi.fn();
+    vi.mocked(authorizeChapterAction).mockResolvedValue({
+      ok: true,
+      actor: { userId: "live-admin", capabilities: ["profile.review.approve"] },
+    } as never);
+    vi.mocked(prisma.memberProfile.findUnique).mockResolvedValueOnce(null);
+    vi.mocked(prisma.memberProfile.update).mockResolvedValueOnce({
+      id: "profile-target",
+      memberId: MEMBER_ID,
+    } as never);
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    vi.mocked(prisma.$transaction).mockImplementationOnce(async (callback: any) => callback({
+      ...prisma,
+      member: { update: memberUpdate, updateMany: memberUpdateMany },
+    }));
+    vi.mocked(prisma.profileSubmission.findFirst).mockResolvedValue({
+      id: SUBMISSION_ID,
+      revision: 7,
+      memberProfile: { memberId: MEMBER_ID },
+      submittedData: {
+        displayFirstName: "Dolly Different",
+        displayLastName: "Submission",
+        maritalStatus: " married ",
+        productServiceVideo: null,
+        productPhotos: Array.from({ length: 8 }, (_, index) => `/uploads/products/dolly-${index + 1}.jpg`),
+      },
+    } as never);
+
+    const res = await PUT(makePutRequest({ action: "approve" }), { params });
+
+    expect(res.status).toBe(200);
+    expect(prisma.memberProfile.update).toHaveBeenCalledWith(expect.objectContaining({
+      where: { memberId: MEMBER_ID },
+      data: expect.objectContaining({
+        displayFirstName: "Dolly Different",
+        displayLastName: "Submission",
+        maritalStatus: "MARRIED",
+        productServiceVideo: null,
+        productPhotos: Array.from({ length: 8 }, (_, index) => `/uploads/products/dolly-${index + 1}.jpg`),
+      }),
+    }));
+    expect(memberUpdate).not.toHaveBeenCalled();
+    expect(memberUpdateMany).not.toHaveBeenCalled();
+  });
+
   it("approves valid fields and returns reviewer-visible warnings for invalid submitted values", async () => {
     vi.mocked(prisma.profileSubmission.findFirst).mockResolvedValue({
       id: SUBMISSION_ID,
@@ -402,10 +446,6 @@ describe("PUT approve — allowedFields whitelist coverage", () => {
     expect(prisma.memberProfile.update).toHaveBeenCalledWith(expect.objectContaining({
       where: { memberId: MEMBER_ID },
       data: expect.objectContaining({ maritalStatus: "UNMARRIED" }),
-    }));
-    expect(prisma.member.update).toHaveBeenCalledWith(expect.objectContaining({
-      where: { id: MEMBER_ID },
-      data: expect.objectContaining({ firstName: "Asha", lastName: "Patel", company: "Example Co" }),
     }));
   });
 

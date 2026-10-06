@@ -9,7 +9,6 @@ export interface ProfileSubmissionWarning {
 
 export interface NormalizedProfileSubmission {
   profile: WriteData;
-  member: WriteData;
   warnings: ProfileSubmissionWarning[];
 }
 
@@ -34,16 +33,6 @@ const profileFieldLimits: Record<string, number> = {
   memberPhotoUrl: 500,
   companyLogoUrl: 500,
   productServiceVideo: 500,
-};
-
-const memberAliases: Record<string, string> = {
-  displayFirstName: "firstName",
-  displayLastName: "lastName",
-  email: "email",
-  companyName: "company",
-  bniCategory: "category",
-  phoneNumber: "phone",
-  joinDate: "joinDate",
 };
 
 const bloodGroups = new Map([
@@ -127,7 +116,6 @@ function normalizeString(value: unknown, maxLength: number | undefined): string 
  */
 export function normalizeProfileSubmission(submittedData: Record<string, unknown>): NormalizedProfileSubmission {
   const profile: WriteData = {};
-  const member: WriteData = {};
   const warnings: ProfileSubmissionWarning[] = [];
 
   for (const field of profileStringFields) {
@@ -230,11 +218,5 @@ export function normalizeProfileSubmission(submittedData: Record<string, unknown
     }
   }
 
-  for (const [profileField, memberField] of Object.entries(memberAliases)) {
-    if (profileField in profile && profile[profileField] !== null) {
-      member[memberField] = profile[profileField];
-    }
-  }
-
-  return { profile, member, warnings };
+  return { profile, warnings };
 }

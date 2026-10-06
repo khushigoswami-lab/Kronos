@@ -125,7 +125,6 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
       origin: new URL(request.url).origin,
     });
     const profileUpdate = media.profile;
-    const memberUpdate = normalized.member;
     /* Legacy whitelist retained only for source-blame context.
     // BNI Asks & Gives — three one-line networking fields. Must be in the
     // whitelist or the admin's approval action silently drops them.
@@ -144,11 +143,9 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
   // Normalize Display Names to our casing/title convention before save.
     if (typeof profileUpdate.displayFirstName === "string") {
       profileUpdate.displayFirstName = titleCaseName(profileUpdate.displayFirstName);
-      memberUpdate.firstName = profileUpdate.displayFirstName;
     }
     if (typeof profileUpdate.displayLastName === "string") {
       profileUpdate.displayLastName = titleCaseName(profileUpdate.displayLastName);
-      memberUpdate.lastName = profileUpdate.displayLastName;
     }
 
     await prisma.$transaction(async (tx) => {
@@ -180,12 +177,6 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
       where: { memberId },
       data: profileUpdate,
     });
-    if (Object.keys(memberUpdate).length > 0) {
-      await tx.member.update({
-        where: { id: memberId },
-        data: memberUpdate,
-      });
-    }
     await tx.profileSubmission.update({
       where: { id },
       data: {
