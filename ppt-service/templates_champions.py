@@ -303,8 +303,11 @@ def _build_rect_cards(slide, members):
     from pptx.dml.color import RGBColor
 
     people = _rect_people(members)
-    fields = [f for f in ('company', 'category') if any(p[f] for p in people)]
     count = len(people)
+    # The one-member hero is unchanged. Multi-card Option-A grids reserve
+    # category/role then company even when either value is empty.
+    fields = ([f for f in ('company', 'category') if any(p[f] for p in people)]
+              if count == 1 else ['category', 'company'])
     kwargs = {}
     caption_sizes = None
     if count > 1:

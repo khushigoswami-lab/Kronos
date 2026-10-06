@@ -25,7 +25,7 @@ from master_layout import (
     render_elements,
     suppress_managed_full_slide_chrome,
 )
-from theme import _add_rounded_photo, _content_video_poster, _set_video_autoplay, photo_rect_mode
+from theme import _add_rounded_photo, _content_video_poster, _set_video_autoplay, photo_rect_mode, place_lt20_grid_title
 from reference_member_cards import lt20_card_width, lt20_line_height, reference_card_geometry
 
 
@@ -371,23 +371,8 @@ def _lt20_caption_style(slot, field):
 
 
 def _lt20_caption_plan(chunk, fields, data, slot, card_width):
-    """Lines (1 or 2) reserved for the name and each detail of EVERY card on this slide.
-
-    A line that cannot fit one line at the documented floor size for any member makes every card on the slide
-    reserve two lines for that line, so the portraits shrink uniformly. Nothing is ever truncated.
-    """
-    from templates_weekly import _MIN_MEMBER_FONT_PT, _member_width_in
-    lines = []
-    for field in ["name"] + list(fields):
-        _, font, bold = _lt20_caption_style(slot, field)
-        family = _caption_measure_family(font.get("family", "Arial"))
-        needs_two = any(
-            (text := str(_reference_member_value(person, field, data.get("roleDisplayMode"))))
-            and _member_width_in(text, _MIN_MEMBER_FONT_PT, family, bold) > card_width
-            for person in chunk
-        )
-        lines.append(2 if needs_two else 1)
-    return lines
+    """Reserve exactly one line per caption; long text shrinks instead of moving a photo."""
+    return [1] * (1 + len(fields))
 
 
 def _lt20_caption_size(text, caption, family, bold):
@@ -437,13 +422,15 @@ def _render_reference_member_cards(prs, data, document, asset_lookup, slot, peop
                          "defaultFont": {"size": 36, "weight": 700, "color": "#C8102E"}}
         start = len(slide.shapes)
         _text(slide, data.get("title"), title_slot, title_default)
+        rect_mode = photo_rect_mode()
         for shape in list(slide.shapes)[start:]:
             if shape.has_text_frame:
                 shape.text_frame.auto_size = MSO_AUTO_SIZE.TEXT_TO_FIT_SHAPE
+                if rect_mode and 2 <= len(chunk) <= 8:
+                    place_lt20_grid_title(shape, data.get("title"))
             register_shape(slide, "title", shape)
         if not chunk:
             continue
-        rect_mode = photo_rect_mode()
         if rect_mode:
             # LT20: plain 0.90 portrait rectangles; 1 person is the hero layout. The caption plan fixes how
             # many lines every card reserves BEFORE the portraits are sized.

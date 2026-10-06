@@ -297,8 +297,8 @@ def test_r6_long_hero_detail_uses_measured_one_line_fit_without_truncation():
     assert _member_width_in(company, size, "Arial", False) <= shape.width / EMU_PER_INCH
 
 
-def test_r6_long_normal_detail_uses_the_measured_two_line_fallback():
-    """Long card captions reserve two measured lines while retaining every character."""
+def test_r6_long_normal_detail_shrinks_in_one_reserved_caption_line():
+    """Option A keeps one fixed caption row and retains every character."""
     detail = "Strategic Partnerships and Business Development Coordinator"
     people = [
         {"name": f"Member {index}", "detail": detail if index == 1 else f"Role {index}", "photo": ""}
@@ -317,12 +317,12 @@ def test_r6_long_normal_detail_uses_the_measured_two_line_fallback():
     size = shape.text_frame.paragraphs[0].font.size.pt
     width = shape.width / EMU_PER_INCH
     assert shape.text_frame.text == detail
-    assert shape.height / EMU_PER_INCH == pytest.approx(2 * lt20_line_height(size), abs=0.002)
-    assert _wrapped_line_count(detail, size, width, "Arial", False) <= 2
+    assert shape.height / EMU_PER_INCH == pytest.approx(lt20_line_height(12), abs=0.002)
+    assert size >= 8
 
 
-def test_r6_two_line_caption_box_uses_the_fitted_font_height():
-    """A fallback box must hug its emitted fitted font, not the 12pt maximum."""
+def test_r6_fixed_caption_box_keeps_the_12pt_row_height():
+    """Content fitting must not change a card's reserved caption geometry."""
     detail = "Extraordinarily Long Membership Committee Assignment " * 4
     people = [
         {"name": f"Member {index}", "detail": detail if index == 1 else f"Role {index}",
@@ -337,8 +337,8 @@ def test_r6_two_line_caption_box_uses_the_fitted_font_height():
 
     shape = _text_shape(prs.slides[0], detail)
     size = shape.text_frame.paragraphs[0].font.size.pt
-    assert 1 <= size < 12
-    assert shape.height / EMU_PER_INCH == pytest.approx(2 * lt20_line_height(size), abs=0.002)
+    assert size == 8
+    assert shape.height / EMU_PER_INCH == pytest.approx(lt20_line_height(12), abs=0.002)
 
 
 @pytest.mark.parametrize("count", range(2, 9))

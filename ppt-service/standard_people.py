@@ -15,7 +15,7 @@ from pptx.util import Inches, Pt
 
 from linked_bindings import register_shape
 from reference_member_cards import lt20_card_width, lt20_line_height, reference_card_geometry
-from theme import DARK_GRAY, RED, _add_rounded_photo, _add_title
+from theme import DARK_GRAY, RED, _add_rounded_photo, _add_title, photo_rect_mode, place_lt20_grid_title
 from theme_runtime import current_chapter_theme
 
 
@@ -52,19 +52,8 @@ def _measure_family() -> str:
 
 
 def _caption_lines(people: Sequence[Mapping[str, Any]], fields: Sequence[str], card_width: float):
-    """Reserve two lines for a whole field on every card only when required."""
-    from templates_weekly import _MIN_MEMBER_FONT_PT, _member_width_in
-
-    family = _measure_family()
-    lines = []
-    for field in ("name", *fields):
-        bold = field == "name"
-        lines.append(2 if any(
-            (value := str(person.get(field, "") or ""))
-            and _member_width_in(value, _MIN_MEMBER_FONT_PT, family, bold) > card_width
-            for person in people
-        ) else 1)
-    return lines
+    """Option A never adds caption rows: fit text at the font floor instead."""
+    return [1] * (1 + len(fields))
 
 
 def _uniform_sizes(people: Sequence[Mapping[str, Any]], fields: Sequence[str], card_width: float, lines):
@@ -154,6 +143,8 @@ def render_standard_people_slide(
     if title:
         title_shape = _add_title(slide, title, font_size=title_font_size, color=title_color,
                                  top=title_top, italic=title_italic)
+        if photo_rect_mode() and 2 <= len(people) <= 8:
+            place_lt20_grid_title(title_shape, title)
         if (key := bindings.get("title", "title")):
             register_shape(slide, key, title_shape)
 
