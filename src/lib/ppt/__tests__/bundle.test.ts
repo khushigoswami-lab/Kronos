@@ -98,6 +98,31 @@ describe("prepareExternalPptxPayload — canonical upload boundary", () => {
   });
 });
 
+describe("prepareExternalPptxPayload — deck visibility", () => {
+  test("bundles only enabled external_pptx slide attachments", () => {
+    const payload = {
+      enabled: { slide_enabled: true, slide_disabled: false },
+      slides: {
+        slide_enabled: { pptx_path: "/uploads/chapter/enabled.pptx" } as {
+          pptx_path: string;
+          pptx_rel_target?: string;
+        },
+        slide_disabled: { pptx_path: "/uploads/chapter/disabled.pptx" } as {
+          pptx_path: string;
+          pptx_rel_target?: string;
+        },
+      },
+    };
+
+    const external = prepareExternalPptxPayload(payload);
+
+    expect(external).toEqual({ slide_enabled: expect.any(String) });
+    expect(payload.slides.slide_enabled.pptx_rel_target)
+      .toBe("./presentations/slide_enabled.pptx");
+    expect(payload.slides.slide_disabled).not.toHaveProperty("pptx_rel_target");
+  });
+});
+
 describe("prepareExternalPptxPayload — Power Slot attachments", () => {
   test("produces flat server-valid members for Education, Power Slot, and a colliding slide key", async () => {
     const payload: { slides: Record<string, Record<string, unknown>> } = {

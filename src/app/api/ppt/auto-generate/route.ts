@@ -32,7 +32,7 @@ import {
 import { applyAutoGeneratePayloadVisibility } from "./enabled-definitions";
 import { z } from "zod";
 import { PPT_DECK_TYPES, slideIdsForDeckType } from "@/lib/ppt/deck-type";
-import { orderSlideKeysBySequence } from "@/lib/ppt/apply-ppt-sequence";
+import { resolveDeckSlideOrder } from "@/lib/ppt/apply-ppt-sequence";
 import {
   expandLinkedLayoutKeys,
   resolveChapterSlideLayouts,
@@ -465,6 +465,9 @@ export async function POST(request: NextRequest) {
         section: true,
         isCustom: true,
         isEnabled: true,
+        isArchived: true,
+        displayOrder: true,
+        createdAt: true,
         config: true,
         masterLayoutId: true,
         appliedLayoutSnapshot: true,
@@ -486,7 +489,7 @@ export async function POST(request: NextRequest) {
           typeof requestedSequenceId === "string"
             ? { id: requestedSequenceId, chapterId }
             : { chapterId, isDefault: true },
-        select: { orderedSlideDefinitionIds: true, deckType: true },
+        select: { orderedSlideDefinitionIds: true, deckType: true, updatedAt: true },
       });
       if (!sequence && typeof requestedSequenceId === "string") {
         return errorResponse("Sequence not found", 404);
@@ -495,7 +498,7 @@ export async function POST(request: NextRequest) {
         const orderedIds = Array.isArray(sequence.orderedSlideDefinitionIds)
           ? (sequence.orderedSlideDefinitionIds as string[])
           : [];
-        slideOrder = orderSlideKeysBySequence(orderedIds, allSlideDefs);
+        slideOrder = resolveDeckSlideOrder(orderedIds, allSlideDefs, sequence.updatedAt);
         sequenceKeySet = new Set(slideOrder);
       }
     }
@@ -517,7 +520,9 @@ export async function POST(request: NextRequest) {
         // empty default so the renderer falls through to its empty-title
         // default rather than leaking the row label into the deck title.
         // See src/lib/ppt/clone-title-helper.ts for the load-bearing transform.
-        const titleDefault = looksLikeClone(d.label) ? deriveCloneTitle(d.label) : "";
+        const titleDefault = d.templateKey === "external_pptx"
+          ? d.label
+          : (looksLikeClone(d.label) ? deriveCloneTitle(d.label) : "");
         return {
           id: d.slideKey,
           template: d.templateKey || "title_only",
@@ -607,7 +612,7 @@ export async function POST(request: NextRequest) {
         slideKey: def.slideKey,
         isEnabled: applyAutoGeneratePayloadVisibility(
           def.slideKey,
-          def.isEnabled && !skipFromDeck && deckAllowed,
+          def.isEnabled && !def.isArchived && !skipFromDeck && deckAllowed,
           finalSlideData,
         ),
       };

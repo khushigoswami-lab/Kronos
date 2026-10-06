@@ -84,6 +84,21 @@ describe("PPT sequence item live authority", () => {
     }));
   });
 
+  it("preserves an intentional empty deck when its slide ids are cleared", async () => {
+    mocks.updateSequence.mockResolvedValue({ id: sequenceId, orderedSlideDefinitionIds: [] });
+
+    const response = await PATCH(new NextRequest("http://localhost/private", {
+      method: "PATCH",
+      body: JSON.stringify({ orderedSlideDefinitionIds: [] }),
+    }), params);
+
+    expect(response.status).toBe(200);
+    expect(mocks.findSlides).not.toHaveBeenCalled();
+    expect(mocks.updateSequence).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ orderedSlideDefinitionIds: [] }),
+    }));
+  });
+
   it("does not mutate when a sequence update names a foreign slide", async () => {
     mocks.findSlides.mockResolvedValue([]);
     const response = await PATCH(new NextRequest("http://localhost/private", {

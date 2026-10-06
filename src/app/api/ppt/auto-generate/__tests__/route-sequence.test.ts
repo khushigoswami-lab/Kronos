@@ -98,7 +98,12 @@ function chapter() {
   };
 }
 
-function definition(id: string, slideKey: string, isEnabled = true) {
+function definition(
+  id: string,
+  slideKey: string,
+  isEnabled = true,
+  overrides: Record<string, unknown> = {},
+) {
   return {
     id,
     slideKey,
@@ -110,6 +115,9 @@ function definition(id: string, slideKey: string, isEnabled = true) {
     config: { title: slideKey },
     masterLayoutId: null,
     appliedLayoutSnapshot: null,
+    isArchived: false,
+    createdAt: new Date("2026-10-01T08:00:00.000Z"),
+    ...overrides,
   };
 }
 
@@ -232,6 +240,71 @@ describe("POST /api/ppt/auto-generate saved deck selection", () => {
     const payload = submittedPayload();
     expect(payload.slide_order).toEqual(["slide_b", "slide_a"]);
     expect(payload.enabled).toMatchObject({ slide_a: true, slide_b: true, slide_c: false });
+  });
+
+  it("does not re-add a pre-existing enabled slide deliberately omitted from a saved deck", async () => {
+    mocks.prisma.pptSequence.findFirst.mockResolvedValue({
+      orderedSlideDefinitionIds: [SLIDE_A],
+      deckType: "DEFAULT_MEETING_SEQUENCE",
+      updatedAt: new Date("2026-10-06T08:00:00.000Z"),
+    });
+
+    const response = await POST(validRequest());
+
+    expect(response.status).toBe(202);
+    expect(mocks.prisma.slideDefinition.findMany).toHaveBeenNthCalledWith(2, expect.objectContaining({
+      select: expect.objectContaining({ createdAt: true }),
+    }));
+    expect(mocks.prisma.pptSequence.findFirst).toHaveBeenCalledWith(expect.objectContaining({
+      select: { orderedSlideDefinitionIds: true, deckType: true, updatedAt: true },
+    }));
+    const payload = submittedPayload();
+    expect(payload.slide_order).toEqual(["slide_a"]);
+    expect(payload.enabled).toMatchObject({ slide_a: true, slide_b: false, slide_c: false });
+  });
+
+  it("merges enabled custom external and designation slides missing from the default deck", async () => {
+    mocks.prisma.slideDefinition.findMany.mockResolvedValue([
+      definition(SLIDE_A, "slide_success_story"),
+      definition(SLIDE_B, "slide_custom_external", true, {
+        isCustom: true, templateKey: "external_pptx", label: "Training deck",
+      }),
+      definition(SLIDE_C, "slide_custom_designation", true, {
+        isCustom: true, templateKey: "single_person", label: "Leadership announcement",
+      }),
+    ]);
+    mocks.buildChapterGeneratedSlides.mockResolvedValue({
+      slides: {
+        slide_success_story: { title: "Success Story" },
+        slide_custom_external: {},
+        slide_custom_designation: {},
+      },
+      warnings: [],
+    });
+    mocks.prisma.pptSequence.findFirst.mockResolvedValue({
+      orderedSlideDefinitionIds: [SLIDE_A],
+      deckType: "DEFAULT_MEETING_SEQUENCE",
+    });
+
+    const response = await POST(validRequest());
+
+    expect(response.status).toBe(202);
+    const payload = mocks.submitPptJob.mock.calls[0][0].payload as {
+      slide_order: string[];
+      enabled: Record<string, boolean>;
+      custom_slide_defs: Array<{ id: string; fields: Array<{ key: string; default?: string }> }>;
+    };
+    expect(payload.slide_order).toEqual([
+      "slide_success_story", "slide_custom_external", "slide_custom_designation",
+    ]);
+    expect(payload.enabled).toMatchObject({
+      slide_custom_external: true,
+      slide_custom_designation: true,
+    });
+    expect(payload.custom_slide_defs.find((slide) => slide.id === "slide_custom_external"))
+      .toEqual(expect.objectContaining({
+        fields: expect.arrayContaining([{ key: "title", type: "text", default: "Training deck" }]),
+      }));
   });
 
   it("falls back to all enabled slides by display order when the chapter has no default deck", async () => {

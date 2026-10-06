@@ -77,6 +77,28 @@ describe("ppt-sequences", () => {
     }));
   });
 
+  it("persists an intentionally empty deck without looking up slide definitions", async () => {
+    mockPrisma.pptSequence.create.mockResolvedValue({
+      id: "seq-empty",
+      name: "Opening-only deck",
+      orderedSlideDefinitionIds: [],
+    });
+
+    const res = await POST(
+      new NextRequest(`http://localhost/api/chapters/${CHAPTER_ID}/ppt-sequences`, {
+        method: "POST",
+        body: JSON.stringify({ name: "Opening-only deck", orderedSlideDefinitionIds: [] }),
+      }),
+      { params: Promise.resolve({ chapterId: CHAPTER_ID }) },
+    );
+
+    expect(res.status).toBe(201);
+    expect(mockPrisma.slideDefinition.findMany).not.toHaveBeenCalled();
+    expect(mockPrisma.pptSequence.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ orderedSlideDefinitionIds: [] }),
+    }));
+  });
+
   it("rejects a foreign nested slide before it creates a sequence", async () => {
     mockPrisma.slideDefinition.findMany.mockResolvedValue([]);
     const res = await POST(

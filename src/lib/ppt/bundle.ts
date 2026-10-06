@@ -19,12 +19,20 @@ type SlideConfig = Record<string, unknown>;
 export function prepareExternalPptxPayload(body: unknown): Record<string, string> {
   const externalMap: Record<string, string> = {};
   if (!body || typeof body !== "object") return externalMap;
-  const slides = (body as Record<string, unknown>).slides;
+  const payload = body as Record<string, unknown>;
+  const slides = payload.slides;
   if (!slides || typeof slides !== "object") return externalMap;
   const slideEntries = Object.entries(slides as Record<string, unknown>);
+  const enabled = payload.enabled;
+  const enabledBySlide = enabled && typeof enabled === "object"
+    ? enabled as Record<string, unknown>
+    : null;
+  const isEnabledInDeck = (slideId: string) =>
+    enabledBySlide === null || enabledBySlide[slideId] === true;
   const slideAttachmentKeys = new Set(
     slideEntries
-      .filter(([, configValue]) => {
+      .filter(([slideId, configValue]) => {
+        if (!isEnabledInDeck(slideId)) return false;
         if (!configValue || typeof configValue !== "object") return false;
         const pptxPath = (configValue as SlideConfig).pptx_path;
         return typeof pptxPath === "string" && pptxPath.startsWith("/uploads/");
@@ -46,6 +54,7 @@ export function prepareExternalPptxPayload(body: unknown): Record<string, string
   };
 
   for (const [slideId, configValue] of slideEntries) {
+    if (!isEnabledInDeck(slideId)) continue;
     if (!configValue || typeof configValue !== "object") continue;
     const config = configValue as SlideConfig;
     addExternalPptx(slideId, config.pptx_path, config);
