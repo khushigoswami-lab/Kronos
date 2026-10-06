@@ -1,5 +1,7 @@
 import { computeCutoffTimestamp } from "@/lib/ppt/cutoff-timestamp";
-import type { MeetingDay } from "@prisma/client";
+import { findEffectiveRtLock } from "@/lib/bni-automation/rt-lock";
+import { chapterLocalYmd } from "@/lib/bni-automation/rt-lock-time";
+import type { MeetingDay, Prisma } from "@prisma/client";
 
 export interface ChapterWithCutoffFields {
   meetingDay: MeetingDay | null;
@@ -8,10 +10,8 @@ export interface ChapterWithCutoffFields {
   slipCutoffTimeOfDay: string;
 }
 
-export function computeCutoffForRequest(
-  body: { meetingDate?: unknown },
-  chapter: ChapterWithCutoffFields,
-): Date | undefined {
+/** The meeting date a deck request carries, or undefined when it carries none. Throws if unparseable. */
+function parseRequestedMeetingDate(body: { meetingDate?: unknown }): Date | undefined {
   const raw = typeof body.meetingDate === "string" ? body.meetingDate.trim() : "";
   if (!raw) return undefined;
 
@@ -19,6 +19,15 @@ export function computeCutoffForRequest(
   if (Number.isNaN(parsed.getTime())) {
     throw new Error("Invalid meeting date");
   }
+  return parsed;
+}
+
+export function computeCutoffForRequest(
+  body: { meetingDate?: unknown },
+  chapter: ChapterWithCutoffFields,
+): Date | undefined {
+  const parsed = parseRequestedMeetingDate(body);
+  if (!parsed) return undefined;
 
   return computeCutoffTimestamp(parsed, {
     meetingDay: chapter.meetingDay || "WEDNESDAY",
@@ -26,6 +35,62 @@ export function computeCutoffForRequest(
     slipCutoffDayOffset: chapter.slipCutoffDayOffset ?? -1,
     slipCutoffTimeOfDay: chapter.slipCutoffTimeOfDay || "21:30",
   });
+}
+
+/** The request itself is wrong (unparseable meeting date): the route answers 400. */
+export class DeckCutoffInputError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "DeckCutoffInputError";
+  }
+}
+
+/**
+ * The cutoff the deck filters its rows by (`importedAt < cutoff`), and where it came from.
+ *  - NONE:     the request has no meetingDate; nothing is filtered (legacy callers).
+ *  - COMPUTED: no effective R&T lock for the meeting yet; the chapter's slip cutoff
+ *              (meeting + slipCutoffDayOffset days at slipCutoffTimeOfDay, chapter timezone).
+ *  - RT_LOCK:  an effective lock exists; the cutoff is the moment the lock completed, so every row
+ *              the lock imported is inside the deck and anything written afterwards is outside.
+ */
+export type DeckCutoff =
+  | { source: "NONE"; cutoff: undefined }
+  | { source: "COMPUTED"; cutoff: Date; meetingDate: string }
+  | { source: "RT_LOCK"; cutoff: Date; meetingDate: string; lockJobId: string; computedCutoff: Date };
+
+/**
+ * Resolves the deck cutoff for a request. The computed cutoff is always derived first, so an invalid
+ * meeting date is rejected exactly as before (DeckCutoffInputError -> 400) and without a database read.
+ * A failure of the lock lookup itself is NOT caught: a transient database error must surface as a
+ * retriable 500, never as a deck silently built on the other cutoff.
+ */
+export async function resolveDeckCutoff(
+  body: { meetingDate?: unknown },
+  chapter: ChapterWithCutoffFields & { id: string },
+  db: Pick<Prisma.TransactionClient, "bniFetchJob">,
+): Promise<DeckCutoff> {
+  let requested: Date | undefined;
+  let computed: Date | undefined;
+  try {
+    requested = parseRequestedMeetingDate(body);
+    computed = computeCutoffForRequest(body, chapter);
+  } catch (err) {
+    throw new DeckCutoffInputError(err instanceof Error ? err.message : "Invalid meeting date for cutoff");
+  }
+  if (!requested || !computed) return { source: "NONE", cutoff: undefined };
+
+  // The meeting on the chapter's own calendar: the same key the worker stamps on the lock job.
+  const meetingDate = chapterLocalYmd(requested, chapter.timezone || "Asia/Kolkata");
+  const lock = await findEffectiveRtLock(db, chapter.id, meetingDate);
+  if (!lock) return { source: "COMPUTED", cutoff: computed, meetingDate };
+
+  return {
+    source: "RT_LOCK",
+    cutoff: lock.completedAt,
+    meetingDate,
+    lockJobId: lock.id,
+    computedCutoff: computed,
+  };
 }
 
 /**

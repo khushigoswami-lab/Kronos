@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
     member: { findMany: vi.fn() },
     slideDefinition: { findMany: vi.fn() },
     pptSequence: { findFirst: vi.fn() },
+    bniFetchJob: { findMany: vi.fn() },
   },
   buildChapterGeneratedSlides: vi.fn(),
   buildDesignationSlides: vi.fn(),
@@ -167,6 +168,7 @@ beforeEach(() => {
   mocks.prisma.chapter.findUnique.mockResolvedValue(chapter());
   mocks.prisma.slideDefinition.findMany.mockResolvedValue([definition()]);
   mocks.prisma.pptSequence.findFirst.mockResolvedValue(null);
+  mocks.prisma.bniFetchJob.findMany.mockResolvedValue([]);
   mocks.buildChapterGeneratedSlides.mockResolvedValue({ slides: { slide_a: { title: "A" } }, warnings: [] });
   mocks.applySlideStyleOverrides.mockImplementation(() => undefined);
   mocks.prepareExternalPptxPayload.mockReturnValue({});

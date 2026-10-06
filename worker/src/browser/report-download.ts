@@ -8,6 +8,8 @@ import {
   datepickerNavStep,
   type MeetingDay as MeetingDayType,
 } from "../utils/meeting-schedule";
+import { ymdToLocalDate } from "../utils/rt-lock-time";
+import { formatDdmmyyyy, selectSlipsAuditRow, terminalSlipsResult } from "./slips-audit-rows";
 import {
   ensureBniConnectChapterSelected,
 } from "./chapter-select";
@@ -20,7 +22,24 @@ export interface DownloadResult {
   fileName?: string;
   htmlContent?: string; // For "View on screen" mode
   error?: string;
+  /**
+   * SLIPS_AUDIT only. What the Slips Audit step established about the meeting it read:
+   * "IMPORTED" = a Draft row was opened and its HTML returned for import;
+   * "MEETING_COMPLETE" = BNI lists the meeting as Complete, so there is nothing to import.
+   * The R&T lock records this on the job (rtLock.slipsOutcome) as proof of what was read.
+   */
+  slipsOutcome?: SlipsOutcome;
+  /** SLIPS_AUDIT only: calendar date ("YYYY-MM-DD") of the BNI row that was actually read. */
+  slipsMeetingDate?: string;
+  /**
+   * Set only on the placeholder processJob records for a report it skipped on a retry ("already
+   * fetched"): when that earlier download began. The R&T lock promotion only accepts such a
+   * placeholder as proof when that read began at or after the cutoff.
+   */
+  priorFetchStartedAt?: Date;
 }
+
+export type SlipsOutcome = "IMPORTED" | "MEETING_COMPLETE";
 
 /**
  * Stamp the UI-verified chapter onto scraped HTML so the main app can verify
@@ -541,8 +560,11 @@ export async function downloadSlipsAuditReport(
     await longDelay();
 
     // STEP 3: Select the meeting date
+    // A meeting date ("YYYY-MM-DD") switches on STRICT mode: only the row for exactly that meeting
+    // counts (see slips-audit-rows.ts). The R&T lock is the only caller that passes one.
+    const strict = Boolean(meetingDate);
     const targetDate = meetingDate
-      ? new Date(meetingDate)
+      ? ymdToLocalDate(meetingDate)
       : getNextMeetingDayUtil(chapterMeetingDay as MeetingDayType);
 
     logger.debug("Selecting meeting date", {
@@ -632,21 +654,25 @@ export async function downloadSlipsAuditReport(
 
     logger.info("PALMS Summary rows found", { rows: rowInfo });
 
-    const targetDdmmyyyy = `${String(targetDate.getDate()).padStart(2, "0")}/${String(
-      targetDate.getMonth() + 1
-    ).padStart(2, "0")}/${targetDate.getFullYear()}`;
-    const draftRow =
-      rowInfo.find((r) => r.status === "Draft" && r.date === targetDdmmyyyy) ||
-      rowInfo.find((r) => r.status === "Draft");
-
-    if (!draftRow) {
-      logger.info("No Draft slips found, all meetings are Complete");
-      return {
-        success: true,
-        reportType: "SLIPS_AUDIT",
-        fileName: `slips-audit-${targetDate.toISOString().split("T")[0]}.html`,
-      };
+    const targetDdmmyyyy = formatDdmmyyyy(targetDate);
+    const selection = selectSlipsAuditRow(rowInfo, targetDdmmyyyy, strict);
+    const terminal = terminalSlipsResult(selection, {
+      targetDdmmyyyy,
+      targetIso: strict ? (meetingDate as string) : targetDate.toISOString().split("T")[0],
+      rows: rowInfo,
+    });
+    if (terminal) {
+      if (selection.kind === "NO_DRAFT") {
+        logger.info("No Draft slips found, all meetings are Complete");
+      } else if (terminal.success) {
+        logger.info("Slips Audit meeting is already Complete; nothing to import", { meeting: targetDdmmyyyy });
+      } else {
+        logger.error("Slips Audit row for the target meeting is not usable", { error: terminal.error });
+      }
+      return terminal;
     }
+    // Only DRAFT reaches this point.
+    const draftRow = (selection as Extract<typeof selection, { kind: "DRAFT" }>).row;
 
     let actualMeetingDate = targetDate.toISOString().split("T")[0];
     const dateMatch = draftRow.date.match(/(\d{1,2})\/(\d{1,2})\/(\d{4})/);
@@ -712,6 +738,9 @@ export async function downloadSlipsAuditReport(
       fileBuffer: Buffer.from(reportHtml, "utf-8"),
       fileName,
       htmlContent: reportHtml,
+      // The date of the row that was actually read (in strict mode always the requested meeting).
+      slipsOutcome: "IMPORTED",
+      slipsMeetingDate: meetingDateStr,
     };
   } catch (error) {
     const errorMessage = error instanceof Error ? error.message : String(error);

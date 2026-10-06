@@ -71,8 +71,14 @@ export function FetchButton({
         throw new Error(data.error || "Failed to start fetch");
       }
 
-      toast.success(`Fetch started for ${selectedTypes.join(", ")}`);
-      onFetchStarted?.(data.jobId);
+      // R&T lock: when the server skipped or deferred report types it says so; show that message
+      // instead of the generic one so the owner knows what was and was not queued.
+      toast.success(
+        data.rtLock && typeof data.message === "string"
+          ? data.message
+          : `Fetch started for ${selectedTypes.join(", ")}`,
+      );
+      if (data.jobId) onFetchStarted?.(data.jobId);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Failed to start fetch");
     } finally {

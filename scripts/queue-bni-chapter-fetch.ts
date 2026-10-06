@@ -12,6 +12,7 @@
  */
 
 import { PrismaClient, BniReportType } from "@prisma/client";
+import { supersedeActiveChapterFetchJobs } from "../src/lib/bni-automation/supersede-fetch-jobs";
 
 const prisma = new PrismaClient();
 
@@ -159,20 +160,8 @@ async function main() {
 
   let staleFailed = 0;
   if (args.failStale) {
-    const stale = await prisma.bniFetchJob.updateMany({
-      where: {
-        chapterId: chapter.id,
-        status: { in: ["PENDING", "PROCESSING"] },
-      },
-      data: {
-        status: "FAILED",
-        lastError: `Superseded by queue-bni-chapter-fetch for ${chapter.slug}`,
-        completedAt: new Date(),
-        lockedAt: null,
-        lockedBy: null,
-      },
-    });
-    staleFailed = stale.count;
+    // The R&T lock job is excluded: the worker owns it and it must run at the cutoff.
+    staleFailed = await supersedeActiveChapterFetchJobs(prisma, chapter.id, chapter.slug);
   }
 
   const admin = await prisma.user.findFirst({

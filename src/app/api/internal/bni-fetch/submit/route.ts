@@ -26,6 +26,7 @@ import {
 import { validateChapterName } from "@/lib/import/validator";
 import { resolveBniConnectChapterName } from "@/lib/bni-connect-chapter-name";
 import { readRetainedLifetimeSponsorships } from "@/lib/import/retained-lifetime-sponsorships";
+import { assertRtLockAllowsImport } from "@/lib/bni-automation/rt-lock-guard";
 
 const WORKER_API_KEY = process.env.WORKER_API_KEY;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -84,9 +85,23 @@ export async function POST(request: NextRequest) {
       const effectiveMonth = job.reportMonth ?? reportMonth ?? getCurrentMonth();
       const chapter = await tx.chapter.findUnique({
         where: { id: job.chapterId },
-        select: { name: true },
+        select: {
+          name: true,
+          timezone: true,
+          meetingDay: true,
+          slipCutoffDayOffset: true,
+          slipCutoffTimeOfDay: true,
+        },
       });
       const chapterName = chapter?.name ?? job.chapterId;
+
+      // R&T lock, last line of defence: once the lock for the upcoming meeting is effective, no job
+      // but the lock itself may import PALMS or SLIPS_AUDIT until the meeting day ends. Refused here,
+      // before anything is parsed or written (409). Replays never get this far: their receipt is
+      // answered by withClaimedBniSubmission without running this callback.
+      if (chapter && (reportType === "PALMS" || reportType === "SLIPS_AUDIT")) {
+        await assertRtLockAllowsImport(tx, { job, chapter }, reportType, new Date());
+      }
 
       if (reportType === "PALMS") {
         const imported = await processPalmsHtml(tx, job.chapterId, htmlContent, effectiveMonth, job.triggeredBy);

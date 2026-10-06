@@ -1,10 +1,17 @@
 export const config = {
   // Worker identification
   workerId: process.env.WORKER_ID || `worker-${process.pid}`,
+  // Image tag / commit this worker was built from (set by the Docker build), so
+  // operators can tell which code is actually running.
+  buildVersion: process.env.WORKER_BUILD_VERSION || "unknown",
 
   // Polling configuration
   pollIntervalMs: parseInt(process.env.POLL_INTERVAL_MS || "5000", 10),
   lockTimeoutMs: parseInt(process.env.LOCK_TIMEOUT_MS || "300000", 10), // 5 minutes
+
+  // R&T lock: for this long before a chapter's slip cutoff the worker claims
+  // only RT_LOCK jobs, so nothing else is running (or retrying) at the cutoff.
+  rtLockQuietMs: parseInt(process.env.RT_LOCK_QUIET_MS || "1200000", 10), // 20 minutes
 
   // Browser configuration
   browser: {

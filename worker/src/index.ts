@@ -6,17 +6,13 @@ dotenv.config();
 import { config } from "./config";
 import { logger } from "./utils/logger";
 import { prisma } from "./db/prisma";
-import {
-  claimNextJob,
-  releaseStaleJobs,
-  rescheduleJob,
-  decideCutoffWindowAction,
-  computeRescheduleAfterWindow,
-} from "./queue/poller";
+import { claimNextJob, releaseStaleJobs } from "./queue/poller";
 import { processJob, handleJobResult } from "./queue/processor";
 import { evaluateSchedules } from "./queue/scheduler";
 import { reconcileChaptersWithCredentials } from "./queue/reconcile";
 import { pollChapterProvisioningNotifications } from "./queue/chapter-provisioning-notifications";
+import { applyRtLockToClaimedJob, ensureRtLockJobs, computeClaimGate, computeIdleSleepMs } from "./queue/rt-lock";
+import { runLoopIteration, type LoopDeps } from "./queue/main-loop";
 import { BrowserManager } from "./browser/manager";
 import { createShutdownHandler } from "./shutdown-handler";
 
@@ -34,7 +30,9 @@ const shutdownHandler = createShutdownHandler({
 async function main(): Promise<void> {
   logger.info("BNI Fetch Worker starting", {
     workerId: config.workerId,
+    buildVersion: config.buildVersion,
     pollInterval: config.pollIntervalMs,
+    rtLockQuietMs: config.rtLockQuietMs,
   });
 
   // The durable provisioning outbox is independent of browser startup. Its
@@ -48,85 +46,41 @@ async function main(): Promise<void> {
   // Initial reconciliation on worker boot
   await reconcileChaptersWithCredentials();
 
-  // Main polling loop
+  // Main polling loop. Each iteration isolates its steps (see queue/main-loop.ts):
+  // the R&T lock steps run first and a failure in housekeeping can no longer skip
+  // the claim or trigger a browser crash recovery.
+  const loopDeps: LoopDeps = {
+    now: () => new Date(),
+    pollIntervalMs: config.pollIntervalMs,
+    releaseStaleJobs,
+    ensureRtLockJobs,
+    computeClaimGate,
+    pollChapterProvisioningNotifications,
+    reconcileChaptersWithCredentials,
+    evaluateSchedules,
+    claimNextJob,
+    applyRtLockToClaimedJob,
+    computeIdleSleepMs,
+    processJob: (job) => processJob(job, browserManager),
+    handleJobResult,
+    setCurrentJob: (promise) => {
+      currentJobPromise = promise;
+    },
+    markJobCompleted: () => browserManager.markJobCompleted(),
+    handleCrash: () => browserManager.handleCrash(),
+    sleep,
+  };
+
   while (!shutdownHandler.isShuttingDown) {
     try {
-      // Release any stale jobs (from crashed workers)
-      await releaseStaleJobs();
-
-      await pollChapterProvisioningNotifications();
-
-      // Reconcile chapters with credentials (auto-healing)
-      await reconcileChaptersWithCredentials();
-
-      // Evaluate schedules and create jobs if needed
-      await evaluateSchedules();
-
-      // Try to claim a job
-      const job = await claimNextJob();
-
-      if (job) {
-        // R14 / MR-B — post-cutoff guard. Even if a non-SLIPS_AUDIT job was
-        // queued just BEFORE cutoff, if we are now INSIDE the cutoff window
-        // we must not execute it (would pull post-cutoff slip edits and
-        // corrupt this week's scoring snapshot). Reschedule past the window.
-        const now = new Date();
-        const action = decideCutoffWindowAction(now, job);
-        if (action === "reschedule") {
-          const rescheduledFor = computeRescheduleAfterWindow(now, {
-            meetingDay: job.chapter.meetingDay as never,
-            timezone: job.chapter.timezone,
-            slipCutoffDayOffset: job.chapter.slipCutoffDayOffset,
-            slipCutoffTimeOfDay: job.chapter.slipCutoffTimeOfDay,
-          });
-          const delayMs = Math.max(0, rescheduledFor.getTime() - now.getTime());
-          await rescheduleJob(job.id, delayMs);
-          logger.info("Cutoff window: rescheduling non-SLIPS_AUDIT job until window closes", {
-            jobId: job.id,
-            chapterId: job.chapterId,
-            reportTypes: job.reportTypes,
-            triggerType: job.triggerType,
-            rescheduledFor: rescheduledFor.toISOString(),
-          });
-          continue;
-        }
-
-        logger.info("Processing job", {
-          jobId: job.id,
-          chapterId: job.chapterId,
-          chapterName: job.chapter.name,
-          reportTypes: job.reportTypes,
-        });
-
-        // Process the job — track promise so shutdown can wait for completion
-        const jobPromise = processJob(job, browserManager);
-        currentJobPromise = jobPromise;
-        const result = await jobPromise;
-        currentJobPromise = null;
-
-        // Handle the result (complete or reschedule)
-        await handleJobResult(job, result);
-
-        // Mark job as completed for browser recycling
-        browserManager.markJobCompleted();
-      } else {
-        // No job available, wait before polling again
-        await sleep(config.pollIntervalMs);
-      }
+      await runLoopIteration(loopDeps);
     } catch (error) {
+      // runLoopIteration isolates every step; reaching here means something
+      // unexpected (for example the sleep itself). Never let it kill the loop.
       currentJobPromise = null;
-      logger.error("Error in main loop", {
+      logger.error("Unexpected error in main loop", {
         error: error instanceof Error ? error.message : String(error),
       });
-
-      // Check if browser needs recovery
-      try {
-        await browserManager.handleCrash();
-      } catch {
-        // Ignore crash handling errors
-      }
-
-      // Wait before retrying
       await sleep(config.pollIntervalMs);
     }
   }
