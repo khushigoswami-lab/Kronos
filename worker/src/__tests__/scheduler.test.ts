@@ -62,7 +62,10 @@ function makeSchedule(overrides: Partial<{
     lateMonthCron: "0 6,18 25-31 * *",
     chapter: {
       // Thursday (day after Wed meeting) → "default" phase (6 days until next Wed)
+      timezone: "Asia/Kolkata",
       meetingDay: "WEDNESDAY",
+      slipCutoffDayOffset: -1,
+      slipCutoffTimeOfDay: "21:30",
       bniCredential: { encryptedUsername: "u", encryptedPassword: "p", iv: "iv", isValidated: true },
     },
   };

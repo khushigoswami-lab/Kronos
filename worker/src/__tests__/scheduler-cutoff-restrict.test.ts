@@ -4,9 +4,12 @@ import { vi, describe, test, expect, beforeEach, afterEach } from "vitest";
 // R14 MR-B: scheduler must restrict the regular-cadence reportTypes to
 // SLIPS_AUDIT only while we are inside the chapter's cutoff window, AND
 // suppress the pre-meeting CHAPTER_ROSTER+MEMBER_TRAINING profile fetch
-// while inside the window. The T-1 evening anchor (priority-1 guaranteed
-// full fetch at cutoff time) is NOT suppressed — it fires at the moment
-// the window opens.
+// while inside the window.
+//
+// R&T lock (T1): the T1_EVENING_ANCHOR job is gone. The guaranteed fetch at
+// the cutoff is now the RT_LOCK job created by ensureRtLockJobs()
+// (rt-lock-scheduler.test.ts), independent of the schedule mode, so this
+// scheduler must never create an anchor any more.
 //
 // All test times are pinned in chapter-local IST so phase computation and
 // the cutoff-window check both see the same date components. The host
@@ -66,6 +69,7 @@ function makeSchedule(overrides: Partial<{
     midMonthCron: "0 6 8-24 * *",
     lateMonthCron: "0 6,18 25-31 * *",
     chapter: {
+      timezone: "Asia/Kolkata",
       meetingDay: "WEDNESDAY",
       // R14 cutoff config: T-1 21:30 IST (matches Kronos defaults).
       slipCutoffDayOffset: -1,
@@ -151,29 +155,25 @@ describe("evaluateSchedules — R14 cutoff-window restriction", () => {
 
   // --------------------------------------------------------------------------
   // 2. At-cutoff Tuesday 21:30 IST exactly. Inside cutoff window.
-  //    Cadence creates SLIPS_AUDIT-only (priority 0). Anchor also fires
-  //    (priority 1, triggerType=T1_EVENING_ANCHOR). Profile fetch skipped.
+  //    Cadence creates SLIPS_AUDIT-only (priority 0). The evening anchor no
+  //    longer exists (the RT_LOCK job replaced it). Profile fetch skipped.
   // --------------------------------------------------------------------------
-  test("Tue 21:30 IST — window opens: SLIPS_AUDIT-only cadence + anchor, no profile fetch", async () => {
+  test("Tue 21:30 IST — window opens: SLIPS_AUDIT-only cadence, no anchor, no profile fetch", async () => {
     vi.useFakeTimers().setSystemTime(new Date("2026-05-12T16:00:00Z"));
     primeMocks();
 
     await evaluateSchedules();
 
-    // Two creates: cadence SLIPS_AUDIT + anchor. Profile fetch suppressed.
-    expect(prisma.bniFetchJob.create).toHaveBeenCalledTimes(2);
+    // One create: the cadence SLIPS_AUDIT job. No anchor; profile fetch suppressed.
+    expect(prisma.bniFetchJob.create).toHaveBeenCalledTimes(1);
 
     const cadence = findCreateCallByTriggerType("SCHEDULED");
     expect(cadence).toBeDefined();
     expect(cadence?.reportTypes).toEqual(["SLIPS_AUDIT"]);
     expect(cadence?.priority).toBe(0);
 
-    const anchor = findCreateCallByTriggerType("T1_EVENING_ANCHOR");
-    expect(anchor).toBeDefined();
-    expect(anchor?.priority).toBe(1);
-    // Anchor still carries the full report-type set (it's the guaranteed full fetch
-    // at cutoff — not subject to the post-cutoff restriction).
-    expect(anchor?.reportTypes.sort()).toEqual(["PALMS", "SLIPS_AUDIT", "SPONSOR"]);
+    expect(findCreateCallByTriggerType("T1_EVENING_ANCHOR")).toBeUndefined();
+    expect(findCreateCallByTriggerType("RT_LOCK")).toBeUndefined(); // created by ensureRtLockJobs, not here
 
     // No profile fetch (CHAPTER_ROSTER + MEMBER_TRAINING) created inside the window.
     const allCalls = vi.mocked(prisma.bniFetchJob.create).mock.calls.map(
@@ -201,8 +201,7 @@ describe("evaluateSchedules — R14 cutoff-window restriction", () => {
     expect(cadence?.reportTypes).toEqual(["SLIPS_AUDIT"]);
     expect(cadence?.priority).toBe(0);
 
-    // No anchor on meeting day (isAtT1EveningAnchor requires daysUntilMeeting == 1
-    // for dayOffset = -1; on meeting day it's 0).
+    // No anchor on meeting day.
     expect(findCreateCallByTriggerType("T1_EVENING_ANCHOR")).toBeUndefined();
   });
 

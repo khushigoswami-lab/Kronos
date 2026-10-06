@@ -2,8 +2,7 @@ import { prisma } from "../db/prisma";
 import { config } from "../config";
 import { logger } from "../utils/logger";
 import { BniFetchJob, BniFetchJobStatus, Prisma } from "@prisma/client";
-import { isInCutoffWindow, type ChapterScheduleInfo } from "../utils/cutoff-window";
-import { type MeetingDay, meetingDayToNumber } from "../utils/meeting-schedule";
+import type { ClaimGate } from "./rt-lock";
 
 export interface ClaimedJob extends BniFetchJob {
   chapter: {
@@ -11,18 +10,29 @@ export interface ClaimedJob extends BniFetchJob {
     name: string;
     timezone: string;
     meetingDay: string;
-    // R14 / MR-B — cutoff config carried alongside the claimed job so the
-    // post-claim guard in index.ts can decide whether to run the job or
-    // reschedule it past the cutoff window. Defaults at the DB layer
-    // (`-1` / `"21:30"`) preserve pre-R14 behavior for un-configured chapters.
+    // Cutoff config carried alongside the claimed job so the R&T lock claim
+    // filter can decide which report types the job may still fetch inside the
+    // chapter's lock window. Defaults at the DB layer (`-1` / `"21:30"`)
+    // preserve pre-R14 behavior for un-configured chapters.
     slipCutoffDayOffset: number;
     slipCutoffTimeOfDay: string;
   };
 }
 
-export async function claimNextJob(): Promise<ClaimedJob | null> {
+/**
+ * Atomically claim the next runnable job.
+ *
+ * `gate` is the R&T lock quiet period (see rt-lock.ts). With "RT_LOCK_ONLY" the
+ * candidate SELECT only considers RT_LOCK jobs, so every other job is simply
+ * never selected: it is not locked, not updated and, above all, its `attempts`
+ * are not incremented (the old post-claim reschedule burned one of three
+ * attempts per hold).
+ */
+export async function claimNextJob(gate: ClaimGate = "ALL"): Promise<ClaimedJob | null> {
   const workerId = config.workerId;
   const lockTimeout = config.lockTimeoutMs;
+  const gateFilter =
+    gate === "RT_LOCK_ONLY" ? Prisma.sql`AND "triggerType" = 'RT_LOCK'` : Prisma.empty;
 
   try {
     // Use raw query with FOR UPDATE SKIP LOCKED for proper job claiming
@@ -42,6 +52,7 @@ export async function claimNextJob(): Promise<ClaimedJob | null> {
           AND "scheduledFor" <= NOW()
           AND "attempts" < "maxAttempts"
           AND ("lockedAt" IS NULL OR "lockedAt" < NOW() - (${lockTimeout} * INTERVAL '1 millisecond'))
+          ${gateFilter}
         ORDER BY "priority" DESC, "scheduledFor" ASC
         LIMIT 1
         FOR UPDATE SKIP LOCKED
@@ -75,7 +86,9 @@ export async function claimNextJob(): Promise<ClaimedJob | null> {
         jobId: job.id,
         chapterId: job.chapterId,
         reportTypes: job.reportTypes,
+        triggerType: job.triggerType,
         attempt: job.attempts,
+        gate,
       });
     }
 
@@ -170,107 +183,4 @@ export async function releaseStaleJobs(): Promise<number> {
   }
 
   return result.count;
-}
-
-// ---------------------------------------------------------------------------
-// R14 / MR-B — post-cutoff guard for the main poll loop
-// ---------------------------------------------------------------------------
-
-/**
- * Action returned by `decideCutoffWindowAction` for a freshly claimed job.
- * - `"run"` — proceed with `processJob` as normal.
- * - `"reschedule"` — push the job past the cutoff window; caller should call
- *   `rescheduleJob(job.id, msUntilWindowEnd)` and skip processing.
- */
-export type CutoffWindowAction = "run" | "reschedule";
-
-/**
- * Decide whether a just-claimed job is allowed to run right now, given the
- * chapter's cutoff window.
- *
- * Pure function — no side effects, no DB calls. Caller (`index.ts`) is
- * responsible for any DB updates / logging triggered by the decision.
- *
- * Rules (in priority order):
- *  1. If `now` is OUTSIDE the chapter's cutoff window → `"run"`.
- *  2. If `now` is INSIDE the window and the job's `triggerType` is
- *     `"T1_EVENING_ANCHOR"` → `"run"` (the anchor is the guaranteed
- *     full-fetch and is always allowed to execute).
- *  3. If `now` is INSIDE the window and the job's `reportTypes` is exactly
- *     `["SLIPS_AUDIT"]` (length 1, only value SLIPS_AUDIT) → `"run"`.
- *  4. Otherwise → `"reschedule"`. This catches the race condition where a
- *     non-SLIPS_AUDIT job was queued BEFORE cutoff (e.g. PALMS at T-1 21:25)
- *     but only got polled INSIDE the cutoff window (e.g. T-1 21:35).
- */
-export function decideCutoffWindowAction(now: Date, job: ClaimedJob): CutoffWindowAction {
-  const chapter: ChapterScheduleInfo = {
-    meetingDay: job.chapter.meetingDay as MeetingDay,
-    timezone: job.chapter.timezone,
-    slipCutoffDayOffset: job.chapter.slipCutoffDayOffset,
-    slipCutoffTimeOfDay: job.chapter.slipCutoffTimeOfDay,
-  };
-
-  if (!isInCutoffWindow(now, chapter)) {
-    return "run";
-  }
-
-  if (job.triggerType === "T1_EVENING_ANCHOR") {
-    return "run";
-  }
-
-  // User-initiated, validation, and onboarding setup jobs must always run immediately
-  if (
-    job.triggerType === "VALIDATION" ||
-    job.triggerType === "MANUAL" ||
-    job.triggerType === "CONNECT_INITIAL_FETCH" ||
-    job.triggerType === "CONNECT_BACKFILL"
-  ) {
-    return "run";
-  }
-
-  if (job.reportTypes.length === 1 && job.reportTypes[0] === "SLIPS_AUDIT") {
-    return "run";
-  }
-
-  return "reschedule";
-}
-
-/**
- * Compute the UTC instant corresponding to "end of the chapter's meeting day
- * + 1 minute" in the chapter's local timezone.
- *
- * Used by the cutoff-window guard to push a non-SLIPS_AUDIT job to a moment
- * just after the window closes (window-end is meetingDay 23:59:59 chapter-tz).
- *
- * Implementation walks forward in 1-minute steps from `now` until the chapter
- * is no longer in the cutoff window, then adds a 60s buffer. Bounded to one
- * full week so the function always terminates. This deliberately re-uses the
- * `isInCutoffWindow` helper rather than re-implementing tz arithmetic.
- */
-export function computeRescheduleAfterWindow(now: Date, chapter: ChapterScheduleInfo): Date {
-  // Sanity guard — meetingDay must be one of the seven values.
-  // If it's malformed we fall back to "1 hour from now" to avoid an infinite loop.
-  try {
-    meetingDayToNumber(chapter.meetingDay);
-  } catch {
-    return new Date(now.getTime() + 60 * 60 * 1000);
-  }
-
-  // Step forward in 1-minute increments until we leave the window.
-  // The window is bounded by [cutoff_time, meetingDay 23:59:59] in chapter-tz,
-  // so this loop terminates in at most ~24h*60 = 1440 iterations.
-  // We cap at 1 week (10080 minutes) for paranoia about pathological configs.
-  const MAX_STEPS = 7 * 24 * 60;
-  const ONE_MINUTE_MS = 60 * 1000;
-  let probe = new Date(now.getTime());
-  for (let i = 0; i < MAX_STEPS; i++) {
-    if (!isInCutoffWindow(probe, chapter)) {
-      // Add a 60s buffer past the boundary so we don't land exactly on it.
-      return new Date(probe.getTime() + ONE_MINUTE_MS);
-    }
-    probe = new Date(probe.getTime() + ONE_MINUTE_MS);
-  }
-
-  // Fallback — should never happen with valid config.
-  return new Date(now.getTime() + 60 * 60 * 1000);
 }

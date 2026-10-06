@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import type { Prisma } from "@prisma/client";
+import { EXCLUDE_RT_LOCK_JOBS } from "@/lib/bni-automation/supersede-fetch-jobs";
 
 /** Align with manual-fetch active window — UI must not spin for half an hour. */
 export const BNI_FETCH_STALE_MS = 15 * 60 * 1000;
@@ -9,6 +10,9 @@ export const BNI_FETCH_STALE_LOCK_MS = 10 * 60 * 1000;
 /**
  * Mark stuck PENDING/PROCESSING jobs FAILED so banners/status cards
  * cannot sit on "In Progress" indefinitely.
+ *
+ * The R&T lock job is exempt: the worker owns it, it must still run at the slip
+ * cutoff even if it looks old, and the worker's releaseStaleJobs() recovers it.
  */
 export async function failStaleChapterFetchJobs(chapterId: string): Promise<number> {
   const staleCreatedBefore = new Date(Date.now() - BNI_FETCH_STALE_MS);
@@ -17,6 +21,7 @@ export async function failStaleChapterFetchJobs(chapterId: string): Promise<numb
   const result = await prisma.bniFetchJob.updateMany({
     where: {
       chapterId,
+      ...EXCLUDE_RT_LOCK_JOBS,
       OR: [
         {
           status: { in: ["PENDING", "PROCESSING"] },

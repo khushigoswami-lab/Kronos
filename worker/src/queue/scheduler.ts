@@ -6,20 +6,24 @@ import {
   getMeetingDaysInRange,
   getFrequencyForPhase,
   calculateNextFetchTimeAligned,
-  isAtT1EveningAnchor,
   meetingDayToNumber,
   type FrequencyConfig,
   type MeetingDay as MeetingDayType,
   type SchedulingPhase,
 } from "../utils/meeting-schedule";
-import { isInCutoffWindow } from "../utils/cutoff-window";
+import { getRtLockCycle, isInRtLockWindow, nextRtLockCutoff } from "../utils/rt-lock-time";
 
 /**
- * Look-back window for de-duplicating the T-1 evening anchor. Chapters meet
- * weekly so 20h safely covers all T-1 evaluations within a single meeting cycle
- * without colliding with the previous week's anchor.
+ * The chapter columns the scheduler needs besides the schedule itself.
+ * Phase and the cutoff window are judged on the CHAPTER's timezone; the
+ * schedule's own `timezone` is only used to evaluate its cron expressions.
  */
-const T1_ANCHOR_DEDUPE_WINDOW_MS = 20 * 60 * 60 * 1000;
+interface SchedulerChapter {
+  timezone: string;
+  meetingDay: MeetingDay;
+  slipCutoffDayOffset: number;
+  slipCutoffTimeOfDay: string;
+}
 
 const WEEKDAY_NUMBERS: Record<string, number> = {
   Sun: 0,
@@ -103,6 +107,12 @@ export async function evaluateSchedules(): Promise<void> {
   }
 }
 
+/** `nextRun`, or the chapter's next R&T cutoff if that comes first. */
+function capAtNextCutoff(nextRun: Date, now: Date, chapter: SchedulerChapter): Date {
+  const cutoff = nextRtLockCutoff(now, chapter);
+  return cutoff.getTime() < nextRun.getTime() ? cutoff : nextRun;
+}
+
 /**
  * Evaluate meeting-day-based schedule
  * Uses progressive frequency based on position relative to meeting days
@@ -117,11 +127,7 @@ async function evaluateMeetingDaySchedule(
     lastScheduledAt: Date | null;
     frequencyConfig: unknown;
     timezone: string;
-    chapter: {
-      meetingDay: MeetingDay;
-      slipCutoffDayOffset: number;
-      slipCutoffTimeOfDay: string;
-    };
+    chapter: SchedulerChapter;
   },
   now: Date
 ): Promise<void> {
@@ -133,24 +139,18 @@ async function evaluateMeetingDaySchedule(
   // Determine current phase based on proximity to NEXT meeting
   // Phases: default (12h x2/day), t_minus_3 (6h), t_minus_2 (4h), t_minus_1 (2h)
   // Note: meeting day itself is t_minus_1 (daysUntilMeeting = 0 ≤ 1)
-  const phase = getChapterLocalSchedulingPhase(now, meetingDay, schedule.timezone);
+  const phase = getChapterLocalSchedulingPhase(now, meetingDay, schedule.chapter.timezone);
 
   // Get frequency for this phase (with optional custom config)
   const customConfig = schedule.frequencyConfig as Record<string, FrequencyConfig> | null;
   const frequency = getFrequencyForPhase(phase, customConfig);
 
-  // R14: are we currently inside the chapter's cutoff window?
-  // Window = [cutoff time on cutoff day, end of meeting day], chapter-tz.
-  // Inside the window the *regular cadence* is restricted to SLIPS_AUDIT only;
-  // PALMS / SPONSOR / CHAPTER_ROSTER / MEMBER_TRAINING are not fetched again
-  // (their final value was locked by the T-1 anchor full fetch at cutoff).
-  // The T-1 anchor block below still fires at the moment the window opens.
-  const inCutoffWindow = isInCutoffWindow(now, {
-    meetingDay: schedule.chapter.meetingDay as MeetingDayType,
-    timezone: schedule.timezone,
-    slipCutoffDayOffset: schedule.chapter.slipCutoffDayOffset,
-    slipCutoffTimeOfDay: schedule.chapter.slipCutoffTimeOfDay,
-  });
+  // Are we currently inside the chapter's R&T lock window? Window = [cutoff time on the
+  // cutoff day, end of the meeting day] on the chapter's clock. The lock itself is an
+  // RT_LOCK job created by ensureRtLockJobs() (rt-lock.ts) in both schedule modes; this
+  // only restricts the regular cadence afterwards.
+  const rtCycle = getRtLockCycle(now, schedule.chapter);
+  const inCutoffWindow = isInRtLockWindow(now, rtCycle);
 
   // Build report types list
   const reportTypes: BniReportType[] = [];
@@ -212,65 +212,12 @@ async function evaluateMeetingDaySchedule(
     }
   }
 
-  // Belt-and-braces: guarantee a SLIPS_AUDIT fetch close to meeting time.
-  // On T-1 day, at/after 21:30 chapter-local-time, ensure exactly one
-  // SLIPS_AUDIT-typed job (alongside PALMS/SPONSOR when enabled) has been
-  // queued — regardless of whether the regular 2h cadence succeeded earlier.
-  // Fires at most once per T-1 day per chapter (deduped via triggerType + window).
-  if (
-    schedule.autoFetchSlipsAudit &&
-    isAtT1EveningAnchor(
-      now,
-      schedule.chapter.meetingDay as MeetingDayType,
-      schedule.timezone,
-      {
-        slipCutoffDayOffset: schedule.chapter.slipCutoffDayOffset,
-        slipCutoffTimeOfDay: schedule.chapter.slipCutoffTimeOfDay,
-      },
-    )
-  ) {
-    const recentAnchor = await prisma.bniFetchJob.findFirst({
-      where: {
-        chapterId: schedule.chapterId,
-        triggerType: "T1_EVENING_ANCHOR",
-        createdAt: { gt: new Date(now.getTime() - T1_ANCHOR_DEDUPE_WINDOW_MS) },
-      },
-    });
-    if (!recentAnchor) {
-      const anchorReportTypes: BniReportType[] = ["SLIPS_AUDIT"];
-      if (schedule.autoFetchPalms) anchorReportTypes.push("PALMS");
-      if (schedule.autoFetchSponsor) anchorReportTypes.push("SPONSOR");
-      await prisma.bniFetchJob.create({
-        data: {
-          chapterId: schedule.chapterId,
-          reportTypes: anchorReportTypes,
-          status: "PENDING",
-          priority: 1,
-          triggeredBy: "SYSTEM",
-          triggerType: "T1_EVENING_ANCHOR",
-        },
-      });
-      logger.info("T-1 evening anchor SLIPS_AUDIT job created", {
-        scheduleId: schedule.id,
-        chapterId: schedule.chapterId,
-        timezone: schedule.timezone,
-        reportTypes: anchorReportTypes,
-      });
-    } else {
-      logger.debug("T-1 evening anchor already fired in dedupe window", {
-        scheduleId: schedule.id,
-        chapterId: schedule.chapterId,
-        existingJobId: recentAnchor.id,
-      });
-    }
-  }
-
   // Profile data reports: run on T-1 (meeting day + day before) and T+2 (2 days after)
   // Only create if not already pending/processing.
   //
   // R14: suppress the pre-meeting (CHAPTER_ROSTER + MEMBER_TRAINING) fetch
   // inside the cutoff window — those report types are excluded from the
-  // post-cutoff cadence (they were captured by the T-1 anchor's full fetch).
+  // post-cutoff cadence.
   // The post-meeting (T+2) fetch lives in the "default" phase, which only
   // engages after the window has closed, so it is left untouched.
   if (phase === "t_minus_1") {
@@ -301,7 +248,9 @@ async function evaluateMeetingDaySchedule(
   // Always advance nextScheduledAt so the outer query does not re-fire this
   // schedule on every poll cycle. nextScheduledAt is the single scheduling
   // authority — no secondary shouldFetchNow guard needed.
-  const nextRun = calculateNextFetchTimeAligned(phase, frequency, now);
+  // Never step over the cutoff: a tick must exist at (or before) it so the schedule is
+  // re-evaluated on time, whatever the cadence or cron slot would otherwise say.
+  const nextRun = capAtNextCutoff(calculateNextFetchTimeAligned(phase, frequency, now), now, schedule.chapter);
 
   await prisma.bniFetchSchedule.update({
     where: { id: schedule.id },
@@ -335,6 +284,7 @@ async function evaluateCronSchedule(
     autoFetchSponsor: boolean;
     autoFetchSlipsAudit: boolean;
     lastScheduledAt: Date | null;
+    chapter: SchedulerChapter;
   },
   now: Date
 ): Promise<void> {
@@ -388,8 +338,9 @@ async function evaluateCronSchedule(
     }
   }
 
-  // Calculate next run time
-  const nextRun = interval.next().toDate();
+  // Calculate next run time, never past the next cutoff (the cron slot after 7 Oct would
+  // otherwise be 1 Nov, and no tick would exist at the cutoff).
+  const nextRun = capAtNextCutoff(interval.next().toDate(), now, schedule.chapter);
 
   await prisma.bniFetchSchedule.update({
     where: { id: schedule.id },

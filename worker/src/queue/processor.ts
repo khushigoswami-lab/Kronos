@@ -10,7 +10,7 @@ import { resolveBniConnectChapterName } from "../bni-connect-chapter-name";
 import { BniReportType, MeetingDay, Prisma } from "@prisma/client";
 
 
-interface ProcessResult {
+export interface ProcessResult {
   success: boolean;
   results: Map<BniReportType, DownloadResult>;
   error?: string;
