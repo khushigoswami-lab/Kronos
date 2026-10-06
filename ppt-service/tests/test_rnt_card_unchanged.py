@@ -8,10 +8,13 @@ Coordinates (R16 fix: title spans full banner band):
   - Category (business_type): top=2.60
   - Company:  top=3.40
   - Next Presenter: top=4.30
-  - Stats column: left=9.3 (Referrals / 1-2-1s / CEUs labels)
+  - Stats column: left=9.3 (1-2-1s / Referrals / CEUs labels)
 """
 import os
+import subprocess
 import sys
+
+import imageio_ffmpeg
 
 THIS_DIR = os.path.dirname(os.path.abspath(__file__))
 PPT_SERVICE_DIR = os.path.dirname(THIS_DIR)
@@ -189,3 +192,62 @@ def test_rnt_stats_column_still_rendered():
     assert stat_col_shapes, (
         "R&T card should render shapes at the stats column (left=9.3); none found"
     )
+
+
+def test_legacy_rnt_stat_values_and_labels_start_with_one_to_ones():
+    """The legacy photo card keeps each stat value with its swapped label."""
+    prs = _new_prs()
+    build_referrals_testimonials_slide(prs, {
+        "name": "Legacy Stat Order",
+        "photo": "",
+        "referrals": "7",
+        "one_to_ones": "3",
+        "ceus": "2",
+    })
+    slide = prs.slides[-1]
+
+    stat_texts = ("3", "1-2-1s", "7", "Referrals", "2", "CEUs")
+    ordered = sorted(
+        (
+            (shape.top, shape.text_frame.text.strip())
+            for shape in slide.shapes
+            if shape.has_text_frame and shape.text_frame.text.strip() in stat_texts
+        ),
+        key=lambda item: item[0],
+    )
+
+    assert [text for _, text in ordered] == ["3", "1-2-1s", "7", "Referrals", "2", "CEUs"]
+
+
+def test_legacy_video_rnt_stats_run_left_to_right_from_one_to_ones(tmp_path):
+    """The LEGACY video card keeps the swapped stat pairs in its three columns."""
+    video = tmp_path / "rnt.mp4"
+    created = subprocess.run([
+        imageio_ffmpeg.get_ffmpeg_exe(), "-y", "-f", "lavfi", "-i", "color=c=0x203080:s=64x36:r=2:d=1",
+        "-an", "-c:v", "libx264", "-pix_fmt", "yuv420p", str(video),
+    ], capture_output=True, text=True, timeout=30)
+    assert created.returncode == 0
+
+    prs = _new_prs()
+    build_referrals_testimonials_slide(prs, {
+        "name": "Legacy Video Stat Order",
+        "photo": "",
+        "video_path": str(video),
+        "referrals": "7",
+        "one_to_ones": "3",
+        "ceus": "2",
+    })
+    slide = prs.slides[-1]
+
+    stat_texts = ("3", "1-2-1s", "7", "Referrals", "2", "CEUs")
+    ordered = sorted(
+        (
+            shape for shape in slide.shapes
+            if shape.has_text_frame and shape.text_frame.text.strip() in stat_texts
+        ),
+        key=lambda shape: (shape.left, shape.top),
+    )
+
+    assert [shape.text_frame.text.strip() for shape in ordered] == [
+        "3", "1-2-1s", "7", "Referrals", "2", "CEUs",
+    ]
