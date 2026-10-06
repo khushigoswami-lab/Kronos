@@ -99,7 +99,7 @@ def _texts(slide):
     return [shape.text_frame.text for shape in slide.shapes if shape.has_text_frame]
 
 
-def test_selected_assignment_grid_paginates_five_members_as_four_plus_one():
+def test_selected_assignment_grid_balances_five_members_across_two_pages():
     output = build_full_presentation(
         [{
             "template": "multi_person",
@@ -115,9 +115,9 @@ def test_selected_assignment_grid_paginates_five_members_as_four_plus_one():
     deck = Presentation(output)
     assert len(deck.slides) == 2
     assert [text for text in _texts(deck.slides[0]) if text.startswith("Member ")] == [
-        "Member 1", "Member 2", "Member 3", "Member 4"
+        "Member 1", "Member 2", "Member 3"
     ]
-    assert [text for text in _texts(deck.slides[1]) if text.startswith("Member ")] == ["Member 5"]
+    assert [text for text in _texts(deck.slides[1]) if text.startswith("Member ")] == ["Member 4", "Member 5"]
 
 
 def test_member_identity_grid_renders_category_and_company_without_assignment():
@@ -166,9 +166,10 @@ from linked_bindings import get_bindings
 @pytest.mark.parametrize(
     "capacity, detail_mode, count, expected_sizes, expected_detail",
     [
-        (6, "company", 7, [6, 1], "Company 7"),
-        (8, "name_only", 9, [8, 1], None),
-        (6, "category", 7, [6, 1], "Category 7"),
+        (6, "company", 7, [4, 3], "Company 7"),
+        (8, "name_only", 9, [5, 4], None),
+        (6, "category", 7, [4, 3], "Category 7"),
+        (8, "name_only", 18, [6, 6, 6], None),
     ],
 )
 def test_member_card_grid_uses_its_selected_capacity_and_detail_mode(
