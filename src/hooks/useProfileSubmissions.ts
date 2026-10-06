@@ -20,6 +20,18 @@ interface ProfileSubmission {
   };
 }
 
+type ReviewResponse = { error?: string } | null;
+
+async function readReviewResponse(res: Response): Promise<ReviewResponse> {
+  const text = await res.text();
+  if (!text.trim()) return null;
+  try {
+    return JSON.parse(text) as ReviewResponse;
+  } catch {
+    return null;
+  }
+}
+
 export function useProfileSubmissions(chapterId: string | null, status?: string) {
   return useQuery({
     queryKey: ["profile-submissions", chapterId, status],
@@ -57,8 +69,14 @@ export function useReviewSubmission() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action, rejectReason }),
       });
-      if (!res.ok) { const data = await res.json(); throw new Error(data.error || "Review failed"); }
-      return res.json();
+      const data = await readReviewResponse(res);
+      if (!res.ok) {
+        throw new Error(data?.error || `Review failed (HTTP ${res.status})`);
+      }
+      if (!data) {
+        throw new Error(`Review returned an empty or invalid response (HTTP ${res.status})`);
+      }
+      return data;
     },
     onSuccess: (_, variables) => {
       queryClient.invalidateQueries({ queryKey: ["profile-submissions", variables.chapterId] });
