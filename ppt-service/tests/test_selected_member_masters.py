@@ -168,7 +168,7 @@ def test_incomplete_selected_member_master_preserves_the_exact_legacy_source_fal
 def test_complete_weekly_master_uses_its_explicit_member_media_slot(tmp_path):
     video = tmp_path / "member.mp4"
     result = subprocess.run([
-        imageio_ffmpeg.get_ffmpeg_exe(), "-y", "-f", "lavfi", "-i", "color=c=0x203080:s=50x20:r=2:d=1",
+        imageio_ffmpeg.get_ffmpeg_exe(), "-y", "-f", "lavfi", "-i", "color=c=0x203080:s=64x36:r=2:d=1",
         "-an", "-c:v", "libx264", "-pix_fmt", "yuv420p", str(video),
     ], capture_output=True, text=True, timeout=30)
     assert result.returncode == 0
@@ -180,29 +180,6 @@ def test_complete_weekly_master_uses_its_explicit_member_media_slot(tmp_path):
     }, master)
     movie = next(shape for shape in deck.slides[0].shapes if shape.shape_type == MSO_SHAPE_TYPE.MEDIA)
     assert _inches(movie) == (8.9, 4.1, 3.0, 1.2)
-
-
-def test_direct_portrait_video_path_is_contained_in_selected_weekly_media_slot(tmp_path):
-    """The Weekly direct video fallback keeps its display aspect."""
-    video = tmp_path / "portrait.mp4"
-    result = subprocess.run([
-        imageio_ffmpeg.get_ffmpeg_exe(), "-y", "-f", "lavfi", "-i", "color=c=0x203080:s=108x192:r=2:d=1",
-        "-an", "-c:v", "libx264", "-pix_fmt", "yuv420p", str(video),
-    ], capture_output=True, text=True, timeout=30)
-    assert result.returncode == 0
-
-    slot = (8.9, 4.1, 3.0, 1.2)
-    master = _member_master("weekly_presentation")
-    master["slots"].append(_slot("member_intro_media", "photo_grid", slot))
-    data = {
-        "name": "Portrait Video", "photo": "", "business_type": "Software", "company": "Media Co",
-        "next_presenter": "Next", "video_path": str(video), "show_timer": False,
-    }
-    slide = _deck("weekly_presentation", data, master).slides[0]
-    movie = next(shape for shape in slide.shapes if shape.shape_type == MSO_SHAPE_TYPE.MEDIA)
-    assert movie.width / movie.height == pytest.approx(108 / 192, rel=.01)
-    assert _inches(movie) == (10.062, 4.1, .675, 1.2)
-    assert any(_inches(shape) == slot for shape in slide.shapes if shape.shape_type == MSO_SHAPE_TYPE.AUTO_SHAPE)
 
 
 def test_complete_referral_master_ignores_approved_product_media_in_a_named_media_slot(tmp_path):

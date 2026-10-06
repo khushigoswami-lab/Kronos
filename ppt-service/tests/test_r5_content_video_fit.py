@@ -109,13 +109,12 @@ def _probe_reports_rotation(video):
     return 'rotat' in out.lower()
 
 
-def test_unreadable_video_keeps_only_the_safe_full_slot_backdrop(tmp_path):
+def test_unreadable_video_keeps_the_full_slot(tmp_path):
     fake = tmp_path / 'fake.mp4'
     fake.write_bytes(b'\x00\x00\x00\x14ftypisom\x00\x00\x00\x00isom')
     slide = build_sponsor_video_slide(_prs(), {'video_path': str(fake)})
     full = [b for b in _boxes(slide) if b == (0, 0, int(SLIDE_W), int(SLIDE_H))]
-    assert len(full) == 1  # backdrop only: an unprobed video must never stretch.
-    assert not slide._element.xpath('.//a:videoFile')
+    assert len(full) >= 2  # backdrop + movie, unchanged legacy behaviour
 
 
 def test_contain_rect_math():

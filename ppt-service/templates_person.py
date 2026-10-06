@@ -9,10 +9,9 @@ from pptx.enum.shapes import MSO_SHAPE
 from theme import (
     RED, DARK_RED, BLACK, WHITE, GRAY, DARK_GRAY, SLIDE_W, SLIDE_H,
     _add_rounded_photo, _add_title, _add_label, _add_multiline_label,
-    fit_font_size, photo_rect_mode,
+    fit_font_size,
 )
 from linked_bindings import register_shape
-from standard_people import render_standard_people_slide
 
 
 def _resolve_color(value, default):
@@ -126,32 +125,6 @@ def build_single_person_slide(prs, data=None, *, name_top=4.62, binding_names=No
     """
     data = data or {}
     binding_names = binding_names or {}
-
-    if photo_rect_mode():
-        title = data.get('title', 'Announcement')
-        title_color = BLACK if str(data.get('title_color', '')).lower() == 'black' else RED
-        role = (data.get('role', '') or '').strip() or (data.get('subtitle', '') or '').strip()
-        category = (data.get('category', '') or '').strip()
-        company = (data.get('company', '') or '').strip()
-        detail = ' | '.join(value for value in (role, category) if value)
-        person = {
-            'name': data.get('name', ''), 'detail': detail, 'company': company,
-            'photo': data.get('photo', ''), 'photo_crop_x': data.get('photo_crop_x'),
-            'photo_crop_y': data.get('photo_crop_y'), 'photo_crop_zoom': data.get('photo_crop_zoom'),
-        }
-        fields = (["detail"] if detail else []) + (["company"] if company else [])
-        return render_standard_people_slide(
-            prs, title=title, people=[person], detail_fields=fields,
-            title_color=title_color, title_font_size=40, title_top=0.35,
-            title_italic=str(data.get('italic_title', '')).lower() in ('true', '1', 'yes'),
-            bindings={
-                'title': binding_names.get('title', 'title'),
-                'photo': binding_names.get('photo', 'photo'),
-                'name': binding_names.get('name', 'name'),
-                'detail': binding_names.get('role', binding_names.get('category', 'role')),
-                'company': binding_names.get('company', 'company'),
-            },
-        )
 
     def bind(slot, shape):
         if shape is None:
@@ -373,19 +346,6 @@ def build_side_by_side_slide(prs, data=None):
     }
     """
     data = data or {}
-    if photo_rect_mode():
-        return render_standard_people_slide(
-            prs, title=data.get('title', 'Leadership Team'),
-            people=[{
-                'name': data.get('name', ''), 'detail': data.get('subtitle', ''),
-                'photo': data.get('photo', ''), 'photo_crop_x': data.get('photo_crop_x'),
-                'photo_crop_y': data.get('photo_crop_y'), 'photo_crop_zoom': data.get('photo_crop_zoom'),
-            }],
-            detail_fields=['detail'] if data.get('subtitle', '') else [],
-            title_color=RED, title_font_size=38, title_top=0.80,
-            title_italic=str(data.get('italic_title', '')).lower() in ('true', '1', 'yes'),
-            bindings={'title': 'title', 'photo': 'photo', 'name': 'name', 'detail': 'role'},
-        )
     slide = prs.slides.add_slide(prs.slide_layouts[11])
 
     title = data.get('title', 'Leadership Team')
@@ -718,20 +678,6 @@ def _build_multi_person_rows(prs, title, people, title_color=None,
     """
     count = len(people)
 
-    if photo_rect_mode() and count:
-        standard_people = [{
-            'name': person.get('name', ''), 'detail': person.get('role', ''),
-            'photo': person.get('photo', ''), 'photo_crop_x': person.get('photo_crop_x'),
-            'photo_crop_y': person.get('photo_crop_y'), 'photo_crop_zoom': person.get('photo_crop_zoom'),
-        } for person in people]
-        return render_standard_people_slide(
-            prs, title=title, people=standard_people, detail_fields=['detail'] if any(
-                person['detail'] for person in standard_people
-            ) else [],
-            title_color=title_color or RED, title_font_size=36, title_top=0.35,
-            bindings={'title': 'title', 'photo': 'photos', 'name': 'names', 'detail': 'roles'},
-        )
-
     # Count 1 — delegate to the canonical single-person layout for identical look.
     # Do this BEFORE creating a slide so we don't leave an empty slide behind.
     if count == 1:
@@ -905,7 +851,7 @@ def build_multi_person_slide(prs, data=None):
     t_reserve_override = _coerce_float(data.get('t_reserve'), None)
     ph_override = _coerce_float(data.get('ph_override'), None)
 
-    max_per_slide = 8 if photo_rect_mode() else 10
+    max_per_slide = 10
     count = len(people)
 
     if count == 0:

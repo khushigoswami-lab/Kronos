@@ -141,22 +141,23 @@ def test_dispatch_name_unit_omits_title_bar(tmp_photo):
     assert 'Announcement' not in texts
 
 
-def test_dispatch_video_unit_with_unreadable_video_keeps_fullbleed_backdrop(tmp_video):
+def test_dispatch_video_unit_produces_fullbleed_movie(tmp_video):
     prs = _new_prs()
     data = {'__unit': 'video', 'video_path': tmp_video}
     slide = build_sponsor_unit(prs, data)
 
     assert slide is not None
 
-    # The fixture is deliberately not a readable video. The media integration
-    # must keep the canvas-sized backdrop but must not embed a stretched movie.
+    # Find the movie (picture-shape holding the embedded video) — add_movie
+    # produces a shape at the declared (left, top, width, height).
     fullbleed = [
         s for s in slide.shapes
         if s.left == 0 and s.top == 0
         and int(s.width) == int(SLIDE_W) and int(s.height) == int(SLIDE_H)
     ]
-    assert len(fullbleed) == 1, (
-        f'expected only the full-canvas backdrop for unreadable media, got {len(fullbleed)}'
+    # Expect at least two (black bg rect + movie), both sized to the canvas.
+    assert len(fullbleed) >= 2, (
+        f'expected black bg + movie at full canvas, got {len(fullbleed)}'
     )
 
 

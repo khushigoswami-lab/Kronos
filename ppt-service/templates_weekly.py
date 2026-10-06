@@ -11,10 +11,9 @@ from pptx.enum.shapes import MSO_SHAPE
 
 from theme import (
     RED, DARK_RED, BLACK, WHITE, GRAY, DARK_GRAY, NEXT_GRAY,
-    SLIDE_W, SLIDE_H, BNI_LOGO, ASSETS_DIR,
+    SLIDE_W, SLIDE_H, BNI_LOGO,
     _add_rounded_photo,
     _add_video_with_black_bg, _set_video_autoplay,
-    _video_contain_rect, _video_display_size,
     generate_countdown_video, _generate_countdown_poster,
     fit_font_size,
 )
@@ -27,7 +26,9 @@ from theme_runtime import (
 
 log = logging.getLogger(__name__)
 
-_INTRO_CACHE_DIR = os.path.join(ASSETS_DIR, 'intro-media')
+_INTRO_CACHE_DIR = os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), 'static', 'assets', 'members'
+)
 
 
 def _merge_slide_timing(slide, incoming):
@@ -99,26 +100,10 @@ def _weekly_slot(doc, name, kind, index=0):
     return unnamed[index] if index < len(unnamed) else None
 
 
-def _normalise_weekly_media_slot(slot):
-    """Return Weekly media metadata with safe persisted-layout defaults.
-
-    Older saved masters predate these fields, and JSON ``null`` bypasses
-    ``dict.get(..., default)``.  Never mutate the saved layout while making
-    its optional member-media window renderable.
-    """
-    normalised = dict(slot)
-    if normalised.get("mediaFit") not in ("contain", "cover"):
-        normalised["mediaFit"] = "contain"
-    if normalised.get("mediaType") is None:
-        normalised["mediaType"] = "video"
-    return normalised
-
-
 def _weekly_media_bbox(doc, slots):
     slot = _weekly_slot(doc, "product_media", "photo_grid", 1)
     if slot is not None:
-        slot = _normalise_weekly_media_slot(slot)
-        return slot["bbox"], slot["mediaFit"]
+        return slot["bbox"], slot.get("mediaFit", "contain")
 
     # Old documents have no product-media region. Derive a bounded temporary
     # box from their identity fields; do not rewrite their stored document.
@@ -391,7 +376,7 @@ def _measure_family(declared_family):
 
 def _fit_member_size(text, max_pt, slot_width_in, field, template_key="weekly_presentation",
                      *, font_family="Arial", bold=False, slot_height_in=None,
-                     text_frame=None, max_lines=None):
+                     text_frame=None):
     """Return the largest point size (<= ``max_pt``) at which ``text`` fits.
 
     Measured advances use the slot's font family and boldness rather than a
@@ -433,11 +418,7 @@ def _fit_member_size(text, max_pt, slot_width_in, field, template_key="weekly_pr
             _member_width_in(word, point_size, font_family, bold) <= available_width
             for word in words
         )
-        if (
-            tallest_line_fits and widest_word_fits
-            and (max_lines is None or lines <= max_lines)
-            and lines * point_size * _TEXT_LINE_HEIGHT / 72 <= available_height
-        ):
+        if tallest_line_fits and widest_word_fits and lines * point_size * _TEXT_LINE_HEIGHT / 72 <= available_height:
             return point_size
 
     # An empty/invalid geometric slot cannot contain text at any point size.
@@ -539,8 +520,7 @@ def _separate_blocks(entries, obstacles):
     return clear, stuck
 
 
-def _plan_member_text(template_key, entries, obstacles, *, widen_to=None, widen_before=None,
-                      keep_out=None):
+def _plan_member_text(template_key, entries, obstacles, *, widen_to=None, widen_before=None):
     """Size, width and vertical position of the fitted member text slots (name, category, company, next presenter).
 
     Each text keeps the largest measured size that fits its slot; slots that sit closer than the text-block gap
@@ -553,14 +533,6 @@ def _plan_member_text(template_key, entries, obstacles, *, widen_to=None, widen_
         x, width = bbox["x"], bbox["w"]
         if widen_to is not None and widen_before is not None and x + width <= widen_before + 0.01 and widen_to - x > width:
             width = widen_to - x
-        if keep_out is not None:
-            vertically_overlaps = (
-                bbox["y"] < keep_out["y"] + keep_out["h"]
-                and bbox["y"] + bbox["h"] > keep_out["y"]
-            )
-            clear_right = keep_out["x"] - _NEIGHBOUR_CLEAR_IN
-            if vertically_overlaps and x < clear_right < x + width:
-                width = clear_right - x
         for other in obstacles:
             if (other["kind"] == "stat" and other["y1"] > bbox["y"] and other["y0"] < bbox["y"] + bbox["h"]
                     and x <= other["x0"] < x + width + _NEIGHBOUR_CLEAR_IN
@@ -683,8 +655,6 @@ def render_selected_member_master(prs, template_key, data, document, asset_looku
         data.get("productServiceVideo") or data.get("productPhotos") or data.get("video_path")
     )
     media_slot = slots["member_intro_media"] or slots["video_path"]
-    if media_slot is not None:
-        media_slot = _normalise_weekly_media_slot(media_slot)
 
     slide = prs.slides.add_slide(prs.slide_layouts[11])
     render_chrome(slide, document, asset_lookup)
@@ -716,7 +686,7 @@ def render_selected_member_master(prs, template_key, data, document, asset_looku
     if media_slot and has_requested_media and not is_fff:
         media_box = media_slot["bbox"]
         timer = int(data.get("timer", 30 if template_key == "weekly_presentation" else 15))
-        prepared = _resolve_intro(data, timer, media_box, media_slot["mediaFit"])
+        prepared = _resolve_intro(data, timer, media_box, media_slot.get("mediaFit", "contain"))
         video_path = prepared or data.get("video_path", "")
     has_media = bool(video_path and os.path.isfile(video_path))
 
@@ -751,8 +721,7 @@ def render_selected_member_master(prs, template_key, data, document, asset_looku
              and current_chapter_theme() is not None)
     _plan_member_text(template_key, entries, obstacles,
                       widen_to=_LT20_CONTENT_RIGHT_IN if widen else None,
-                      widen_before=media_slot["bbox"]["x"] if widen else None,
-                      keep_out=media_box if template_key == "weekly_presentation" and has_media else None)
+                      widen_before=media_slot["bbox"]["x"] if widen else None)
     for entry in entries:
         _render_member_text_entry(slide, entry)
 
@@ -793,14 +762,10 @@ def _add_slot_movie(slide, path, bbox, poster_path):
     black.fill.solid()
     black.fill.fore_color.rgb = BLACK
     black.line.fill.background()
-    movie_x, movie_y, movie_w, movie_h = _video_contain_rect(
-        bbox["x"], bbox["y"], bbox["w"], bbox["h"],
-        *(_video_display_size(path) or (0, 0)),
-    )
     movie = slide.shapes.add_movie(
         path,
-        left=Inches(movie_x), top=Inches(movie_y),
-        width=Inches(movie_w), height=Inches(movie_h),
+        left=Inches(bbox["x"]), top=Inches(bbox["y"]),
+        width=Inches(bbox["w"]), height=Inches(bbox["h"]),
         mime_type="video/mp4",
         poster_frame_image=str(poster_path) if poster_path else None,
     )

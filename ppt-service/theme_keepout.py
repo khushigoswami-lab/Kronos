@@ -534,16 +534,8 @@ def apply_keepout_zones(prs, chapter_theme: Any) -> int:
     font = chapter_theme.get("fontFamily")
     theme_font = font.strip() if isinstance(font, str) and font.strip() else None
     changed = 0
-    for slide_index, slide in enumerate(prs.slides, start=1):
+    for slide in prs.slides:
         for shape in slide.shapes:
-            try:
-                if _text_bearing(shape) and _apply_to_shape(shape, zones, theme_font):
-                    changed += 1
-            except Exception as exc:      # a malformed OOXML shape must not abort the deck
-                try:
-                    name, shape_id = shape.name, shape.shape_id
-                except Exception:         # noqa: BLE001 - the shape itself can be malformed
-                    name, shape_id = "<unreadable>", "?"
-                log.warning("chapter theme: keep-out skipping shape %r (id %s) on slide %d: %s",
-                            name, shape_id, slide_index, exc)
+            if _text_bearing(shape) and _apply_to_shape(shape, zones, theme_font):
+                changed += 1
     return changed

@@ -25,8 +25,8 @@ from master_layout import (
     render_elements,
     suppress_managed_full_slide_chrome,
 )
-from theme import _add_rounded_photo, _content_video_poster, _set_video_autoplay, photo_rect_mode
-from reference_member_cards import lt20_card_width, lt20_line_height, reference_card_geometry
+from theme import _add_rounded_photo, _set_video_autoplay, photo_rect_mode
+from reference_member_cards import lt20_card_width, reference_card_geometry
 
 
 SUPPORTED_TEMPLATES = frozenset({
@@ -58,15 +58,13 @@ def _slot(doc, name, kind=None):
 
 def _text(slide, value, slot, fallback):
     if value is None or value == "":
-        return None
+        return
     config = slot or fallback
-    before = len(slide.shapes)
     _render_text(slide, {"text": str(value), "bbox": config["bbox"],
                          "font": config.get("defaultFont", fallback.get("defaultFont", {})),
                          "align": config.get("align", "center"),
                          "verticalAlign": config.get("verticalAlign", "middle"),
                          **({"textFrame": config["textFrame"]} if "textFrame" in config else {})})
-    return slide.shapes[before]
 
 
 def _path(value, lookup):
@@ -399,26 +397,6 @@ def _lt20_caption_size(text, caption, family, bold):
                             font_family=family, bold=bold, slot_height_in=height)
 
 
-def _lt20_caption_sizes(chunk, fields, data, slot, card_width, caption_lines):
-    """Return uniform fitted sizes before geometry turns them into caption boxes."""
-    from templates_weekly import _fit_member_size
-
-    sizes = {}
-    for field, line_count in zip(["name", *fields], caption_lines):
-        _, font, bold = _lt20_caption_style(slot, field)
-        maximum = font.get("size", _LT20_NAME_PT if field == "name" else _LT20_DETAIL_PT)
-        provisional_height = line_count * lt20_line_height(maximum) if line_count > 1 else None
-        family = _caption_measure_family(font.get("family", "Arial"))
-        sizes[field] = min(
-            _fit_member_size(
-                str(_reference_member_value(person, field, data.get("roleDisplayMode"))), maximum, card_width,
-                field, font_family=family, bold=bold, slot_height_in=provisional_height, max_lines=line_count,
-            )
-            for person in chunk
-        )
-    return sizes
-
-
 def _render_reference_member_cards(prs, data, document, asset_lookup, slot, people):
     """Source-style portraits and paired captions, using the actual page count.
 
@@ -448,16 +426,12 @@ def _render_reference_member_cards(prs, data, document, asset_lookup, slot, peop
             # LT20: plain 0.90 portrait rectangles; 1 person is the hero layout. The caption plan fixes how
             # many lines every card reserves BEFORE the portraits are sized.
             lt20_args = {}
-            caption_sizes = None
             if len(chunk) > 1:
-                card_width = lt20_card_width(len(chunk), slot["bbox"])
-                caption_lines = _lt20_caption_plan(chunk, fields, data, slot, card_width)
-                caption_sizes = _lt20_caption_sizes(chunk, fields, data, slot, card_width, caption_lines)
                 lt20_args = {
                     "name_pt": (slot.get("nameFont") or {}).get("size", _LT20_NAME_PT),
                     "detail_pt": (slot.get("detailFont") or {}).get("size", _LT20_DETAIL_PT),
-                    "caption_lines": caption_lines,
-                    "caption_sizes": [caption_sizes[field] for field in ["name", *fields]],
+                    "caption_lines": _lt20_caption_plan(chunk, fields, data, slot,
+                                                        lt20_card_width(len(chunk), slot["bbox"])),
                 }
             geometry = reference_card_geometry(len(chunk), fields, slot["bbox"], style="lt20", **lt20_args)
         else:
@@ -484,9 +458,7 @@ def _render_reference_member_cards(prs, data, document, asset_lookup, slot, peop
                     is_name, font, bold = _lt20_caption_style(slot, caption["field"])
                     text = str(_reference_member_value(person, caption["field"], data.get("roleDisplayMode")))
                     family = font.get("family", "Arial")
-                    size = caption_sizes[caption["field"]] if caption_sizes is not None else _lt20_caption_size(
-                        text, caption, _caption_measure_family(family), bold,
-                    )
+                    size = _lt20_caption_size(text, caption, _caption_measure_family(family), bold)
                     if caption.get("hero"):
                         # Hero: fixed LT20 sizes; name in grey, company in the primary colour, role in text colour.
                         if is_name:
@@ -565,13 +537,12 @@ def _video(slide, path, box, fit, autoplay=True, empty_state=None):
             width, height = next(reader)["size"]
         finally:
             reader.close()
-        # A content video must retain its aspect ratio.  Old layout records
-        # can still say stretch/fill, but those display modes are image-only.
-        target = _contain(box, width, height) if fit in ("contain", "stretch", "fill") else box
-        # Contain embeds original bytes; cover crops actual playback frames,
-        # not merely the poster XML. The poster is a bounded real frame with a
-        # black fallback and the same aspect as the displayed movie.
+        target = _contain(box, width, height) if fit == "contain" else box
+        # Match legacy black poster and autoplay. Contain embeds original bytes;
+        # cover crops actual playback frames, not merely the poster XML.
         with tempfile.TemporaryDirectory(prefix="ppt-linked-media-") as folder:
+            poster = os.path.join(folder, "poster.png")
+            Image.new("RGB", (640, 360), "black").save(poster)
             prepared = path
             if fit == "cover" and abs(width / height - box["w"] / box["h"]) > .0001:
                 from member_intro_media import _target_dimensions, _fit_filter
@@ -581,7 +552,6 @@ def _video(slide, path, box, fit, autoplay=True, empty_state=None):
                                 "-vf", _fit_filter(output_width, output_height, "cover"),
                                 "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac",
                                 "-y", prepared], check=True, capture_output=True, timeout=180)
-            poster = _content_video_poster(prepared, target["w"], target["h"])
             movie = slide.shapes.add_movie(prepared, *_coords(target), mime_type="video/mp4",
                                            poster_frame_image=poster)
             if autoplay:
@@ -635,13 +605,12 @@ def render_linked_template(prs, template_key, data, *, resolved_layout, asset_lo
         if len(candidates) > 1:
             raise ValueError("conflicting image slot aliases")
         media = candidates[0] if candidates else None
+    fit = (media or {}).get("mediaFit", "contain")
+    if fit not in ("contain", "cover", "stretch"):
+        raise ValueError("invalid linked media fit")
     media_type = (media or {}).get("mediaType", "video" if template_key == "video" else "image")
     if media_type not in ("image", "video"):
         raise ValueError("invalid linked media type")
-    fit = (media or {}).get("mediaFit", "contain")
-    valid_fits = ("contain", "cover", "stretch", "fill") if media_type == "video" else ("contain", "cover", "stretch")
-    if fit not in valid_fits:
-        raise ValueError("invalid linked media fit")
     autoplay = (media or {}).get("autoPlay", True)
     if not isinstance(autoplay, bool):
         raise ValueError("invalid linked media autoplay")
@@ -674,9 +643,7 @@ def render_linked_template(prs, template_key, data, *, resolved_layout, asset_lo
                           "defaultFont": {"size": 40, "weight": 700, "color": "#C8102E"}}
         if template_key == "title_only":
             title_fallback["bbox"] = {"x": 1, "y": .8 if data.get("subtitle") else 1.5, "w": 11, "h": 1.5}
-        title_shape = _text(slide, data.get("title"), title, title_fallback)
-        if title_shape is not None:
-            register_shape(slide, "title", title_shape)
+        _text(slide, data.get("title"), title, title_fallback)
         _text(slide, data.get("subtitle"), subtitle,
               {"bbox": {"x": 1, "y": 2.5, "w": 11, "h": 1.5}, "defaultFont": {"size": 38, "color": "#C8102E"}})
         for name, kind in (("body", "body"), ("name", "names")):
@@ -705,9 +672,7 @@ def render_linked_template(prs, template_key, data, *, resolved_layout, asset_lo
         # text appears only when the saved managed document contains its own
         # typed slot, and deliberate non-brand overlays remain above media.
         if title:
-            title_shape = _text(slide, data.get("title"), title, title)
-            if title_shape is not None:
-                register_shape(slide, "title", title_shape)
+            _text(slide, data.get("title"), title, title)
         if subtitle:
             _text(slide, data.get("subtitle"), subtitle, subtitle)
         for name, kind in (("body", "body"), ("name", "names")):

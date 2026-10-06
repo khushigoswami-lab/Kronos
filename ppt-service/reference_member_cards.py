@@ -72,7 +72,6 @@ def reference_card_geometry(
     name_pt: float = 16,
     detail_pt: float = 12,
     caption_lines: Optional[Sequence[int]] = None,
-    caption_sizes: Optional[Sequence[float]] = None,
 ) -> Dict[str, Any]:
     """Pure Python implementation of resolveReferenceMemberCardPageGeometry.
 
@@ -100,7 +99,7 @@ def reference_card_geometry(
 
     bounds_dict = _extract_bounds(content_bounds)
     if style == "lt20":
-        return _lt20_card_geometry(count, field_list, bounds_dict, name_pt, detail_pt, caption_lines, caption_sizes)
+        return _lt20_card_geometry(count, field_list, bounds_dict, name_pt, detail_pt, caption_lines)
     if style != "reference":
         raise ValueError("Unknown reference card style")
     bx = bounds_dict["x"]
@@ -184,32 +183,8 @@ def reference_card_geometry(
 LT20_PHOTO_ASPECT = 0.90
 LT20_COLUMN_GAP = 0.18
 LT20_ROW_GAP = 0.10
-LT20_PHOTO_NAME_GAP = 0.10
-# Caption boxes hug their measured text height; 0.06in is the owner-approved
-# visible clearance between consecutive caption boxes.
-LT20_CAPTION_GAP = 0.06
+LT20_PHOTO_NAME_GAP = 0.05
 LT20_LINE_FACTOR = 1.2  # text line box height as a multiple of the font size
-
-# The LT20 background is clear from x=0.667..11.567 through y=6.90.  The
-# standard grid master begins at y=2.15, but moving its top to 2.00 lets a
-# two-row, three-caption page retain the P1.1 portrait floor without entering
-# the footer wedge (x > 11.6, y > 5.6).  The n=1 hero deliberately keeps its
-# measured sample geometry.
-LT20_GRID_TOP = 2.00
-LT20_GRID_BOTTOM = 6.90
-
-# Measured from the outer light-gray edge of the diagonal navy/orange footer
-# band in the LT20 chrome asset 6e397d60-a6d2-4ca4-b857-83b73a75ff49
-# (1600x900, ``BNI PPT_05_OCT.pptx`` / ppt/media/image2.jpeg).  Across the
-# right-most standard grid edge (x=11.567in), the band starts at y=6.18in.
-# The count-3 champions and lower-right count-8 card are the only reviewed
-# rect-grid collisions; reserve a full 0.10in before that measured edge.
-LT20_FOOTER_BAND_TOP_EDGE = (
-    (6.00, 8.66), (9.00, 7.31), (11.567, 6.18), (13.333, 5.43),
-)
-LT20_FOOTER_BAND_CLEARANCE = 0.10
-LT20_FOOTER_CLEAR_BOTTOM = LT20_FOOTER_BAND_TOP_EDGE[2][1] - LT20_FOOTER_BAND_CLEARANCE
-LT20_FOOTER_LIMITED_COUNTS = frozenset((3, 8))
 
 # Hero (n = 1), measured from the owner's sample slides 3 and 6 (13.333 x 7.5 in) against the 0.667 / 2.15 slot.
 LT20_HERO_ASPECT = 0.817
@@ -220,7 +195,7 @@ LT20_HERO_PHOTO_VERTICAL_MARGIN = 0.10
 LT20_HERO_TEXT_GAP = 0.755
 LT20_HERO_NAME = {"dy": 1.283, "h": 0.729, "pt": 45}
 # Detail lines in order: (offset from the slot top, box height). Size follows the field, not the position.
-LT20_HERO_DETAILS = ((2.112, 0.542), (2.754, 0.542))
+LT20_HERO_DETAILS = ((1.978, 0.542), (2.588, 0.542))
 LT20_HERO_DETAIL_PT = {"company": 30}
 LT20_HERO_DETAIL_PT_DEFAULT = 25
 
@@ -260,36 +235,14 @@ def _lt20_hero_geometry(field_list, b):
                                     "portrait": {"bbox": photo}, "text": text}]}
 
 
-def _lt20_card_geometry(count, field_list, b, name_pt, detail_pt, caption_lines, caption_sizes):
+def _lt20_card_geometry(count, field_list, b, name_pt, detail_pt, caption_lines):
     if count == 1:
         return _lt20_hero_geometry(field_list, b)
-    # All rect-mode member-grid families share the measured LT20 master body.
-    # Expand that body only vertically, keeping its x/width and every custom
-    # layout's non-standard bounds intact.
-    if (
-        abs(b["x"] - 0.667) <= 0.001
-        and abs(b["y"] - 2.15) <= 0.001
-        and abs(b["w"] - 10.9) <= 0.001
-        and abs(b["h"] - 4.15) <= 0.001
-    ):
-        grid_bottom = LT20_GRID_BOTTOM
-        if count in LT20_FOOTER_LIMITED_COUNTS:
-            grid_bottom = LT20_FOOTER_CLEAR_BOTTOM
-        b = _bounds(b["x"], LT20_GRID_TOP, b["w"], grid_bottom - LT20_GRID_TOP)
-    maximum_sizes = [float(name_pt)] + [float(detail_pt)] * len(field_list)
-    point_sizes = list(caption_sizes) if caption_sizes is not None else maximum_sizes
+    point_sizes = [float(name_pt)] + [float(detail_pt)] * len(field_list)
     lines = list(caption_lines) if caption_lines is not None else [1] * len(point_sizes)
-    if (
-        len(lines) != len(point_sizes)
-        or any(n not in (1, 2) for n in lines)
-        or any(not isinstance(size, (int, float)) or not math.isfinite(size) or size <= 0 for size in point_sizes)
-    ):
-        raise ValueError("caption sizes and lines must describe every name and detail caption")
-    caption_h = (
-        LT20_PHOTO_NAME_GAP
-        + sum(n * lt20_line_height(pt) for n, pt in zip(lines, point_sizes))
-        + LT20_CAPTION_GAP * (len(point_sizes) - 1)
-    )
+    if len(lines) != len(point_sizes) or any(n not in (1, 2) for n in lines):
+        raise ValueError("caption_lines must give 1 or 2 lines for the name and each detail")
+    caption_h = LT20_PHOTO_NAME_GAP + sum(n * lt20_line_height(pt) for n, pt in zip(lines, point_sizes))
     columns, row_counts = lt20_grid_shape(count)
     card_w = lt20_card_width(count, b)
     row_h_avail = (b["h"] - LT20_ROW_GAP * (len(row_counts) - 1)) / len(row_counts)
@@ -312,7 +265,7 @@ def _lt20_card_geometry(count, field_list, b, name_pt, detail_pt, caption_lines,
             for field, pt, n in zip(["name"] + list(field_list), point_sizes, lines):
                 height = n * lt20_line_height(pt)
                 text.append({"field": field, "bbox": _bounds(card_x, y, card_w, height), "max_pt": pt, "lines": n})
-                y += height + LT20_CAPTION_GAP
+                y += height
             cards.append({"index": len(cards), "bbox": _bounds(card_x, row_y, card_w, photo_h + caption_h),
                           "portrait": {"bbox": portrait}, "text": text})
     return {"rows": row_counts, "cards": cards}

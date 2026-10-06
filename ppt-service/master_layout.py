@@ -495,23 +495,17 @@ def _is_video_asset(path: str) -> bool:
     return os.path.splitext(path)[1].lower() in _VIDEO_EXTENSIONS
 
 
-def _render_movie(slide, bbox: dict, path: str, *, autoplay: bool = True) -> None:
+def _render_movie(slide, bbox: dict, path: str, *, poster_path: Optional[str] = None,
+                  autoplay: bool = True) -> None:
     """Embed one video in the saved element slot (contain fit) or show its placeholder.
 
     The video keeps its own aspect ratio and is centred in the saved box
-    (never stretched). A video whose display dimensions cannot be read is
-    replaced by the saved-slot placeholder rather than stretched to fit it.
+    (never stretched); a video whose size cannot be read fills the box.
     """
     try:
-        from theme import _content_video_poster, _video_contain_rect, _video_display_size
-        size = _video_display_size(path)
-        if size is None:
-            logger.warning("skipping video with unavailable display dimensions: %s", path)
-            _render_missing_asset_placeholder(slide, bbox)
-            return
+        from theme import _video_contain_rect, _video_display_size
         fx, fy, fw, fh = _video_contain_rect(
-            bbox["x"], bbox["y"], bbox["w"], bbox["h"], *size)
-        poster_path = _content_video_poster(path, fw, fh)
+            bbox["x"], bbox["y"], bbox["w"], bbox["h"], *(_video_display_size(path) or (0, 0)))
         movie = slide.shapes.add_movie(
             path,
             left=Inches(fx),
@@ -530,22 +524,20 @@ def _render_movie(slide, bbox: dict, path: str, *, autoplay: bool = True) -> Non
 
 
 def _render_image(slide, el: dict, asset_lookup: Dict[str, str]) -> None:
-    bbox = el.get("bbox")
-    asset_id = el.get("assetId")
-    if not isinstance(bbox, dict):
-        logger.warning("skipping layout image with invalid bbox: %r", el.get("id"))
-        return
-    if not isinstance(asset_id, str) or not asset_id.strip():
-        logger.warning("skipping layout image without assetId: %r", el.get("id"))
-        return
-
+    bbox = el["bbox"]
+    asset_id = el["assetId"]
+    
     if asset_id == "_seed/bni-logo":
         from theme import BNI_LOGO
         path = BNI_LOGO
     else:
         path = asset_lookup.get(asset_id)
     if not path or not os.path.exists(path):
-        logger.warning("skipping layout image with unavailable asset %r", asset_id)
+        # Asset missing (stale assetId, or missing upload).
+        # Skip placeholder for synthetic chapter branding elements.
+        if el.get("id", "").startswith("chapter-theme-"):
+            return
+        _render_missing_asset_placeholder(slide, bbox)
         return
     if _is_video_asset(path):
         # Older layouts saved uploaded MP4s as generic image elements. Keep
@@ -717,10 +709,16 @@ def _render_media(slide, el: dict, asset_lookup: Dict[str, str]) -> None:
         _render_missing_asset_placeholder(slide, bbox)
         return
 
+    poster_path = None
+    poster_id = el.get("posterAssetId")
+    if poster_id and poster_id in asset_lookup:
+        poster_path = asset_lookup[poster_id]
+
     _render_movie(
         slide,
         bbox,
         path,
+        poster_path=poster_path,
         autoplay=el.get("autoPlay", True),
     )
 
@@ -849,7 +847,6 @@ _SEED_BAKED_CHROME_ASSETS = frozenset({
     "_seed/kronos-header",
     "_seed/kronos-footer",
 })
-_NATIVE_RENEWAL_FRAME_ELEMENT_IDS = frozenset({"lt20-accent-frame"})
 
 
 def is_empty_or_default_layout(doc: Optional[dict]) -> bool:
@@ -931,9 +928,6 @@ def render_chrome(slide, doc: dict, asset_lookup: Optional[Dict[str, str]] = Non
     elements = doc.get("elements", [])
     if uses_baked_theme_chrome(doc):
         elements = _filter_seed_baked_chrome_elements(elements)
-    if getattr(slide, "_r6b_native_renewal_frames", False):
-        elements = [element for element in elements
-                    if element.get("id") not in _NATIVE_RENEWAL_FRAME_ELEMENT_IDS]
     render_elements(slide, elements, asset_lookup)
 
 

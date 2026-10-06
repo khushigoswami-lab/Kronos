@@ -12,17 +12,6 @@ import {
 
 type SlideConfig = Record<string, unknown>;
 
-function externalAttachmentKey(
-  namespace: "power" | "slide",
-  slideId: string,
-  index?: number,
-): string {
-  const encodedSlideId = Buffer.from(slideId, "utf8").toString("base64url");
-  return namespace === "power"
-    ? `power/${encodedSlideId}-${index}`
-    : `slide/${encodedSlideId}`;
-}
-
 /**
  * Bake relative hyperlinks into external-PPTX slides and return their source
  * paths for attachment validation. Mutates matching slide configs in place.
@@ -33,44 +22,19 @@ export function prepareExternalPptxPayload(body: unknown): Record<string, string
   const slides = (body as Record<string, unknown>).slides;
   if (!slides || typeof slides !== "object") return externalMap;
 
-  const addExternalPptx = (
-    attachmentKey: string,
-    pptxPath: unknown,
-    config: SlideConfig,
-  ) => {
-    if (typeof pptxPath !== "string" || !pptxPath.startsWith("/uploads/")) {
-      return;
-    }
-    const sourcePath = resolveExternalPptAssetUrl(pptxPath);
-    config.pptx_rel_target = `./presentations/${attachmentKey}.pptx`;
-    externalMap[attachmentKey] = sourcePath;
-  };
-
   for (const [slideId, configValue] of Object.entries(
     slides as Record<string, unknown>,
   )) {
     if (!configValue || typeof configValue !== "object") continue;
     const config = configValue as SlideConfig;
-    addExternalPptx(externalAttachmentKey("slide", slideId), config.pptx_path, config);
+    const pptxPath = config.pptx_path;
+    if (typeof pptxPath !== "string" || !pptxPath.startsWith("/uploads/")) {
+      continue;
+    }
 
-    const cards = config._cards;
-    if (!Array.isArray(cards)) continue;
-    cards.forEach((card, index) => {
-      if (!card || typeof card !== "object") return;
-      const powerSlot = card as SlideConfig;
-      if (
-        powerSlot.__unit !== "power_slot" ||
-        typeof powerSlot.media_type !== "string" ||
-        powerSlot.media_type.toLowerCase() !== "pptx"
-      ) {
-        return;
-      }
-      addExternalPptx(
-        externalAttachmentKey("power", slideId, index),
-        powerSlot.media_path,
-        powerSlot,
-      );
-    });
+    const sourcePath = resolveExternalPptAssetUrl(pptxPath);
+    config.pptx_rel_target = `./presentations/${slideId}.pptx`;
+    externalMap[slideId] = sourcePath;
   }
 
   return externalMap;
@@ -90,7 +54,7 @@ export async function collectExternalAttachments(
   const results = await Promise.all(
     entries.map(async ([slug, sourcePath]): Promise<PptExternalAttachment | null> => {
       try {
-        if (!/^(?:power|slide)\/[A-Za-z0-9_-]+$/.test(slug)) {
+        if (!/^[A-Za-z0-9_-]+$/.test(slug)) {
           throw new Error(`Unsafe external PPT slide key: ${slug}`);
         }
         if (path.extname(sourcePath).toLowerCase() !== ".pptx") {

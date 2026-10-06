@@ -24,7 +24,7 @@ from templates_person import (
     build_single_person_slide,
 )
 from templates_sponsor_card import build_sponsor_card_slide
-from theme import THEME_PATH, title_case
+from theme import THEME_PATH
 
 
 def _new_prs():
@@ -160,7 +160,7 @@ def test_champions_marks_exact_title_and_member_groups_by_source_count(tmp_path,
     assert [_photo_sha256(shape) for shape in bound_shapes(slide, "photos")] == expected_hashes
     assert _texts(bound_shapes(slide, "names")) == [f"CHAMP-NAME-{index:02d}" for index in range(1, count + 1)]
     expected_subtitles = [
-        f"CHAMP-ROLE-{index:02d} · {title_case(f'CHAMP-COMPANY-{index:02d}')}"
+        f"CHAMP-ROLE-{index:02d} · CHAMP-COMPANY-{index:02d}"
         for index in range(1, count + 1)
     ]
     subtitles = bound_shapes(slide, "subtitles")

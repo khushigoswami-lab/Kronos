@@ -81,15 +81,16 @@ def tmp_video(tmp_path):
 
 # ========== no-title path: full-bleed ==========
 
-def test_video_slide_no_title_with_unreadable_video_keeps_full_bleed_backdrop(tmp_video):
-    """An unreadable no-title fixture leaves the full-bleed backdrop only."""
+def test_video_slide_no_title_with_video_is_full_bleed(tmp_video):
+    """With a real video and no title, the movie + black bg fill the canvas."""
     prs = _new_prs()
     build_video_slide(prs, {'video_path': tmp_video})
     slide = prs.slides[0]
 
     full_bleed = _full_bleed_shapes(slide)
-    assert len(full_bleed) == 1, (
-        f'expected only the black backdrop at (0,0,{int(SLIDE_W)},{int(SLIDE_H)}); '
+    # Expect at least the black bg + the embedded movie, both at full canvas.
+    assert len(full_bleed) >= 2, (
+        f'expected black bg + movie at (0,0,{int(SLIDE_W)},{int(SLIDE_H)}); '
         f'got shapes: '
         + ', '.join(
             f'({s.left},{s.top},{s.width},{s.height})' for s in slide.shapes

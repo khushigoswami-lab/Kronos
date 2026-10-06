@@ -2,10 +2,8 @@
 import io
 import zipfile
 from pathlib import Path
-import subprocess
 import sys
 
-import imageio_ffmpeg
 from pptx.util import Inches
 import pytest
 
@@ -28,25 +26,15 @@ def test_slot_text_frame_preserves_native_padding_and_wrap():
     assert tf.word_wrap is False
 
 
-@pytest.mark.parametrize("media_fit", ["stretch", "fill"])
-def test_portrait_video_stretch_or_fill_is_contained_without_distortion(tmp_path, media_fit):
-    """Videos never honour layout stretch/fill: the real anthem is portrait."""
-    video = tmp_path / "national-anthem.mp4"
-    subprocess.run([
-        imageio_ffmpeg.get_ffmpeg_exe(), "-v", "error", "-f", "lavfi",
-        "-i", "color=c=red:s=1024x1450:r=10", "-t", "0.2", "-pix_fmt",
-        "yuv420p", "-y", str(video),
-    ], check=True, capture_output=True, timeout=30)
+def test_video_stretch_uses_exact_bbox_original_media_and_autoplay_off(media):
+    _, video = media
     layout = doc("video")
-    layout["slots"].append(slot("video_path", "photo_grid", {"x": 2, "y": 1.35, "w": 9.333, "h": 5},
-        mediaFit=media_fit, mediaType="video", autoPlay=False))
+    layout["slots"].append(slot("video_path", "photo_grid", {"x": 2, "y": 2, "w": 3, "h": 3},
+        mediaFit="stretch", mediaType="video", autoPlay=False))
     raw, prs = render("video", {"video_path": str(video)}, layout)
     movies = [s for s in prs.slides[0].shapes if s._element.xpath(".//a:videoFile")]
     assert len(movies) == 1
-    movie = movies[0]
-    assert (float(movie.width) / float(movie.height)) == pytest.approx(1024 / 1450, rel=.01)
-    assert bbox(movie)[1] == pytest.approx(1.35)
-    assert bbox(movie)[3] == pytest.approx(5)
+    assert bbox(movies[0]) == (2, 2, 3, 3)
     assert not prs.slides[0]._element.xpath('.//p:cond[@delay="0"]')
     with zipfile.ZipFile(io.BytesIO(raw)) as z:
         assert video.read_bytes() in [z.read(n) for n in z.namelist() if n.startswith("ppt/media/")]

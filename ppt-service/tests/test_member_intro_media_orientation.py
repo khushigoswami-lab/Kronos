@@ -114,24 +114,6 @@ def test_cmyk_palette_and_alpha_photos_become_rgb(tmp_path):
         assert image.getpixel((0, 0)) == (0, 0, 0)
 
 
-def test_normalised_high_resolution_photo_is_bounded_to_the_derivative_frame(tmp_path):
-    source = tmp_path / "high-resolution.jpg"
-    subprocess.run(
-        [mim.FFMPEG, "-y", "-f", "lavfi", "-i", "color=c=red:s=6000x4000", "-frames:v", "1", str(source)],
-        check=True,
-        capture_output=True,
-        timeout=60,
-    )
-    work = tmp_path / "work"
-    work.mkdir()
-
-    output = mim._normalise_photo(str(source), str(work), 0)
-
-    with Image.open(output) as image:
-        assert image.mode == "RGB"
-        assert image.size == (1080, 720)
-
-
 def test_unreadable_photo_is_skipped_with_a_warning_and_the_rest_play(tmp_path, monkeypatch, caplog):
     good = _rotated_jpeg(tmp_path / "good.jpg")
     bad = tmp_path / "bad.jpg"
@@ -171,28 +153,3 @@ def test_cache_key_changed_so_previously_cached_sideways_clips_are_rebuilt(tmp_p
         ]).encode("utf-8")
     ).hexdigest()
     assert fingerprint != legacy
-
-
-def test_cache_key_rebuilds_v4_photo_reels_before_bounded_normalisation(tmp_path, monkeypatch):
-    photo = _rotated_jpeg(tmp_path / "high-res.jpg")
-    cache = tmp_path / "cache"
-    cache.mkdir()
-    legacy_fingerprint = mim.hashlib.sha256(
-        "|".join([
-            "v4|30|photos|1280x720|contain|landscape",
-            f"photo:{mim._source_sha256(photo)}",
-        ]).encode("utf-8")
-    ).hexdigest()[:16]
-    legacy = cache / f"intro_{legacy_fingerprint}.mp4"
-    legacy.write_bytes(b"\x00\x00\x00\x14ftypisom\x00\x00\x00\x00")
-    stitched = []
-
-    def fake_stitch(photos, timer, out, width, height, fit):
-        stitched.append(photos)
-        Path(out).write_bytes(b"\x00\x00\x00\x14ftypisom\x00\x00\x00\x00")
-
-    monkeypatch.setattr(mim, "_stitch_photos", fake_stitch)
-    output = mim.prepare_intro_media("member", None, [photo], 30, str(cache))
-
-    assert output != legacy
-    assert len(stitched) == 1
