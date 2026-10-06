@@ -124,6 +124,28 @@ def test_complete_referral_master_honors_regular_and_fff_variant_slots(data, exp
         assert not any(shape.left == Inches(11.55) and shape.top == Inches(6.0) for shape in slide.shapes)
 
 
+def test_lt20_referral_stats_keep_one_to_ones_and_its_value_in_the_left_slot():
+    """Named LT20 slots retain their geometry while the first two stat pairs swap."""
+    master = _member_master("referrals_testimonials")
+    for slot_name, x in (("referrals", 5.104), ("one_to_ones", 6.927), ("ceus", 8.750)):
+        next(slot for slot in master["slots"] if slot["name"] == slot_name)["bbox"].update(
+            {"x": x, "y": 4.727, "w": 1.562, "h": .8}
+        )
+    deck = _deck("referrals_testimonials", {
+        "name": "LT20 Stat Order", "photo": "", "business_type": "Software", "company": "Stat Co",
+        "next_presenter": "", "referrals": "7", "one_to_ones": "3", "ceus": "2", "show_timer": False,
+    }, master)
+    slide = deck.slides[0]
+
+    rendered = [
+        shape for shape in slide.shapes
+        if shape.has_text_frame and shape.text in {"3\n1-2-1s", "7\nReferrals", "2\nCEUs"}
+    ]
+    assert [shape.text for shape in sorted(rendered, key=lambda shape: shape.left)] == [
+        "3\n1-2-1s", "7\nReferrals", "2\nCEUs",
+    ]
+
+
 @pytest.mark.parametrize(
     "template,data,expected_name_box",
     [
@@ -235,8 +257,8 @@ def test_complete_referral_master_ignores_approved_product_media_in_a_named_medi
     assert _inches(_shape_with(slide, "Product Media Referral")) == (3.65, 1.65, 2.65, .9)
     assert _inches(_shape_with(slide, "Software")) == (3.65, 2.78, 2.65, .75)
     assert _inches(_shape_with(slide, "Product Co")) == (3.65, 3.75, 2.65, 1.0)
-    assert _inches(_shape_with(slide, "5\nReferrals")) == (.75, 5.0, 1.68, 1.1)
-    assert _inches(_shape_with(slide, "4\n1-2-1s")) == (2.62, 5.0, 1.68, 1.1)
+    assert _inches(_shape_with(slide, "4\n1-2-1s")) == (.75, 5.0, 1.68, 1.1)
+    assert _inches(_shape_with(slide, "5\nReferrals")) == (2.62, 5.0, 1.68, 1.1)
     assert _inches(_shape_with(slide, "3\nCEUs")) == (4.49, 5.0, 1.68, 1.1)
     assert _inches(_shape_with(slide, "Next Presenter \u2013 Next Referral")) == (6.75, 5.0, 5.833, .75)
 
@@ -643,10 +665,10 @@ def test_stat_slot_renders_value_and_label_with_their_own_fonts_and_frame():
         "name": "Stat Member", "photo": "", "business_type": "Software", "company": "Stat Co",
         "next_presenter": "", "referrals": "7", "one_to_ones": "2", "ceus": "1", "show_timer": False,
     }, master)
-    shape = _shape_with(deck.slides[0], "7\nReferrals")
+    shape = _shape_with(deck.slides[0], "2\n1-2-1s")
     assert _inches(shape) == (9.2, 1.5, 2.5, .8)
     frame = shape.text_frame
-    assert [p.text for p in frame.paragraphs] == ["7", "Referrals"]
+    assert [p.text for p in frame.paragraphs] == ["2", "1-2-1s"]
     value, label = _first_run(shape, 0), _first_run(shape, 1)
     assert (value.font.name, value.font.size, value.font.bold, str(value.font.color.rgb)) == (
         "Georgia", Pt(40), True, "AA0000")

@@ -767,9 +767,14 @@ def render_selected_member_master(prs, template_key, data, document, asset_looku
         _render_member_text_entry(slide, entry)
 
     if template_key == "referrals_testimonials" and not is_fff:
-        for field, label in (("referrals", "Referrals"), ("one_to_ones", "1-2-1s"), ("ceus", "CEUs")):
+        stat_slots = {
+            "one_to_ones": slots["referrals"],
+            "referrals": slots["one_to_ones"],
+            "ceus": slots["ceus"],
+        }
+        for field, label in (("one_to_ones", "1-2-1s"), ("referrals", "Referrals"), ("ceus", "CEUs")):
             value = data.get(field, "—")
-            _render_direct_stat(slide, field, value, label, slots[field], text_font)
+            _render_direct_stat(slide, field, value, label, stat_slots[field], text_font)
 
     if has_media:
         media_start = len(slide.shapes)
@@ -1497,7 +1502,7 @@ def _build_fff_slide(prs, data):
 def build_referrals_testimonials_slide(prs, data=None):
     """
     Member Referrals & Testimonials slide -- extends weekly_presentation
-    with three stat boxes (this week from Slips Audit): Referrals, 1-2-1s, CEUs.
+    with three stat boxes (this week from Slips Audit): 1-2-1s, Referrals, CEUs.
 
     data: {
         'name': 'Gaurang Shah',
@@ -1656,8 +1661,8 @@ def build_referrals_testimonials_slide(prs, data=None):
 
         # Stat boxes -- 3 across in left panel
         stat_data = [
-            (data.get('referrals', '\u2014'), 'Referrals'),
             (data.get('one_to_ones', '\u2014'), '1-2-1s'),
+            (data.get('referrals', '\u2014'), 'Referrals'),
             (data.get('ceus', '\u2014'), 'CEUs'),
         ]
         box_w = Inches(1.5)
@@ -1669,7 +1674,7 @@ def build_referrals_testimonials_slide(prs, data=None):
             bx = box_start_x + i * (box_w + Inches(0.05))
             _draw_stat_box(
                 slide, bx, box_top, box_w, box_h, val, lbl,
-                ("referrals", "one_to_ones", "ceus")[i],
+                ("one_to_ones", "referrals", "ceus")[i],
             )
 
         # Category label
@@ -1910,8 +1915,8 @@ def build_referrals_testimonials_slide(prs, data=None):
         # R11 M38: FFF cards intentionally omit the Stats column.
         if not is_fff:
             stat_data = [
-                (data.get('referrals', '\u2014'), 'Referrals'),
                 (data.get('one_to_ones', '\u2014'), '1-2-1s'),
+                (data.get('referrals', '\u2014'), 'Referrals'),
                 (data.get('ceus', '\u2014'), 'CEUs'),
             ]
             box_w = STAT_W
@@ -1922,7 +1927,7 @@ def build_referrals_testimonials_slide(prs, data=None):
                 bx_top = box_start_top + i * (box_h + box_gap)
                 _draw_stat_box(
                     slide, STAT_LEFT, bx_top, box_w, box_h, val, lbl,
-                    ("referrals", "one_to_ones", "ceus")[i],
+                    ("one_to_ones", "referrals", "ceus")[i],
                 )
 
             # Countdown badge — very bottom, between LT19 logo and right edge.
