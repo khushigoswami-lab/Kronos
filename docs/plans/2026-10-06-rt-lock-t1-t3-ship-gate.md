@@ -44,3 +44,12 @@ The effective-lock predicate (`isEffectiveRtLockRow`) needs `rtLock.slipsMeeting
 
 - The retry-skip rule still skips a report whose latest history row is the download-time success, even when its submit failed (design item MF1 a/b). Effect on the lock: a lock job whose Slips Audit submit failed can finish without a Slips Audit receipt. It then fails the effectiveness check, is logged as "not an effective lock", and the existing one-replacement rule creates a second lock job 15 minutes later. That is visible and safe, but it is slower than it should be.
 - VISITOR is not part of the lock job, so the unsupported VISITOR submit (MF2) does not affect the lock. It still affects ordinary 4-type jobs.
+
+## T2 landed: the deck cutoff follows the lock
+
+- `resolveDeckCutoff` (`src/app/api/ppt/auto-generate/cutoff.ts`) is what `POST /api/ppt/auto-generate` now calls. With no meeting date it returns `NONE` (unfiltered, as before). Otherwise the meeting is read on the chapter's own calendar (`chapterLocalYmd`), and `findEffectiveRtLock` looks for the earliest COMPLETED job whose `resultData` passes `isEffectiveRtLockRow` for that meeting. Found: the deck cutoff is that job's `completedAt` (`source: RT_LOCK`). Not found: the computed slip cutoff, Tue 21:30 IST for Kronos (`source: COMPUTED`). The route logs `source`, `lockJobId` and `computedCutoff`.
+- The app predicate (`src/lib/bni-automation/rt-lock.ts`) is a copy of the worker's and reads exactly the keys listed in the hand-over above. Both sides run the same fixture table; change them together.
+- An invalid meeting date is still a 400. A failing lock lookup is deliberately a 500: a transient database error must not produce a deck on the other cutoff without anyone noticing.
+- Scope: only the generated deck honours the lock. The preview and probe routes and the `rules-based-counts` callers (slide-health, slide-numbering) still read live, unfiltered numbers (design risk 4).
+- Known caveat, not changed here: `completedAt` is stamped with the worker's clock (`new Date()` in `completeJob`) while `RawActivityData.importedAt` is the database's `now()`. They share a host in production, so skew is nil; if they ever drift, the design's optional hardening (write `completedAt` with the database clock) closes it.
+- Both previously skipped cutoff suites (`rules-based-generator-cutoff`, `rules-based-counts-cutoff`) are enabled again with the mocks the builder now needs.

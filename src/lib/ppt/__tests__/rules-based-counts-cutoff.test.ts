@@ -10,7 +10,7 @@
 // helper hits `monthlyScore.findMany` (not RawActivityData), so we mock that
 // to return an empty list — it short-circuits the helper to `0` without
 // noise.
-import { describe, test, expect, vi, beforeEach } from "vitest";
+import { describe, test, expect, vi, beforeEach, afterEach } from "vitest";
 
 vi.mock("@/lib/prisma", () => ({
   prisma: {
@@ -21,6 +21,7 @@ vi.mock("@/lib/prisma", () => ({
       findMany: vi.fn().mockResolvedValue([]),
     },
     memberProfile: { count: vi.fn().mockResolvedValue(0) },
+    chapter: { findUnique: vi.fn() },
   },
 }));
 
@@ -42,6 +43,9 @@ const LATEST_MONTH = "2026-05";
 
 beforeEach(() => {
   vi.clearAllMocks();
+  // Pin Tue 12 May 2026 (Kronos meeting Wed 13 May): the current period month is then "2026-05".
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-05-12T04:30:00Z"));
   // Defaults so the function doesn't bail at the latestMonth guard.
   // Cast: `findFirst` is typed against the full MonthlyScore row, but with
   // `select: { month: true }` the code only reads `.month`. We return a
@@ -51,11 +55,22 @@ beforeEach(() => {
   } as unknown as Awaited<ReturnType<typeof prisma.monthlyScore.findFirst>>);
   vi.mocked(prisma.monthlyScore.findMany).mockResolvedValue([]);
   vi.mocked(prisma.rawActivityData.findMany).mockResolvedValue([]);
-  vi.mocked(prisma.member.findMany).mockResolvedValue([]);
+  // The weekly SLIPS_AUDIT read (slides 83-86) only runs when the chapter has ACTIVE members.
+  vi.mocked(prisma.member.findMany).mockResolvedValue([{ id: "m1" }] as never);
+  // The period month comes from the chapter row and the clock, not from monthlyScore.
+  vi.mocked(prisma.chapter.findUnique).mockResolvedValue({
+    meetingDay: "WEDNESDAY",
+    timezone: "Asia/Kolkata",
+    slipCutoffTimeOfDay: "21:30",
+  } as never);
   vi.mocked(prisma.memberProfile.count).mockResolvedValue(0);
 });
 
-describe.skip("loadRulesBasedCounts (R14 cutoff filter)", () => {
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+describe("loadRulesBasedCounts (R14 cutoff filter)", () => {
   test("no cutoff: no importedAt filter on any rawActivityData query", async () => {
     await loadRulesBasedCounts(CHAPTER_ID);
 
@@ -143,7 +158,7 @@ describe.skip("loadRulesBasedCounts (R14 cutoff filter)", () => {
   });
 
   test("no latestMonth: short-circuits with zeros and no rawActivityData reads", async () => {
-    vi.mocked(prisma.monthlyScore.findFirst).mockResolvedValueOnce(null);
+    vi.mocked(prisma.chapter.findUnique).mockResolvedValueOnce(null);
     const cutoff = new Date("2026-05-12T16:00:00Z");
     const result = await loadRulesBasedCounts(CHAPTER_ID, cutoff);
 

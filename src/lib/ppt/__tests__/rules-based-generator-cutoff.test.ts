@@ -16,7 +16,7 @@
 // All upstream helpers are mocked to no-op so the test exercises only the
 // query construction logic in the generator.
 
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
 // Mock prisma BEFORE importing the module under test.
 vi.mock("@/lib/prisma", () => ({
@@ -27,6 +27,8 @@ vi.mock("@/lib/prisma", () => ({
     chapterAudioTrack: { findUnique: vi.fn() },
     chapterDesignation: { findMany: vi.fn() },
     member: { findMany: vi.fn() },
+    chapter: { findUnique: vi.fn() },
+    roleSlideMapping: { findFirst: vi.fn() },
   },
 }));
 
@@ -73,6 +75,10 @@ const CHAPTER_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 
 beforeEach(() => {
   vi.clearAllMocks();
+  // The club-tier read is keyed by the chapter's CURRENT PERIOD month (the month of its next meeting),
+  // which comes from the clock. Pin it to Tue 12 May 2026 (Kronos meeting Wed 13 May) so it is "2026-05".
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-05-12T04:30:00Z"));
   // Defaults: every read returns empty / null. Just enough for the generator
   // to walk through all 6 query sites without crashing.
   vi.mocked(prisma.rawActivityData.findFirst).mockResolvedValue({
@@ -86,7 +92,19 @@ beforeEach(() => {
   vi.mocked(prisma.slideDefinition.findUnique).mockResolvedValue(null as never);
   vi.mocked(prisma.chapterAudioTrack.findUnique).mockResolvedValue(null as never);
   vi.mocked(prisma.chapterDesignation.findMany).mockResolvedValue([] as never);
-  vi.mocked(prisma.member.findMany).mockResolvedValue([] as never);
+  vi.mocked(prisma.roleSlideMapping.findFirst).mockResolvedValue(null as never);
+  // The period month and the weekly SLIPS_AUDIT read (slides 83-86) hang off the chapter row and
+  // the ACTIVE member ids; without both the generator returns early / skips that query.
+  vi.mocked(prisma.chapter.findUnique).mockResolvedValue({
+    meetingDay: "WEDNESDAY",
+    timezone: "Asia/Kolkata",
+    slipCutoffTimeOfDay: "21:30",
+  } as never);
+  vi.mocked(prisma.member.findMany).mockResolvedValue([{ id: "m1" }] as never);
+});
+
+afterEach(() => {
+  vi.useRealTimers();
 });
 
 // Helper: stub out a synthetic "weekly member" so the weekly-presentation
@@ -118,7 +136,7 @@ function makeClubRow(memberId: string, lifetimeSponsorships: number) {
   };
 }
 
-describe.skip("buildRulesBasedSlides — R14 cutoff filter", () => {
+describe("buildRulesBasedSlides — R14 cutoff filter", () => {
   it("no cutoff: every rawActivityData query has where WITHOUT importedAt", async () => {
     const slides: Record<string, SlideData> = {};
     const members = [makeMember("m1")];
@@ -207,7 +225,7 @@ describe.skip("buildRulesBasedSlides — R14 cutoff filter", () => {
       expect(where.importedAt).toEqual({ lt: cutoff });
       expect(where.chapterId).toBe(CHAPTER_ID);
       expect(where.reportType).toBe("SLIPS_AUDIT");
-      expect(where.memberId).toEqual({ in: [] });
+      expect(where.memberId).toEqual({ in: ["m1"] });
     }
 
     // findMany #4 (query #5 — champRows)
@@ -225,7 +243,7 @@ describe.skip("buildRulesBasedSlides — R14 cutoff filter", () => {
       const where = whereFromMany(4);
       expect(where.importedAt).toEqual({ lt: cutoff });
       expect(where.chapterId).toBe(CHAPTER_ID);
-      expect(where.reportMonth).toBe("2026-04");
+      expect(where.reportMonth).toBe("2026-05"); // period month, not the previous calendar month
       expect(where.reportType).toBe("MONTHLY");
     }
   });

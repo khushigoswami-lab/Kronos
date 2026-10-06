@@ -23,7 +23,12 @@ import {
   isInterleaveOnlySlide,
 } from "@/lib/ppt/slide-asset-check";
 import { deriveCloneTitle, looksLikeClone } from "@/lib/ppt/clone-title-helper";
-import { buildZipDownloadFilename, computeCutoffForRequest } from "./cutoff";
+import {
+  buildZipDownloadFilename,
+  DeckCutoffInputError,
+  resolveDeckCutoff,
+  type DeckCutoff,
+} from "./cutoff";
 import { applyAutoGeneratePayloadVisibility } from "./enabled-definitions";
 import { z } from "zod";
 import { PPT_DECK_TYPES, slideIdsForDeckType } from "@/lib/ppt/deck-type";
@@ -386,21 +391,35 @@ export async function POST(request: NextRequest) {
 
     // R14 MR-C: derive the slip-cutoff timestamp from `body.meetingDate` and
     // the chapter's cutoff config. `undefined` means "no filter" (legacy
-    // behavior; happens when a caller omits meetingDate). If the meeting date
-    // doesn't fall on the chapter's configured meetingDay, surface a 400
-    // rather than swallowing the error and generating with no filter.
-    let cutoff: Date | undefined;
+    // behavior; happens when a caller omits meetingDate). An unparseable
+    // meeting date surfaces as a 400 rather than generating with no filter.
+    //
+    // T2 (R&T lock): once the lock job for that meeting has completed with proof
+    // of its PALMS + Slips Audit imports, the cutoff is the moment the lock
+    // completed instead of the computed slip cutoff (see resolveDeckCutoff).
+    // Only an input error is a 400; a failing lock lookup is a 500 so a deck is
+    // never silently built on the wrong cutoff.
+    let deckCutoff: DeckCutoff;
     try {
-      cutoff = computeCutoffForRequest(body, chapter);
+      deckCutoff = await resolveDeckCutoff(body, chapter, prisma);
     } catch (err) {
-      const message =
-        err instanceof Error ? err.message : "Invalid meeting date for cutoff";
-      return errorResponse(message, 400);
+      if (err instanceof DeckCutoffInputError) {
+        return errorResponse(err.message, 400);
+      }
+      throw err;
     }
+    const cutoff = deckCutoff.cutoff;
     if (cutoff) {
       console.info("[ppt] applying slip-cutoff filter", {
         meetingDate: body.meetingDate,
         cutoff: cutoff.toISOString(),
+        source: deckCutoff.source,
+        ...(deckCutoff.source === "RT_LOCK"
+          ? {
+              lockJobId: deckCutoff.lockJobId,
+              computedCutoff: deckCutoff.computedCutoff.toISOString(),
+            }
+          : {}),
       });
     }
 

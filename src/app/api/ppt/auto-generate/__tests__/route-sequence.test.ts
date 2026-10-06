@@ -23,6 +23,7 @@ const mocks = vi.hoisted(() => ({
     layoutAsset: { findMany: vi.fn() },
     chapterTheme: { findUnique: vi.fn() },
     pptSequence: { findFirst: vi.fn() },
+    bniFetchJob: { findMany: vi.fn() },
   },
   buildChapterGeneratedSlides: vi.fn(),
   buildDesignationSlides: vi.fn(),
@@ -174,6 +175,7 @@ describe("POST /api/ppt/auto-generate saved deck selection", () => {
     mocks.prisma.layoutAsset.findMany.mockResolvedValue([]);
     mocks.prisma.chapterTheme.findUnique.mockResolvedValue(null);
     mocks.prisma.pptSequence.findFirst.mockResolvedValue(null);
+    mocks.prisma.bniFetchJob.findMany.mockResolvedValue([]);
     mocks.buildChapterGeneratedSlides.mockResolvedValue({
       slides: {
         slide_a: { title: "A" },
