@@ -35,6 +35,10 @@ vi.mock("@/lib/profile-snapshot", () => ({
   snapshotMemberProfile: vi.fn().mockResolvedValue(null),
 }));
 
+vi.mock("@/lib/profile-submission-media", () => ({
+  validateSubmittedProfileMedia: vi.fn(async (profile) => ({ profile, warnings: [] })),
+}));
+
 vi.mock("@/lib/auth", () => ({
   auth: vi.fn(),
 }));
@@ -361,6 +365,87 @@ describe("PUT approve — allowedFields whitelist coverage", () => {
         productServiceVideo: null,
         productPhotos: Array.from({ length: 8 }, (_, index) => `/uploads/products/product-v${index + 1}.jpg`),
       }),
+    }));
+  });
+
+  it("approves Dolly's normalized profile without writing BNI-owned member records", async () => {
+    const memberUpdate = vi.fn();
+    const memberUpdateMany = vi.fn();
+    vi.mocked(authorizeChapterAction).mockResolvedValue({
+      ok: true,
+      actor: { userId: "live-admin", capabilities: ["profile.review.approve"] },
+    } as never);
+    vi.mocked(prisma.memberProfile.findUnique).mockResolvedValueOnce(null);
+    vi.mocked(prisma.memberProfile.update).mockResolvedValueOnce({
+      id: "profile-target",
+      memberId: MEMBER_ID,
+    } as never);
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    vi.mocked(prisma.$transaction).mockImplementationOnce(async (callback: any) => callback({
+      ...prisma,
+      member: { update: memberUpdate, updateMany: memberUpdateMany },
+    }));
+    vi.mocked(prisma.profileSubmission.findFirst).mockResolvedValue({
+      id: SUBMISSION_ID,
+      revision: 7,
+      memberProfile: { memberId: MEMBER_ID },
+      submittedData: {
+        displayFirstName: "Dolly Different",
+        displayLastName: "Submission",
+        maritalStatus: " married ",
+        productServiceVideo: null,
+        productPhotos: Array.from({ length: 8 }, (_, index) => `/uploads/products/dolly-${index + 1}.jpg`),
+      },
+    } as never);
+
+    const res = await PUT(makePutRequest({ action: "approve" }), { params });
+
+    expect(res.status).toBe(200);
+    expect(prisma.memberProfile.update).toHaveBeenCalledWith(expect.objectContaining({
+      where: { memberId: MEMBER_ID },
+      data: expect.objectContaining({
+        displayFirstName: "Dolly Different",
+        displayLastName: "Submission",
+        maritalStatus: "MARRIED",
+        productServiceVideo: null,
+        productPhotos: Array.from({ length: 8 }, (_, index) => `/uploads/products/dolly-${index + 1}.jpg`),
+      }),
+    }));
+    expect(memberUpdate).not.toHaveBeenCalled();
+    expect(memberUpdateMany).not.toHaveBeenCalled();
+  });
+
+  it("approves valid fields and returns reviewer-visible warnings for invalid submitted values", async () => {
+    vi.mocked(prisma.profileSubmission.findFirst).mockResolvedValue({
+      id: SUBMISSION_ID,
+      revision: 7,
+      memberProfile: { memberId: MEMBER_ID },
+      submittedData: {
+        displayFirstName: "Asha",
+        displayLastName: "Patel",
+        companyName: "Example Co",
+        joinDate: "not-a-date",
+        maritalStatus: "Single",
+        photoCropZoom: "not-a-number",
+        unknownClientField: "ignore me",
+      },
+    } as never);
+
+    const res = await PUT(makePutRequest({ action: "approve" }), { params });
+
+    expect(res.status).toBe(200);
+    await expect(res.json()).resolves.toEqual({
+      data: {
+        status: "APPROVED",
+        warnings: [
+          { field: "joinDate", reason: "invalid date" },
+          { field: "photoCropZoom", reason: "invalid number" },
+        ],
+      },
+    });
+    expect(prisma.memberProfile.update).toHaveBeenCalledWith(expect.objectContaining({
+      where: { memberId: MEMBER_ID },
+      data: expect.objectContaining({ maritalStatus: "UNMARRIED" }),
     }));
   });
 

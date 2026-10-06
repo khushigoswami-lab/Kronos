@@ -462,7 +462,7 @@ model MemberProfile {
   dateOfBirth           DateTime?
   gender                String?
   bloodGroup            String?
-  maritalStatus         String?
+  maritalStatus         MaritalStatus?
   hasChildren           Boolean?
   childrenDetails       String?
   hasParents            Boolean?
@@ -1608,6 +1608,11 @@ enum MemberStatus {
   ACTIVE
   INACTIVE
   ON_LEAVE
+}
+
+enum MaritalStatus {
+  MARRIED
+  UNMARRIED
 }
 
 enum ReportType {
