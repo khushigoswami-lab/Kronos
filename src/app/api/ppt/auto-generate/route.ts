@@ -448,6 +448,7 @@ export async function POST(request: NextRequest) {
         isEnabled: true,
         isArchived: true,
         displayOrder: true,
+        createdAt: true,
         config: true,
         masterLayoutId: true,
         appliedLayoutSnapshot: true,
@@ -469,7 +470,7 @@ export async function POST(request: NextRequest) {
           typeof requestedSequenceId === "string"
             ? { id: requestedSequenceId, chapterId }
             : { chapterId, isDefault: true },
-        select: { orderedSlideDefinitionIds: true, deckType: true },
+        select: { orderedSlideDefinitionIds: true, deckType: true, updatedAt: true },
       });
       if (!sequence && typeof requestedSequenceId === "string") {
         return errorResponse("Sequence not found", 404);
@@ -478,7 +479,7 @@ export async function POST(request: NextRequest) {
         const orderedIds = Array.isArray(sequence.orderedSlideDefinitionIds)
           ? (sequence.orderedSlideDefinitionIds as string[])
           : [];
-        slideOrder = resolveDeckSlideOrder(orderedIds, allSlideDefs);
+        slideOrder = resolveDeckSlideOrder(orderedIds, allSlideDefs, sequence.updatedAt);
         sequenceKeySet = new Set(slideOrder);
       }
     }

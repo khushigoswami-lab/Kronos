@@ -143,4 +143,19 @@ describe("GET /api/ppt/jobs/[jobId] live actor boundary", () => {
       generatedAt: "2026-08-26T08:30:02.000Z",
     });
   });
+
+  it("forwards a merged custom slide from a READY job to deck numbering", async () => {
+    mocks.getPptJob.mockResolvedValue(readyJob({
+      slidesCount: 3,
+      slideKeys: ["slide_success_story", "slide_custom_x", "slide_president_announcement"],
+    }));
+
+    const response = await callRoute();
+
+    expect(response.status).toBe(200);
+    expect(mocks.cacheDeckNumberingIfNewer).toHaveBeenCalledWith(expect.objectContaining({
+      slideKeys: ["slide_success_story", "slide_custom_x", "slide_president_announcement"],
+      slidesCount: 3,
+    }));
+  });
 });

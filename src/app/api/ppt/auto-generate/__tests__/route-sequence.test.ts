@@ -115,6 +115,7 @@ function definition(
     masterLayoutId: null,
     appliedLayoutSnapshot: null,
     isArchived: false,
+    createdAt: new Date("2026-10-01T08:00:00.000Z"),
     ...overrides,
   };
 }
@@ -237,6 +238,27 @@ describe("POST /api/ppt/auto-generate saved deck selection", () => {
     const payload = submittedPayload();
     expect(payload.slide_order).toEqual(["slide_b", "slide_a"]);
     expect(payload.enabled).toMatchObject({ slide_a: true, slide_b: true, slide_c: false });
+  });
+
+  it("does not re-add a pre-existing enabled slide deliberately omitted from a saved deck", async () => {
+    mocks.prisma.pptSequence.findFirst.mockResolvedValue({
+      orderedSlideDefinitionIds: [SLIDE_A],
+      deckType: "DEFAULT_MEETING_SEQUENCE",
+      updatedAt: new Date("2026-10-06T08:00:00.000Z"),
+    });
+
+    const response = await POST(validRequest());
+
+    expect(response.status).toBe(202);
+    expect(mocks.prisma.slideDefinition.findMany).toHaveBeenNthCalledWith(2, expect.objectContaining({
+      select: expect.objectContaining({ createdAt: true }),
+    }));
+    expect(mocks.prisma.pptSequence.findFirst).toHaveBeenCalledWith(expect.objectContaining({
+      select: { orderedSlideDefinitionIds: true, deckType: true, updatedAt: true },
+    }));
+    const payload = submittedPayload();
+    expect(payload.slide_order).toEqual(["slide_a"]);
+    expect(payload.enabled).toMatchObject({ slide_a: true, slide_b: false, slide_c: false });
   });
 
   it("merges enabled custom external and designation slides missing from the default deck", async () => {

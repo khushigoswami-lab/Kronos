@@ -14,16 +14,19 @@ type DeckSlideDefinition = {
   displayOrder: number;
   isEnabled: boolean;
   isArchived: boolean;
+  createdAt: Date;
 };
 
 /**
  * Reconcile a saved deck snapshot with definitions created after it was saved.
- * Existing saved definitions retain their exact relative order; enabled new
- * definitions are placed according to their current Slide Manager order.
+ * Existing saved definitions retain their exact relative order. Only enabled
+ * definitions created after the sequence was last saved are new to the deck;
+ * earlier omissions are an intentional saved-deck subset.
  */
 export function resolveDeckSlideOrder(
   savedIds: readonly string[],
   defs: readonly DeckSlideDefinition[],
+  sequenceUpdatedAt: Date,
 ): string[] {
   const activeDefs = defs.filter((def) => !def.isArchived);
   const byId = new Map(activeDefs.map((def) => [def.id, def]));
@@ -35,7 +38,11 @@ export function resolveDeckSlideOrder(
 
   for (let index = 0; index < activeDefs.length; index += 1) {
     const definition = activeDefs[index];
-    if (!definition.isEnabled || resultIds.has(definition.id)) continue;
+    if (
+      !definition.isEnabled ||
+      resultIds.has(definition.id) ||
+      definition.createdAt <= sequenceUpdatedAt
+    ) continue;
 
     let insertAt = -1;
     for (let previous = index - 1; previous >= 0; previous -= 1) {

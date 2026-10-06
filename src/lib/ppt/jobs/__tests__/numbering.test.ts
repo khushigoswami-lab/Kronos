@@ -94,23 +94,6 @@ describe("cacheDeckNumberingIfNewer", () => {
     expect(update).toHaveBeenCalledOnce();
   });
 
-  it("writes a merged custom slide into READY deck numbering", async () => {
-    const { update } = installTransaction(null);
-
-    await expect(cacheDeckNumberingIfNewer(numbering({
-      slideKeys: ["slide_success_story", "slide_custom_x", "slide_president_announcement"],
-      slidesCount: 3,
-    }))).resolves.toBe(true);
-
-    expect(update).toHaveBeenCalledWith(expect.objectContaining({
-      data: {
-        lastDeckNumbering: expect.objectContaining({
-          slideKeys: expect.arrayContaining(["slide_custom_x"]),
-        }),
-      },
-    }));
-  });
-
   it.each([
     ["older", "2026-08-26T08:00:00.000Z"],
     ["equal but different", "2026-08-26T10:00:00.000Z"],
