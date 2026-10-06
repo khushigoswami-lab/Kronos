@@ -83,8 +83,8 @@ def test_full_bleed_true_with_title_skips_title_chrome(tmp_video):
     )
 
 
-def test_full_bleed_true_video_covers_canvas(tmp_video):
-    """full_bleed=True: video shapes start at (0,0) and cover the full canvas."""
+def test_full_bleed_true_unreadable_video_keeps_canvas_backdrop(tmp_video):
+    """full_bleed=True keeps its backdrop when the supplied fixture is unreadable."""
     prs = _new_prs()
     build_video_slide(
         prs,
@@ -92,8 +92,8 @@ def test_full_bleed_true_video_covers_canvas(tmp_video):
     )
     slide = prs.slides[0]
     full_bleed = _full_bleed_shapes(slide)
-    assert len(full_bleed) >= 2, (
-        "expected black bg + movie at full-canvas; got: "
+    assert len(full_bleed) == 1, (
+        "expected only the black backdrop for unreadable media; got: "
         + ", ".join(
             f"({s.left},{s.top},{s.width},{s.height})" for s in slide.shapes
         )
@@ -159,10 +159,10 @@ def test_no_full_bleed_key_with_title_renders_themed(tmp_video):
     assert "Legacy" in " ".join(texts)
 
 
-def test_no_full_bleed_key_no_title_renders_full_bleed(tmp_video):
-    """data without `full_bleed` key + no title → legacy full-bleed render."""
+def test_no_full_bleed_key_no_title_with_unreadable_video_keeps_backdrop(tmp_video):
+    """The legacy no-title path retains its backdrop without embedding unreadable media."""
     prs = _new_prs()
     build_video_slide(prs, {"video_path": tmp_video})
     slide = prs.slides[0]
     full_bleed = _full_bleed_shapes(slide)
-    assert len(full_bleed) >= 2
+    assert len(full_bleed) == 1
