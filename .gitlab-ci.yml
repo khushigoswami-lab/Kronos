@@ -18,6 +18,13 @@ include:
   - template: Security/SAST.gitlab-ci.yml
   - template: Security/Secret-Detection.gitlab-ci.yml
 
+# Start template security scans with the branch pipeline's other gates.
+semgrep-sast:
+  needs: []
+
+secret_detection:
+  needs: []
+
 # Prevent duplicate pipelines: run MR pipeline OR branch pipeline, never both
 # Deployment branches (main, next) must run branch pipelines to execute build & deploy stages with protected CI variables
 workflow:
@@ -201,6 +208,7 @@ build:
 # Tags images with $CI_COMMIT_SHORT_SHA and `next-latest` ? never collides with prod's `latest`.
 build-next:
   stage: build
+  needs: []
   timeout: 60m
   tags:
     - docker
@@ -317,6 +325,13 @@ deploy-next:
   tags:
     - docker
   resource_group: bni-release
+  needs:
+    - unit-tests
+    - build-next
+    - job: semgrep-sast
+      optional: true
+    - job: secret_detection
+      optional: true
   rules:
     - if: $CI_COMMIT_BRANCH == "next" && $CI_PIPELINE_SOURCE != "schedule"
   environment:
