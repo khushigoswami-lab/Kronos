@@ -55,7 +55,7 @@ function Confirm-MigrationRaise([string]$Database) {
   Write-Output '=== POSTGRES RAISE CONFIRMATION FROM SAME MIGRATION SQL ==='
   Write-Output $output.TrimEnd()
   if ($exit -eq 0) { throw 'direct migration replay unexpectedly succeeded' }
-  if ($output -notmatch 'Cannot convert MemberProfile\.maritalStatus; unexpected values: ''Divorced''') {
+  if ($output -notmatch 'Cannot convert MemberProfile\.maritalStatus;\s+unexpected\s+values:\s+''Divorced''') {
     throw 'direct migration replay did not show the required RAISE message'
   }
 }
