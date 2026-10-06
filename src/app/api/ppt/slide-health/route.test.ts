@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest, NextResponse } from "next/server";
+import { SLIDE_CATALOG } from "@/lib/ppt-slides";
 
 const mocks = vi.hoisted(() => ({
   auth: vi.fn(),
@@ -119,6 +120,81 @@ describe("GET /api/ppt/slide-health", () => {
     await GET(new NextRequest(`http://localhost/api/ppt/slide-health?chapterId=${chapterId}`));
 
     expect(mocks.memberCardPreflight).not.toHaveBeenCalled();
+  });
+
+  it("returns the linked role and OK health for a custom DESIGNATION slide", async () => {
+    mocks.enabledMemberCards.mockResolvedValue([
+      {
+        slideKey: "slide_custom_1791279488892",
+        label: "Test Annoucement",
+        slideType: "DESIGNATION",
+        section: "Announcements",
+        templateKey: "single_person",
+      },
+    ]);
+    mocks.mappings.mockResolvedValue([
+      {
+        slideId: "slide_custom_1791279488892",
+        roleDefinition: {
+          id: "role-test",
+          name: "Test",
+          isActive: true,
+          _count: { designations: 1 },
+        },
+      },
+    ]);
+
+    const response = await GET(new NextRequest(`http://localhost/api/ppt/slide-health?chapterId=${chapterId}`));
+    const payload = await response.json();
+
+    expect(payload.rows).toContainEqual(expect.objectContaining({
+      slideId: "slide_custom_1791279488892",
+      label: "Test Annoucement",
+      type: "DESIGNATION",
+      status: "OK",
+      linkedRole: { id: "role-test", name: "Test", memberCount: 1 },
+    }));
+  });
+
+  it("keeps every built-in health row identical to the catalog contract", async () => {
+    const response = await GET(new NextRequest(`http://localhost/api/ppt/slide-health?chapterId=${chapterId}`));
+    const payload = await response.json();
+
+    expect(payload.rows).toHaveLength(SLIDE_CATALOG.length);
+    expect(payload.rows.map((row: { slideId: string; label: string; type: string; section: string }) => ({
+      slideId: row.slideId,
+      label: row.label,
+      type: row.type,
+      section: row.section,
+    }))).toEqual(SLIDE_CATALOG.map((spec) => ({
+      slideId: spec.id,
+      label: spec.label,
+      type: spec.type,
+      section: spec.section,
+    })));
+  });
+
+  it("does not warn about an unmapped custom STATIC slide", async () => {
+    mocks.enabledMemberCards.mockResolvedValue([
+      {
+        slideKey: "slide_custom_static",
+        label: "Sponsor Artwork",
+        slideType: "STATIC",
+        section: "Sponsors",
+        templateKey: "image_slide",
+        isEnabled: true,
+      },
+    ]);
+
+    const response = await GET(new NextRequest(`http://localhost/api/ppt/slide-health?chapterId=${chapterId}`));
+    const payload = await response.json();
+
+    expect(payload.rows).toContainEqual(expect.objectContaining({
+      slideId: "slide_custom_static",
+      label: "Sponsor Artwork",
+      type: "STATIC",
+      status: "OK",
+    }));
   });
 
 });

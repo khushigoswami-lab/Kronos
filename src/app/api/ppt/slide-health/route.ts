@@ -1,12 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
-import { prisma } from "@/lib/prisma";
 import { DEFAULT_STARTER_SLIDE_KEYS, SLIDE_CATALOG } from "@/lib/ppt-slides";
 import { buildEnabledDict } from "@/lib/ppt/build-enabled-dict";
 import { computeSlideStatus, type SlideHealthRow } from "@/lib/ppt/slide-health";
 import { loadRulesBasedCounts } from "@/lib/ppt/rules-based-counts";
 import { loadMemberCardRosterPreflight } from "@/lib/ppt/seating-members";
 import { authorizePptChapterAction, pptAuthErrorResponse } from "@/lib/ppt/jobs/authorization";
+import { prisma } from "@/lib/prisma";
+import { loadSlideRoleLinks } from "@/lib/ppt/slide-role-links";
 
 const MEMBER_CARD_SLIDE_KEYS = [
   "slide_46_weekly_presentation",
@@ -22,42 +23,21 @@ export async function GET(request: NextRequest) {
     if (!authorization.ok) return pptAuthErrorResponse(authorization);
     const chapterId = authorization.chapterId;
 
-    const mappings = await prisma.roleSlideMapping.findMany({
-      where: { chapterId },
-      include: {
-        roleDefinition: {
-          include: { _count: { select: { designations: { where: { chapterId } } } } },
-        },
-      },
-    });
-
-    type MappingInfo = { roleId: string; roleName: string; memberCount: number };
-    const bySlide = new Map<string, MappingInfo[]>();
-    for (const m of mappings) {
-      const arr = bySlide.get(m.slideId) ?? [];
-      arr.push({
-        roleId: m.roleDefinition.id,
-        roleName: m.roleDefinition.name,
-        memberCount: m.roleDefinition._count.designations,
-      });
-      bySlide.set(m.slideId, arr);
-    }
-
-    const rulesBasedCounts = await loadRulesBasedCounts(chapterId);
+    const [roleLinksBySlideKey, rulesBasedCounts, definitions] = await Promise.all([
+      loadSlideRoleLinks(chapterId),
+      loadRulesBasedCounts(chapterId),
+      prisma.slideDefinition.findMany({
+        where: { chapterId, isArchived: false },
+        select: { slideKey: true, label: true, slideType: true, section: true, templateKey: true, isEnabled: true },
+      }),
+    ]);
 
     // Weekly Presentation and Referrals & Testimonials expand the same
     // seating-aware member roster. Resolve these definitions through the same
     // enabled dictionary as generation: persisted settings win, missing
     // catalog rows retain their safe starter default.
-    const memberCardDefinitions = await prisma.slideDefinition.findMany({
-      where: {
-        chapterId,
-        slideKey: { in: [...MEMBER_CARD_SLIDE_KEYS] },
-      },
-      select: { slideKey: true, isEnabled: true },
-    });
     const persistedEnabledByKey = new Map(
-      memberCardDefinitions.map((definition) => [definition.slideKey, definition.isEnabled]),
+      definitions.map((definition) => [definition.slideKey, definition.isEnabled]),
     );
     const enabledByKey = buildEnabledDict(
       MEMBER_CARD_SLIDE_KEYS.map((slideKey) => ({
@@ -73,13 +53,31 @@ export async function GET(request: NextRequest) {
       ? await loadMemberCardRosterPreflight(chapterId)
       : null;
 
-    const rows: SlideHealthRow[] = SLIDE_CATALOG.map((spec) => {
+    const catalogSlideKeys = new Set(SLIDE_CATALOG.map((spec) => spec.id));
+    const rowSpecs = [
+      ...SLIDE_CATALOG.map((spec) => ({
+        slideId: spec.id,
+        label: spec.label,
+        type: spec.type,
+        section: spec.section,
+      })),
+      ...definitions
+        .filter((definition) => !catalogSlideKeys.has(definition.slideKey))
+        .map((definition) => ({
+          slideId: definition.slideKey,
+          label: definition.label,
+          type: definition.slideType,
+          section: definition.section,
+        })),
+    ];
+
+    const rows: SlideHealthRow[] = rowSpecs.map((spec) => {
       if (
-        enabledMemberCardKeys.has(spec.id) &&
+        enabledMemberCardKeys.has(spec.slideId) &&
         memberCardPreflight?.plannedCount === 0
       ) {
         return {
-          slideId: spec.id,
+          slideId: spec.slideId,
           label: spec.label,
           type: spec.type,
           section: spec.section,
@@ -87,12 +85,12 @@ export async function GET(request: NextRequest) {
           issue: memberCardPreflight.zeroReason ?? "No member-card roster is available.",
         };
       }
-      const mappingInfos = bySlide.get(spec.id) ?? [];
+      const mappingInfos = roleLinksBySlideKey.get(spec.slideId) ?? [];
       const { status, issue, linkedRole } = computeSlideStatus({
-        slideId: spec.id, type: spec.type, mappings: mappingInfos, rulesBasedCounts,
+        slideId: spec.slideId, type: spec.type, mappings: mappingInfos, rulesBasedCounts,
       });
       return {
-        slideId: spec.id, label: spec.label, type: spec.type, section: spec.section,
+        slideId: spec.slideId, label: spec.label, type: spec.type, section: spec.section,
         status, issue, linkedRole,
       };
     });

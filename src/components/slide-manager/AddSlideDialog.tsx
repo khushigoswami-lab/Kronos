@@ -45,7 +45,7 @@ export const OPTION_DEFINITIONS: OptionDef[] = [
   {
     value: "e",
     label: "PowerPoint Embed",
-    description: "Click-to-launch external .pptx during the meeting.",
+    description: "Adds one slide with a ▶ Start Presentation button. Your attached PowerPoint opens when you click it during the slideshow; keep the presentations folder from the downloaded ZIP next to main.pptx.",
     icon: <Presentation className="h-4 w-4" />,
   },
 ];

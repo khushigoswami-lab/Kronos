@@ -56,6 +56,6 @@ export function resolveSlideRangeDisplay(
   return {
     label: EM_DASH,
     isPlaceholder: true,
-    tooltip: "Position not yet computed — save the slide order to update",
+    tooltip: "Not in the last generated deck yet. It gets a number the next time you generate the deck.",
   };
 }

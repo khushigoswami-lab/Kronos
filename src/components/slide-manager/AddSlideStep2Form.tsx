@@ -367,9 +367,6 @@ export function AddSlideStep2Form({
             className="block w-full text-sm file:mr-2 file:rounded-md file:border-0 file:bg-secondary file:px-3 file:py-1.5 file:text-sm file:font-medium hover:file:bg-secondary/80"
           />
           {pptxError && <p className="text-xs text-destructive">{pptxError}</p>}
-          <p className="text-xs text-muted-foreground">
-            Upload happens after the slide is created (open the pencil icon).
-          </p>
         </div>
       )}
 

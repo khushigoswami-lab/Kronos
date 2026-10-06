@@ -56,7 +56,10 @@ test("ENABLED slide with no range: returns em-dash placeholder (newly added, not
   const r = resolveSlideRangeDisplay(undefined, true);
   assert.equal(r.label, EM_DASH);
   assert.equal(r.isPlaceholder, true);
-  assert.match(r.tooltip, /not yet computed/i);
+  assert.equal(
+    r.tooltip,
+    "Not in the last generated deck yet. It gets a number the next time you generate the deck.",
+  );
 });
 
 test("ENABLED slide with range start === 0: em-dash placeholder (empty data)", () => {

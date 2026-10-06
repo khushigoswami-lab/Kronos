@@ -785,6 +785,16 @@ export default function SlideManagerPage() {
   const deleteSlide = useDeleteSlide(selectedChapterId);
   const cloneSlide = useCloneSlide(selectedChapterId);
 
+  // Role links are edited from Assignments. Re-entering Slide Manager must not
+  // reuse its 30-second health cache after a mapping mutation, or a newly
+  // linked custom designation can briefly show the old "No role linked" chip.
+  useEffect(() => {
+    if (!selectedChapterId) return;
+    void queryClient.invalidateQueries({
+      queryKey: ["ppt", "slide-health", selectedChapterId],
+    });
+  }, [queryClient, selectedChapterId]);
+
   const healthBySlide = useMemo(
     () => new Map((health?.rows ?? []).map((r) => [r.slideId, r])),
     [health]

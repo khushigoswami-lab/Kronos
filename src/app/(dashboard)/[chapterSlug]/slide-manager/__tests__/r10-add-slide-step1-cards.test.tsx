@@ -126,6 +126,9 @@ describe("R10 — AddSlideDialog renders five option cards in step 1", () => {
     expect(
       screen.getByRole("button", { name: /PowerPoint Embed/i }),
     ).toBeInTheDocument();
+    expect(
+      screen.getByText("Adds one slide with a ▶ Start Presentation button. Your attached PowerPoint opens when you click it during the slideshow; keep the presentations folder from the downloaded ZIP next to main.pptx."),
+    ).toBeInTheDocument();
   });
 
   it("clicking a card navigates to step 2", () => {
