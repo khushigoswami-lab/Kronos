@@ -4,15 +4,24 @@
 //
 // The two R&T-driven reads in the generator (slide 66 "Referrals & Testimonials" cards
 // and slides 83-86 "this week" totals) both filter `importedAt < cutoff`. The R&T lock
-// job runs after the computed cutoff (Tue 21:30 IST = 16:00Z) and inserts rows with
-// importedAt of about 16:05Z, so under the computed cutoff the deck would hide exactly
-// the data the lock was run to capture. With an effective lock the cutoff is the lock's
-// completedAt: the lock's own rows are inside, rows written after it are outside.
+// job runs after the computed cutoff (Tue 21:30 IST = 16:00Z). With an effective lock the
+// deck cutoff is the lock's completedAt instead of 16:00Z.
 //
-// RawActivityData is an in-memory table that honours the where-shape the generator sends
-// (equality, `in`, `lt`, orderBy importedAt desc, distinct memberId). Writes made by the
-// slip import code never set importedAt on update (schema: @default(now()), no @updatedAt;
-// submit route never mentions it), so only first-time inserts carry a new importedAt.
+// What that changes, exactly: RawActivityData has @@unique([memberId, reportMonth,
+// reportType]) (schema.prisma:258), so there is ONE row per (member, month, type). The
+// submit route upserts it in place (memberId_reportMonth_reportType) and `importedAt` is
+// `@default(now())` only: it is set when the row is FIRST inserted and never bumped on
+// update. So moving the cutoff from 16:00Z to the lock's completedAt only matters for rows
+// FIRST inserted between the computed cutoff and the lock's completion (for example a
+// member's first SLIPS_AUDIT or MONTHLY row of the month). A row that already existed keeps
+// its old importedAt and carries whatever was last written into it, by the lock or by anyone
+// after it. That last part is the remaining leak (defect #5): see the "KNOWN LEAK" test
+// below, which is pinned as known-broken until T3 stops post-lock writes.
+//
+// RawActivityData below is an in-memory table that honours the where-shape the generator
+// sends (equality, `in`, `lt`, orderBy importedAt desc, distinct memberId). Every row
+// insert goes through `pushRow`, which refuses a second row for the same unique key, so a
+// fixture can never describe a table state production cannot reach.
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
 const store = vi.hoisted(() => ({ rows: [] as any[], activeMemberIds: [] as string[] }));
@@ -115,11 +124,13 @@ const members = ["m-anna", "m-bala", "m-chen"].map((id) => ({
 const ok = { v: 1, payloadHash: "h", result: { success: true } };
 const bad = { v: 1, payloadHash: "h", result: { success: false } };
 
-// Timeline (UTC): cutoff 16:00; lock imports at 16:05-16:10; lock completes 16:11;
-// a hypothetical write lands on Wednesday 08:00 IST = 02:30Z.
-const T_ANNA_FIRST_IMPORT = "2026-10-02T09:16:00Z";
-const T_LOCK_IMPORT = "2026-10-06T16:05:00Z";
-const T_LOCK_SLIPS_SNAPSHOT = "2026-10-06T16:08:00Z";
+// Timeline (UTC): cutoff 16:00; the lock first inserts bala's rows at 16:05-16:08 and updates
+// anna's existing rows in place; the lock completes 16:11; chen's rows are first inserted on
+// Wednesday 08:00 IST = 02:30Z.
+const T_ANNA_MONTHLY_FIRST_INSERT = "2026-10-02T09:16:00Z";
+const T_ANNA_SLIPS_FIRST_INSERT = "2026-10-05T06:00:00Z";
+const T_LOCK_MONTHLY_INSERT = "2026-10-06T16:05:00Z";
+const T_LOCK_SLIPS_INSERT = "2026-10-06T16:08:00Z";
 const T_LOCK_COMPLETED = "2026-10-06T16:11:00Z";
 const T_AFTER_LOCK = "2026-10-07T02:30:00Z";
 
@@ -136,9 +147,9 @@ function monthlyRow(memberId: string, importedAt: string, draft: { referralsGive
   };
 }
 
-function slipsSnapshot(memberId: string, importedAt: string, referralsGiven: number, oneToOnes: number) {
+function slipsRow(memberId: string, importedAt: string, referralsGiven: number, oneToOnes: number) {
   return {
-    id: `raw-slips-${memberId}-${importedAt}`,
+    id: `raw-slips-${memberId}`,
     chapterId: CH,
     memberId,
     reportMonth: "2026-10",
@@ -150,6 +161,37 @@ function slipsSnapshot(memberId: string, importedAt: string, referralsGiven: num
     tyfcbValue: 0,
     rawRowData: {},
   };
+}
+
+const uniqueKey = (r: any) => `${r.memberId}|${r.reportMonth}|${r.reportType}`;
+
+/** Table invariant from the schema: @@unique([memberId, reportMonth, reportType]). */
+function duplicateKeys(rows: any[]): string[] {
+  const seen = new Set<string>();
+  const dup = new Set<string>();
+  for (const r of rows) (seen.has(uniqueKey(r)) ? dup : seen).add(uniqueKey(r));
+  return [...dup];
+}
+
+/** First-time insert: the only write that sets importedAt. Refuses a second row for the key. */
+function pushRow(row: any) {
+  if (store.rows.some((r) => uniqueKey(r) === uniqueKey(row))) {
+    throw new Error(`fixture violates @@unique([memberId, reportMonth, reportType]): ${uniqueKey(row)}`);
+  }
+  store.rows.push(row);
+}
+
+/**
+ * What the submit route's upsert does to an existing row: new values, same row, importedAt
+ * untouched (it is `@default(now())` with no @updatedAt, and the route never writes it).
+ */
+function updateInPlace(memberId: string, reportType: "MONTHLY" | "SLIPS_AUDIT", values: Record<string, any>) {
+  const matches = store.rows.filter((r) => r.memberId === memberId && r.reportMonth === "2026-10" && r.reportType === reportType);
+  if (matches.length !== 1) throw new Error(`expected exactly one ${reportType} row for ${memberId}, found ${matches.length}`);
+  const row = matches[0];
+  const { rawRowData, ...scalars } = values;
+  Object.assign(row, scalars);
+  if (rawRowData) row.rawRowData = { ...row.rawRowData, ...rawRowData };
 }
 
 function jobsDb(jobs: any[]) {
@@ -197,57 +239,107 @@ async function buildDeck(jobs: any[]) {
 const DASH = "—";
 
 beforeEach(() => {
-  // anna: row created by an earlier fetch (before the cutoff). bala: first seen by the lock
-  // (row inserted at 16:05Z). chen: first seen after the lock (02:30Z Wednesday).
+  // Table state after the lock, one row per (member, month, type):
+  //  - anna: both rows existed before the cutoff (first inserted 2 Oct / 5 Oct). The lock
+  //    updated them IN PLACE (slips 2/1 -> 5/4, in step in the MONTHLY slipsDraft), so
+  //    importedAt is still the early one.
+  //  - bala: first seen by the lock, so both rows were FIRST inserted at 16:05Z / 16:08Z.
+  //  - chen: first seen after the lock (02:30Z Wednesday).
   store.activeMemberIds = ["m-anna", "m-bala", "m-chen"];
-  store.rows = [
-    monthlyRow("m-anna", T_ANNA_FIRST_IMPORT, { referralsGiven: 2, oneToOnes: 1, ceus: 0 }),
-    monthlyRow("m-bala", T_LOCK_IMPORT, { referralsGiven: 3, oneToOnes: 2, ceus: 1 }),
-    monthlyRow("m-chen", T_AFTER_LOCK, { referralsGiven: 9, oneToOnes: 9, ceus: 9 }),
-    slipsSnapshot("m-anna", "2026-10-05T06:00:00Z", 2, 1),
-    slipsSnapshot("m-anna", T_LOCK_SLIPS_SNAPSHOT, 5, 4),
-    slipsSnapshot("m-bala", T_LOCK_SLIPS_SNAPSHOT, 3, 2),
-    slipsSnapshot("m-chen", T_AFTER_LOCK, 9, 9),
-  ];
+  store.rows = [];
+  pushRow(monthlyRow("m-anna", T_ANNA_MONTHLY_FIRST_INSERT, { referralsGiven: 5, oneToOnes: 4, ceus: 0 }));
+  pushRow(slipsRow("m-anna", T_ANNA_SLIPS_FIRST_INSERT, 5, 4));
+  pushRow(monthlyRow("m-bala", T_LOCK_MONTHLY_INSERT, { referralsGiven: 3, oneToOnes: 2, ceus: 1 }));
+  pushRow(slipsRow("m-bala", T_LOCK_SLIPS_INSERT, 3, 2));
+  pushRow(monthlyRow("m-chen", T_AFTER_LOCK, { referralsGiven: 9, oneToOnes: 9, ceus: 9 }));
+  pushRow(slipsRow("m-chen", T_AFTER_LOCK, 9, 9));
+});
+
+describe("fixture honours the real table", () => {
+  it("one row per (member, month, type), and an in-place update keeps importedAt", () => {
+    expect(duplicateKeys(store.rows)).toEqual([]);
+    expect(() => pushRow(slipsRow("m-anna", "2026-10-06T16:08:00Z", 1, 1))).toThrow(/@@unique/);
+
+    const before = store.rows.find((r) => r.memberId === "m-anna" && r.reportType === "SLIPS_AUDIT").importedAt.toISOString();
+    updateInPlace("m-anna", "SLIPS_AUDIT", { referralsGiven: 7, oneToOnes: 7 });
+    expect(duplicateKeys(store.rows)).toEqual([]);
+    const after = store.rows.filter((r) => r.memberId === "m-anna" && r.reportType === "SLIPS_AUDIT");
+    expect(after).toHaveLength(1);
+    expect(after[0].importedAt.toISOString()).toBe(before);
+    expect(after[0].referralsGiven).toBe(7);
+  });
 });
 
 describe("T2 deck cutoff with the real generator", () => {
-  it("no lock yet: the computed 21:30 cutoff hides everything the lock imported at 16:05Z", async () => {
+  it("no effective lock: the computed 21:30 cutoff shows existing rows as they are now and hides rows first inserted after it", async () => {
     const { deckCutoff, cards, slides } = await buildDeck([]);
     expect(deckCutoff.source).toBe("COMPUTED");
     expect(deckCutoff.cutoff?.toISOString()).toBe("2026-10-06T16:00:00.000Z");
     expect(cards).toEqual([
-      { member: "m-anna", referrals: "2", one_to_ones: "1", ceus: "0" },
+      // anna's rows existed before the cutoff, so her in-place values (5/4) are already visible.
+      { member: "m-anna", referrals: "5", one_to_ones: "4", ceus: "0" },
+      // bala's rows were first inserted by the lock at 16:05Z: after 16:00Z, hidden.
       { member: "m-bala", referrals: DASH, one_to_ones: DASH, ceus: DASH },
       { member: "m-chen", referrals: DASH, one_to_ones: DASH, ceus: DASH },
     ]);
-    // Slides 83-86: only anna's 5 Oct snapshot is older than the cutoff.
-    expect(slides["slide_84_referrals_this_week"].value).toBe("2");
-    expect(slides["slide_83_121_this_week"].value).toBe("1");
+    // Slides 83-86: only anna's row is older than the cutoff.
+    expect(slides["slide_84_referrals_this_week"].value).toBe("5");
+    expect(slides["slide_83_121_this_week"].value).toBe("4");
   });
 
-  it("effective lock completed 16:11Z: the lock's rows are in, a row written after it is out", async () => {
+  it("effective lock completed 16:11Z: rows the lock first inserted are in, rows first inserted after it are out", async () => {
     const { deckCutoff, cards, slides } = await buildDeck([lockJob()]);
     expect(deckCutoff.source).toBe("RT_LOCK");
     expect(deckCutoff.cutoff?.toISOString()).toBe("2026-10-06T16:11:00.000Z");
     expect(cards).toEqual([
-      { member: "m-anna", referrals: "2", one_to_ones: "1", ceus: "0" },
-      { member: "m-bala", referrals: "3", one_to_ones: "2", ceus: "1" }, // inserted by the lock at 16:05Z
-      { member: "m-chen", referrals: DASH, one_to_ones: DASH, ceus: DASH }, // inserted Wed 02:30Z, after the lock
+      { member: "m-anna", referrals: "5", one_to_ones: "4", ceus: "0" }, // existing row: same as without the lock
+      { member: "m-bala", referrals: "3", one_to_ones: "2", ceus: "1" }, // first inserted by the lock at 16:05Z: the T2 change
+      { member: "m-chen", referrals: DASH, one_to_ones: DASH, ceus: DASH }, // first inserted Wed 02:30Z, after the lock
     ]);
-    // Slides 83-86: anna's 16:08Z snapshot (5 / 4) and bala's (3 / 2); chen's 02:30Z snapshot is excluded.
+    // Slides 83-86: anna's row (5 / 4) plus bala's (3 / 2); chen's 02:30Z row is excluded.
     expect(slides["slide_84_referrals_this_week"].value).toBe("8");
     expect(slides["slide_83_121_this_week"].value).toBe("6");
   });
 
-  it("the deck for the lock's data is the same whether it is built right after the lock or on the meeting day", async () => {
+  it("rows first inserted after the lock stay out: the deck built right after the lock equals the deck built on the meeting day", async () => {
+    const full = [...store.rows];
+    // Table as it was when the lock finished: chen's rows (first inserted 02:30Z Wednesday) do not exist yet.
+    store.rows = full.filter((r) => r.importedAt.getTime() < new Date(T_LOCK_COMPLETED).getTime());
     const first = await buildDeck([lockJob()]);
-    // Not vacuous: the lock's own row (inserted 16:05Z, after the computed cutoff) is in the deck.
+    // Not vacuous: the lock's own first inserts (bala, 16:05Z, after the computed cutoff) are in the deck.
     expect(first.cards[1]).toEqual({ member: "m-bala", referrals: "3", one_to_ones: "2", ceus: "1" });
-    // Wednesday 08:00 IST: another importer inserts a snapshot for anna and a brand-new member row.
-    store.rows.push(slipsSnapshot("m-anna", "2026-10-07T03:00:00Z", 7, 7));
-    store.rows.push(monthlyRow("m-new", "2026-10-07T03:00:00Z", { referralsGiven: 1, oneToOnes: 1, ceus: 1 }));
+
+    // Wednesday 08:00 IST: chen's rows are now in the table.
+    store.rows = full;
     const later = await buildDeck([lockJob()]);
+    expect(later.cards).toEqual(first.cards);
+    expect(later.slides["slide_84_referrals_this_week"]).toEqual(first.slides["slide_84_referrals_this_week"]);
+    expect(later.slides["slide_83_121_this_week"]).toEqual(first.slides["slide_83_121_this_week"]);
+
+    // Not vacuous either: without a cutoff the same table does change the deck, so the filter is what holds it.
+    const unfiltered: Record<string, any> = {};
+    await buildRulesBasedSlides(unfiltered, CH, members, BODY, members, undefined);
+    expect(unfiltered["slide_66_referrals_testimonials"]._cards.find((c: any) => c.member_id === "m-chen").referrals).toBe("9");
+    expect(unfiltered["slide_84_referrals_this_week"].value).toBe("17");
+  });
+
+  // KNOWN LEAK, pinned as known-broken (same pattern as the T1 SHIP GATE tests in
+  // worker/src/__tests__/rt-lock-simulation.test.ts). The lock cutoff only filters on
+  // importedAt, and importedAt is set once, at the first insert. A re-import after the lock
+  // that updates a member's EXISTING row in place keeps the old importedAt, so the row stays
+  // inside the cutoff and the deck changes (defect #5). The write below is what T3 must stop
+  // at the source (claim filter, create filter, submit-route guard); the deck read has no
+  // defence of its own. Because this test performs that write itself, T3's guards will not
+  // flip it: when T3 lands, turn it into the guard's own test, or delete it if the R&T numbers
+  // are snapshotted per meeting (design risk 2). See
+  // docs/plans/2026-10-06-rt-lock-t1-t3-ship-gate.md.
+  it.fails("KNOWN LEAK (T3): an in-place update to an existing row after the lock must not change the deck", async () => {
+    const first = await buildDeck([lockJob()]);
+    // Wednesday 08:00 IST re-import: the upsert updates anna's rows in place; importedAt stays at the first insert.
+    updateInPlace("m-anna", "SLIPS_AUDIT", { referralsGiven: 7, oneToOnes: 7 });
+    updateInPlace("m-anna", "MONTHLY", { rawRowData: { slipsDraft: { meetingDate: M, referralsGiven: 7, oneToOnes: 7, ceus: 1 } } });
+    const later = await buildDeck([lockJob()]);
+
     expect(later.cards).toEqual(first.cards);
     expect(later.slides["slide_84_referrals_this_week"]).toEqual(first.slides["slide_84_referrals_this_week"]);
     expect(later.slides["slide_83_121_this_week"]).toEqual(first.slides["slide_83_121_this_week"]);
@@ -279,8 +371,8 @@ describe("T2 deck cutoff with the real generator", () => {
   });
 
   it("the cutoff is exactly the lock's completedAt: importedAt 1 ms before is in, importedAt equal to it is out", async () => {
-    store.rows.push(monthlyRow("m-before", "2026-10-06T16:10:59.999Z", { referralsGiven: 4, oneToOnes: 4, ceus: 4 }));
-    store.rows.push(monthlyRow("m-edge", T_LOCK_COMPLETED, { referralsGiven: 6, oneToOnes: 6, ceus: 6 }));
+    pushRow(monthlyRow("m-before", "2026-10-06T16:10:59.999Z", { referralsGiven: 4, oneToOnes: 4, ceus: 4 }));
+    pushRow(monthlyRow("m-edge", T_LOCK_COMPLETED, { referralsGiven: 6, oneToOnes: 6, ceus: 6 }));
     const extra = ["m-before", "m-edge"].map((id) => ({
       id,
       firstName: "T",
