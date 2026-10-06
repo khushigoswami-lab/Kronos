@@ -17,6 +17,7 @@ export type ClaimedBniSubmissionJob = {
   reportTypes: BniReportType[];
   reportMonth: string | null;
   triggeredBy: string;
+  triggerType: string;
   resultData: unknown;
 };
 
@@ -171,6 +172,7 @@ export async function withClaimedBniSubmission<T extends Record<string, unknown>
         reportTypes: true,
         reportMonth: true,
         triggeredBy: true,
+        triggerType: true,
         resultData: true,
       },
     }) as ClaimedBniSubmissionJob | null;

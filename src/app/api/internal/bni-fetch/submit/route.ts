@@ -10,7 +10,8 @@ import { ImportSource, Prisma } from "@prisma/client";
 import { parseHtmlPalmsReport, parseHtmlSponsorReport, parseHtmlVisitorReport } from "@/lib/import/html-parser";
 import { MemberMatcher } from "@/lib/import/member-matcher";
 import { normalizeName } from "@/lib/import/fuzzy-match";
-import { recalculateAllScores, getRolling6Months } from "@/lib/scoring/calculator";
+import { calculateScoresForMonths, recalculateAllScores, getRolling6Months } from "@/lib/scoring/calculator";
+import { isHistoricalPalmsBackfillJob } from "@/lib/historical-palms-backfill";
 import { titleCaseName } from "@/lib/utils";
 import { checkFetchTransitionAndAlert } from "@/lib/bni-fetch-alerts";
 import {
@@ -54,6 +55,7 @@ type SubmissionReceipt = {
     errorMessage: string | null;
   };
   recalculate: "PALMS" | "SLIPS_AUDIT" | null;
+  recalculateMonths?: string[];
 };
 
 export async function POST(request: NextRequest) {
@@ -89,7 +91,8 @@ export async function POST(request: NextRequest) {
       const chapterName = chapter?.name ?? job.chapterId;
 
       if (reportType === "PALMS") {
-        const imported = await processPalmsHtml(tx, job.chapterId, htmlContent, effectiveMonth, job.triggeredBy);
+        const historical = isHistoricalPalmsBackfillJob(job);
+        const imported = await processPalmsHtml(tx, job.chapterId, htmlContent, effectiveMonth, job.triggeredBy, { historical });
         const previous = await tx.bniFetchHistory.findFirst({
           where: { chapterId: job.chapterId, reportType: "PALMS" },
           orderBy: { createdAt: "desc" },
@@ -108,7 +111,7 @@ export async function POST(request: NextRequest) {
             importBatchId: imported.importBatchId,
             startedAt: new Date(),
             completedAt: new Date(),
-            metadata: { workerId, membersCreated: imported.membersCreated } as Prisma.InputJsonValue,
+            metadata: { workerId, membersCreated: imported.membersCreated, historical } as Prisma.InputJsonValue,
           },
         });
         return {
@@ -127,7 +130,8 @@ export async function POST(request: NextRequest) {
             previousSuccess: previous?.success ?? null,
             errorMessage: imported.success ? null : imported.errors?.join("; ") ?? null,
           },
-          recalculate: imported.success ? "PALMS" : null,
+          recalculate: imported.success && !historical ? "PALMS" : null,
+          recalculateMonths: imported.success && historical ? [effectiveMonth] : undefined,
         };
       }
 
@@ -238,6 +242,11 @@ export async function POST(request: NextRequest) {
           console.error("Score recalculation failed after PALMS:", error),
         );
       }
+      if (accepted.result.recalculateMonths) {
+        await calculateScoresForMonths(accepted.chapterId, accepted.result.recalculateMonths).catch((error) =>
+          console.error("Bounded historical PALMS score recalculation failed:", error),
+        );
+      }
       if (accepted.result.recalculate === "SLIPS_AUDIT") {
         recalculateAllScores(accepted.chapterId).catch((error) =>
           console.error("Score recalculation failed after SLIPS_AUDIT:", error),
@@ -268,7 +277,8 @@ async function processPalmsHtml(
   chapterId: string,
   htmlContent: string,
   reportMonth: string,
-  userId: string | null
+  userId: string | null,
+  options: { historical: boolean } = { historical: false },
 ): Promise<PalmsImportResult> {
   const parseResult = parseHtmlPalmsReport(htmlContent);
 
@@ -332,11 +342,15 @@ async function processPalmsHtml(
   const matcher = new MemberMatcher(members);
   const palmsMatch = matcher.matchFromPalms(palmsData.members);
 
+  if (options.historical && palmsMatch.unmatched.length > 0) {
+    return { success: false, membersProcessed: palmsData.members.length, membersMatched: palmsMatch.matched.length, membersCreated: 0, errors: ["Historical PALMS import rejected because one or more report members are unmatched"] };
+  }
+
   // Auto-create members for unmatched names
   // GUARD: reject obviously invalid names (error messages parsed as member data)
   const INVALID_NAME_PATTERNS = ["no matching records", "error", "not found", "no data", "no results"];
   let membersCreated = 0;
-  for (const unmatched of palmsMatch.unmatched) {
+  for (const unmatched of options.historical ? [] : palmsMatch.unmatched) {
     const palmsRow = palmsData.members.find(
       (m) => normalizeName(m.fullName) === normalizeName(unmatched.inputName)
     );
@@ -535,7 +549,7 @@ async function processPalmsHtml(
   );
   const rosterAuthoritative = Boolean(palmsData.metadata.chapterName?.trim());
 
-  if (rosterAuthoritative) {
+  if (rosterAuthoritative && !options.historical) {
     let activatedCount = 0;
     let deactivatedCount = 0;
 

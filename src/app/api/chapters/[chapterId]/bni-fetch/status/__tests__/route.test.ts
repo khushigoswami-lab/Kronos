@@ -7,6 +7,7 @@ const { mockAuth, mockAuthorize, mockFailStale, mockPrisma } = vi.hoisted(() => 
   mockPrisma: {
     bniFetchJob: {
       findFirst: vi.fn(),
+      findMany: vi.fn(),
       create: vi.fn(),
       deleteMany: vi.fn(),
       updateMany: vi.fn(),
@@ -49,6 +50,7 @@ function installReadDefaults() {
   mockAuth.mockResolvedValue({ user: { id: "admin-a", role: "CHAPTER_ADMIN" } });
   mockAuthorize.mockResolvedValue(allowedAuthorization());
   mockPrisma.bniFetchJob.findFirst.mockResolvedValue(null);
+  mockPrisma.bniFetchJob.findMany.mockResolvedValue([]);
   mockPrisma.bniFetchHistory.findFirst.mockResolvedValue(null);
   mockPrisma.importBatch.findFirst.mockResolvedValue(null);
   mockPrisma.rawActivityData.findFirst.mockResolvedValue(null);
@@ -193,5 +195,11 @@ describe("GET /api/chapters/:chapterId/bni-fetch/status", () => {
         },
       },
     });
+  });
+
+  it("counts every queued or processing job instead of exposing only one fresh job", async () => {
+    mockPrisma.bniFetchJob.findMany.mockResolvedValue([{ id: "queued", status: "PENDING", reportTypes: ["PALMS"], reportMonth: "2026-03", createdAt: new Date(), startedAt: null, attempts: 0 }, { id: "processing", status: "PROCESSING", reportTypes: ["SPONSOR"], reportMonth: null, createdAt: new Date(), startedAt: new Date(), attempts: 1 }]);
+    const json = await (await GET(request(), params)).json();
+    expect(json.queuedOrProcessing).toMatchObject({ count: 2, jobs: [{ id: "queued" }, { id: "processing" }] });
   });
 });

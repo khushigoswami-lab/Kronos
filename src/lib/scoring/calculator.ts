@@ -578,6 +578,22 @@ export async function calculateChapterScores(
 }
 
 /**
+ * Recalculate exactly the supplied persisted months.  Unlike the historical
+ * all-month helper below, this never updates projected scores.
+ */
+export async function calculateScoresForMonths(
+  chapterId: string,
+  months: readonly string[],
+): Promise<{ monthsProcessed: number; membersProcessed: number }> {
+  let membersProcessed = 0;
+  for (const month of months) {
+    const result = await calculateChapterScores(chapterId, month);
+    membersProcessed += result.success + result.noData;
+  }
+  return { monthsProcessed: months.length, membersProcessed };
+}
+
+/**
  * Recalculate scores for all months that have activity data.
  */
 export async function recalculateAllScores(
@@ -592,12 +608,7 @@ export async function recalculateAllScores(
   });
 
   const months = activityMonths.map((a) => a.reportMonth);
-  let membersProcessed = 0;
-
-  for (const month of months) {
-    const result = await calculateChapterScores(chapterId, month);
-    membersProcessed += result.success + result.noData;
-  }
+  const bounded = await calculateScoresForMonths(chapterId, months);
 
   // Update projected scores for the upcoming period if chapter exists
   if (months.length > 0) {
@@ -624,6 +635,6 @@ export async function recalculateAllScores(
 
   return {
     monthsProcessed: months.length,
-    membersProcessed,
+    membersProcessed: bounded.membersProcessed,
   };
 }

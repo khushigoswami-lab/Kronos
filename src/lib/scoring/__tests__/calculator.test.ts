@@ -6,11 +6,12 @@ vi.mock("@/lib/prisma", () => ({
       findMany: vi.fn(),
       findFirst: vi.fn(),
     },
+    member: { findMany: vi.fn() },
   },
 }));
 
 import { prisma } from "@/lib/prisma";
-import { getRolling6MonthActivityData } from "../calculator";
+import { calculateScoresForMonths, getRolling6MonthActivityData } from "../calculator";
 
 const MEMBER_ID = "11111111-1111-4111-8111-111111111111";
 
@@ -88,5 +89,16 @@ describe("getRolling6MonthActivityData()", () => {
     // Cumulative rolling totals also use MONTHLY only.
     expect(result.visitorsInvited).toBe(1);
     expect(result.tyfcbValue).toBe(100);
+  });
+});
+
+describe("calculateScoresForMonths()", () => {
+  it("calculates exactly the requested historical months and never projections", async () => {
+    vi.mocked(prisma.member.findMany).mockResolvedValue([] as never);
+
+    const result = await calculateScoresForMonths("chapter-1", ["2026-02", "2026-03", "2026-04"]);
+
+    expect(result).toEqual({ monthsProcessed: 3, membersProcessed: 0 });
+    expect(prisma.member.findMany).toHaveBeenCalledTimes(3);
   });
 });

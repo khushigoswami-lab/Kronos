@@ -35,6 +35,11 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
       where: activeFetchJobWhere(chapterId),
       orderBy: { createdAt: "desc" },
     });
+    const queuedOrProcessingJobs = await prisma.bniFetchJob.findMany({
+      where: { chapterId, status: { in: ["PENDING", "PROCESSING"] } },
+      orderBy: { createdAt: "asc" },
+      select: { id: true, status: true, reportTypes: true, reportMonth: true, createdAt: true, startedAt: true, attempts: true },
+    });
 
     // Get last fetch for each report type (prefer records with completedAt, fall back to createdAt)
     const reportTypes: BniReportType[] = ["PALMS", "SPONSOR", "SLIPS_AUDIT", "VISITOR"];
@@ -178,6 +183,10 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
             error: activeFetchJobError(activeJob.lastError),
           }
         : null,
+      queuedOrProcessing: {
+        count: queuedOrProcessingJobs.length,
+        jobs: queuedOrProcessingJobs,
+      },
       lastFetchByType,
       schedule: schedule
         ? {
