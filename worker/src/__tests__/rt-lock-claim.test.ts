@@ -316,7 +316,7 @@ describe("applyRtLockToClaimedJob — no effective lock yet: who can still becom
     expect(sponsor.claimed.rtLockTarget).toBeUndefined();
   });
 
-  test("a [SLIPS_AUDIT]-only job still reads strictly for M (defect #10) even though it cannot be promoted", async () => {
+  test("a [SLIPS_AUDIT]-only job reads strictly for M (defect #10) and is a promotion candidate", async () => {
     const { claimed } = addClaimed({ reportTypes: ["SLIPS_AUDIT"] });
 
     await applyRtLockToClaimedJob(claimed, at("2026-10-06T16:40:00Z"));
@@ -357,6 +357,10 @@ function slipsImported(date = M): DownloadResult {
 function resultsOf(entries: Array<[BniReportType, DownloadResult]>) {
   return { success: true, results: new Map(entries) };
 }
+/** What processJob records for a report it skipped on a retry: the placeholder plus when that earlier read began. */
+function alreadyFetched(reportType: BniReportType, startedAtIso: string): DownloadResult {
+  return { success: true, reportType, htmlContent: "(already fetched)", priorFetchStartedAt: new Date(startedAtIso) };
+}
 
 /** A candidate job whose submits produced `receipts` (as the app persists them inside its import transaction). */
 function addCandidate(opts: { id?: string; receipts?: Record<string, unknown>; lockedAt?: Date; types?: BniReportType[]; target?: string | null; triggerType?: string } = {}) {
@@ -372,7 +376,7 @@ function addCandidate(opts: { id?: string; receipts?: Record<string, unknown>; l
   return { claimed, row };
 }
 
-describe("promotion: the first successful run that imports both PALMS and SLIPS_AUDIT becomes the lock", () => {
+describe("promotion: the first successful run containing SLIPS_AUDIT becomes the lock", () => {
   beforeEach(() => {
     fakeDb.state.jobs.push(rtLockJob({ id: "lock-failed", status: "FAILED", attempts: 3, completedAt: at("2026-10-06T16:30:00Z") }));
   });
@@ -445,12 +449,98 @@ describe("promotion: the first successful run that imports both PALMS and SLIPS_
     vi.setSystemTime(at("2026-10-06T16:50:00Z"));
     const { claimed, row } = addCandidate();
     row.resultData = { ...row.resultData, rtLock: { v: 1, slipsMeetingDate: M, slipsOutcome: "IMPORTED" } }; // partial stamp, no meetingDate yet
-    const placeholder: DownloadResult = { success: true, reportType: "SLIPS_AUDIT", htmlContent: "(already fetched)" };
+    // processJob only skips a report as "already fetched" when that earlier download began at or
+    // after the cutoff; it records when, on the placeholder.
+    const placeholder = alreadyFetched("SLIPS_AUDIT", "2026-10-06T16:30:00Z");
 
     await handleJobResult(claimed, resultsOf([["PALMS", palmsOk()], ["SLIPS_AUDIT", placeholder]]));
 
     expect(row.resultData.rtLock).toMatchObject({ meetingDate: M, role: "PROMOTED", slipsMeetingDate: M, slipsOutcome: "IMPORTED" });
     expect(isEffectiveRtLockRow(row.resultData, M)).toBe(true);
+  });
+
+  // The review scenario (finding: promotion could lock PALMS fetched BEFORE the cutoff).
+  //   (1) A [PALMS,SPONSOR,SLIPS_AUDIT,VISITOR] job is claimed at 15:30Z (21:00 IST). PALMS imports (a
+  //       history success row AND a PALMS success receipt exist), Slips Audit fails, the job is rescheduled.
+  //   (2) The RT_LOCK job fails on every attempt.
+  //   (3) The retry is claimed at 16:40Z, inside the window with no lock, so it is a candidate. processJob
+  //       must NOT carry the 21:00 IST PALMS read over as "already fetched" (it re-fetches it, see
+  //       rt-lock-process-job.test.ts); if a placeholder reaches promotion anyway, promotion must refuse it.
+  //   (4) Slips Audit is read strictly and stamped for M, so with the old PALMS receipt still success:true
+  //       every other proof line up, and the row used to be promoted with a PALMS that predates 21:30 IST.
+  describe("a PALMS read from before the cutoff must never become the lock", () => {
+    const preCutoffPalmsReceipt = { PALMS: RECEIPTS_OK.PALMS, SLIPS_AUDIT: RECEIPTS_OK.SLIPS_AUDIT };
+
+    test("PALMS skipped as already fetched from a pre-cutoff read (15:30Z) + a fresh Slips Audit: NOT promoted, no effective lock, warned", async () => {
+      vi.setSystemTime(at("2026-10-06T16:50:00Z"));
+      const { claimed, row } = addCandidate({ receipts: preCutoffPalmsReceipt });
+
+      await handleJobResult(claimed, resultsOf([["PALMS", alreadyFetched("PALMS", "2026-10-06T15:30:00Z")], ["SLIPS_AUDIT", slipsImported()]]));
+
+      expect(row.status).toBe("COMPLETED"); // the job itself still completes
+      expect(row.resultData.rtLock?.meetingDate).toBeUndefined(); // no lock marker at all
+      expect(isEffectiveRtLockRow(row.resultData, M)).toBe(false);
+      expect(await findEffectiveRtLock(fakeDb.prisma, KRONOS_CHAPTER.id, M)).toBeNull();
+      expect(fakeDb.prisma.$transaction).not.toHaveBeenCalled();
+      expect(logger.warn).toHaveBeenCalledWith(
+        "R&T lock not promoted: a report was carried over from before the cutoff",
+        expect.objectContaining({ jobId: "manual-1", meetingDate: M, reportTypes: ["PALMS"] }),
+      );
+    });
+
+    test("a placeholder that carries no read time cannot be shown to be fresh: NOT promoted (fail closed)", async () => {
+      vi.setSystemTime(at("2026-10-06T16:50:00Z"));
+      const { claimed, row } = addCandidate({ receipts: preCutoffPalmsReceipt });
+      const bare: DownloadResult = { success: true, reportType: "PALMS", htmlContent: "(already fetched)" };
+
+      await handleJobResult(claimed, resultsOf([["PALMS", bare], ["SLIPS_AUDIT", slipsImported()]]));
+
+      expect(isEffectiveRtLockRow(row.resultData, M)).toBe(false);
+      expect(await findEffectiveRtLock(fakeDb.prisma, KRONOS_CHAPTER.id, M)).toBeNull();
+    });
+
+    test("the same for Slips Audit: a pre-cutoff read carried over as already fetched is not promoted", async () => {
+      vi.setSystemTime(at("2026-10-06T16:50:00Z"));
+      const { claimed, row } = addCandidate();
+      row.resultData = { ...row.resultData, rtLock: { v: 1, slipsMeetingDate: M, slipsOutcome: "IMPORTED" } };
+
+      await handleJobResult(claimed, resultsOf([["PALMS", palmsOk()], ["SLIPS_AUDIT", alreadyFetched("SLIPS_AUDIT", "2026-10-06T15:59:59.999Z")]]));
+
+      expect(row.resultData.rtLock?.meetingDate).toBeUndefined();
+      expect(await findEffectiveRtLock(fakeDb.prisma, KRONOS_CHAPTER.id, M)).toBeNull();
+    });
+
+    test("after the refusal the next job may still import both, and is again a candidate", async () => {
+      vi.setSystemTime(at("2026-10-06T16:50:00Z"));
+      const { claimed } = addCandidate({ receipts: preCutoffPalmsReceipt });
+      await handleJobResult(claimed, resultsOf([["PALMS", alreadyFetched("PALMS", "2026-10-06T15:30:00Z")], ["SLIPS_AUDIT", slipsImported()]]));
+
+      const next = addClaimed({ id: "next", lockedAt: at("2026-10-06T17:00:00Z") });
+      await applyRtLockToClaimedJob(next.claimed, at("2026-10-06T17:00:05Z"));
+
+      expect(next.row.reportTypes).toEqual(ALL4);
+      expect(next.claimed.rtLockTarget).toBe(M);
+    });
+
+    test("control: a placeholder from a read that began at the cutoff or later (a failed first attempt, a retry) IS promoted", async () => {
+      vi.setSystemTime(at("2026-10-06T16:50:00Z"));
+      const { claimed, row } = addCandidate();
+
+      await handleJobResult(claimed, resultsOf([["PALMS", alreadyFetched("PALMS", "2026-10-06T16:00:00.000Z")], ["SLIPS_AUDIT", slipsImported()]]));
+
+      expect(isEffectiveRtLockRow(row.resultData, M)).toBe(true);
+      expect((await findEffectiveRtLock(fakeDb.prisma, KRONOS_CHAPTER.id, M))?.id).toBe("manual-1");
+    });
+
+    test("a placeholder for a report type the job does not carry is irrelevant", async () => {
+      vi.setSystemTime(at("2026-10-06T16:50:00Z"));
+      // Slips-only job: PALMS is not part of it, so a stray stale PALMS placeholder cannot block it.
+      const { claimed, row } = addCandidate({ types: ["SLIPS_AUDIT", "SPONSOR"], receipts: { SLIPS_AUDIT: RECEIPTS_OK.SLIPS_AUDIT } });
+
+      await handleJobResult(claimed, resultsOf([["PALMS", alreadyFetched("PALMS", "2026-10-06T15:30:00Z")], ["SLIPS_AUDIT", slipsImported()]]));
+
+      expect(isEffectiveRtLockRow(row.resultData, M)).toBe(true);
+    });
   });
 
   test("7. a PALMS receipt that is false: the marker is written, it is NOT effective, a warning says why, and later slips imports stay allowed", async () => {
@@ -487,18 +577,120 @@ describe("promotion: the first successful run that imports both PALMS and SLIPS_
     expect(await findEffectiveRtLock(fakeDb.prisma, KRONOS_CHAPTER.id, M)).toBeNull();
   });
 
-  test.each([
-    ["PALMS only", ["PALMS", "SPONSOR"] as BniReportType[]],
-    ["Slips Audit only", ["SLIPS_AUDIT"] as BniReportType[]],
-  ])("a job whose types do not include both PALMS and SLIPS_AUDIT (%s) never becomes the lock: no marker at all", async (_label, types) => {
+  test("a job without SLIPS_AUDIT (PALMS + SPONSOR) never becomes the lock: no marker at all", async () => {
     vi.setSystemTime(at("2026-10-06T16:50:00Z"));
+    const types: BniReportType[] = ["PALMS", "SPONSOR"];
     const { claimed, row } = addCandidate({ types });
 
-    await handleJobResult(claimed, resultsOf(types.map((t): [BniReportType, DownloadResult] => [t, t === "SLIPS_AUDIT" ? slipsImported() : palmsOk()])));
+    await handleJobResult(claimed, resultsOf(types.map((t): [BniReportType, DownloadResult] => [t, palmsOk()])));
 
     expect(row.status).toBe("COMPLETED");
     expect(row.resultData.rtLock).toBeUndefined();
     expect(fakeDb.prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  // DECISION (owner, 2026-10-06): "If the lock job has not succeeded, the first successful run with
+  // SLIPS_AUDIT for that meeting after the cutoff BECOMES the lock." PALMS is part of that proof only
+  // when the run itself imported PALMS.
+  describe("the first successful run containing SLIPS_AUDIT becomes the lock (PALMS only counts if the run imported it)", () => {
+    const slipsOnlyReceipts = { SLIPS_AUDIT: RECEIPTS_OK.SLIPS_AUDIT };
+
+    test("a [SLIPS_AUDIT]-only manual run becomes the lock: PROMOTED, palmsRequired false, effective from its completedAt", async () => {
+      vi.setSystemTime(at("2026-10-06T16:50:00Z"));
+      const { claimed, row } = addCandidate({ types: ["SLIPS_AUDIT"], receipts: slipsOnlyReceipts });
+
+      await handleJobResult(claimed, resultsOf([["SLIPS_AUDIT", slipsImported()]]));
+
+      expect(row.status).toBe("COMPLETED");
+      expect(row.resultData.rtLock).toMatchObject({ meetingDate: M, role: "PROMOTED", palmsRequired: false, slipsMeetingDate: M, slipsOutcome: "IMPORTED" });
+      expect(isEffectiveRtLockRow(row.resultData, M)).toBe(true);
+      const lock = await findEffectiveRtLock(fakeDb.prisma, KRONOS_CHAPTER.id, M);
+      expect(lock).toMatchObject({ id: "manual-1", triggerType: "MANUAL" });
+      expect(lock?.completedAt.toISOString()).toBe("2026-10-06T16:50:00.000Z");
+      expect(logger.info).toHaveBeenCalledWith("R&T lock promoted", expect.objectContaining({ jobId: "manual-1", meetingDate: M }));
+    });
+
+    test("after a Slips-Audit-only lock, later PALMS and Slips Audit fetches are dropped (nothing after the lock changes the R&T data)", async () => {
+      vi.setSystemTime(at("2026-10-06T16:50:00Z"));
+      const { claimed } = addCandidate({ types: ["SLIPS_AUDIT"], receipts: slipsOnlyReceipts });
+      await handleJobResult(claimed, resultsOf([["SLIPS_AUDIT", slipsImported()]]));
+
+      const later = addClaimed({ id: "later", lockedAt: at("2026-10-06T17:10:00Z") });
+      await applyRtLockToClaimedJob(later.claimed, at("2026-10-06T17:10:05Z"));
+
+      expect(later.row.reportTypes).toEqual(["SPONSOR", "VISITOR"]);
+      expect(later.row.resultData.rtLockSkipped).toMatchObject({ stage: "CLAIM", lockJobId: "manual-1", dropped: ["PALMS", "SLIPS_AUDIT"] });
+    });
+
+    test("[SLIPS_AUDIT, SPONSOR] (no PALMS) promotes too; a job that carries PALMS records palmsRequired true", async () => {
+      vi.setSystemTime(at("2026-10-06T16:50:00Z"));
+      const noPalms = addCandidate({ id: "no-palms", types: ["SLIPS_AUDIT", "SPONSOR"], receipts: slipsOnlyReceipts });
+      await handleJobResult(noPalms.claimed, resultsOf([["SLIPS_AUDIT", slipsImported()]]));
+      expect(noPalms.row.resultData.rtLock.palmsRequired).toBe(false);
+      expect(isEffectiveRtLockRow(noPalms.row.resultData, M)).toBe(true);
+
+      fakeDb.reset();
+      fakeDb.state.jobs.push(rtLockJob({ id: "lock-failed", status: "FAILED", attempts: 3, completedAt: at("2026-10-06T16:30:00Z") }));
+      const withPalms = addCandidate({ id: "with-palms" });
+      await handleJobResult(withPalms.claimed, resultsOf([["PALMS", palmsOk()], ["SLIPS_AUDIT", slipsImported()]]));
+      expect(withPalms.row.resultData.rtLock.palmsRequired).toBe(true);
+      expect(isEffectiveRtLockRow(withPalms.row.resultData, M)).toBe(true);
+    });
+
+    test("a Slips-Audit-only run that read a Complete meeting becomes the lock without importing anything", async () => {
+      vi.setSystemTime(at("2026-10-06T16:50:00Z"));
+      const { claimed, row } = addCandidate({ types: ["SLIPS_AUDIT"], receipts: {} });
+      const complete: DownloadResult = { success: true, reportType: "SLIPS_AUDIT", slipsOutcome: "MEETING_COMPLETE", slipsMeetingDate: M };
+
+      await handleJobResult(claimed, resultsOf([["SLIPS_AUDIT", complete]]));
+
+      expect(row.resultData.rtLock).toMatchObject({ role: "PROMOTED", palmsRequired: false, slipsOutcome: "MEETING_COMPLETE" });
+      expect(isEffectiveRtLockRow(row.resultData, M)).toBe(true);
+    });
+
+    test("a Slips-Audit-only run without the Slips Audit import receipt is NOT effective (proof is the app's receipt, not the download)", async () => {
+      vi.setSystemTime(at("2026-10-06T16:50:00Z"));
+      const { claimed, row } = addCandidate({ types: ["SLIPS_AUDIT"], receipts: {} });
+
+      await handleJobResult(claimed, resultsOf([["SLIPS_AUDIT", slipsImported()]]));
+
+      expect(row.resultData.rtLock).toMatchObject({ role: "PROMOTED", palmsRequired: false });
+      expect(isEffectiveRtLockRow(row.resultData, M)).toBe(false);
+      expect(await findEffectiveRtLock(fakeDb.prisma, KRONOS_CHAPTER.id, M)).toBeNull();
+      expect(logger.warn).toHaveBeenCalledWith(
+        "R&T lock not promoted: the job's proof is incomplete",
+        expect.objectContaining({ gaps: ["no successful Slips Audit import receipt and the meeting is not marked Complete"] }),
+      );
+    });
+
+    test("a Slips-Audit-only run that read another meeting's Draft row is not the lock", async () => {
+      vi.setSystemTime(at("2026-10-06T16:50:00Z"));
+      const { claimed, row } = addCandidate({ types: ["SLIPS_AUDIT"], receipts: slipsOnlyReceipts });
+
+      await handleJobResult(claimed, resultsOf([["SLIPS_AUDIT", slipsImported("2026-09-30")]]));
+
+      expect(isEffectiveRtLockRow(row.resultData, M)).toBe(false);
+      expect(await findEffectiveRtLock(fakeDb.prisma, KRONOS_CHAPTER.id, M)).toBeNull();
+    });
+
+    test("a Slips-Audit-only run claimed before the cutoff is not the lock (the attempt rule is unchanged)", async () => {
+      vi.setSystemTime(at("2026-10-06T16:05:00Z"));
+      const { claimed, row } = addCandidate({ types: ["SLIPS_AUDIT"], receipts: slipsOnlyReceipts, lockedAt: at("2026-10-06T15:55:00Z") });
+
+      await handleJobResult(claimed, resultsOf([["SLIPS_AUDIT", slipsImported()]]));
+
+      expect(row.resultData.rtLock).toBeUndefined();
+    });
+
+    test("a job with PALMS whose PALMS receipt is missing is still not the lock (palmsRequired follows the job's own types)", async () => {
+      vi.setSystemTime(at("2026-10-06T16:50:00Z"));
+      const { claimed, row } = addCandidate({ receipts: slipsOnlyReceipts });
+
+      await handleJobResult(claimed, resultsOf([["PALMS", palmsOk()], ["SLIPS_AUDIT", slipsImported()]]));
+
+      expect(row.resultData.rtLock).toMatchObject({ role: "PROMOTED", palmsRequired: true });
+      expect(isEffectiveRtLockRow(row.resultData, M)).toBe(false);
+    });
   });
 
   test("8a. should-fix 4: first claim 15:55Z (before the cutoff), retried with claim lockedAt 16:05Z, then success: promoted", async () => {

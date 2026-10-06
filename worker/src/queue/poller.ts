@@ -20,8 +20,8 @@ export interface ClaimedJob extends BniFetchJob {
   /**
    * In-memory only, never persisted. Set by the R&T lock claim filter (applyRtLockToClaimedJob) when
    * this attempt was claimed inside the chapter's lock window with no effective lock yet and fetches
-   * Slips Audit: the meeting ("YYYY-MM-DD") Slips Audit must be read for strictly. A job that also
-   * imports PALMS can then be promoted to the lock when it completes (see completeJobWithPromotion).
+   * Slips Audit: the meeting ("YYYY-MM-DD") Slips Audit must be read for strictly. Such a job can then
+   * be promoted to the lock when it completes (see completeJobWithPromotion).
    */
   rtLockTarget?: string | null;
 }

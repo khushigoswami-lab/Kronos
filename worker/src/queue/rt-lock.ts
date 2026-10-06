@@ -23,8 +23,8 @@
  * After the lock (T3, bottom of this file) nothing may change the meeting's R&T data until the
  * meeting day ends: `applyRtLockToClaimedJob` drops PALMS / SLIPS_AUDIT from any other job at
  * claim time, `applyRtLockToNewJob` does the same when a job is created, and when no lock job
- * succeeded `completeJobWithPromotion` makes the first job that imports both for the meeting
- * the lock. See docs/plans/2026-10-06-rt-lock-t1-t3-ship-gate.md.
+ * succeeded `completeJobWithPromotion` makes the first successful job containing SLIPS_AUDIT for
+ * the meeting (after the cutoff) the lock. See docs/plans/2026-10-06-rt-lock-t1-t3-ship-gate.md.
  */
 
 import type { BniReportType, Prisma } from "@prisma/client";
@@ -83,7 +83,11 @@ function errorMessage(error: unknown): string {
 /**
  * True when `resultData` proves that the lock for `meetingDate` happened:
  *  (i)   `rtLock.meetingDate === meetingDate`;
- *  (ii)  the PALMS import receipt says `success: true`;
+ *  (ii)  the PALMS import receipt says `success: true`, unless the job is a PROMOTED lock whose
+ *        own types did not include PALMS (`rtLock.role === "PROMOTED"` and
+ *        `rtLock.palmsRequired === false`, written only by `completeJobWithPromotion`): owner
+ *        decision, the first successful run containing SLIPS_AUDIT becomes the lock. A LOCK job
+ *        always fetches PALMS, and a flag on any other row is ignored;
  *  (iii) Slips Audit was read for exactly this meeting (`rtLock.slipsMeetingDate`) and either
  *        its import receipt says `success: true` or BNI already marks the meeting Complete.
  * Identical on the app side (src/lib/bni-automation/rt-lock.ts); fixtures are shared.
@@ -107,7 +111,8 @@ export function rtLockGaps(resultData: unknown, meetingDate: string): string[] {
     return isRecord(receipt) && isRecord(receipt.result) && receipt.result.success === true;
   };
   const gaps: string[] = [];
-  if (!imported("PALMS")) gaps.push("no successful PALMS import receipt");
+  const palmsWaived = resultData.rtLock.role === "PROMOTED" && resultData.rtLock.palmsRequired === false;
+  if (!palmsWaived && !imported("PALMS")) gaps.push("no successful PALMS import receipt");
   const slipsDate = resultData.rtLock.slipsMeetingDate;
   if (slipsDate !== meetingDate) {
     gaps.push(
@@ -131,6 +136,39 @@ const YMD = /^\d{4}-\d{2}-\d{2}$/;
 export interface RtLockSlipsStamp {
   slipsMeetingDate: string;
   slipsOutcome: SlipsOutcome;
+}
+
+/** The `htmlContent` of the placeholder processJob records for a report it skipped on a retry. */
+export const ALREADY_FETCHED = "(already fetched)";
+
+/**
+ * True when a download that began at `startedAt` read BNI at or after `cutoffAt`. A missing start
+ * time cannot be shown to be after the cutoff, so it counts as before it (fail closed).
+ */
+export function readBeganAtOrAfter(startedAt: Date | null | undefined, cutoffAt: Date): boolean {
+  return startedAt instanceof Date && startedAt.getTime() >= cutoffAt.getTime();
+}
+
+/**
+ * `resultData` without the SUCCESSFUL import receipts of `types` (every other key and receipt kept),
+ * or null when it holds none of them and there is nothing to remove.
+ *
+ * Used when a lock-target job re-reads a report whose earlier read predates the cutoff: that read's
+ * "success" receipt must neither be mistaken for proof of the new read nor make the app answer the
+ * new payload with "already accepted with a different canonical payload" (409). A receipt with
+ * `success: false` proves nothing and is left alone.
+ */
+export function withoutSuccessfulReceipts(resultData: unknown, types: readonly string[]): Record<string, unknown> | null {
+  if (!isRecord(resultData) || !isRecord(resultData.bniWorkerSubmissionReceipts)) return null;
+  const receipts = resultData.bniWorkerSubmissionReceipts;
+  const doomed = types.filter((type) => {
+    const receipt = receipts[type];
+    return isRecord(receipt) && isRecord(receipt.result) && receipt.result.success === true;
+  });
+  if (doomed.length === 0) return null;
+  const kept = { ...receipts };
+  for (const type of doomed) delete kept[type];
+  return { ...resultData, bniWorkerSubmissionReceipts: kept };
 }
 
 /** The meeting date a job's `rtLock` marker was created for, or null if it has none. */
@@ -468,8 +506,8 @@ export async function computeIdleSleepMs(now: Date, pollMs: number): Promise<num
 //     guarantee. It rewrites the PERSISTED reportTypes, and the app's claim check
 //     (validateNewClaim) refuses any report type missing from them;
 //   - in the app's submit route                   (assertRtLockAllowsImport): the last line of defence.
-// And when no lock job succeeded, the first job that imports both types for M after the cutoff
-// becomes the lock (completeJobWithPromotion).
+// And when no lock job succeeded, the first successful job containing SLIPS_AUDIT for M after the
+// cutoff becomes the lock (completeJobWithPromotion).
 
 /** Where a drop was decided; recorded on the job so an operator can see why a type did not run. */
 export type RtLockSkipStage = "CREATE" | "CLAIM";
@@ -595,7 +633,7 @@ async function failExpiredLockJob(job: ClaimedJob, meetingDate: string, windowEn
  *     the credentials, it just fetches nothing.
  *  4. Inside it, with no effective lock: the job reads Slips Audit strictly for this meeting
  *     (`job.rtLockTarget`) when it is the lock job or fetches Slips Audit, which also makes it a
- *     promotion candidate if it imports PALMS too.
+ *     promotion candidate (the first successful run containing SLIPS_AUDIT becomes the lock).
  *
  * Returns "DONE" when the job was finished here (or its claim was lost) and must not be processed.
  */
@@ -678,15 +716,39 @@ export function withCandidateSlipsStamp(resultData: unknown, stamp: RtLockSlipsS
   return { ...base, rtLock: { v: 1, ...prior, ...stamp } };
 }
 
-type PromotionResults = ReadonlyMap<string, Pick<DownloadResult, "success" | "slipsMeetingDate" | "slipsOutcome">>;
+type PromotionResults = ReadonlyMap<
+  string,
+  Pick<DownloadResult, "success" | "slipsMeetingDate" | "slipsOutcome" | "htmlContent" | "priorFetchStartedAt">
+>;
+
+/**
+ * The locked report types (PALMS, SLIPS_AUDIT) this job carries whose result is only the
+ * "(already fetched)" placeholder of a retry AND whose earlier read is not shown to have begun at or
+ * after the cutoff. Their receipts (and Slips Audit stamp) would then describe data read before the
+ * lock, so the job must not be promoted on them. processJob re-reads such a report instead of
+ * carrying it over; this is the second line behind that.
+ */
+export function staleCarriedOverTypes(
+  types: readonly BniReportType[],
+  results: PromotionResults,
+  cutoffAt: Date,
+): BniReportType[] {
+  return RT_LOCKED_TYPES.filter((type) => {
+    if (!types.includes(type)) return false;
+    const result = results.get(type);
+    return result?.htmlContent === ALREADY_FETCHED && !readBeganAtOrAfter(result.priorFetchStartedAt, cutoffAt);
+  });
+}
 
 /** Why this job cannot be promoted, or the lock cycle it would be promoted for. */
 function promotionCycle(job: ClaimedJob, now: Date): { cycle: RtLockCycle } | { reason: string } {
   const target = job.rtLockTarget;
   if (!target) return { reason: "not a candidate: no strict meeting target" };
   if (job.triggerType === RT_LOCK_TRIGGER) return { reason: "the lock job itself" };
-  if (!job.reportTypes.includes("PALMS") || !job.reportTypes.includes("SLIPS_AUDIT")) {
-    return { reason: "the job does not import both PALMS and SLIPS_AUDIT" };
+  // Owner decision: the first successful run containing SLIPS_AUDIT becomes the lock. PALMS is part
+  // of the proof only when this run imported it (see `palmsRequired` on the marker below).
+  if (!job.reportTypes.includes("SLIPS_AUDIT")) {
+    return { reason: "the job does not import SLIPS_AUDIT" };
   }
   const cycle = getRtLockCycleForMeeting(target, job.chapter as RtLockChapter);
   // The claim time of THIS attempt, not startedAt (COALESCEd at the first claim): an attempt that
@@ -699,16 +761,21 @@ function promotionCycle(job: ClaimedJob, now: Date): { cycle: RtLockCycle } | { 
 }
 
 /**
- * Completes a successful job, promoting it to the effective lock when it qualifies. All must hold:
+ * Completes a successful job, promoting it to the effective lock when it qualifies. Owner decision:
+ * when the lock job did not succeed, the first successful run containing SLIPS_AUDIT for the meeting
+ * after the cutoff BECOMES the lock. All must hold:
  *  - it is not the RT_LOCK job, and the claim filter marked it (`rtLockTarget`: claimed inside the
  *    window with no effective lock);
- *  - its types include BOTH PALMS and SLIPS_AUDIT;
+ *  - its types include SLIPS_AUDIT (PALMS is part of the proof only when the job carries PALMS: the
+ *    marker records `palmsRequired`, and the shared predicate then insists on its import receipt);
  *  - THIS attempt's claim time (`job.lockedAt`) is at or after the cutoff;
+ *  - none of its PALMS / SLIPS_AUDIT results is a carried-over read from before the cutoff
+ *    (`staleCarriedOverTypes`; processJob re-reads such reports, this is the second line);
  *  - it finishes inside the window.
  * Then, in one transaction under the same advisory lock the lock job's creation uses: the persisted
  * `resultData` (receipts included) is re-read, and unless an effective lock appeared in the meantime
  * the `rtLock` marker (role PROMOTED, with the slips stamp) is merged in and the job is completed.
- * Whether it is EFFECTIVE is then decided by the same predicate everything else uses: a missing PALMS
+ * Whether it is EFFECTIVE is then decided by the same predicate everything else uses: a missing
  * receipt, say, leaves the marker on a job that is not a lock, and a warning says why.
  * A failure of the promotion transaction never fails the job: it is completed without a marker.
  *
@@ -729,6 +796,21 @@ export async function completeJobWithPromotion(
   }
   const { cycle } = verdict;
   const meetingDate = cycle.meetingDate;
+
+  // A PALMS / SLIPS_AUDIT read carried over from an attempt that began before the cutoff, together with
+  // its still-"success" receipt, would make this job look like a lock built from pre-cutoff data.
+  const carriedOver = staleCarriedOverTypes(job.reportTypes, results, cycle.cutoffAt);
+  if (carriedOver.length > 0) {
+    logger.warn("R&T lock not promoted: a report was carried over from before the cutoff", {
+      jobId: job.id,
+      chapterId: job.chapterId,
+      meetingDate,
+      cutoffAt: cycle.cutoffAt.toISOString(),
+      reportTypes: carriedOver,
+    });
+    await completePlain(job, buildResultData);
+    return;
+  }
 
   let outcome:
     | { kind: "PROMOTED"; gaps: string[] }
@@ -760,6 +842,9 @@ export async function completeJobWithPromotion(
           cutoffAt: cycle.cutoffAt.toISOString(),
           timezone: (job.chapter as RtLockChapter).timezone,
           role: "PROMOTED",
+          // PALMS is part of this lock's proof only if the job itself imported it. The shared
+          // predicate honours `false` on a PROMOTED row only; every other row needs the receipt.
+          palmsRequired: job.reportTypes.includes("PALMS"),
           promotedFromTriggerType: job.triggerType,
           attemptClaimedAt: (job.lockedAt as Date).toISOString(),
         },

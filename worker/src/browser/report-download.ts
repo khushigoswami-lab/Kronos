@@ -31,6 +31,12 @@ export interface DownloadResult {
   slipsOutcome?: SlipsOutcome;
   /** SLIPS_AUDIT only: calendar date ("YYYY-MM-DD") of the BNI row that was actually read. */
   slipsMeetingDate?: string;
+  /**
+   * Set only on the placeholder processJob records for a report it skipped on a retry ("already
+   * fetched"): when that earlier download began. The R&T lock promotion only accepts such a
+   * placeholder as proof when that read began at or after the cutoff.
+   */
+  priorFetchStartedAt?: Date;
 }
 
 export type SlipsOutcome = "IMPORTED" | "MEETING_COMPLETE";

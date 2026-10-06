@@ -253,6 +253,61 @@ describe("isEffectiveRtLockRow (8. predicate fixture table)", () => {
       },
       false,
     ],
+    [
+      "PROMOTED job that did not import PALMS (palmsRequired false) and has a SLIPS receipt: effective (the DECISION: the first successful run with SLIPS_AUDIT becomes the lock)",
+      {
+        rtLock: { meetingDate: M, slipsMeetingDate: M, slipsOutcome: "IMPORTED", role: "PROMOTED", palmsRequired: false },
+        bniWorkerSubmissionReceipts: { SLIPS_AUDIT: ok },
+      },
+      true,
+    ],
+    [
+      "PROMOTED job that did not import PALMS and read a Complete meeting: effective",
+      {
+        rtLock: { meetingDate: M, slipsMeetingDate: M, slipsOutcome: "MEETING_COMPLETE", role: "PROMOTED", palmsRequired: false },
+      },
+      true,
+    ],
+    [
+      "PROMOTED job without PALMS but SLIPS receipt false and not Complete",
+      {
+        rtLock: { meetingDate: M, slipsMeetingDate: M, slipsOutcome: "IMPORTED", role: "PROMOTED", palmsRequired: false },
+        bniWorkerSubmissionReceipts: { SLIPS_AUDIT: bad },
+      },
+      false,
+    ],
+    [
+      "PROMOTED job without PALMS but the slips date is another meeting",
+      {
+        rtLock: { meetingDate: M, slipsMeetingDate: "2026-09-30", role: "PROMOTED", palmsRequired: false },
+        bniWorkerSubmissionReceipts: { SLIPS_AUDIT: ok },
+      },
+      false,
+    ],
+    [
+      "PROMOTED job that DID include PALMS (palmsRequired true) but has no PALMS receipt",
+      {
+        rtLock: { meetingDate: M, slipsMeetingDate: M, slipsOutcome: "IMPORTED", role: "PROMOTED", palmsRequired: true },
+        bniWorkerSubmissionReceipts: { SLIPS_AUDIT: ok },
+      },
+      false,
+    ],
+    [
+      "PROMOTED job, flag absent: PALMS is required (the default)",
+      {
+        rtLock: { meetingDate: M, slipsMeetingDate: M, slipsOutcome: "IMPORTED", role: "PROMOTED" },
+        bniWorkerSubmissionReceipts: { SLIPS_AUDIT: ok },
+      },
+      false,
+    ],
+    [
+      "palmsRequired false on a LOCK job does not waive PALMS (only a promoted job can skip it)",
+      {
+        rtLock: { meetingDate: M, slipsMeetingDate: M, slipsOutcome: "IMPORTED", role: "LOCK", palmsRequired: false },
+        bniWorkerSubmissionReceipts: { SLIPS_AUDIT: ok },
+      },
+      false,
+    ],
     ["no receipts at all", { rtLock: { meetingDate: M, slipsMeetingDate: M } }, false],
     ["no rtLock marker (a receipt row)", { bniWorkerSubmissionReceipts: { PALMS: ok, SLIPS_AUDIT: ok } }, false],
     ["resultData null", null, false],

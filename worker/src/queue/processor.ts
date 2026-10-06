@@ -3,15 +3,20 @@ import { config } from "../config";
 import { logger } from "../utils/logger";
 import { ClaimedJob, completeJob, rescheduleJob } from "./poller";
 import {
+  ALREADY_FETCHED,
+  RT_LOCKED_TYPES,
   RT_LOCK_TRIGGER,
   completeJobWithPromotion,
+  readBeganAtOrAfter,
   rtLockGaps,
   rtLockMeetingDateOf,
   slipsStampFromResults,
   withCandidateSlipsStamp,
   withRtLockSlipsStamp,
+  withoutSuccessfulReceipts,
   type RtLockSlipsStamp,
 } from "./rt-lock";
+import { getRtLockCycleForMeeting, type RtLockChapter } from "../utils/rt-lock-time";
 import { BrowserManager } from "../browser/manager";
 import { loginToBniConnect, isSessionValid, LoginResult } from "../browser/bni-login";
 import { downloadReport, DownloadResult } from "../browser/report-download";
@@ -143,48 +148,6 @@ export async function processJob(
       order: sortedReportTypes,
     });
 
-    // Skip only report types whose *latest* history row succeeded.
-    // Download often writes success:true before submit; a later submit failure
-    // must not permanently skip that report on retry.
-    const historyRows = await prisma.bniFetchHistory.findMany({
-      where: { jobId: job.id },
-      orderBy: { createdAt: "desc" },
-      select: { reportType: true, success: true },
-    });
-    const latestSuccessByType = new Map<string, boolean>();
-    for (const row of historyRows) {
-      if (!latestSuccessByType.has(row.reportType)) {
-        latestSuccessByType.set(row.reportType, row.success);
-      }
-    }
-    const completedReportTypes = new Set(
-      [...latestSuccessByType.entries()]
-        .filter(([, ok]) => ok)
-        .map(([reportType]) => reportType as BniReportType)
-    );
-
-    // Filter out already-completed reports from sorted list
-    const remainingReportTypes = sortedReportTypes.filter(
-      (rt) => !completedReportTypes.has(rt)
-    );
-
-    if (completedReportTypes.size > 0) {
-      logger.info("Skipping already-completed reports on retry", {
-        jobId: job.id,
-        completed: Array.from(completedReportTypes),
-        remaining: remainingReportTypes,
-      });
-
-      // Add completed reports to results map
-      for (const reportType of completedReportTypes) {
-        results.set(reportType, {
-          success: true,
-          reportType,
-          htmlContent: "(already fetched)",
-        });
-      }
-    }
-
     // R&T lock: read Slips Audit for exactly the meeting this lock was created for (strict mode:
     // no fallback to another meeting's Draft row, no silent success when the row is missing).
     // A job the claim filter marked as a promotion candidate (job.rtLockTarget: claimed inside the
@@ -196,6 +159,84 @@ export async function processJob(
       logger.error("RT lock job has no valid meeting date; Slips Audit is read non-strictly and the job cannot become the lock", {
         jobId: job.id,
       });
+    }
+    // The lock's cutoff, for a job that reads under a lock target. It decides which earlier reads a
+    // retry may carry over (below).
+    const lockCycle = rtLockTarget ? getRtLockCycleForMeeting(rtLockTarget, job.chapter as RtLockChapter) : null;
+
+    // Skip only report types whose *latest* history row succeeded.
+    // Download often writes success:true before submit; a later submit failure
+    // must not permanently skip that report on retry.
+    //
+    // R&T lock: a job reading under a lock target never carries a PALMS / SLIPS_AUDIT read over from
+    // before the cutoff. Such a read (an attempt that began at 21:00 IST, say) would otherwise be
+    // skipped as "already fetched" while its receipt still says success, and the job could be promoted
+    // to the lock on data that predates 21:30 IST. Those reports are re-read after the cutoff.
+    const historyRows = await prisma.bniFetchHistory.findMany({
+      where: { jobId: job.id },
+      orderBy: { createdAt: "desc" },
+      select: { reportType: true, success: true, startedAt: true },
+    });
+    const latestByType = new Map<string, { success: boolean; startedAt: Date | null }>();
+    for (const row of historyRows) {
+      if (!latestByType.has(row.reportType)) {
+        latestByType.set(row.reportType, { success: row.success, startedAt: row.startedAt ?? null });
+      }
+    }
+    const completedReportTypes = new Set<BniReportType>();
+    const priorReadStartedAt = new Map<BniReportType, Date>();
+    const readBeforeCutoff: BniReportType[] = [];
+    for (const [type, row] of latestByType) {
+      if (!row.success) continue;
+      const reportType = type as BniReportType;
+      if (lockCycle && RT_LOCKED_TYPES.includes(reportType) && !readBeganAtOrAfter(row.startedAt, lockCycle.cutoffAt)) {
+        readBeforeCutoff.push(reportType);
+        continue;
+      }
+      completedReportTypes.add(reportType);
+      if (row.startedAt) priorReadStartedAt.set(reportType, row.startedAt);
+    }
+
+    // Filter out already-completed reports from sorted list
+    const remainingReportTypes = sortedReportTypes.filter(
+      (rt) => !completedReportTypes.has(rt)
+    );
+
+    if (lockCycle) {
+      if (readBeforeCutoff.length > 0) {
+        logger.warn("R&T lock: re-reading report types whose earlier read began before the cutoff", {
+          jobId: job.id,
+          chapterId: job.chapterId,
+          meetingDate: rtLockTarget,
+          cutoffAt: lockCycle.cutoffAt.toISOString(),
+          reportTypes: readBeforeCutoff,
+        });
+      }
+      // Every locked type read in this attempt is a fresh read: an import receipt left by an earlier
+      // read of it is discarded first, so the receipt that counts as proof is this read's own.
+      await discardEarlierImportReceipts(
+        job,
+        remainingReportTypes.filter((type) => RT_LOCKED_TYPES.includes(type)),
+      );
+    }
+
+    if (completedReportTypes.size > 0) {
+      logger.info("Skipping already-completed reports on retry", {
+        jobId: job.id,
+        completed: Array.from(completedReportTypes),
+        remaining: remainingReportTypes,
+      });
+
+      // Add completed reports to results map. The placeholder says when the earlier read began, so
+      // the R&T lock promotion can tell it is not a read from before the cutoff.
+      for (const reportType of completedReportTypes) {
+        results.set(reportType, {
+          success: true,
+          reportType,
+          htmlContent: ALREADY_FETCHED,
+          priorFetchStartedAt: priorReadStartedAt.get(reportType),
+        });
+      }
     }
 
     // Download remaining report types
@@ -460,6 +501,36 @@ async function persistRtLockSlipsStamp(job: ClaimedJob, stamp: RtLockSlipsStamp)
   }
 }
 
+/**
+ * R&T lock: removes the SUCCESSFUL import receipts that an earlier read left for `types`, which this
+ * attempt is about to read again after the cutoff. The receipt that then counts as proof (the shared
+ * effective-lock predicate reads it) is the one this read's own submit writes. Without this the old
+ * receipt would stay "success" next to a new payload: the app answers a different payload with a 409
+ * ("already accepted with a different canonical payload"), and a retry that then skips the report as
+ * already fetched would be promoted on the pre-cutoff import.
+ *
+ * Fails closed: if the claim is lost or the write fails this throws, the attempt fails and nothing is
+ * downloaded or submitted. Only successful receipts go; one with `success: false` proves nothing.
+ */
+async function discardEarlierImportReceipts(job: ClaimedJob, types: BniReportType[]): Promise<void> {
+  if (types.length === 0) return;
+  const row = await prisma.bniFetchJob.findUnique({ where: { id: job.id }, select: { resultData: true } });
+  const next = withoutSuccessfulReceipts(row?.resultData ?? job.resultData, types);
+  if (!next) return;
+  const updated = await prisma.bniFetchJob.updateMany({
+    where: { id: job.id, lockedBy: config.workerId, status: "PROCESSING" },
+    data: { resultData: next as Prisma.InputJsonValue },
+  });
+  if (updated.count === 0) {
+    throw new Error("RT lock: the claim on this job was lost while discarding the import receipts of reports that are being re-read");
+  }
+  logger.warn("R&T lock: discarded the import receipts of earlier reads that are being re-read after the cutoff", {
+    jobId: job.id,
+    chapterId: job.chapterId,
+    reportTypes: types,
+  });
+}
+
 function mergeWorkerResultData(
   existing: unknown,
   outcomes: Record<string, { success: boolean; fileSize: number | null; error: string | null }>,
@@ -526,8 +597,8 @@ export async function handleJobResult(
     });
 
     if (job.triggerType !== RT_LOCK_TRIGGER && job.rtLockTarget) {
-      // A promotion candidate (the claim filter found no effective lock for the meeting): if it
-      // imported both PALMS and SLIPS_AUDIT for that meeting it becomes the lock. The same merge as
+      // A promotion candidate (the claim filter found no effective lock for the meeting): the first
+      // successful run containing SLIPS_AUDIT for that meeting becomes the lock. The same merge as
       // below, but inside the transaction that takes the lock's advisory lock.
       await completeJobWithPromotion(
         job,

@@ -5,7 +5,11 @@
  * the slip cutoff. A job counts as an EFFECTIVE LOCK only when persisted proof says so, never
  * because its status is COMPLETED:
  *   (i)   `resultData.rtLock.meetingDate` is this meeting;
- *   (ii)  the PALMS import receipt (`bniWorkerSubmissionReceipts.PALMS.result.success`) is true;
+ *   (ii)  the PALMS import receipt (`bniWorkerSubmissionReceipts.PALMS.result.success`) is true,
+ *         unless the job is a PROMOTED lock whose own types did not include PALMS
+ *         (`rtLock.role === "PROMOTED"` and `rtLock.palmsRequired === false`, written only by the
+ *         worker's promotion): the first successful run containing SLIPS_AUDIT becomes the lock. A
+ *         LOCK job always fetches PALMS, and the flag on any other row is ignored;
  *   (iii) Slips Audit was read for exactly this meeting (`rtLock.slipsMeetingDate`) and either
  *         its import receipt is true or BNI already marks the meeting Complete
  *         (`rtLock.slipsOutcome === "MEETING_COMPLETE"`).
@@ -40,7 +44,8 @@ export function rtLockGaps(resultData: unknown, meetingDate: string): string[] {
     return isRecord(receipt) && isRecord(receipt.result) && receipt.result.success === true;
   };
   const gaps: string[] = [];
-  if (!imported("PALMS")) gaps.push("no successful PALMS import receipt");
+  const palmsWaived = resultData.rtLock.role === "PROMOTED" && resultData.rtLock.palmsRequired === false;
+  if (!palmsWaived && !imported("PALMS")) gaps.push("no successful PALMS import receipt");
   const slipsDate = resultData.rtLock.slipsMeetingDate;
   if (slipsDate !== meetingDate) {
     gaps.push(
