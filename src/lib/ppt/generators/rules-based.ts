@@ -683,6 +683,15 @@ async function buildConsecutiveGreenSlide(
   );
   if (qualifying.length === 0) return;
 
+  // Green scores are the primary ranking.  A profile display name provides a
+  // deterministic secondary key so equal scorers stay on the same pages in
+  // the same order across generations.
+  qualifying.sort((left, right) =>
+    right.maxScore - left.maxScore ||
+    fullName(left.member).localeCompare(fullName(right.member), "en", { sensitivity: "base" }) ||
+    left.memberId.localeCompare(right.memberId, "en", { sensitivity: "base" }),
+  );
+
   slides[opts.slideKey] = {
     people: qualifying.map((q) => ({
       name: `${q.member.firstName} ${q.member.lastName}`,

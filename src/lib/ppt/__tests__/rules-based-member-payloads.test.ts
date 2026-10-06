@@ -59,6 +59,19 @@ const greenMember = {
   },
 };
 
+function greenMemberNamed(firstName: string, lastName: string, displayFirstName?: string) {
+  return {
+    ...greenMember,
+    firstName,
+    lastName,
+    profile: {
+      ...greenMember.profile,
+      displayFirstName: displayFirstName ?? null,
+      displayLastName: null,
+    },
+  };
+}
+
 describe("rules-based atomic member payloads", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -112,5 +125,19 @@ describe("rules-based atomic member payloads", () => {
         photo: expect.stringMatching(/green-member\.jpg$/),
       }],
     });
+  });
+
+  it("orders equal-score Green Smiley members by display name", async () => {
+    vi.mocked(filterConsecutiveGreenMembers).mockReturnValue([
+      { memberId: "zara", maxScore: 100, member: greenMemberNamed("Zara", "Zed") },
+      { memberId: "alice", maxScore: 100, member: greenMemberNamed("Alice", "Able", "Alicia") },
+      { memberId: "bob", maxScore: 100, member: greenMemberNamed("Bob", "Baker") },
+    ] as never);
+    const slides: Record<string, SlideData> = {};
+
+    await buildRulesBasedSlides(slides, CHAPTER_ID, [], { meetingDate: "2026-10-03" }, []);
+
+    expect((slides.slide_21_green_smiley as { people: Array<{ name: string }> }).people.map((person) => person.name))
+      .toEqual(["Alice Able", "Bob Baker", "Zara Zed"]);
   });
 });
