@@ -14,6 +14,9 @@ import type { Session } from "next-auth";
 
 vi.mock("@/lib/prisma", () => ({
   prisma: {
+    member: {
+      update: vi.fn(),
+    },
     profileSubmission: {
       findFirst: vi.fn(),
       update: vi.fn(),
@@ -33,6 +36,10 @@ vi.mock("@/lib/prisma", () => ({
 
 vi.mock("@/lib/profile-snapshot", () => ({
   snapshotMemberProfile: vi.fn().mockResolvedValue(null),
+}));
+
+vi.mock("@/lib/profile-submission-media", () => ({
+  validateSubmittedProfileMedia: vi.fn(async (profile) => ({ profile, warnings: [] })),
 }));
 
 vi.mock("@/lib/auth", () => ({
@@ -361,6 +368,44 @@ describe("PUT approve — allowedFields whitelist coverage", () => {
         productServiceVideo: null,
         productPhotos: Array.from({ length: 8 }, (_, index) => `/uploads/products/product-v${index + 1}.jpg`),
       }),
+    }));
+  });
+
+  it("approves valid fields and returns reviewer-visible warnings for invalid submitted values", async () => {
+    vi.mocked(prisma.profileSubmission.findFirst).mockResolvedValue({
+      id: SUBMISSION_ID,
+      revision: 7,
+      memberProfile: { memberId: MEMBER_ID },
+      submittedData: {
+        displayFirstName: "Asha",
+        displayLastName: "Patel",
+        companyName: "Example Co",
+        joinDate: "not-a-date",
+        maritalStatus: "Single",
+        photoCropZoom: "not-a-number",
+        unknownClientField: "ignore me",
+      },
+    } as never);
+
+    const res = await PUT(makePutRequest({ action: "approve" }), { params });
+
+    expect(res.status).toBe(200);
+    await expect(res.json()).resolves.toEqual({
+      data: {
+        status: "APPROVED",
+        warnings: [
+          { field: "joinDate", reason: "invalid date" },
+          { field: "photoCropZoom", reason: "invalid number" },
+        ],
+      },
+    });
+    expect(prisma.memberProfile.update).toHaveBeenCalledWith(expect.objectContaining({
+      where: { memberId: MEMBER_ID },
+      data: expect.objectContaining({ maritalStatus: "UNMARRIED" }),
+    }));
+    expect(prisma.member.update).toHaveBeenCalledWith(expect.objectContaining({
+      where: { id: MEMBER_ID },
+      data: expect.objectContaining({ firstName: "Asha", lastName: "Patel", company: "Example Co" }),
     }));
   });
 

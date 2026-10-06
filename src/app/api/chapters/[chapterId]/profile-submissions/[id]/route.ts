@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { titleCaseName } from "@/lib/utils";
+import { normalizeProfileSubmission } from "@/lib/profile-submission-normalization";
+import { validateSubmittedProfileMedia } from "@/lib/profile-submission-media";
 import { snapshotMemberProfile } from "@/lib/profile-snapshot";
 import { authorizeChapterAction } from "@/lib/authorization/chapter-action";
 import {
@@ -118,10 +120,13 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
     const memberId = submission.memberProfile.memberId;
 
   // Build update object from submitted fields (only include non-null values)
-    const profileUpdate: Record<string, unknown> = {};
-    const allowedFields = [
-    "displayFirstName", "displayLastName", "companyName", "phoneNumber", "email",
-    "bniCategory", "presentingCategory", "productsServices", "businessDescription",
+    const normalized = normalizeProfileSubmission(profileData);
+    const media = await validateSubmittedProfileMedia(normalized.profile, {
+      origin: new URL(request.url).origin,
+    });
+    const profileUpdate = media.profile;
+    const memberUpdate = normalized.member;
+    /* Legacy whitelist retained only for source-blame context.
     // BNI Asks & Gives — three one-line networking fields. Must be in the
     // whitelist or the admin's approval action silently drops them.
     "specificAsk", "generalAsk", "specificGive",
@@ -134,36 +139,16 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
     "gender", "bloodGroup", "maritalStatus", "childrenDetails", "spouseDetails",
     "residenceAddressLine1", "residenceAddressLine2", "residenceArea", "residenceCity", "residenceState", "residenceCountry",
     "residenceMapsLink",
-  ];
-
-    for (const field of allowedFields) {
-      if (field in profileData) {
-        profileUpdate[field] = profileData[field];
-      }
-    }
+  ]; */
 
   // Normalize Display Names to our casing/title convention before save.
     if (typeof profileUpdate.displayFirstName === "string") {
       profileUpdate.displayFirstName = titleCaseName(profileUpdate.displayFirstName);
+      memberUpdate.firstName = profileUpdate.displayFirstName;
     }
     if (typeof profileUpdate.displayLastName === "string") {
       profileUpdate.displayLastName = titleCaseName(profileUpdate.displayLastName);
-    }
-    if (profileUpdate.maritalStatus === "Married") {
-      profileUpdate.maritalStatus = "MARRIED";
-    } else if (profileUpdate.maritalStatus === "Unmarried") {
-      profileUpdate.maritalStatus = "UNMARRIED";
-    }
-
-  // Handle date fields separately
-    if (profileData.joinDate) {
-      profileUpdate.joinDate = new Date(profileData.joinDate as string);
-    }
-    if (profileData.dateOfBirth) {
-      profileUpdate.dateOfBirth = new Date(profileData.dateOfBirth as string);
-    }
-    if ("hasChildren" in profileData) {
-      profileUpdate.hasChildren = profileData.hasChildren === true || profileData.hasChildren === "true";
+      memberUpdate.lastName = profileUpdate.displayLastName;
     }
 
     await prisma.$transaction(async (tx) => {
@@ -195,6 +180,12 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
       where: { memberId },
       data: profileUpdate,
     });
+    if (Object.keys(memberUpdate).length > 0) {
+      await tx.member.update({
+        where: { id: memberId },
+        data: memberUpdate,
+      });
+    }
     await tx.profileSubmission.update({
       where: { id },
       data: {
@@ -235,7 +226,7 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
     });
     });
 
-    return NextResponse.json({ data: { status: "APPROVED" } });
+    return NextResponse.json({ data: { status: "APPROVED", warnings: [...normalized.warnings, ...media.warnings] } });
   } catch (error) {
     console.error("Error reviewing profile submission:", error);
     return NextResponse.json(
