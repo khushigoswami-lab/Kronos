@@ -6,6 +6,7 @@ export interface FingerprintInput {
   chapterId: string;
   payload: unknown;
   attachments: PptExternalAttachment[];
+  rendererVersion: string;
   contractVersion?: number;
 }
 
@@ -99,13 +100,14 @@ export function createPptJobFingerprint(input: FingerprintInput): string {
 
   const contractVersion = input.contractVersion ?? 1;
   const payloadCanon = canonicalPayloadJson(input.payload);
-  // Keep key order identical to canonicalJson({attachments,chapterId,contractVersion,payload}).
+  // Keep key order identical to canonicalJson({attachments,chapterId,contractVersion,payload,rendererVersion}).
   const preimage = [
     "{",
     `"attachments":${canonicalJson(attachments)},`,
     `"chapterId":${JSON.stringify(input.chapterId)},`,
     `"contractVersion":${canonicalJson(contractVersion)},`,
-    `"payload":${payloadCanon}`,
+    `"payload":${payloadCanon},`,
+    `"rendererVersion":${JSON.stringify(input.rendererVersion)}`,
     "}",
   ].join("");
 
