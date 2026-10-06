@@ -199,6 +199,21 @@ def _member_card_background(slide, box):
     return card
 
 
+def _balanced_member_card_pages(people, capacity):
+    """Split people into ordered pages that differ in size by at most one."""
+    if not people:
+        return [[]]
+    page_count = math.ceil(len(people) / capacity)
+    base_size, larger_page_count = divmod(len(people), page_count)
+    chunks = []
+    start = 0
+    for page_index in range(page_count):
+        size = base_size + (page_index < larger_page_count)
+        chunks.append(people[start:start + size])
+        start += size
+    return chunks
+
+
 def _render_member_card_grid(prs, data, document, asset_lookup, slot):
     """Render independently paginated portrait-and-caption cards.
 
@@ -232,8 +247,9 @@ def _render_member_card_grid(prs, data, document, asset_lookup, slot):
     title_slot = _slot(document, "title", "title")
     title_fallback = {"bbox": {"x": 0.5, "y": 0.15, "w": 12.333, "h": 0.9}}
     # Keep a title-only empty state equivalent to the old multi_person
-    # builder. Paged records use exact capacity chunks: 5 -> 4 + 1, etc.
-    chunks = [people[index:index + capacity] for index in range(0, len(people), capacity)] or [[]]
+    # builder. Overflow pages use the same balanced, ordered page sizes as
+    # the legacy multi-person renderer: 11 at capacity 8 -> 6 + 5.
+    chunks = _balanced_member_card_pages(people, capacity)
     for chunk in chunks:
         slide = prs.slides.add_slide(prs.slide_layouts[11])
         render_chrome(slide, document, asset_lookup=asset_lookup)
@@ -413,7 +429,7 @@ def _render_reference_member_cards(prs, data, document, asset_lookup, slot, peop
     """
     policy = slot["framePolicy"]
     fields = _reference_member_details(data, policy)
-    chunks = [people[i:i + slot["capacity"]] for i in range(0, len(people), slot["capacity"])] or [[]]
+    chunks = _balanced_member_card_pages(people, slot["capacity"])
     for chunk in chunks:
         slide = prs.slides.add_slide(prs.slide_layouts[11])
         render_chrome(slide, document, asset_lookup=asset_lookup)

@@ -479,3 +479,22 @@ def test_r6_rect_mode_pages_nine_people_with_at_most_eight_on_a_page():
     assert len(prs.slides) == 2
     assert len(_no_photo_boxes(prs.slides[0])) == 5
     assert len(_no_photo_boxes(prs.slides[1])) == 4
+
+
+def test_r6_rect_mode_spreads_eighteen_green_smiley_members_evenly_and_in_order():
+    """The 8-card Green Smiley grid keeps three pages but renders 6 + 6 + 6."""
+    prs = _presentation()
+    people = [_person(index) for index in range(1, 19)]
+    with theme_build_context(RECT_THEME):
+        build_multi_person_slide(prs, {"title": "Green Smiley Members", "people": people})
+
+    assert len(prs.slides) == 3
+    for page_index, slide in enumerate(prs.slides):
+        start = page_index * 6 + 1
+        expected_names = [f"Member {index}" for index in range(start, start + 6)]
+        actual_names = [
+            shape.text_frame.text
+            for shape in slide.shapes
+            if shape.has_text_frame and shape.text_frame.text in expected_names
+        ]
+        assert actual_names == expected_names

@@ -60,13 +60,16 @@ def test_each_count_uses_its_own_names_and_assignment_selected_details(count, mo
             assert shape.top + shape.height <= 914400 * 6.3 + 3
 
 
-def test_eleven_members_and_lowered_cap_preserve_order_without_loss():
-    for cap, sizes in ((8, [8, 3]), (4, [4, 4, 3])):
-        deck = _deck(11, capacity=cap)
-        assert [sum(s.has_text_frame and s.text.startswith("Member ") for s in slide.shapes)
-                for slide in deck.slides] == sizes
-        assert [s.text for slide in deck.slides for s in slide.shapes
-                if s.has_text_frame and s.text.startswith("Member ")] == [f"Member {i}" for i in range(1, 12)]
+@pytest.mark.parametrize(
+    "count, cap, sizes",
+    [(11, 8, [6, 5]), (11, 4, [4, 4, 3]), (18, 8, [6, 6, 6])],
+)
+def test_reference_member_card_overflow_balances_pages_without_losing_order(count, cap, sizes):
+    deck = _deck(count, capacity=cap)
+    assert [sum(s.has_text_frame and s.text.startswith("Member ") for s in slide.shapes)
+            for slide in deck.slides] == sizes
+    assert [s.text for slide in deck.slides for s in slide.shapes
+            if s.has_text_frame and s.text.startswith("Member ")] == [f"Member {i}" for i in range(1, count + 1)]
 
 
 def test_existing_portrait_crop_and_full_member_name_are_retained(tmp_path):

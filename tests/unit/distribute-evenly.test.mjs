@@ -37,6 +37,15 @@ test("just-over boundary: 9 across max 8 => [5, 4]", () => {
   assert.deepEqual(distributeEvenly(9, 8), [5, 4]);
 });
 
+test("member-card overflow keeps its current page count and spreads earlier pages evenly", () => {
+  assert.deepEqual(distributeEvenly(18, 8), [6, 6, 6]);
+  assert.deepEqual(distributeEvenly(17, 8), [6, 6, 5]);
+  assert.deepEqual(distributeEvenly(9, 8), [5, 4]);
+  assert.deepEqual(distributeEvenly(10, 8), [5, 5]);
+  assert.deepEqual(distributeEvenly(16, 8), [8, 8]);
+  assert.deepEqual(distributeEvenly(8, 8), [8]);
+});
+
 test("zero members: total 0 returns [0] (single empty slide placeholder)", () => {
   assert.deepEqual(distributeEvenly(0, 8), [0]);
 });
