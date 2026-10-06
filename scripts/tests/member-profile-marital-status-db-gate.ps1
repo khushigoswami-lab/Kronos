@@ -43,6 +43,23 @@ function Invoke-PsqlFile([string]$Database, [string]$File) {
   Require-Success "psql file $File on $Database"
 }
 
+function Confirm-MigrationRaise([string]$Database) {
+  $previousErrorAction = $ErrorActionPreference
+  $ErrorActionPreference = 'Continue'
+  try {
+    $output = & docker exec -e "PGPASSWORD=$Password" $ContainerName psql -v ON_ERROR_STOP=1 -U postgres -d $Database -f /tmp/marital-status-migration.sql 2>&1 | Out-String
+    $exit = $LASTEXITCODE
+  } finally {
+    $ErrorActionPreference = $previousErrorAction
+  }
+  Write-Output '=== POSTGRES RAISE CONFIRMATION FROM SAME MIGRATION SQL ==='
+  Write-Output $output.TrimEnd()
+  if ($exit -eq 0) { throw 'direct migration replay unexpectedly succeeded' }
+  if ($output -notmatch 'Cannot convert MemberProfile\.maritalStatus; unexpected values: ''Divorced''') {
+    throw 'direct migration replay did not show the required RAISE message'
+  }
+}
+
 function Restore-Baseline([string]$Database) {
   & docker exec -e "PGPASSWORD=$Password" $ContainerName createdb -U postgres $Database
   Require-Success "createdb $Database"
@@ -217,6 +234,7 @@ try {
   Invoke-Migrate 'failure' (Join-Path $Worktree 'prisma\schema.prisma') 'FAILURE CURRENT WORKTREE (120 directories)'
   if ($LastMigrateExit -eq 0) { throw 'unexpected Divorced value was accepted' }
   Write-Output "EXPECTED_FAILURE_EXIT=$LastMigrateExit"
+  Confirm-MigrationRaise 'failure'
   Invoke-Psql 'failure' 'SELECT data_type, udt_name FROM information_schema.columns WHERE table_schema = ''public'' AND table_name = ''MemberProfile'' AND column_name = ''maritalStatus'';'
   Invoke-Psql 'failure' 'SELECT "maritalStatus" AS unexpected_row_value FROM "MemberProfile" WHERE "memberId" = ''60000000-0000-4000-8000-000000000001'';'
   Invoke-Psql 'failure' "SELECT migration_name, finished_at, rolled_back_at, applied_steps_count FROM _prisma_migrations WHERE migration_name = '$MigrationName';"
