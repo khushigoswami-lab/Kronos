@@ -166,53 +166,39 @@ build-verify:
   script:
     - npm run build
 
-# Build all 3 service images and push to GitLab container registry (main only)
+# Promote the 3 service images built by build-next to :latest (main only)
 build:
   stage: build
-  # ffmpeg in ppt-service pulls ~200 Debian deps. On a cold runner cache (e.g.
-  # right after a runner restart or fresh install) the apt download alone can
-  # exceed the default 30m job timeout. 60m gives 2x headroom over warm-cache
-  # builds (~6m total) so a single cold start can't break a deploy.
-  timeout: 60m
+  # Promote, don't rebuild (environment-swap decision D6). A commit reaches
+  # `main` only after it was built by `build-next` on `next` and verified on
+  # staging, so this job does NOT build. It checks that the three
+  # `:$CI_COMMIT_SHORT_SHA` images exist in the registry and adds the
+  # `:latest` tag to the SAME manifests (registry-side, no layers pulled), so
+  # the immutable `:<sha>` digests that staging tested are the ones that
+  # production deploys. A missing image fails the job; it never rebuilds.
+  timeout: 15m
   tags:
     - docker
   rules:
-    # Exclude scheduled pipelines (e.g. registry-cleanup) from triggering a
-    # full image rebuild when they happen to target the main branch.
+    # Exclude scheduled pipelines (e.g. registry-cleanup) from running on main.
     - if: $CI_COMMIT_BRANCH == "main" && $CI_PIPELINE_SOURCE != "schedule"
   script:
     - docker login -u $CI_REGISTRY_USER -p $CI_REGISTRY_PASSWORD $CI_REGISTRY
-    # App (Next.js)
-    - >
-      docker build
-      --build-arg IMAGE_TAG=$CI_COMMIT_SHORT_SHA
-      --build-arg NEXT_PUBLIC_ZOHO_ACCOUNT_ID=${NEXT_PUBLIC_ZOHO_ACCOUNT_ID:-60035396803}
-      --build-arg NEXT_PUBLIC_ZOHO_API_KEY=${NEXT_PUBLIC_ZOHO_API_KEY:-1003.2d44007cbc28ce3285119f4ac758d854.702587377c1ecdb22019c757d7c668f0}
-      -t $CI_REGISTRY_IMAGE/app:$CI_COMMIT_SHORT_SHA
-      -t $CI_REGISTRY_IMAGE/app:latest .
-    - docker push $CI_REGISTRY_IMAGE/app:$CI_COMMIT_SHORT_SHA
-    - docker push $CI_REGISTRY_IMAGE/app:latest
-    # PPT service
-    - >
-      docker build
-      -t $CI_REGISTRY_IMAGE/ppt-service:$CI_COMMIT_SHORT_SHA
-      -t $CI_REGISTRY_IMAGE/ppt-service:latest ./ppt-service
-    - docker push $CI_REGISTRY_IMAGE/ppt-service:$CI_COMMIT_SHORT_SHA
-    - docker push $CI_REGISTRY_IMAGE/ppt-service:latest
-    # Worker (Dockerfile at worker/Dockerfile, context is project root)
-    - >
-      docker build
-      -t $CI_REGISTRY_IMAGE/worker:$CI_COMMIT_SHORT_SHA
-      -t $CI_REGISTRY_IMAGE/worker:latest
-      -f worker/Dockerfile .
-    - docker push $CI_REGISTRY_IMAGE/worker:$CI_COMMIT_SHORT_SHA
-    - docker push $CI_REGISTRY_IMAGE/worker:latest
-    # Per-build size budget: fail the pipeline if any image has ballooned
-    # past its budget. Runs after push so the images are guaranteed to
-    # exist locally for `docker image inspect`. The script is POSIX sh
-    # (not bash) because the `docker:latest` build image is Alpine and
-    # does not ship bash.
-    - sh scripts/ci/check-image-size.sh
+    - |
+      for svc in app ppt-service worker; do
+        src="$CI_REGISTRY_IMAGE/$svc:$CI_COMMIT_SHORT_SHA"
+        if ! src_digest=$(docker buildx imagetools inspect "$src" --format '{{.Manifest.Digest}}') || [ -z "$src_digest" ]; then
+          echo "FAIL: $src does not exist in the registry. build-next on the next branch must have built this exact commit before it reaches main. Refusing to rebuild."
+          exit 1
+        fi
+        docker buildx imagetools create --tag "$CI_REGISTRY_IMAGE/$svc:latest" "$src"
+        latest_digest=$(docker buildx imagetools inspect "$CI_REGISTRY_IMAGE/$svc:latest" --format '{{.Manifest.Digest}}')
+        if [ "$latest_digest" != "$src_digest" ]; then
+          echo "FAIL: $svc:latest digest $latest_digest != $CI_COMMIT_SHORT_SHA digest $src_digest"
+          exit 1
+        fi
+        echo "OK: $svc:$CI_COMMIT_SHORT_SHA == $svc:latest == $src_digest"
+      done
 
 # Build all 3 service images for staging and push to GitLab container registry (next only).
 # Tags images with $CI_COMMIT_SHORT_SHA and `next-latest` ? never collides with prod's `latest`.
