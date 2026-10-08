@@ -36,19 +36,19 @@ describe("PublicHeader", () => {
     expect(screen.getByText("Powered by")).toBeInTheDocument();
   });
 
-  it("uses Kronos LT19 logo only when provided for reference chapter", () => {
+  it("uses the Kronos LT20 logo when provided for the Kronos chapter", () => {
     render(
       <PublicHeader
         chapterName="BNI Kronos"
         token="kronos"
         slug="kronos"
-        chapterLogoUrl="/images/chapter-logo.png"
+        chapterLogoUrl="/images/kronos-lt20.jpeg"
       />,
     );
 
     expect(screen.getByAltText("Kronos logo")).toHaveAttribute(
       "src",
-      "/images/chapter-logo.png",
+      "/images/kronos-lt20.jpeg",
     );
   });
 

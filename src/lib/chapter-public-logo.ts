@@ -1,20 +1,23 @@
 import { prisma } from "@/lib/prisma";
 
-/** Static LT19 / Kronos chapter mark — not for other chapters. */
-export const KRONOS_LT19_LOGO_PATH = "/images/chapter-logo.png";
+/**
+ * Static current (LT20) Kronos chapter mark for public pages — not for other chapters.
+ * Same asset as the member profile form. Interim fix: a theme-driven logo replaces this later.
+ */
+export const KRONOS_PUBLIC_LOGO_PATH = "/images/kronos-lt20.jpeg";
 
-/** Bundled LT19 mark — only the production Kronos chapter slug (not staging clones). */
-export function isKronosLt19LogoChapter(slug?: string | null): boolean {
+/** Bundled Kronos mark on public pages — Kronos chapter slugs only (incl. the test-kronos clone). */
+export function isKronosPublicLogoChapter(slug?: string | null): boolean {
   const s = slug?.trim().toLowerCase();
-  return s === "kronos" || s === "kronos1";
+  return s === "kronos" || s === "kronos1" || s === "test-kronos";
 }
 
-/** @deprecated Use isKronosLt19LogoChapter — reference flag does not grant LT19 on public UI. */
+/** @deprecated Use isKronosPublicLogoChapter — reference flag does not grant the Kronos mark on public UI. */
 export function isKronosReferenceChapter(
   slug?: string | null,
   _isReferenceChapter?: boolean | null,
 ): boolean {
-  return isKronosLt19LogoChapter(slug);
+  return isKronosPublicLogoChapter(slug);
 }
 
 export function layoutAssetPublicUrl(chapterId: string, filename: string): string {
@@ -29,19 +32,19 @@ export async function resolveChapterProfileLogoUrl(chapter: {
 }): Promise<string | null> {
   const slug = chapter.slug.trim().toLowerCase();
   if (["kronos", "test-kronos"].includes(slug)) {
-    return "/images/kronos-lt20.jpeg";
+    return KRONOS_PUBLIC_LOGO_PATH;
   }
   return resolveConfiguredChapterLogoUrl(chapter.id);
 }
 
-/** Public scoreboard / PIN UI logo: Kronos LT19 asset only on reference chapter. */
+/** Public scoreboard / PIN UI logo: Kronos LT20 asset for Kronos slugs and the reference chapter. */
 export async function resolveChapterPublicLogoUrl(chapter: {
   id: string;
   slug: string;
   isReferenceChapter?: boolean;
 }): Promise<string | null> {
-  if (isKronosLt19LogoChapter(chapter.slug) || chapter.isReferenceChapter) {
-    return KRONOS_LT19_LOGO_PATH;
+  if (isKronosPublicLogoChapter(chapter.slug) || chapter.isReferenceChapter) {
+    return KRONOS_PUBLIC_LOGO_PATH;
   }
 
   return resolveConfiguredChapterLogoUrl(chapter.id);
