@@ -13,6 +13,16 @@
 #
 # Auto-provided by GitLab (no manual setup needed):
 #   CI_REGISTRY, CI_REGISTRY_USER, CI_REGISTRY_PASSWORD
+#
+# Environment role mapping (since the 2026-10 environment swap):
+#   main  -> PRODUCTION  DEPLOY_HOST / DEPLOY_USER / DEPLOY_SSH_KEY
+#                        VM 192.168.10.61, https://bni.letsdoitsmartly.com
+#   next  -> STAGING     DEPLOY_HOST_NEXT / DEPLOY_USER_NEXT / DEPLOY_SSH_KEY_NEXT
+#                        VM 192.168.10.60, https://staging.letsdoitsmartly.com
+#   PRODUCTION_DEPLOY_ARMED  (protected, "false" during the swap)
+#                        The `deploy` job runs automatically on main only when this
+#                        is "true"; otherwise it is a manual job (allow_failure) so
+#                        a main pipeline can be dry-run without touching production.
 
 include:
   - template: Security/SAST.gitlab-ci.yml
@@ -256,7 +266,7 @@ ai-code-review:
   script:
     - node scripts/ai-review.mjs
 
-# --- Deploy stage (main only, automatic) ---
+# --- Deploy stage (main only; automatic once PRODUCTION_DEPLOY_ARMED=true) ---
 
 # Deploy to production via SSH (auto-triggers after successful build on main)
 # Zero-downtime deploy with auto-rollback if smoke test fails
@@ -269,10 +279,16 @@ deploy:
   rules:
     # Exclude scheduled pipelines so a weekly registry-cleanup schedule
     # (which targets main) cannot accidentally fire a production deploy.
+    # One-time deploy guard (environment swap): auto-deploy only when
+    # PRODUCTION_DEPLOY_ARMED is "true"; otherwise the job is manual and
+    # does not block the pipeline.
+    - if: $CI_COMMIT_BRANCH == "main" && $CI_PIPELINE_SOURCE != "schedule" && $PRODUCTION_DEPLOY_ARMED == "true"
     - if: $CI_COMMIT_BRANCH == "main" && $CI_PIPELINE_SOURCE != "schedule"
+      when: manual
+      allow_failure: true
   environment:
     name: production
-    url: https://kronos.letsdoitsmartly.com
+    url: https://bni.letsdoitsmartly.com
   before_script:
     - apk add --no-cache openssh-client
     - sed -i 's/\r$//' "$DEPLOY_SSH_KEY"
@@ -288,7 +304,7 @@ deploy:
     # release helpers, so no remote script is trusted before pinned checkout.
     - >
       ssh -i "$DEPLOY_SSH_KEY" -o StrictHostKeyChecking=no $DEPLOY_USER@$DEPLOY_HOST
-      "cd ~/bni-tlr && env CI_REGISTRY=$CI_REGISTRY CI_REGISTRY_USER=$CI_REGISTRY_USER CI_REGISTRY_PASSWORD=$CI_REGISTRY_PASSWORD CI_REGISTRY_IMAGE=$CI_REGISTRY_IMAGE DEPLOY_BRANCH=main EXPECTED_COMMIT_SHA=$CI_COMMIT_SHA IMAGE_TAG=$CI_COMMIT_SHORT_SHA DEPLOY_USER=$DEPLOY_USER DEPLOY_HOST=$DEPLOY_HOST PUBLIC_HOSTNAME=kronos.letsdoitsmartly.com bash -s"
+      "cd ~/bni-tlr && env CI_REGISTRY=$CI_REGISTRY CI_REGISTRY_USER=$CI_REGISTRY_USER CI_REGISTRY_PASSWORD=$CI_REGISTRY_PASSWORD CI_REGISTRY_IMAGE=$CI_REGISTRY_IMAGE DEPLOY_BRANCH=main EXPECTED_COMMIT_SHA=$CI_COMMIT_SHA IMAGE_TAG=$CI_COMMIT_SHORT_SHA DEPLOY_USER=$DEPLOY_USER DEPLOY_HOST=$DEPLOY_HOST PUBLIC_HOSTNAME=bni.letsdoitsmartly.com PPT_JOB_MIN_FREE_BYTES=8589934592 bash -s"
       < scripts/release-bootstrap.sh
 
 # Manual disk cleanup on staging VM — run when deploy is blocked by the 80% gate.
@@ -304,7 +320,7 @@ cleanup-next-disk:
   allow_failure: true
   environment:
     name: staging
-    url: https://bni.letsdoitsmartly.com
+    url: https://staging.letsdoitsmartly.com
   before_script:
     - apk add --no-cache openssh-client
     - if [ -z "$DEPLOY_SSH_KEY_NEXT" ] || [ ! -f "$DEPLOY_SSH_KEY_NEXT" ]; then echo "DEPLOY_SSH_KEY_NEXT variable missing or not a file"; exit 1; fi
@@ -317,7 +333,7 @@ cleanup-next-disk:
         cd ~/bni-tlr && flock -n .release.lock bash scripts/deploy/docker-cleanup.sh &&
         echo '--- after ---' && df -h / /var/lib/docker 2>/dev/null"
 
-# Deploy to staging VM (.41) via SSH (auto-triggers on pushes to next)
+# Deploy to staging VM (.60, staging.letsdoitsmartly.com) via SSH (auto-triggers on pushes to next)
 # Zero-downtime deploy ? pulls registry images built by build-next.
 deploy-next:
   stage: deploy
@@ -336,7 +352,7 @@ deploy-next:
     - if: $CI_COMMIT_BRANCH == "next" && $CI_PIPELINE_SOURCE != "schedule"
   environment:
     name: staging
-    url: https://bni.letsdoitsmartly.com
+    url: https://staging.letsdoitsmartly.com
   before_script:
     - apk add --no-cache openssh-client
     - if [ -z "$DEPLOY_SSH_KEY_NEXT" ] || [ ! -f "$DEPLOY_SSH_KEY_NEXT" ]; then echo "DEPLOY_SSH_KEY_NEXT variable missing or not a file"; exit 1; fi
@@ -346,7 +362,7 @@ deploy-next:
   script:
     - >
       ssh -i "$DEPLOY_SSH_KEY_NEXT" -o StrictHostKeyChecking=no $DEPLOY_USER_NEXT@$DEPLOY_HOST_NEXT
-      "cd ~/bni-tlr && env CI_REGISTRY=$CI_REGISTRY CI_REGISTRY_USER=$CI_REGISTRY_USER CI_REGISTRY_PASSWORD=$CI_REGISTRY_PASSWORD CI_REGISTRY_IMAGE=$CI_REGISTRY_IMAGE DEPLOY_BRANCH=next EXPECTED_COMMIT_SHA=$CI_COMMIT_SHA IMAGE_TAG=$CI_COMMIT_SHORT_SHA DEPLOY_USER=$DEPLOY_USER_NEXT DEPLOY_HOST=$DEPLOY_HOST_NEXT PUBLIC_HOSTNAME=bni.letsdoitsmartly.com PPT_JOB_MIN_FREE_BYTES=8589934592 bash -s"
+      "cd ~/bni-tlr && env CI_REGISTRY=$CI_REGISTRY CI_REGISTRY_USER=$CI_REGISTRY_USER CI_REGISTRY_PASSWORD=$CI_REGISTRY_PASSWORD CI_REGISTRY_IMAGE=$CI_REGISTRY_IMAGE DEPLOY_BRANCH=next EXPECTED_COMMIT_SHA=$CI_COMMIT_SHA IMAGE_TAG=$CI_COMMIT_SHORT_SHA DEPLOY_USER=$DEPLOY_USER_NEXT DEPLOY_HOST=$DEPLOY_HOST_NEXT PUBLIC_HOSTNAME=staging.letsdoitsmartly.com PPT_JOB_MIN_FREE_BYTES=8589934592 bash -s"
       < scripts/release-bootstrap.sh
 
 # Manual rollback job
@@ -363,7 +379,7 @@ rollback:
       when: manual
   environment:
     name: production
-    url: https://kronos.letsdoitsmartly.com
+    url: https://bni.letsdoitsmartly.com
   before_script:
     - apk add --no-cache openssh-client
     - sed -i 's/\r$//' "$DEPLOY_SSH_KEY"
@@ -371,7 +387,7 @@ rollback:
     - mkdir -p ~/.ssh && chmod 700 ~/.ssh
   script:
     - ssh -i "$DEPLOY_SSH_KEY" -o StrictHostKeyChecking=no $DEPLOY_USER@$DEPLOY_HOST
-        "cd ~/bni-tlr && env CI_REGISTRY=$CI_REGISTRY CI_REGISTRY_USER=$CI_REGISTRY_USER CI_REGISTRY_PASSWORD=$CI_REGISTRY_PASSWORD CI_REGISTRY_IMAGE=$CI_REGISTRY_IMAGE ./scripts/rollback.sh ${ROLLBACK_TAG:-}"
+        "cd ~/bni-tlr && env CI_REGISTRY=$CI_REGISTRY CI_REGISTRY_USER=$CI_REGISTRY_USER CI_REGISTRY_PASSWORD=$CI_REGISTRY_PASSWORD CI_REGISTRY_IMAGE=$CI_REGISTRY_IMAGE PUBLIC_HOSTNAME=bni.letsdoitsmartly.com ./scripts/rollback.sh ${ROLLBACK_TAG:-}"
 
 # Manual job: seed the module catalog (Traffic Light/PPT Suite/Reports
 # pricing) on the staging VM. Runs the same `docker compose run --rm --no-deps
@@ -397,7 +413,7 @@ seed-modules-next:
       when: manual
   environment:
     name: staging
-    url: https://bni.letsdoitsmartly.com
+    url: https://staging.letsdoitsmartly.com
   before_script:
     - apk add --no-cache openssh-client
     - sed -i 's/\r$//' "$DEPLOY_SSH_KEY_NEXT"
