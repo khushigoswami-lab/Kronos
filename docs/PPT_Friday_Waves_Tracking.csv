@@ -1,0 +1,17 @@
+#,Task,MR,What the AI says it did,Tests / pipeline (a),Staging check (b),PowerPoint check (c),Result,Notes / time
+1,G50 roster guard,!382,50% roster safety guard on deactivation loops,PASS (commit ffddb1e1),PASS (active count preserved),not needed,PASS,Merged
+2,I02 + W5-A hand-added member,!388,Hand-added member waitingForBni guard + auto-seating unseated active members,PASS (pipeline 2205 green),PASS (Deepak in Seat 15; active status preserved),PASS (Deepak appears in Weekly and R&T in seating order),PASS,Merged (Deploy 35d44b3b)
+3,CI-PYTEST,!385,Python slide tests block a bad deploy via pytest job in CI,PASS (commit 1090be45),PASS (ppt-service-pytest ran and passed before deploy-next in pipeline 2205),not needed,PASS,Merged
+4,N09 Wednesday date,!386,Generate defaults to coming Wednesday (14 Oct) on Showrunner & Admin,PASS (commit cdab5b09),PASS (shows Deck for Wed 14 Oct 2026),PASS (cover slide shows 14 Oct),PASS,Merged
+5,F02 fetch ramp,-,Fetches speed up toward meeting (12/6/4/2h) and lock at 21:30,Local tests pass (26/26),Pending (after Sasha checks prod),not needed,Pending,Built on lane/l1-3; waits for R1 prod
+6,L08 even champions,!387,Winners split evenly at most 8 per slide (9 gives 5+4),Running (pipeline 2207),Pending,Pending,In Progress,Script & tests fixed; merges after !381
+7,N04 last-minute stats,!391,Unsaved stat changes ask on close; Saved time shown; direct edit link,PASS (pipeline 2248 green),Deploying (pipeline 2249),Pending,PASS,Merged to next (2f26453f)
+8,N01 skip a bad slide,!381,One broken slide never stops deck; screen names what was left out,Running (pipeline 2209),Pending,Pending,In Progress,Rebased on next (ef7f9b39); ready to merge next
+9,J06 under-photo text,!383,Name then either Role or Category/Company up to 3 lines,Pending,Pending,Pending,Pending,Sasha lane
+10,L01 photo size audit,-,Every photo uses standard size and lines up,Pending,Pending,Pending,Pending,Sasha lane
+11,K04 exact slide copies,!384,President/Sponsors/Welcome repeats are exact copies of first slide,Pending,Pending,Pending,Pending,Sasha lane
+12,N02 one download,-,One clear Download button; no duplicate auto-download,Pending,Pending,Pending,Pending,Lane 2 bundle 8
+13,F10 Green Smiley,!392,Members green in each of last 3 months active members only,Running (pipeline 2250),Pending,Pending,In Progress,Rebased on next; pipeline running
+14,F07 sponsor import,!395,Sponsor import recalculates scores and reports specific failure reasons,PASS (pipeline 2238/2239 green),PASS (deployed aceff56a),Pending,PASS,Merged to next (aceff56a)
+15,I02 R2 unseated members,!394,Order unseated deck members by creation time,PASS (pipeline 2246 green),PASS (deployed 14fcbbf6),Pending,PASS,Merged to next (14fcbbf6)
+
