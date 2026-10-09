@@ -285,8 +285,13 @@ def test_ahmedabad_stats_person_is_normalised_in_rect_mode(tmp_path):
             shape = next(s for s in slide.shapes if s.shape_type == MSO_SHAPE_TYPE.PICTURE and s.image.size == (1000, 1000))
         else:
             (shape,) = _photos_with_text(slide, "No Photo")
-        assert shape.height == Inches(4.0)
-        assert shape.width / shape.height == pytest.approx(0.90, abs=1e-4)
+        # L4 measured slide 38: this builder now uses the existing hero frame,
+        # while generic square-box normalization above still uses aspect 0.90.
+        assert shape.top == Inches(1.35)
+        assert shape.left == pytest.approx(Inches(1.099), abs=2)
+        assert shape.width == pytest.approx(Inches(3.25084), abs=2)
+        assert shape.height == Inches(3.979)
+        assert shape.width / shape.height == pytest.approx(0.817, abs=1e-4)
         assert _prst(shape) == "rect"
 
 

@@ -22,7 +22,8 @@ from theme import (
 )
 from templates_weekly import _fit_member_size
 from linked_bindings import bind_new_shapes, register_shape
-from standard_people import render_standard_people_slide
+from reference_member_cards import reference_card_geometry
+from standard_people import LT20_PEOPLE_BBOX, render_standard_people_slide
 
 
 def build_welcome_slide(prs, data=None):
@@ -399,6 +400,14 @@ def build_person_stats_slide(prs, data=None):
     photo_h = Inches(4.0)
     photo_left = Inches(0.75)
     photo_top = Inches(1.35)
+    if photo_rect_mode():
+        # The measured Ahmedabad portrait uses the standard LT20 hero frame.
+        # Keep this slide's vertical position and stat boxes; routing the whole
+        # slide through the people renderer would discard its stats.
+        frame = reference_card_geometry(1, [], LT20_PEOPLE_BBOX, style="lt20")["cards"][0]["portrait"]["bbox"]
+        photo_left = Inches(frame["x"])
+        photo_w = Inches(frame["w"])
+        photo_h = Inches(frame["h"])
     photo_start = len(slide.shapes)
     _add_rounded_photo(
         slide, data.get('photo', ''), photo_left, photo_top, photo_w, photo_h,

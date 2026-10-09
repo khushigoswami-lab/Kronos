@@ -1,0 +1,454 @@
+{
+  "builder_base": "ecefed2de3ccc501c3b1916d81107ea9b10d7f6d",
+  "baseline_commit": "cdab5b09",
+  "baseline_sha256": "e8435e925dcc5a017694403ade2a65b893fc57ac101790ebd929cbd0fe927b94",
+  "input": {
+    "title": "Ahmedabad Stats ",
+    "image_size_px": [
+      474,
+      474
+    ],
+    "stats": [
+      "58 Chapters",
+      "3080 Members",
+      "200+ International Awards"
+    ]
+  },
+  "production_source_sha256": {
+    "templates_content.py": "5b75a2d14b8c5b9963cb944353879c0c88632c3912cd9c4da3d89c09227ca9e6",
+    "reference_member_cards.py": "147b8601d7605fca1445be3b257f703a852dd032a1dcd103ffca998b0342cf67",
+    "standard_people.py": "8c59258a4616ae5d224e9de181d52be45a49d89a3e042b124ad6cf9cf7b3cd5b",
+    "slide_templates.py": "d7ad9e2afaff8611bf0e153f6082ae9a175e46b22428dde530d4ea34339f15d7",
+    "templates_person.py": "d04ffbfe5e70b76e4384d504aa699aaca2eff87e82869feed581c2856b78b43a",
+    "templates_champions.py": "95290d70aae01ed318cf6b385cab5d4bd1a321176c813e312e7e2876bb515aa9",
+    "templates_sponsor_card.py": "e80eb23a7cb4541a13ca39d1272ebe2a931be7c46a821897aa52598e5d0a4762"
+  },
+  "cases": {
+    "rect": [
+      [
+        {
+          "shape_id": 2,
+          "type": 17,
+          "box_emu": [
+            457200,
+            137160,
+            11277295,
+            822960
+          ],
+          "text": "Ahmedabad Stats ",
+          "xml": "<p:sp xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\" xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">\n  <p:nvSpPr>\n    <p:cNvPr id=\"2\" name=\"TextBox 1\"/>\n    <p:cNvSpPr txBox=\"1\"/>\n    <p:nvPr/>\n  </p:nvSpPr>\n  <p:spPr>\n    <a:xfrm>\n      <a:off x=\"457200\" y=\"137160\"/>\n      <a:ext cx=\"11277295\" cy=\"822960\"/>\n    </a:xfrm>\n    <a:prstGeom prst=\"rect\">\n      <a:avLst/>\n    </a:prstGeom>\n    <a:noFill/>\n  </p:spPr>\n  <p:txBody>\n    <a:bodyPr wrap=\"square\">\n      <a:spAutoFit/>\n    </a:bodyPr>\n    <a:lstStyle/>\n    <a:p>\n      <a:pPr algn=\"ctr\">\n        <a:defRPr sz=\"3500\" b=\"1\" i=\"0\">\n          <a:solidFill>\n            <a:srgbClr val=\"C8102E\"/>\n          </a:solidFill>\n        </a:defRPr>\n      </a:pPr>\n      <a:r>\n        <a:rPr i=\"0\" sz=\"3500\"/>\n        <a:t>Ahmedabad Stats </a:t>\n      </a:r>\n    </a:p>\n  </p:txBody>\n</p:sp>\n"
+        },
+        {
+          "shape_id": 3,
+          "type": 13,
+          "box_emu": [
+            868680,
+            1234440,
+            3291840,
+            3657600
+          ],
+          "text": null,
+          "xml": "<p:pic xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\" xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">\n  <p:nvPicPr>\n    <p:cNvPr id=\"3\" name=\"Picture 2\" descr=\"fictional-474.png\"/>\n    <p:cNvPicPr>\n      <a:picLocks noChangeAspect=\"1\"/>\n    </p:cNvPicPr>\n    <p:nvPr/>\n  </p:nvPicPr>\n  <p:blipFill>\n    <a:blip r:embed=\"rId2\"/>\n    <a:srcRect l=\"5000\" r=\"5000\"/>\n    <a:stretch>\n      <a:fillRect/>\n    </a:stretch>\n  </p:blipFill>\n  <p:spPr>\n    <a:xfrm>\n      <a:off x=\"868680\" y=\"1234440\"/>\n      <a:ext cx=\"3291840\" cy=\"3657600\"/>\n    </a:xfrm>\n    <a:prstGeom prst=\"rect\">\n      <a:avLst/>\n    </a:prstGeom>\n    <a:ln>\n      <a:noFill/>\n    </a:ln>\n    <a:effectLst/>\n  </p:spPr>\n</p:pic>\n",
+          "crop": [
+            0.05,
+            0.0,
+            0.05,
+            0.0
+          ]
+        },
+        {
+          "shape_id": 4,
+          "type": 1,
+          "box_emu": [
+            4572000,
+            1371600,
+            4114800,
+            1097280
+          ],
+          "text": "",
+          "xml": "<p:sp xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\" xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">\n  <p:nvSpPr>\n    <p:cNvPr id=\"4\" name=\"Rounded Rectangle 3\"/>\n    <p:cNvSpPr/>\n    <p:nvPr/>\n  </p:nvSpPr>\n  <p:spPr>\n    <a:xfrm>\n      <a:off x=\"4572000\" y=\"1371600\"/>\n      <a:ext cx=\"4114800\" cy=\"1097280\"/>\n    </a:xfrm>\n    <a:prstGeom prst=\"roundRect\">\n      <a:avLst/>\n    </a:prstGeom>\n    <a:noFill/>\n    <a:ln w=\"19050\">\n      <a:solidFill>\n        <a:srgbClr val=\"CCCCCC\"/>\n      </a:solidFill>\n    </a:ln>\n  </p:spPr>\n  <p:style>\n    <a:lnRef idx=\"1\">\n      <a:schemeClr val=\"accent1\"/>\n    </a:lnRef>\n    <a:fillRef idx=\"3\">\n      <a:schemeClr val=\"accent1\"/>\n    </a:fillRef>\n    <a:effectRef idx=\"2\">\n      <a:schemeClr val=\"accent1\"/>\n    </a:effectRef>\n    <a:fontRef idx=\"minor\">\n      <a:schemeClr val=\"lt1\"/>\n    </a:fontRef>\n  </p:style>\n  <p:txBody>\n    <a:bodyPr rtlCol=\"0\" anchor=\"ctr\"/>\n    <a:lstStyle/>\n    <a:p>\n      <a:pPr algn=\"ctr\"/>\n    </a:p>\n  </p:txBody>\n</p:sp>\n"
+        },
+        {
+          "shape_id": 5,
+          "type": 17,
+          "box_emu": [
+            4846320,
+            1463040,
+            3566160,
+            502920
+          ],
+          "text": "58",
+          "xml": "<p:sp xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\" xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">\n  <p:nvSpPr>\n    <p:cNvPr id=\"5\" name=\"TextBox 4\"/>\n    <p:cNvSpPr txBox=\"1\"/>\n    <p:nvPr/>\n  </p:nvSpPr>\n  <p:spPr>\n    <a:xfrm>\n      <a:off x=\"4846320\" y=\"1463040\"/>\n      <a:ext cx=\"3566160\" cy=\"502920\"/>\n    </a:xfrm>\n    <a:prstGeom prst=\"rect\">\n      <a:avLst/>\n    </a:prstGeom>\n    <a:noFill/>\n  </p:spPr>\n  <p:txBody>\n    <a:bodyPr wrap=\"square\" lIns=\"0\" rIns=\"0\" tIns=\"0\" bIns=\"0\" anchor=\"ctr\">\n      <a:spAutoFit/>\n    </a:bodyPr>\n    <a:lstStyle/>\n    <a:p>\n      <a:pPr algn=\"ctr\">\n        <a:defRPr sz=\"3200\" b=\"1\">\n          <a:solidFill>\n            <a:srgbClr val=\"C8102E\"/>\n          </a:solidFill>\n        </a:defRPr>\n      </a:pPr>\n      <a:r>\n        <a:t>58</a:t>\n      </a:r>\n    </a:p>\n  </p:txBody>\n</p:sp>\n"
+        },
+        {
+          "shape_id": 6,
+          "type": 17,
+          "box_emu": [
+            4846320,
+            2057400,
+            3566160,
+            320040
+          ],
+          "text": "Chapters",
+          "xml": "<p:sp xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\" xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">\n  <p:nvSpPr>\n    <p:cNvPr id=\"6\" name=\"TextBox 5\"/>\n    <p:cNvSpPr txBox=\"1\"/>\n    <p:nvPr/>\n  </p:nvSpPr>\n  <p:spPr>\n    <a:xfrm>\n      <a:off x=\"4846320\" y=\"2057400\"/>\n      <a:ext cx=\"3566160\" cy=\"320040\"/>\n    </a:xfrm>\n    <a:prstGeom prst=\"rect\">\n      <a:avLst/>\n    </a:prstGeom>\n    <a:noFill/>\n  </p:spPr>\n  <p:txBody>\n    <a:bodyPr wrap=\"square\" lIns=\"0\" rIns=\"0\" tIns=\"0\" bIns=\"0\" anchor=\"ctr\">\n      <a:spAutoFit/>\n    </a:bodyPr>\n    <a:lstStyle/>\n    <a:p>\n      <a:pPr algn=\"ctr\">\n        <a:defRPr sz=\"1800\" b=\"0\">\n          <a:solidFill>\n            <a:srgbClr val=\"222222\"/>\n          </a:solidFill>\n        </a:defRPr>\n      </a:pPr>\n      <a:r>\n        <a:t>Chapters</a:t>\n      </a:r>\n    </a:p>\n  </p:txBody>\n</p:sp>\n"
+        },
+        {
+          "shape_id": 7,
+          "type": 1,
+          "box_emu": [
+            4572000,
+            2743200,
+            4114800,
+            1097280
+          ],
+          "text": "",
+          "xml": "<p:sp xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\" xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">\n  <p:nvSpPr>\n    <p:cNvPr id=\"7\" name=\"Rounded Rectangle 6\"/>\n    <p:cNvSpPr/>\n    <p:nvPr/>\n  </p:nvSpPr>\n  <p:spPr>\n    <a:xfrm>\n      <a:off x=\"4572000\" y=\"2743200\"/>\n      <a:ext cx=\"4114800\" cy=\"1097280\"/>\n    </a:xfrm>\n    <a:prstGeom prst=\"roundRect\">\n      <a:avLst/>\n    </a:prstGeom>\n    <a:noFill/>\n    <a:ln w=\"19050\">\n      <a:solidFill>\n        <a:srgbClr val=\"CCCCCC\"/>\n      </a:solidFill>\n    </a:ln>\n  </p:spPr>\n  <p:style>\n    <a:lnRef idx=\"1\">\n      <a:schemeClr val=\"accent1\"/>\n    </a:lnRef>\n    <a:fillRef idx=\"3\">\n      <a:schemeClr val=\"accent1\"/>\n    </a:fillRef>\n    <a:effectRef idx=\"2\">\n      <a:schemeClr val=\"accent1\"/>\n    </a:effectRef>\n    <a:fontRef idx=\"minor\">\n      <a:schemeClr val=\"lt1\"/>\n    </a:fontRef>\n  </p:style>\n  <p:txBody>\n    <a:bodyPr rtlCol=\"0\" anchor=\"ctr\"/>\n    <a:lstStyle/>\n    <a:p>\n      <a:pPr algn=\"ctr\"/>\n    </a:p>\n  </p:txBody>\n</p:sp>\n"
+        },
+        {
+          "shape_id": 8,
+          "type": 17,
+          "box_emu": [
+            4846320,
+            2834640,
+            3566160,
+            502920
+          ],
+          "text": "3080",
+          "xml": "<p:sp xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\" xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">\n  <p:nvSpPr>\n    <p:cNvPr id=\"8\" name=\"TextBox 7\"/>\n    <p:cNvSpPr txBox=\"1\"/>\n    <p:nvPr/>\n  </p:nvSpPr>\n  <p:spPr>\n    <a:xfrm>\n      <a:off x=\"4846320\" y=\"2834640\"/>\n      <a:ext cx=\"3566160\" cy=\"502920\"/>\n    </a:xfrm>\n    <a:prstGeom prst=\"rect\">\n      <a:avLst/>\n    </a:prstGeom>\n    <a:noFill/>\n  </p:spPr>\n  <p:txBody>\n    <a:bodyPr wrap=\"square\" lIns=\"0\" rIns=\"0\" tIns=\"0\" bIns=\"0\" anchor=\"ctr\">\n      <a:spAutoFit/>\n    </a:bodyPr>\n    <a:lstStyle/>\n    <a:p>\n      <a:pPr algn=\"ctr\">\n        <a:defRPr sz=\"3200\" b=\"1\">\n          <a:solidFill>\n            <a:srgbClr val=\"C8102E\"/>\n          </a:solidFill>\n        </a:defRPr>\n      </a:pPr>\n      <a:r>\n        <a:t>3080</a:t>\n      </a:r>\n    </a:p>\n  </p:txBody>\n</p:sp>\n"
+        },
+        {
+          "shape_id": 9,
+          "type": 17,
+          "box_emu": [
+            4846320,
+            3429000,
+            3566160,
+            320040
+          ],
+          "text": "Members",
+          "xml": "<p:sp xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\" xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">\n  <p:nvSpPr>\n    <p:cNvPr id=\"9\" name=\"TextBox 8\"/>\n    <p:cNvSpPr txBox=\"1\"/>\n    <p:nvPr/>\n  </p:nvSpPr>\n  <p:spPr>\n    <a:xfrm>\n      <a:off x=\"4846320\" y=\"3429000\"/>\n      <a:ext cx=\"3566160\" cy=\"320040\"/>\n    </a:xfrm>\n    <a:prstGeom prst=\"rect\">\n      <a:avLst/>\n    </a:prstGeom>\n    <a:noFill/>\n  </p:spPr>\n  <p:txBody>\n    <a:bodyPr wrap=\"square\" lIns=\"0\" rIns=\"0\" tIns=\"0\" bIns=\"0\" anchor=\"ctr\">\n      <a:spAutoFit/>\n    </a:bodyPr>\n    <a:lstStyle/>\n    <a:p>\n      <a:pPr algn=\"ctr\">\n        <a:defRPr sz=\"1800\" b=\"0\">\n          <a:solidFill>\n            <a:srgbClr val=\"222222\"/>\n          </a:solidFill>\n        </a:defRPr>\n      </a:pPr>\n      <a:r>\n        <a:t>Members</a:t>\n      </a:r>\n    </a:p>\n  </p:txBody>\n</p:sp>\n"
+        },
+        {
+          "shape_id": 10,
+          "type": 1,
+          "box_emu": [
+            4572000,
+            4114800,
+            4114800,
+            1097280
+          ],
+          "text": "",
+          "xml": "<p:sp xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\" xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">\n  <p:nvSpPr>\n    <p:cNvPr id=\"10\" name=\"Rounded Rectangle 9\"/>\n    <p:cNvSpPr/>\n    <p:nvPr/>\n  </p:nvSpPr>\n  <p:spPr>\n    <a:xfrm>\n      <a:off x=\"4572000\" y=\"4114800\"/>\n      <a:ext cx=\"4114800\" cy=\"1097280\"/>\n    </a:xfrm>\n    <a:prstGeom prst=\"roundRect\">\n      <a:avLst/>\n    </a:prstGeom>\n    <a:noFill/>\n    <a:ln w=\"19050\">\n      <a:solidFill>\n        <a:srgbClr val=\"CCCCCC\"/>\n      </a:solidFill>\n    </a:ln>\n  </p:spPr>\n  <p:style>\n    <a:lnRef idx=\"1\">\n      <a:schemeClr val=\"accent1\"/>\n    </a:lnRef>\n    <a:fillRef idx=\"3\">\n      <a:schemeClr val=\"accent1\"/>\n    </a:fillRef>\n    <a:effectRef idx=\"2\">\n      <a:schemeClr val=\"accent1\"/>\n    </a:effectRef>\n    <a:fontRef idx=\"minor\">\n      <a:schemeClr val=\"lt1\"/>\n    </a:fontRef>\n  </p:style>\n  <p:txBody>\n    <a:bodyPr rtlCol=\"0\" anchor=\"ctr\"/>\n    <a:lstStyle/>\n    <a:p>\n      <a:pPr algn=\"ctr\"/>\n    </a:p>\n  </p:txBody>\n</p:sp>\n"
+        },
+        {
+          "shape_id": 11,
+          "type": 17,
+          "box_emu": [
+            4846320,
+            4206240,
+            3566160,
+            502920
+          ],
+          "text": "200+",
+          "xml": "<p:sp xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\" xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">\n  <p:nvSpPr>\n    <p:cNvPr id=\"11\" name=\"TextBox 10\"/>\n    <p:cNvSpPr txBox=\"1\"/>\n    <p:nvPr/>\n  </p:nvSpPr>\n  <p:spPr>\n    <a:xfrm>\n      <a:off x=\"4846320\" y=\"4206240\"/>\n      <a:ext cx=\"3566160\" cy=\"502920\"/>\n    </a:xfrm>\n    <a:prstGeom prst=\"rect\">\n      <a:avLst/>\n    </a:prstGeom>\n    <a:noFill/>\n  </p:spPr>\n  <p:txBody>\n    <a:bodyPr wrap=\"square\" lIns=\"0\" rIns=\"0\" tIns=\"0\" bIns=\"0\" anchor=\"ctr\">\n      <a:spAutoFit/>\n    </a:bodyPr>\n    <a:lstStyle/>\n    <a:p>\n      <a:pPr algn=\"ctr\">\n        <a:defRPr sz=\"3200\" b=\"1\">\n          <a:solidFill>\n            <a:srgbClr val=\"C8102E\"/>\n          </a:solidFill>\n        </a:defRPr>\n      </a:pPr>\n      <a:r>\n        <a:t>200+</a:t>\n      </a:r>\n    </a:p>\n  </p:txBody>\n</p:sp>\n"
+        },
+        {
+          "shape_id": 12,
+          "type": 17,
+          "box_emu": [
+            4846320,
+            4800600,
+            3566160,
+            320040
+          ],
+          "text": "International Awards",
+          "xml": "<p:sp xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\" xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">\n  <p:nvSpPr>\n    <p:cNvPr id=\"12\" name=\"TextBox 11\"/>\n    <p:cNvSpPr txBox=\"1\"/>\n    <p:nvPr/>\n  </p:nvSpPr>\n  <p:spPr>\n    <a:xfrm>\n      <a:off x=\"4846320\" y=\"4800600\"/>\n      <a:ext cx=\"3566160\" cy=\"320040\"/>\n    </a:xfrm>\n    <a:prstGeom prst=\"rect\">\n      <a:avLst/>\n    </a:prstGeom>\n    <a:noFill/>\n  </p:spPr>\n  <p:txBody>\n    <a:bodyPr wrap=\"square\" lIns=\"0\" rIns=\"0\" tIns=\"0\" bIns=\"0\" anchor=\"ctr\">\n      <a:spAutoFit/>\n    </a:bodyPr>\n    <a:lstStyle/>\n    <a:p>\n      <a:pPr algn=\"ctr\">\n        <a:defRPr sz=\"1800\" b=\"0\">\n          <a:solidFill>\n            <a:srgbClr val=\"222222\"/>\n          </a:solidFill>\n        </a:defRPr>\n      </a:pPr>\n      <a:r>\n        <a:t>International Awards</a:t>\n      </a:r>\n    </a:p>\n  </p:txBody>\n</p:sp>\n"
+        }
+      ]
+    ],
+    "theme_a": [
+      [
+        {
+          "shape_id": 2,
+          "type": 17,
+          "box_emu": [
+            457200,
+            137160,
+            11277295,
+            822960
+          ],
+          "text": "Ahmedabad Stats ",
+          "xml": "<p:sp xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\" xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">\n  <p:nvSpPr>\n    <p:cNvPr id=\"2\" name=\"TextBox 1\"/>\n    <p:cNvSpPr txBox=\"1\"/>\n    <p:nvPr/>\n  </p:nvSpPr>\n  <p:spPr>\n    <a:xfrm>\n      <a:off x=\"457200\" y=\"137160\"/>\n      <a:ext cx=\"11277295\" cy=\"822960\"/>\n    </a:xfrm>\n    <a:prstGeom prst=\"rect\">\n      <a:avLst/>\n    </a:prstGeom>\n    <a:noFill/>\n  </p:spPr>\n  <p:txBody>\n    <a:bodyPr wrap=\"square\">\n      <a:spAutoFit/>\n    </a:bodyPr>\n    <a:lstStyle/>\n    <a:p>\n      <a:pPr algn=\"ctr\">\n        <a:defRPr sz=\"3500\" b=\"1\" i=\"0\">\n          <a:solidFill>\n            <a:srgbClr val=\"C8102E\"/>\n          </a:solidFill>\n        </a:defRPr>\n      </a:pPr>\n      <a:r>\n        <a:rPr i=\"0\" sz=\"3500\"/>\n        <a:t>Ahmedabad Stats </a:t>\n      </a:r>\n    </a:p>\n  </p:txBody>\n</p:sp>\n"
+        },
+        {
+          "shape_id": 3,
+          "type": 13,
+          "box_emu": [
+            685800,
+            1234440,
+            3657600,
+            3657600
+          ],
+          "text": null,
+          "xml": "<p:pic xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\" xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">\n  <p:nvPicPr>\n    <p:cNvPr id=\"3\" name=\"Picture 2\" descr=\"fictional-474.png\"/>\n    <p:cNvPicPr>\n      <a:picLocks noChangeAspect=\"1\"/>\n    </p:cNvPicPr>\n    <p:nvPr/>\n  </p:nvPicPr>\n  <p:blipFill>\n    <a:blip r:embed=\"rId2\"/>\n    <a:stretch>\n      <a:fillRect/>\n    </a:stretch>\n  </p:blipFill>\n  <p:spPr>\n    <a:xfrm>\n      <a:off x=\"685800\" y=\"1234440\"/>\n      <a:ext cx=\"3657600\" cy=\"3657600\"/>\n    </a:xfrm>\n    <a:prstGeom prst=\"roundRect\">\n      <a:avLst>\n        <a:gd name=\"adj\" fmla=\"val 50000\"/>\n      </a:avLst>\n    </a:prstGeom>\n    <a:solidFill>\n      <a:srgbClr val=\"FFFFFF\">\n        <a:shade val=\"85000\"/>\n      </a:srgbClr>\n    </a:solidFill>\n    <a:ln w=\"25400\">\n      <a:solidFill>\n        <a:srgbClr val=\"BFBFBF\"/>\n      </a:solidFill>\n    </a:ln>\n    <a:effectLst/>\n  </p:spPr>\n</p:pic>\n",
+          "crop": [
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        {
+          "shape_id": 4,
+          "type": 1,
+          "box_emu": [
+            4572000,
+            1371600,
+            4114800,
+            1097280
+          ],
+          "text": "",
+          "xml": "<p:sp xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\" xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">\n  <p:nvSpPr>\n    <p:cNvPr id=\"4\" name=\"Rounded Rectangle 3\"/>\n    <p:cNvSpPr/>\n    <p:nvPr/>\n  </p:nvSpPr>\n  <p:spPr>\n    <a:xfrm>\n      <a:off x=\"4572000\" y=\"1371600\"/>\n      <a:ext cx=\"4114800\" cy=\"1097280\"/>\n    </a:xfrm>\n    <a:prstGeom prst=\"roundRect\">\n      <a:avLst/>\n    </a:prstGeom>\n    <a:noFill/>\n    <a:ln w=\"19050\">\n      <a:solidFill>\n        <a:srgbClr val=\"CCCCCC\"/>\n      </a:solidFill>\n    </a:ln>\n  </p:spPr>\n  <p:style>\n    <a:lnRef idx=\"1\">\n      <a:schemeClr val=\"accent1\"/>\n    </a:lnRef>\n    <a:fillRef idx=\"3\">\n      <a:schemeClr val=\"accent1\"/>\n    </a:fillRef>\n    <a:effectRef idx=\"2\">\n      <a:schemeClr val=\"accent1\"/>\n    </a:effectRef>\n    <a:fontRef idx=\"minor\">\n      <a:schemeClr val=\"lt1\"/>\n    </a:fontRef>\n  </p:style>\n  <p:txBody>\n    <a:bodyPr rtlCol=\"0\" anchor=\"ctr\"/>\n    <a:lstStyle/>\n    <a:p>\n      <a:pPr algn=\"ctr\"/>\n    </a:p>\n  </p:txBody>\n</p:sp>\n"
+        },
+        {
+          "shape_id": 5,
+          "type": 17,
+          "box_emu": [
+            4846320,
+            1463040,
+            3566160,
+            502920
+          ],
+          "text": "58",
+          "xml": "<p:sp xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\" xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">\n  <p:nvSpPr>\n    <p:cNvPr id=\"5\" name=\"TextBox 4\"/>\n    <p:cNvSpPr txBox=\"1\"/>\n    <p:nvPr/>\n  </p:nvSpPr>\n  <p:spPr>\n    <a:xfrm>\n      <a:off x=\"4846320\" y=\"1463040\"/>\n      <a:ext cx=\"3566160\" cy=\"502920\"/>\n    </a:xfrm>\n    <a:prstGeom prst=\"rect\">\n      <a:avLst/>\n    </a:prstGeom>\n    <a:noFill/>\n  </p:spPr>\n  <p:txBody>\n    <a:bodyPr wrap=\"square\" lIns=\"0\" rIns=\"0\" tIns=\"0\" bIns=\"0\" anchor=\"ctr\">\n      <a:spAutoFit/>\n    </a:bodyPr>\n    <a:lstStyle/>\n    <a:p>\n      <a:pPr algn=\"ctr\">\n        <a:defRPr sz=\"3200\" b=\"1\">\n          <a:solidFill>\n            <a:srgbClr val=\"C8102E\"/>\n          </a:solidFill>\n        </a:defRPr>\n      </a:pPr>\n      <a:r>\n        <a:t>58</a:t>\n      </a:r>\n    </a:p>\n  </p:txBody>\n</p:sp>\n"
+        },
+        {
+          "shape_id": 6,
+          "type": 17,
+          "box_emu": [
+            4846320,
+            2057400,
+            3566160,
+            320040
+          ],
+          "text": "Chapters",
+          "xml": "<p:sp xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\" xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">\n  <p:nvSpPr>\n    <p:cNvPr id=\"6\" name=\"TextBox 5\"/>\n    <p:cNvSpPr txBox=\"1\"/>\n    <p:nvPr/>\n  </p:nvSpPr>\n  <p:spPr>\n    <a:xfrm>\n      <a:off x=\"4846320\" y=\"2057400\"/>\n      <a:ext cx=\"3566160\" cy=\"320040\"/>\n    </a:xfrm>\n    <a:prstGeom prst=\"rect\">\n      <a:avLst/>\n    </a:prstGeom>\n    <a:noFill/>\n  </p:spPr>\n  <p:txBody>\n    <a:bodyPr wrap=\"square\" lIns=\"0\" rIns=\"0\" tIns=\"0\" bIns=\"0\" anchor=\"ctr\">\n      <a:spAutoFit/>\n    </a:bodyPr>\n    <a:lstStyle/>\n    <a:p>\n      <a:pPr algn=\"ctr\">\n        <a:defRPr sz=\"1800\" b=\"0\">\n          <a:solidFill>\n            <a:srgbClr val=\"222222\"/>\n          </a:solidFill>\n        </a:defRPr>\n      </a:pPr>\n      <a:r>\n        <a:t>Chapters</a:t>\n      </a:r>\n    </a:p>\n  </p:txBody>\n</p:sp>\n"
+        },
+        {
+          "shape_id": 7,
+          "type": 1,
+          "box_emu": [
+            4572000,
+            2743200,
+            4114800,
+            1097280
+          ],
+          "text": "",
+          "xml": "<p:sp xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\" xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">\n  <p:nvSpPr>\n    <p:cNvPr id=\"7\" name=\"Rounded Rectangle 6\"/>\n    <p:cNvSpPr/>\n    <p:nvPr/>\n  </p:nvSpPr>\n  <p:spPr>\n    <a:xfrm>\n      <a:off x=\"4572000\" y=\"2743200\"/>\n      <a:ext cx=\"4114800\" cy=\"1097280\"/>\n    </a:xfrm>\n    <a:prstGeom prst=\"roundRect\">\n      <a:avLst/>\n    </a:prstGeom>\n    <a:noFill/>\n    <a:ln w=\"19050\">\n      <a:solidFill>\n        <a:srgbClr val=\"CCCCCC\"/>\n      </a:solidFill>\n    </a:ln>\n  </p:spPr>\n  <p:style>\n    <a:lnRef idx=\"1\">\n      <a:schemeClr val=\"accent1\"/>\n    </a:lnRef>\n    <a:fillRef idx=\"3\">\n      <a:schemeClr val=\"accent1\"/>\n    </a:fillRef>\n    <a:effectRef idx=\"2\">\n      <a:schemeClr val=\"accent1\"/>\n    </a:effectRef>\n    <a:fontRef idx=\"minor\">\n      <a:schemeClr val=\"lt1\"/>\n    </a:fontRef>\n  </p:style>\n  <p:txBody>\n    <a:bodyPr rtlCol=\"0\" anchor=\"ctr\"/>\n    <a:lstStyle/>\n    <a:p>\n      <a:pPr algn=\"ctr\"/>\n    </a:p>\n  </p:txBody>\n</p:sp>\n"
+        },
+        {
+          "shape_id": 8,
+          "type": 17,
+          "box_emu": [
+            4846320,
+            2834640,
+            3566160,
+            502920
+          ],
+          "text": "3080",
+          "xml": "<p:sp xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\" xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">\n  <p:nvSpPr>\n    <p:cNvPr id=\"8\" name=\"TextBox 7\"/>\n    <p:cNvSpPr txBox=\"1\"/>\n    <p:nvPr/>\n  </p:nvSpPr>\n  <p:spPr>\n    <a:xfrm>\n      <a:off x=\"4846320\" y=\"2834640\"/>\n      <a:ext cx=\"3566160\" cy=\"502920\"/>\n    </a:xfrm>\n    <a:prstGeom prst=\"rect\">\n      <a:avLst/>\n    </a:prstGeom>\n    <a:noFill/>\n  </p:spPr>\n  <p:txBody>\n    <a:bodyPr wrap=\"square\" lIns=\"0\" rIns=\"0\" tIns=\"0\" bIns=\"0\" anchor=\"ctr\">\n      <a:spAutoFit/>\n    </a:bodyPr>\n    <a:lstStyle/>\n    <a:p>\n      <a:pPr algn=\"ctr\">\n        <a:defRPr sz=\"3200\" b=\"1\">\n          <a:solidFill>\n            <a:srgbClr val=\"C8102E\"/>\n          </a:solidFill>\n        </a:defRPr>\n      </a:pPr>\n      <a:r>\n        <a:t>3080</a:t>\n      </a:r>\n    </a:p>\n  </p:txBody>\n</p:sp>\n"
+        },
+        {
+          "shape_id": 9,
+          "type": 17,
+          "box_emu": [
+            4846320,
+            3429000,
+            3566160,
+            320040
+          ],
+          "text": "Members",
+          "xml": "<p:sp xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\" xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">\n  <p:nvSpPr>\n    <p:cNvPr id=\"9\" name=\"TextBox 8\"/>\n    <p:cNvSpPr txBox=\"1\"/>\n    <p:nvPr/>\n  </p:nvSpPr>\n  <p:spPr>\n    <a:xfrm>\n      <a:off x=\"4846320\" y=\"3429000\"/>\n      <a:ext cx=\"3566160\" cy=\"320040\"/>\n    </a:xfrm>\n    <a:prstGeom prst=\"rect\">\n      <a:avLst/>\n    </a:prstGeom>\n    <a:noFill/>\n  </p:spPr>\n  <p:txBody>\n    <a:bodyPr wrap=\"square\" lIns=\"0\" rIns=\"0\" tIns=\"0\" bIns=\"0\" anchor=\"ctr\">\n      <a:spAutoFit/>\n    </a:bodyPr>\n    <a:lstStyle/>\n    <a:p>\n      <a:pPr algn=\"ctr\">\n        <a:defRPr sz=\"1800\" b=\"0\">\n          <a:solidFill>\n            <a:srgbClr val=\"222222\"/>\n          </a:solidFill>\n        </a:defRPr>\n      </a:pPr>\n      <a:r>\n        <a:t>Members</a:t>\n      </a:r>\n    </a:p>\n  </p:txBody>\n</p:sp>\n"
+        },
+        {
+          "shape_id": 10,
+          "type": 1,
+          "box_emu": [
+            4572000,
+            4114800,
+            4114800,
+            1097280
+          ],
+          "text": "",
+          "xml": "<p:sp xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\" xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">\n  <p:nvSpPr>\n    <p:cNvPr id=\"10\" name=\"Rounded Rectangle 9\"/>\n    <p:cNvSpPr/>\n    <p:nvPr/>\n  </p:nvSpPr>\n  <p:spPr>\n    <a:xfrm>\n      <a:off x=\"4572000\" y=\"4114800\"/>\n      <a:ext cx=\"4114800\" cy=\"1097280\"/>\n    </a:xfrm>\n    <a:prstGeom prst=\"roundRect\">\n      <a:avLst/>\n    </a:prstGeom>\n    <a:noFill/>\n    <a:ln w=\"19050\">\n      <a:solidFill>\n        <a:srgbClr val=\"CCCCCC\"/>\n      </a:solidFill>\n    </a:ln>\n  </p:spPr>\n  <p:style>\n    <a:lnRef idx=\"1\">\n      <a:schemeClr val=\"accent1\"/>\n    </a:lnRef>\n    <a:fillRef idx=\"3\">\n      <a:schemeClr val=\"accent1\"/>\n    </a:fillRef>\n    <a:effectRef idx=\"2\">\n      <a:schemeClr val=\"accent1\"/>\n    </a:effectRef>\n    <a:fontRef idx=\"minor\">\n      <a:schemeClr val=\"lt1\"/>\n    </a:fontRef>\n  </p:style>\n  <p:txBody>\n    <a:bodyPr rtlCol=\"0\" anchor=\"ctr\"/>\n    <a:lstStyle/>\n    <a:p>\n      <a:pPr algn=\"ctr\"/>\n    </a:p>\n  </p:txBody>\n</p:sp>\n"
+        },
+        {
+          "shape_id": 11,
+          "type": 17,
+          "box_emu": [
+            4846320,
+            4206240,
+            3566160,
+            502920
+          ],
+          "text": "200+",
+          "xml": "<p:sp xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\" xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">\n  <p:nvSpPr>\n    <p:cNvPr id=\"11\" name=\"TextBox 10\"/>\n    <p:cNvSpPr txBox=\"1\"/>\n    <p:nvPr/>\n  </p:nvSpPr>\n  <p:spPr>\n    <a:xfrm>\n      <a:off x=\"4846320\" y=\"4206240\"/>\n      <a:ext cx=\"3566160\" cy=\"502920\"/>\n    </a:xfrm>\n    <a:prstGeom prst=\"rect\">\n      <a:avLst/>\n    </a:prstGeom>\n    <a:noFill/>\n  </p:spPr>\n  <p:txBody>\n    <a:bodyPr wrap=\"square\" lIns=\"0\" rIns=\"0\" tIns=\"0\" bIns=\"0\" anchor=\"ctr\">\n      <a:spAutoFit/>\n    </a:bodyPr>\n    <a:lstStyle/>\n    <a:p>\n      <a:pPr algn=\"ctr\">\n        <a:defRPr sz=\"3200\" b=\"1\">\n          <a:solidFill>\n            <a:srgbClr val=\"C8102E\"/>\n          </a:solidFill>\n        </a:defRPr>\n      </a:pPr>\n      <a:r>\n        <a:t>200+</a:t>\n      </a:r>\n    </a:p>\n  </p:txBody>\n</p:sp>\n"
+        },
+        {
+          "shape_id": 12,
+          "type": 17,
+          "box_emu": [
+            4846320,
+            4800600,
+            3566160,
+            320040
+          ],
+          "text": "International Awards",
+          "xml": "<p:sp xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\" xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">\n  <p:nvSpPr>\n    <p:cNvPr id=\"12\" name=\"TextBox 11\"/>\n    <p:cNvSpPr txBox=\"1\"/>\n    <p:nvPr/>\n  </p:nvSpPr>\n  <p:spPr>\n    <a:xfrm>\n      <a:off x=\"4846320\" y=\"4800600\"/>\n      <a:ext cx=\"3566160\" cy=\"320040\"/>\n    </a:xfrm>\n    <a:prstGeom prst=\"rect\">\n      <a:avLst/>\n    </a:prstGeom>\n    <a:noFill/>\n  </p:spPr>\n  <p:txBody>\n    <a:bodyPr wrap=\"square\" lIns=\"0\" rIns=\"0\" tIns=\"0\" bIns=\"0\" anchor=\"ctr\">\n      <a:spAutoFit/>\n    </a:bodyPr>\n    <a:lstStyle/>\n    <a:p>\n      <a:pPr algn=\"ctr\">\n        <a:defRPr sz=\"1800\" b=\"0\">\n          <a:solidFill>\n            <a:srgbClr val=\"222222\"/>\n          </a:solidFill>\n        </a:defRPr>\n      </a:pPr>\n      <a:r>\n        <a:t>International Awards</a:t>\n      </a:r>\n    </a:p>\n  </p:txBody>\n</p:sp>\n"
+        }
+      ]
+    ],
+    "legacy": [
+      [
+        {
+          "shape_id": 2,
+          "type": 17,
+          "box_emu": [
+            457200,
+            137160,
+            11277295,
+            822960
+          ],
+          "text": "Ahmedabad Stats ",
+          "xml": "<p:sp xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\" xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">\n  <p:nvSpPr>\n    <p:cNvPr id=\"2\" name=\"TextBox 1\"/>\n    <p:cNvSpPr txBox=\"1\"/>\n    <p:nvPr/>\n  </p:nvSpPr>\n  <p:spPr>\n    <a:xfrm>\n      <a:off x=\"457200\" y=\"137160\"/>\n      <a:ext cx=\"11277295\" cy=\"822960\"/>\n    </a:xfrm>\n    <a:prstGeom prst=\"rect\">\n      <a:avLst/>\n    </a:prstGeom>\n    <a:noFill/>\n  </p:spPr>\n  <p:txBody>\n    <a:bodyPr wrap=\"square\">\n      <a:spAutoFit/>\n    </a:bodyPr>\n    <a:lstStyle/>\n    <a:p>\n      <a:pPr algn=\"ctr\">\n        <a:defRPr sz=\"3800\" b=\"1\" i=\"1\">\n          <a:solidFill>\n            <a:srgbClr val=\"C8102E\"/>\n          </a:solidFill>\n        </a:defRPr>\n      </a:pPr>\n      <a:r>\n        <a:t>Ahmedabad Stats </a:t>\n      </a:r>\n    </a:p>\n  </p:txBody>\n</p:sp>\n"
+        },
+        {
+          "shape_id": 3,
+          "type": 13,
+          "box_emu": [
+            685800,
+            1234440,
+            3657600,
+            3657600
+          ],
+          "text": null,
+          "xml": "<p:pic xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\" xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">\n  <p:nvPicPr>\n    <p:cNvPr id=\"3\" name=\"Picture 2\" descr=\"fictional-474.png\"/>\n    <p:cNvPicPr>\n      <a:picLocks noChangeAspect=\"1\"/>\n    </p:cNvPicPr>\n    <p:nvPr/>\n  </p:nvPicPr>\n  <p:blipFill>\n    <a:blip r:embed=\"rId2\"/>\n    <a:stretch>\n      <a:fillRect/>\n    </a:stretch>\n  </p:blipFill>\n  <p:spPr>\n    <a:xfrm>\n      <a:off x=\"685800\" y=\"1234440\"/>\n      <a:ext cx=\"3657600\" cy=\"3657600\"/>\n    </a:xfrm>\n    <a:prstGeom prst=\"roundRect\">\n      <a:avLst>\n        <a:gd name=\"adj\" fmla=\"val 50000\"/>\n      </a:avLst>\n    </a:prstGeom>\n    <a:solidFill>\n      <a:srgbClr val=\"FFFFFF\">\n        <a:shade val=\"85000\"/>\n      </a:srgbClr>\n    </a:solidFill>\n    <a:ln w=\"25400\">\n      <a:solidFill>\n        <a:srgbClr val=\"BFBFBF\"/>\n      </a:solidFill>\n    </a:ln>\n    <a:effectLst/>\n  </p:spPr>\n</p:pic>\n",
+          "crop": [
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        },
+        {
+          "shape_id": 4,
+          "type": 1,
+          "box_emu": [
+            4572000,
+            1371600,
+            4114800,
+            1097280
+          ],
+          "text": "",
+          "xml": "<p:sp xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\" xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">\n  <p:nvSpPr>\n    <p:cNvPr id=\"4\" name=\"Rounded Rectangle 3\"/>\n    <p:cNvSpPr/>\n    <p:nvPr/>\n  </p:nvSpPr>\n  <p:spPr>\n    <a:xfrm>\n      <a:off x=\"4572000\" y=\"1371600\"/>\n      <a:ext cx=\"4114800\" cy=\"1097280\"/>\n    </a:xfrm>\n    <a:prstGeom prst=\"roundRect\">\n      <a:avLst/>\n    </a:prstGeom>\n    <a:noFill/>\n    <a:ln w=\"19050\">\n      <a:solidFill>\n        <a:srgbClr val=\"CCCCCC\"/>\n      </a:solidFill>\n    </a:ln>\n  </p:spPr>\n  <p:style>\n    <a:lnRef idx=\"1\">\n      <a:schemeClr val=\"accent1\"/>\n    </a:lnRef>\n    <a:fillRef idx=\"3\">\n      <a:schemeClr val=\"accent1\"/>\n    </a:fillRef>\n    <a:effectRef idx=\"2\">\n      <a:schemeClr val=\"accent1\"/>\n    </a:effectRef>\n    <a:fontRef idx=\"minor\">\n      <a:schemeClr val=\"lt1\"/>\n    </a:fontRef>\n  </p:style>\n  <p:txBody>\n    <a:bodyPr rtlCol=\"0\" anchor=\"ctr\"/>\n    <a:lstStyle/>\n    <a:p>\n      <a:pPr algn=\"ctr\"/>\n    </a:p>\n  </p:txBody>\n</p:sp>\n"
+        },
+        {
+          "shape_id": 5,
+          "type": 17,
+          "box_emu": [
+            4846320,
+            1463040,
+            3566160,
+            502920
+          ],
+          "text": "58",
+          "xml": "<p:sp xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\" xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">\n  <p:nvSpPr>\n    <p:cNvPr id=\"5\" name=\"TextBox 4\"/>\n    <p:cNvSpPr txBox=\"1\"/>\n    <p:nvPr/>\n  </p:nvSpPr>\n  <p:spPr>\n    <a:xfrm>\n      <a:off x=\"4846320\" y=\"1463040\"/>\n      <a:ext cx=\"3566160\" cy=\"502920\"/>\n    </a:xfrm>\n    <a:prstGeom prst=\"rect\">\n      <a:avLst/>\n    </a:prstGeom>\n    <a:noFill/>\n  </p:spPr>\n  <p:txBody>\n    <a:bodyPr wrap=\"square\" lIns=\"0\" rIns=\"0\" tIns=\"0\" bIns=\"0\" anchor=\"ctr\">\n      <a:spAutoFit/>\n    </a:bodyPr>\n    <a:lstStyle/>\n    <a:p>\n      <a:pPr algn=\"ctr\">\n        <a:defRPr sz=\"3200\" b=\"1\">\n          <a:solidFill>\n            <a:srgbClr val=\"C8102E\"/>\n          </a:solidFill>\n        </a:defRPr>\n      </a:pPr>\n      <a:r>\n        <a:t>58</a:t>\n      </a:r>\n    </a:p>\n  </p:txBody>\n</p:sp>\n"
+        },
+        {
+          "shape_id": 6,
+          "type": 17,
+          "box_emu": [
+            4846320,
+            2057400,
+            3566160,
+            320040
+          ],
+          "text": "Chapters",
+          "xml": "<p:sp xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\" xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">\n  <p:nvSpPr>\n    <p:cNvPr id=\"6\" name=\"TextBox 5\"/>\n    <p:cNvSpPr txBox=\"1\"/>\n    <p:nvPr/>\n  </p:nvSpPr>\n  <p:spPr>\n    <a:xfrm>\n      <a:off x=\"4846320\" y=\"2057400\"/>\n      <a:ext cx=\"3566160\" cy=\"320040\"/>\n    </a:xfrm>\n    <a:prstGeom prst=\"rect\">\n      <a:avLst/>\n    </a:prstGeom>\n    <a:noFill/>\n  </p:spPr>\n  <p:txBody>\n    <a:bodyPr wrap=\"square\" lIns=\"0\" rIns=\"0\" tIns=\"0\" bIns=\"0\" anchor=\"ctr\">\n      <a:spAutoFit/>\n    </a:bodyPr>\n    <a:lstStyle/>\n    <a:p>\n      <a:pPr algn=\"ctr\">\n        <a:defRPr sz=\"1800\" b=\"0\">\n          <a:solidFill>\n            <a:srgbClr val=\"222222\"/>\n          </a:solidFill>\n        </a:defRPr>\n      </a:pPr>\n      <a:r>\n        <a:t>Chapters</a:t>\n      </a:r>\n    </a:p>\n  </p:txBody>\n</p:sp>\n"
+        },
+        {
+          "shape_id": 7,
+          "type": 1,
+          "box_emu": [
+            4572000,
+            2743200,
+            4114800,
+            1097280
+          ],
+          "text": "",
+          "xml": "<p:sp xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\" xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">\n  <p:nvSpPr>\n    <p:cNvPr id=\"7\" name=\"Rounded Rectangle 6\"/>\n    <p:cNvSpPr/>\n    <p:nvPr/>\n  </p:nvSpPr>\n  <p:spPr>\n    <a:xfrm>\n      <a:off x=\"4572000\" y=\"2743200\"/>\n      <a:ext cx=\"4114800\" cy=\"1097280\"/>\n    </a:xfrm>\n    <a:prstGeom prst=\"roundRect\">\n      <a:avLst/>\n    </a:prstGeom>\n    <a:noFill/>\n    <a:ln w=\"19050\">\n      <a:solidFill>\n        <a:srgbClr val=\"CCCCCC\"/>\n      </a:solidFill>\n    </a:ln>\n  </p:spPr>\n  <p:style>\n    <a:lnRef idx=\"1\">\n      <a:schemeClr val=\"accent1\"/>\n    </a:lnRef>\n    <a:fillRef idx=\"3\">\n      <a:schemeClr val=\"accent1\"/>\n    </a:fillRef>\n    <a:effectRef idx=\"2\">\n      <a:schemeClr val=\"accent1\"/>\n    </a:effectRef>\n    <a:fontRef idx=\"minor\">\n      <a:schemeClr val=\"lt1\"/>\n    </a:fontRef>\n  </p:style>\n  <p:txBody>\n    <a:bodyPr rtlCol=\"0\" anchor=\"ctr\"/>\n    <a:lstStyle/>\n    <a:p>\n      <a:pPr algn=\"ctr\"/>\n    </a:p>\n  </p:txBody>\n</p:sp>\n"
+        },
+        {
+          "shape_id": 8,
+          "type": 17,
+          "box_emu": [
+            4846320,
+            2834640,
+            3566160,
+            502920
+          ],
+          "text": "3080",
+          "xml": "<p:sp xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\" xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">\n  <p:nvSpPr>\n    <p:cNvPr id=\"8\" name=\"TextBox 7\"/>\n    <p:cNvSpPr txBox=\"1\"/>\n    <p:nvPr/>\n  </p:nvSpPr>\n  <p:spPr>\n    <a:xfrm>\n      <a:off x=\"4846320\" y=\"2834640\"/>\n      <a:ext cx=\"3566160\" cy=\"502920\"/>\n    </a:xfrm>\n    <a:prstGeom prst=\"rect\">\n      <a:avLst/>\n    </a:prstGeom>\n    <a:noFill/>\n  </p:spPr>\n  <p:txBody>\n    <a:bodyPr wrap=\"square\" lIns=\"0\" rIns=\"0\" tIns=\"0\" bIns=\"0\" anchor=\"ctr\">\n      <a:spAutoFit/>\n    </a:bodyPr>\n    <a:lstStyle/>\n    <a:p>\n      <a:pPr algn=\"ctr\">\n        <a:defRPr sz=\"3200\" b=\"1\">\n          <a:solidFill>\n            <a:srgbClr val=\"C8102E\"/>\n          </a:solidFill>\n        </a:defRPr>\n      </a:pPr>\n      <a:r>\n        <a:t>3080</a:t>\n      </a:r>\n    </a:p>\n  </p:txBody>\n</p:sp>\n"
+        },
+        {
+          "shape_id": 9,
+          "type": 17,
+          "box_emu": [
+            4846320,
+            3429000,
+            3566160,
+            320040
+          ],
+          "text": "Members",
+          "xml": "<p:sp xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\" xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">\n  <p:nvSpPr>\n    <p:cNvPr id=\"9\" name=\"TextBox 8\"/>\n    <p:cNvSpPr txBox=\"1\"/>\n    <p:nvPr/>\n  </p:nvSpPr>\n  <p:spPr>\n    <a:xfrm>\n      <a:off x=\"4846320\" y=\"3429000\"/>\n      <a:ext cx=\"3566160\" cy=\"320040\"/>\n    </a:xfrm>\n    <a:prstGeom prst=\"rect\">\n      <a:avLst/>\n    </a:prstGeom>\n    <a:noFill/>\n  </p:spPr>\n  <p:txBody>\n    <a:bodyPr wrap=\"square\" lIns=\"0\" rIns=\"0\" tIns=\"0\" bIns=\"0\" anchor=\"ctr\">\n      <a:spAutoFit/>\n    </a:bodyPr>\n    <a:lstStyle/>\n    <a:p>\n      <a:pPr algn=\"ctr\">\n        <a:defRPr sz=\"1800\" b=\"0\">\n          <a:solidFill>\n            <a:srgbClr val=\"222222\"/>\n          </a:solidFill>\n        </a:defRPr>\n      </a:pPr>\n      <a:r>\n        <a:t>Members</a:t>\n      </a:r>\n    </a:p>\n  </p:txBody>\n</p:sp>\n"
+        },
+        {
+          "shape_id": 10,
+          "type": 1,
+          "box_emu": [
+            4572000,
+            4114800,
+            4114800,
+            1097280
+          ],
+          "text": "",
+          "xml": "<p:sp xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\" xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">\n  <p:nvSpPr>\n    <p:cNvPr id=\"10\" name=\"Rounded Rectangle 9\"/>\n    <p:cNvSpPr/>\n    <p:nvPr/>\n  </p:nvSpPr>\n  <p:spPr>\n    <a:xfrm>\n      <a:off x=\"4572000\" y=\"4114800\"/>\n      <a:ext cx=\"4114800\" cy=\"1097280\"/>\n    </a:xfrm>\n    <a:prstGeom prst=\"roundRect\">\n      <a:avLst/>\n    </a:prstGeom>\n    <a:noFill/>\n    <a:ln w=\"19050\">\n      <a:solidFill>\n        <a:srgbClr val=\"CCCCCC\"/>\n      </a:solidFill>\n    </a:ln>\n  </p:spPr>\n  <p:style>\n    <a:lnRef idx=\"1\">\n      <a:schemeClr val=\"accent1\"/>\n    </a:lnRef>\n    <a:fillRef idx=\"3\">\n      <a:schemeClr val=\"accent1\"/>\n    </a:fillRef>\n    <a:effectRef idx=\"2\">\n      <a:schemeClr val=\"accent1\"/>\n    </a:effectRef>\n    <a:fontRef idx=\"minor\">\n      <a:schemeClr val=\"lt1\"/>\n    </a:fontRef>\n  </p:style>\n  <p:txBody>\n    <a:bodyPr rtlCol=\"0\" anchor=\"ctr\"/>\n    <a:lstStyle/>\n    <a:p>\n      <a:pPr algn=\"ctr\"/>\n    </a:p>\n  </p:txBody>\n</p:sp>\n"
+        },
+        {
+          "shape_id": 11,
+          "type": 17,
+          "box_emu": [
+            4846320,
+            4206240,
+            3566160,
+            502920
+          ],
+          "text": "200+",
+          "xml": "<p:sp xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\" xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">\n  <p:nvSpPr>\n    <p:cNvPr id=\"11\" name=\"TextBox 10\"/>\n    <p:cNvSpPr txBox=\"1\"/>\n    <p:nvPr/>\n  </p:nvSpPr>\n  <p:spPr>\n    <a:xfrm>\n      <a:off x=\"4846320\" y=\"4206240\"/>\n      <a:ext cx=\"3566160\" cy=\"502920\"/>\n    </a:xfrm>\n    <a:prstGeom prst=\"rect\">\n      <a:avLst/>\n    </a:prstGeom>\n    <a:noFill/>\n  </p:spPr>\n  <p:txBody>\n    <a:bodyPr wrap=\"square\" lIns=\"0\" rIns=\"0\" tIns=\"0\" bIns=\"0\" anchor=\"ctr\">\n      <a:spAutoFit/>\n    </a:bodyPr>\n    <a:lstStyle/>\n    <a:p>\n      <a:pPr algn=\"ctr\">\n        <a:defRPr sz=\"3200\" b=\"1\">\n          <a:solidFill>\n            <a:srgbClr val=\"C8102E\"/>\n          </a:solidFill>\n        </a:defRPr>\n      </a:pPr>\n      <a:r>\n        <a:t>200+</a:t>\n      </a:r>\n    </a:p>\n  </p:txBody>\n</p:sp>\n"
+        },
+        {
+          "shape_id": 12,
+          "type": 17,
+          "box_emu": [
+            4846320,
+            4800600,
+            3566160,
+            320040
+          ],
+          "text": "International Awards",
+          "xml": "<p:sp xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\" xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">\n  <p:nvSpPr>\n    <p:cNvPr id=\"12\" name=\"TextBox 11\"/>\n    <p:cNvSpPr txBox=\"1\"/>\n    <p:nvPr/>\n  </p:nvSpPr>\n  <p:spPr>\n    <a:xfrm>\n      <a:off x=\"4846320\" y=\"4800600\"/>\n      <a:ext cx=\"3566160\" cy=\"320040\"/>\n    </a:xfrm>\n    <a:prstGeom prst=\"rect\">\n      <a:avLst/>\n    </a:prstGeom>\n    <a:noFill/>\n  </p:spPr>\n  <p:txBody>\n    <a:bodyPr wrap=\"square\" lIns=\"0\" rIns=\"0\" tIns=\"0\" bIns=\"0\" anchor=\"ctr\">\n      <a:spAutoFit/>\n    </a:bodyPr>\n    <a:lstStyle/>\n    <a:p>\n      <a:pPr algn=\"ctr\">\n        <a:defRPr sz=\"1800\" b=\"0\">\n          <a:solidFill>\n            <a:srgbClr val=\"222222\"/>\n          </a:solidFill>\n        </a:defRPr>\n      </a:pPr>\n      <a:r>\n        <a:t>International Awards</a:t>\n      </a:r>\n    </a:p>\n  </p:txBody>\n</p:sp>\n"
+        }
+      ]
+    ]
+  }
+}
