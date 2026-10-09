@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { formatDistanceToNow, nextWednesday } from "date-fns";
+import { format, formatDistanceToNow } from "date-fns";
+import { defaultMeetingDate } from "@/lib/ppt/default-meeting-date";
 import {
   AlertCircle,
   CheckCircle2,
@@ -43,13 +44,6 @@ const CURRENT_SLIDE_ORDER = "current";
 /** Select value for "the chapter's active theme": nothing is sent, the server uses it. */
 const ACTIVE_THEME = "active";
 
-function toIsoDate(date: Date): string {
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  const day = String(date.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
-}
-
 interface SlipsAuditInfo {
   completedAt: string | null;
   reportMonth?: string | null;
@@ -65,11 +59,28 @@ export function GenerateDeckPanel({
   meetingDate: lockedMeetingDate,
   onGenerated,
 }: GenerateDeckPanelProps = {}) {
-  const defaultIso = useMemo(() => toIsoDate(nextWednesday(new Date())), []);
-  const [selectedMeetingDate, setSelectedMeetingDate] = useState(defaultIso);
-  const meetingDate = lockedMeetingDate ?? selectedMeetingDate;
+  const { selectedChapter, selectedChapterId } = useChapterContext();
+  const defaultIso = useMemo(
+    () => defaultMeetingDate(new Date(), selectedChapter),
+    [selectedChapter]
+  );
+  const [selectedMeetingDate, setSelectedMeetingDate] = useState<string | null>(null);
+  const meetingDate = lockedMeetingDate ?? (selectedMeetingDate ?? defaultIso);
   const isDateLocked = Boolean(lockedMeetingDate);
-  const { selectedChapterId } = useChapterContext();
+
+  const formattedDeckDate = useMemo(() => {
+    if (!meetingDate) return "";
+    try {
+      const parts = meetingDate.split("-");
+      if (parts.length === 3) {
+        const d = new Date(parseInt(parts[0], 10), parseInt(parts[1], 10) - 1, parseInt(parts[2], 10));
+        return format(d, "EEE d MMM yyyy");
+      }
+    } catch {
+      return "";
+    }
+    return "";
+  }, [meetingDate]);
   const { progress, isGenerating, generate, resume, reset } = usePptAutoGenerate();
   const { sequences, defaultSequence } = usePptSequences(selectedChapterId);
   const [deckChoice, setDeckChoice] = useState<string | null>(null);
@@ -198,6 +209,11 @@ export function GenerateDeckPanel({
                 disabled={isGenerating || isDateLocked}
                 className="mt-1.5"
               />
+              {formattedDeckDate && (
+                <p className="text-xs text-muted-foreground mt-1" data-testid="deck-meeting-date-line">
+                  Deck for {formattedDeckDate}
+                </p>
+              )}
             </div>
 
             {hasSavedDecks && (

@@ -3,7 +3,8 @@
 import { useState, useMemo, useEffect } from "react";
 import { usePathname } from "next/navigation";
 import { Download, Loader2, Presentation, Clock, CheckCircle2, AlertCircle } from "lucide-react";
-import { nextWednesday, formatDistanceToNow } from "date-fns";
+import { formatDistanceToNow } from "date-fns";
+import { defaultMeetingDate } from "@/lib/ppt/default-meeting-date";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -54,22 +55,19 @@ interface SlipsAuditInfo {
   success?: boolean;
 }
 
-function toIsoDate(d: Date): string {
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return `${y}-${m}-${day}`;
-}
-
 export function PptDownloadHeaderButton() {
   const { data: session } = useSession();
   const pathname = usePathname();
-  const { selectedChapterId: chapterId } = useChapterContext();
+  const { selectedChapter, selectedChapterId: chapterId } = useChapterContext();
   const [open, setOpen] = useState(false);
   const hideOnTrafficLightsPages = isTrafficLightsModulePath(pathname || "");
 
-  const defaultDate = useMemo(() => toIsoDate(nextWednesday(new Date())), []);
-  const [meetingDate, setMeetingDate] = useState(defaultDate);
+  const defaultDate = useMemo(
+    () => defaultMeetingDate(new Date(), selectedChapter),
+    [selectedChapter]
+  );
+  const [selectedMeetingDate, setSelectedMeetingDate] = useState<string | null>(null);
+  const meetingDate = selectedMeetingDate ?? defaultDate;
   const [deckType, setDeckType] = useState<PptDeckType>("DEFAULT_MEETING_SEQUENCE");
 
   const { generate, isGenerating, progress } = usePptAutoGenerate();
@@ -164,7 +162,7 @@ export function PptDownloadHeaderButton() {
             </Label>
             <DatePicker
               value={meetingDate}
-              onChange={(val) => setMeetingDate(val)}
+              onChange={(val) => setSelectedMeetingDate(val)}
             />
           </div>
 
