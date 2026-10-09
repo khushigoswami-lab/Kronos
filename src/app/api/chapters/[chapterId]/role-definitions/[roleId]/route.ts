@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { authorizeChapterAction } from "@/lib/authorization/chapter-action";
 import { prisma } from "@/lib/prisma";
-import { updateRoleDefinition, deleteRoleDefinition, updateRoleDefinitionSchema } from "@/lib/roles/role-definition-mutations";
+import { updateRoleDefinition, deleteRoleDefinition, updateRoleDefinitionSchema, updateRoleFieldsUnderPhoto, updateRoleFieldsUnderPhotoSchema } from "@/lib/roles/role-definition-mutations";
 import { RoleSlideLinkError } from "@/lib/ppt/role-slide-link-preview";
 interface RouteParams { params: Promise<{ chapterId: string; roleId: string }> }
 const headers = { "Cache-Control": "private, no-store" };
@@ -17,9 +17,17 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
 }
 export async function PUT(request: NextRequest, { params }: RouteParams) {
   try {
-    const { chapterId, roleId } = await params; const session = await auth(); const access = await authorizeChapterAction(session, chapterId, "roles.manage"); if (!access.ok) return access.response;
+    const { chapterId, roleId } = await params; const session = await auth();
+    let body: unknown; let invalidJSON = false; try { body = await request.json(); } catch { invalidJSON = true; }
+    const fieldsOnly = body !== null && typeof body === "object" && !Array.isArray(body) && Object.keys(body).length === 1 && Object.hasOwn(body, "fieldsUnderPhoto");
+    const access = await authorizeChapterAction(session, chapterId, fieldsOnly ? "ppt.edit" : "roles.manage"); if (!access.ok) return access.response;
     if (!roleId) throw new RoleSlideLinkError("Role not found", 404);
-    let body: unknown; try { body = await request.json(); } catch { return NextResponse.json({ error: "Invalid JSON request" }, { status: 400, headers }); }
+    if (invalidJSON) return NextResponse.json({ error: "Invalid JSON request" }, { status: 400, headers });
+    if (fieldsOnly) {
+      const fields = updateRoleFieldsUnderPhotoSchema.safeParse(body);
+      if (!fields.success) return NextResponse.json({ error: "Invalid fields under photo", details: fields.error.issues }, { status: 400, headers });
+      return NextResponse.json({ data: await updateRoleFieldsUnderPhoto(chapterId, roleId, access.actor, fields.data) }, { headers });
+    }
     const parsed = updateRoleDefinitionSchema.safeParse(body); if (!parsed.success) return NextResponse.json({ error: "Invalid role request", details: parsed.error.issues }, { status: 400, headers });
     let actor = access.actor; if (parsed.data.mappings !== undefined) { const ppt = await authorizeChapterAction(session, chapterId, "ppt.edit"); if (!ppt.ok) return ppt.response; actor = ppt.actor; }
     return NextResponse.json({ data: await updateRoleDefinition(chapterId, roleId, actor, parsed.data) }, { headers });

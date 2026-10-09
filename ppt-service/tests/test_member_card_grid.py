@@ -211,6 +211,10 @@ def test_member_card_grid_keeps_each_long_caption_inside_its_own_card():
         "name": "Name that is intentionally much too long for a three column member card",
         "company": "Company name that is intentionally much too long for a three column member card",
     })
+    # These source labels contain no special prefixes; the existing deck-wide
+    # title-case pass capitalizes every word and must retain every character.
+    full_name = people[0]["name"].title()
+    full_company = people[0]["company"].title()
     output = build_full_presentation(
         [{
             "template": "multi_person",
@@ -223,8 +227,8 @@ def test_member_card_grid_keeps_each_long_caption_inside_its_own_card():
 
     deck = Presentation(output)
     slide = deck.slides[0]
-    name_box = next(shape for shape in slide.shapes if shape.has_text_frame and shape.text.endswith("…") and shape.text.startswith("Name"))
-    detail_box = next(shape for shape in slide.shapes if shape.has_text_frame and shape.text.endswith("…") and shape.text.startswith("Company"))
+    name_box = next(shape for shape in slide.shapes if shape.has_text_frame and shape.text == full_name)
+    detail_box = next(shape for shape in slide.shapes if shape.has_text_frame and shape.text == full_company)
     # Both labels are bounded below their source portrait and inside the first
     # member-card rectangle, never in an independently transformed aggregate.
     first_card = next(shape for shape in slide.shapes if abs(shape.left / 914400 - .66665) < .03 and abs(shape.top / 914400 - 1.35) < .03)
@@ -235,6 +239,28 @@ def test_member_card_grid_keeps_each_long_caption_inside_its_own_card():
         assert label.left + label.width <= right
         assert first_card.top <= label.top
         assert label.top + label.height <= bottom
+
+    # Fitting changes the font, never the saved card or caption rectangles.
+    assert tuple(value / 914400 for value in (first_card.left, first_card.top, first_card.width, first_card.height)) == pytest.approx(
+        (.66665, 1.35, 3.8799, 2.385), abs=2e-6
+    )
+    from templates_weekly import _TEXT_LINE_HEIGHT, _member_width_in, _wrapped_line_count
+
+    for label, expected_box in (
+        (name_box, (2.335007, 1.6362, 1.93995, .477)),
+        (detail_box, (2.335007, 2.304, 1.93995, .5724)),
+    ):
+        assert tuple(value / 914400 for value in (label.left, label.top, label.width, label.height)) == pytest.approx(expected_box, abs=2e-6)
+        frame = label.text_frame
+        width = (label.width - frame.margin_left - frame.margin_right) / 914400
+        height = (label.height - frame.margin_top - frame.margin_bottom) / 914400
+        font = frame.paragraphs[0].font
+        size = font.size.pt
+        assert size >= 1
+        assert all(_member_width_in(word, size, font.name, bool(font.bold)) <= width for word in label.text.split())
+        lines = _wrapped_line_count(label.text, size, width, font.name, bool(font.bold))
+        assert lines <= 2
+        assert lines * size * _TEXT_LINE_HEIGHT / 72 <= height
 
 
 def test_member_card_grid_centers_a_single_card_and_uses_its_serialized_relative_caption_frames():

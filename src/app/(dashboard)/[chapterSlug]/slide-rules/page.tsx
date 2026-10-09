@@ -57,6 +57,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { DisplayModeSelect } from "@/components/roles/DisplayModeSelect";
+import { FieldsUnderPhotoControl, RolePhotoFieldsLauncher } from "@/components/roles/FieldsUnderPhotoControl";
 import type { DesignationDisplayMode } from "@/lib/ppt/designation-template-registry";
 import { Label } from "@/components/ui/label";
 import {
@@ -599,6 +600,7 @@ export default function SlideRulesPage() {
         </div>
 
         <div className="flex items-center gap-2">
+          <RolePhotoFieldsLauncher chapterId={chapterId} roles={rolesData?.data ?? []} />
           <Button
             variant="default"
             size="sm"
@@ -1674,6 +1676,7 @@ export default function SlideRulesPage() {
                 onValueChange={setEditDisplayMode}
               />
             </div>
+            {chapterId && selectedRole && <FieldsUnderPhotoControl key={selectedRole.id} chapterId={chapterId} role={selectedRole} />}
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setEditSponsorDialogOpen(false)} disabled={isSavingSponsor}>

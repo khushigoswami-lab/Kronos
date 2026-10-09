@@ -1,0 +1,1235 @@
+{
+  "version": 1,
+  "provenance": {
+    "sourceSha": "1e8dc9720ca5c37f4086fb922ffc2ea7e586a69d",
+    "sourcePath": "ppt-service/linked_layout.py",
+    "sourceSha256": "d54ef121390070ec6a82e3d7b9076569b293cde5b181fb9dc8e3fe59c2aa14e3",
+    "description": "Actual deck dispatch with only _render_member_card_grid replaced by the pinned 1e8 historical function; its historical module globals execute from that same source. Shared rendering dependencies are the existing review-fix workspace, as in the original historical-source regression. No candidate title output was used as a baseline.",
+    "generatorFixture": "l4_generator_contract.json",
+    "photo": "90x100 synthetic RGB #317A80"
+  },
+  "cases": {
+    "50/absent/none": [
+      [
+        {
+          "type": 17,
+          "box": [
+            457200,
+            137160,
+            11277295,
+            822960
+          ],
+          "text": "Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "wrap": true,
+          "auto": 0,
+          "paragraphs": [
+            "<a:p xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">\n  <a:pPr algn=\"ctr\">\n    <a:defRPr sz=\"3600\" b=\"1\">\n      <a:solidFill>\n        <a:srgbClr val=\"C8102E\"/>\n      </a:solidFill>\n      <a:latin typeface=\"Calibri\"/>\n    </a:defRPr>\n  </a:pPr>\n  <a:r>\n    <a:t>Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa</a:t>\n  </a:r>\n</a:p>\n"
+          ]
+        },
+        {
+          "type": 1,
+          "box": [
+            3393864,
+            2407158,
+            5403966,
+            2180844
+          ],
+          "text": "",
+          "wrap": null,
+          "auto": null,
+          "paragraphs": [
+            "<a:p xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">\n  <a:pPr algn=\"ctr\"/>\n</a:p>\n"
+          ]
+        },
+        {
+          "type": 13,
+          "box": [
+            3664062,
+            2625242,
+            1729269,
+            1526590
+          ],
+          "crop": [
+            0.0,
+            0.0,
+            0.0,
+            0.20548
+          ]
+        },
+        {
+          "type": 17,
+          "box": [
+            5717569,
+            2668859,
+            2701983,
+            436168
+          ],
+          "text": "Alex Reed 1",
+          "wrap": true,
+          "auto": 0,
+          "paragraphs": [
+            "<a:p xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">\n  <a:pPr algn=\"l\">\n    <a:defRPr sz=\"1400\" b=\"1\">\n      <a:solidFill>\n        <a:srgbClr val=\"C8102E\"/>\n      </a:solidFill>\n      <a:latin typeface=\"Calibri\"/>\n    </a:defRPr>\n  </a:pPr>\n  <a:r>\n    <a:t>Alex Reed 1</a:t>\n  </a:r>\n</a:p>\n"
+          ]
+        },
+        {
+          "type": 17,
+          "box": [
+            5717569,
+            3279495,
+            2701983,
+            523402
+          ],
+          "text": "Team Guide",
+          "wrap": true,
+          "auto": 0,
+          "paragraphs": [
+            "<a:p xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">\n  <a:pPr algn=\"l\">\n    <a:defRPr sz=\"1200\" b=\"0\">\n      <a:solidFill>\n        <a:srgbClr val=\"555555\"/>\n      </a:solidFill>\n      <a:latin typeface=\"Calibri\"/>\n    </a:defRPr>\n  </a:pPr>\n  <a:r>\n    <a:t>Team Guide</a:t>\n  </a:r>\n</a:p>\n"
+          ]
+        },
+        {
+          "type": 17,
+          "box": [
+            5717569,
+            3933748,
+            2701983,
+            392551
+          ],
+          "text": "Acorn Studio",
+          "wrap": true,
+          "auto": 0,
+          "paragraphs": [
+            "<a:p xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">\n  <a:pPr algn=\"l\">\n    <a:defRPr sz=\"1100\" b=\"0\">\n      <a:solidFill>\n        <a:srgbClr val=\"555555\"/>\n      </a:solidFill>\n      <a:latin typeface=\"Calibri\"/>\n    </a:defRPr>\n  </a:pPr>\n  <a:r>\n    <a:t>Acorn Studio</a:t>\n  </a:r>\n</a:p>\n"
+          ]
+        }
+      ]
+    ],
+    "50/absent/LEGACY": [
+      [
+        {
+          "type": 17,
+          "box": [
+            457200,
+            137160,
+            11277295,
+            822960
+          ],
+          "text": "Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "wrap": true,
+          "auto": 0,
+          "paragraphs": [
+            "<a:p xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">\n  <a:pPr algn=\"ctr\">\n    <a:defRPr sz=\"3600\" b=\"1\">\n      <a:solidFill>\n        <a:srgbClr val=\"C8102E\"/>\n      </a:solidFill>\n      <a:latin typeface=\"Calibri\"/>\n    </a:defRPr>\n  </a:pPr>\n  <a:r>\n    <a:t>Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa</a:t>\n  </a:r>\n</a:p>\n"
+          ]
+        },
+        {
+          "type": 1,
+          "box": [
+            3393864,
+            2407158,
+            5403966,
+            2180844
+          ],
+          "text": "",
+          "wrap": null,
+          "auto": null,
+          "paragraphs": [
+            "<a:p xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">\n  <a:pPr algn=\"ctr\"/>\n</a:p>\n"
+          ]
+        },
+        {
+          "type": 13,
+          "box": [
+            3664062,
+            2625242,
+            1729269,
+            1526590
+          ],
+          "crop": [
+            0.0,
+            0.0,
+            0.0,
+            0.20548
+          ]
+        },
+        {
+          "type": 17,
+          "box": [
+            5717569,
+            2668859,
+            2701983,
+            436168
+          ],
+          "text": "Alex Reed 1",
+          "wrap": true,
+          "auto": 0,
+          "paragraphs": [
+            "<a:p xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">\n  <a:pPr algn=\"l\">\n    <a:defRPr sz=\"1400\" b=\"1\">\n      <a:solidFill>\n        <a:srgbClr val=\"C8102E\"/>\n      </a:solidFill>\n      <a:latin typeface=\"Calibri\"/>\n    </a:defRPr>\n  </a:pPr>\n  <a:r>\n    <a:t>Alex Reed 1</a:t>\n  </a:r>\n</a:p>\n"
+          ]
+        },
+        {
+          "type": 17,
+          "box": [
+            5717569,
+            3279495,
+            2701983,
+            523402
+          ],
+          "text": "Team Guide",
+          "wrap": true,
+          "auto": 0,
+          "paragraphs": [
+            "<a:p xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">\n  <a:pPr algn=\"l\">\n    <a:defRPr sz=\"1200\" b=\"0\">\n      <a:solidFill>\n        <a:srgbClr val=\"555555\"/>\n      </a:solidFill>\n      <a:latin typeface=\"Calibri\"/>\n    </a:defRPr>\n  </a:pPr>\n  <a:r>\n    <a:t>Team Guide</a:t>\n  </a:r>\n</a:p>\n"
+          ]
+        },
+        {
+          "type": 17,
+          "box": [
+            5717569,
+            3933748,
+            2701983,
+            392551
+          ],
+          "text": "Acorn Studio",
+          "wrap": true,
+          "auto": 0,
+          "paragraphs": [
+            "<a:p xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">\n  <a:pPr algn=\"l\">\n    <a:defRPr sz=\"1100\" b=\"0\">\n      <a:solidFill>\n        <a:srgbClr val=\"555555\"/>\n      </a:solidFill>\n      <a:latin typeface=\"Calibri\"/>\n    </a:defRPr>\n  </a:pPr>\n  <a:r>\n    <a:t>Acorn Studio</a:t>\n  </a:r>\n</a:p>\n"
+          ]
+        }
+      ]
+    ],
+    "50/null/none": [
+      [
+        {
+          "type": 17,
+          "box": [
+            457200,
+            137160,
+            11277295,
+            822960
+          ],
+          "text": "Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "wrap": true,
+          "auto": 0,
+          "paragraphs": [
+            "<a:p xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">\n  <a:pPr algn=\"ctr\">\n    <a:defRPr sz=\"3600\" b=\"1\">\n      <a:solidFill>\n        <a:srgbClr val=\"C8102E\"/>\n      </a:solidFill>\n      <a:latin typeface=\"Calibri\"/>\n    </a:defRPr>\n  </a:pPr>\n  <a:r>\n    <a:t>Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa</a:t>\n  </a:r>\n</a:p>\n"
+          ]
+        },
+        {
+          "type": 1,
+          "box": [
+            3393864,
+            2407158,
+            5403966,
+            2180844
+          ],
+          "text": "",
+          "wrap": null,
+          "auto": null,
+          "paragraphs": [
+            "<a:p xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">\n  <a:pPr algn=\"ctr\"/>\n</a:p>\n"
+          ]
+        },
+        {
+          "type": 13,
+          "box": [
+            3664062,
+            2625242,
+            1729269,
+            1526590
+          ],
+          "crop": [
+            0.0,
+            0.0,
+            0.0,
+            0.20548
+          ]
+        },
+        {
+          "type": 17,
+          "box": [
+            5717569,
+            2668859,
+            2701983,
+            436168
+          ],
+          "text": "Alex Reed 1",
+          "wrap": true,
+          "auto": 0,
+          "paragraphs": [
+            "<a:p xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">\n  <a:pPr algn=\"l\">\n    <a:defRPr sz=\"1400\" b=\"1\">\n      <a:solidFill>\n        <a:srgbClr val=\"C8102E\"/>\n      </a:solidFill>\n      <a:latin typeface=\"Calibri\"/>\n    </a:defRPr>\n  </a:pPr>\n  <a:r>\n    <a:t>Alex Reed 1</a:t>\n  </a:r>\n</a:p>\n"
+          ]
+        },
+        {
+          "type": 17,
+          "box": [
+            5717569,
+            3279495,
+            2701983,
+            523402
+          ],
+          "text": "Team Guide",
+          "wrap": true,
+          "auto": 0,
+          "paragraphs": [
+            "<a:p xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">\n  <a:pPr algn=\"l\">\n    <a:defRPr sz=\"1200\" b=\"0\">\n      <a:solidFill>\n        <a:srgbClr val=\"555555\"/>\n      </a:solidFill>\n      <a:latin typeface=\"Calibri\"/>\n    </a:defRPr>\n  </a:pPr>\n  <a:r>\n    <a:t>Team Guide</a:t>\n  </a:r>\n</a:p>\n"
+          ]
+        },
+        {
+          "type": 17,
+          "box": [
+            5717569,
+            3933748,
+            2701983,
+            392551
+          ],
+          "text": "Acorn Studio",
+          "wrap": true,
+          "auto": 0,
+          "paragraphs": [
+            "<a:p xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">\n  <a:pPr algn=\"l\">\n    <a:defRPr sz=\"1100\" b=\"0\">\n      <a:solidFill>\n        <a:srgbClr val=\"555555\"/>\n      </a:solidFill>\n      <a:latin typeface=\"Calibri\"/>\n    </a:defRPr>\n  </a:pPr>\n  <a:r>\n    <a:t>Acorn Studio</a:t>\n  </a:r>\n</a:p>\n"
+          ]
+        }
+      ]
+    ],
+    "50/null/LEGACY": [
+      [
+        {
+          "type": 17,
+          "box": [
+            457200,
+            137160,
+            11277295,
+            822960
+          ],
+          "text": "Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "wrap": true,
+          "auto": 0,
+          "paragraphs": [
+            "<a:p xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">\n  <a:pPr algn=\"ctr\">\n    <a:defRPr sz=\"3600\" b=\"1\">\n      <a:solidFill>\n        <a:srgbClr val=\"C8102E\"/>\n      </a:solidFill>\n      <a:latin typeface=\"Calibri\"/>\n    </a:defRPr>\n  </a:pPr>\n  <a:r>\n    <a:t>Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa</a:t>\n  </a:r>\n</a:p>\n"
+          ]
+        },
+        {
+          "type": 1,
+          "box": [
+            3393864,
+            2407158,
+            5403966,
+            2180844
+          ],
+          "text": "",
+          "wrap": null,
+          "auto": null,
+          "paragraphs": [
+            "<a:p xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">\n  <a:pPr algn=\"ctr\"/>\n</a:p>\n"
+          ]
+        },
+        {
+          "type": 13,
+          "box": [
+            3664062,
+            2625242,
+            1729269,
+            1526590
+          ],
+          "crop": [
+            0.0,
+            0.0,
+            0.0,
+            0.20548
+          ]
+        },
+        {
+          "type": 17,
+          "box": [
+            5717569,
+            2668859,
+            2701983,
+            436168
+          ],
+          "text": "Alex Reed 1",
+          "wrap": true,
+          "auto": 0,
+          "paragraphs": [
+            "<a:p xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">\n  <a:pPr algn=\"l\">\n    <a:defRPr sz=\"1400\" b=\"1\">\n      <a:solidFill>\n        <a:srgbClr val=\"C8102E\"/>\n      </a:solidFill>\n      <a:latin typeface=\"Calibri\"/>\n    </a:defRPr>\n  </a:pPr>\n  <a:r>\n    <a:t>Alex Reed 1</a:t>\n  </a:r>\n</a:p>\n"
+          ]
+        },
+        {
+          "type": 17,
+          "box": [
+            5717569,
+            3279495,
+            2701983,
+            523402
+          ],
+          "text": "Team Guide",
+          "wrap": true,
+          "auto": 0,
+          "paragraphs": [
+            "<a:p xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">\n  <a:pPr algn=\"l\">\n    <a:defRPr sz=\"1200\" b=\"0\">\n      <a:solidFill>\n        <a:srgbClr val=\"555555\"/>\n      </a:solidFill>\n      <a:latin typeface=\"Calibri\"/>\n    </a:defRPr>\n  </a:pPr>\n  <a:r>\n    <a:t>Team Guide</a:t>\n  </a:r>\n</a:p>\n"
+          ]
+        },
+        {
+          "type": 17,
+          "box": [
+            5717569,
+            3933748,
+            2701983,
+            392551
+          ],
+          "text": "Acorn Studio",
+          "wrap": true,
+          "auto": 0,
+          "paragraphs": [
+            "<a:p xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">\n  <a:pPr algn=\"l\">\n    <a:defRPr sz=\"1100\" b=\"0\">\n      <a:solidFill>\n        <a:srgbClr val=\"555555\"/>\n      </a:solidFill>\n      <a:latin typeface=\"Calibri\"/>\n    </a:defRPr>\n  </a:pPr>\n  <a:r>\n    <a:t>Acorn Studio</a:t>\n  </a:r>\n</a:p>\n"
+          ]
+        }
+      ]
+    ],
+    "100/absent/none": [
+      [
+        {
+          "type": 17,
+          "box": [
+            457200,
+            137160,
+            11277295,
+            822960
+          ],
+          "text": "Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "wrap": true,
+          "auto": 0,
+          "paragraphs": [
+            "<a:p xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">\n  <a:pPr algn=\"ctr\">\n    <a:defRPr sz=\"3600\" b=\"1\">\n      <a:solidFill>\n        <a:srgbClr val=\"C8102E\"/>\n      </a:solidFill>\n      <a:latin typeface=\"Calibri\"/>\n    </a:defRPr>\n  </a:pPr>\n  <a:r>\n    <a:t>Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa</a:t>\n  </a:r>\n</a:p>\n"
+          ]
+        },
+        {
+          "type": 1,
+          "box": [
+            3393864,
+            2407158,
+            5403966,
+            2180844
+          ],
+          "text": "",
+          "wrap": null,
+          "auto": null,
+          "paragraphs": [
+            "<a:p xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">\n  <a:pPr algn=\"ctr\"/>\n</a:p>\n"
+          ]
+        },
+        {
+          "type": 13,
+          "box": [
+            3664062,
+            2625242,
+            1729269,
+            1526590
+          ],
+          "crop": [
+            0.0,
+            0.0,
+            0.0,
+            0.20548
+          ]
+        },
+        {
+          "type": 17,
+          "box": [
+            5717569,
+            2668859,
+            2701983,
+            436168
+          ],
+          "text": "Alex Reed 1",
+          "wrap": true,
+          "auto": 0,
+          "paragraphs": [
+            "<a:p xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">\n  <a:pPr algn=\"l\">\n    <a:defRPr sz=\"1400\" b=\"1\">\n      <a:solidFill>\n        <a:srgbClr val=\"C8102E\"/>\n      </a:solidFill>\n      <a:latin typeface=\"Calibri\"/>\n    </a:defRPr>\n  </a:pPr>\n  <a:r>\n    <a:t>Alex Reed 1</a:t>\n  </a:r>\n</a:p>\n"
+          ]
+        },
+        {
+          "type": 17,
+          "box": [
+            5717569,
+            3279495,
+            2701983,
+            523402
+          ],
+          "text": "Team Guide",
+          "wrap": true,
+          "auto": 0,
+          "paragraphs": [
+            "<a:p xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">\n  <a:pPr algn=\"l\">\n    <a:defRPr sz=\"1200\" b=\"0\">\n      <a:solidFill>\n        <a:srgbClr val=\"555555\"/>\n      </a:solidFill>\n      <a:latin typeface=\"Calibri\"/>\n    </a:defRPr>\n  </a:pPr>\n  <a:r>\n    <a:t>Team Guide</a:t>\n  </a:r>\n</a:p>\n"
+          ]
+        },
+        {
+          "type": 17,
+          "box": [
+            5717569,
+            3933748,
+            2701983,
+            392551
+          ],
+          "text": "Acorn Studio",
+          "wrap": true,
+          "auto": 0,
+          "paragraphs": [
+            "<a:p xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">\n  <a:pPr algn=\"l\">\n    <a:defRPr sz=\"1100\" b=\"0\">\n      <a:solidFill>\n        <a:srgbClr val=\"555555\"/>\n      </a:solidFill>\n      <a:latin typeface=\"Calibri\"/>\n    </a:defRPr>\n  </a:pPr>\n  <a:r>\n    <a:t>Acorn Studio</a:t>\n  </a:r>\n</a:p>\n"
+          ]
+        }
+      ]
+    ],
+    "100/absent/LEGACY": [
+      [
+        {
+          "type": 17,
+          "box": [
+            457200,
+            137160,
+            11277295,
+            822960
+          ],
+          "text": "Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "wrap": true,
+          "auto": 0,
+          "paragraphs": [
+            "<a:p xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">\n  <a:pPr algn=\"ctr\">\n    <a:defRPr sz=\"3600\" b=\"1\">\n      <a:solidFill>\n        <a:srgbClr val=\"C8102E\"/>\n      </a:solidFill>\n      <a:latin typeface=\"Calibri\"/>\n    </a:defRPr>\n  </a:pPr>\n  <a:r>\n    <a:t>Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa</a:t>\n  </a:r>\n</a:p>\n"
+          ]
+        },
+        {
+          "type": 1,
+          "box": [
+            3393864,
+            2407158,
+            5403966,
+            2180844
+          ],
+          "text": "",
+          "wrap": null,
+          "auto": null,
+          "paragraphs": [
+            "<a:p xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">\n  <a:pPr algn=\"ctr\"/>\n</a:p>\n"
+          ]
+        },
+        {
+          "type": 13,
+          "box": [
+            3664062,
+            2625242,
+            1729269,
+            1526590
+          ],
+          "crop": [
+            0.0,
+            0.0,
+            0.0,
+            0.20548
+          ]
+        },
+        {
+          "type": 17,
+          "box": [
+            5717569,
+            2668859,
+            2701983,
+            436168
+          ],
+          "text": "Alex Reed 1",
+          "wrap": true,
+          "auto": 0,
+          "paragraphs": [
+            "<a:p xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">\n  <a:pPr algn=\"l\">\n    <a:defRPr sz=\"1400\" b=\"1\">\n      <a:solidFill>\n        <a:srgbClr val=\"C8102E\"/>\n      </a:solidFill>\n      <a:latin typeface=\"Calibri\"/>\n    </a:defRPr>\n  </a:pPr>\n  <a:r>\n    <a:t>Alex Reed 1</a:t>\n  </a:r>\n</a:p>\n"
+          ]
+        },
+        {
+          "type": 17,
+          "box": [
+            5717569,
+            3279495,
+            2701983,
+            523402
+          ],
+          "text": "Team Guide",
+          "wrap": true,
+          "auto": 0,
+          "paragraphs": [
+            "<a:p xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">\n  <a:pPr algn=\"l\">\n    <a:defRPr sz=\"1200\" b=\"0\">\n      <a:solidFill>\n        <a:srgbClr val=\"555555\"/>\n      </a:solidFill>\n      <a:latin typeface=\"Calibri\"/>\n    </a:defRPr>\n  </a:pPr>\n  <a:r>\n    <a:t>Team Guide</a:t>\n  </a:r>\n</a:p>\n"
+          ]
+        },
+        {
+          "type": 17,
+          "box": [
+            5717569,
+            3933748,
+            2701983,
+            392551
+          ],
+          "text": "Acorn Studio",
+          "wrap": true,
+          "auto": 0,
+          "paragraphs": [
+            "<a:p xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">\n  <a:pPr algn=\"l\">\n    <a:defRPr sz=\"1100\" b=\"0\">\n      <a:solidFill>\n        <a:srgbClr val=\"555555\"/>\n      </a:solidFill>\n      <a:latin typeface=\"Calibri\"/>\n    </a:defRPr>\n  </a:pPr>\n  <a:r>\n    <a:t>Acorn Studio</a:t>\n  </a:r>\n</a:p>\n"
+          ]
+        }
+      ]
+    ],
+    "100/null/none": [
+      [
+        {
+          "type": 17,
+          "box": [
+            457200,
+            137160,
+            11277295,
+            822960
+          ],
+          "text": "Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "wrap": true,
+          "auto": 0,
+          "paragraphs": [
+            "<a:p xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">\n  <a:pPr algn=\"ctr\">\n    <a:defRPr sz=\"3600\" b=\"1\">\n      <a:solidFill>\n        <a:srgbClr val=\"C8102E\"/>\n      </a:solidFill>\n      <a:latin typeface=\"Calibri\"/>\n    </a:defRPr>\n  </a:pPr>\n  <a:r>\n    <a:t>Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa</a:t>\n  </a:r>\n</a:p>\n"
+          ]
+        },
+        {
+          "type": 1,
+          "box": [
+            3393864,
+            2407158,
+            5403966,
+            2180844
+          ],
+          "text": "",
+          "wrap": null,
+          "auto": null,
+          "paragraphs": [
+            "<a:p xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">\n  <a:pPr algn=\"ctr\"/>\n</a:p>\n"
+          ]
+        },
+        {
+          "type": 13,
+          "box": [
+            3664062,
+            2625242,
+            1729269,
+            1526590
+          ],
+          "crop": [
+            0.0,
+            0.0,
+            0.0,
+            0.20548
+          ]
+        },
+        {
+          "type": 17,
+          "box": [
+            5717569,
+            2668859,
+            2701983,
+            436168
+          ],
+          "text": "Alex Reed 1",
+          "wrap": true,
+          "auto": 0,
+          "paragraphs": [
+            "<a:p xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">\n  <a:pPr algn=\"l\">\n    <a:defRPr sz=\"1400\" b=\"1\">\n      <a:solidFill>\n        <a:srgbClr val=\"C8102E\"/>\n      </a:solidFill>\n      <a:latin typeface=\"Calibri\"/>\n    </a:defRPr>\n  </a:pPr>\n  <a:r>\n    <a:t>Alex Reed 1</a:t>\n  </a:r>\n</a:p>\n"
+          ]
+        },
+        {
+          "type": 17,
+          "box": [
+            5717569,
+            3279495,
+            2701983,
+            523402
+          ],
+          "text": "Team Guide",
+          "wrap": true,
+          "auto": 0,
+          "paragraphs": [
+            "<a:p xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">\n  <a:pPr algn=\"l\">\n    <a:defRPr sz=\"1200\" b=\"0\">\n      <a:solidFill>\n        <a:srgbClr val=\"555555\"/>\n      </a:solidFill>\n      <a:latin typeface=\"Calibri\"/>\n    </a:defRPr>\n  </a:pPr>\n  <a:r>\n    <a:t>Team Guide</a:t>\n  </a:r>\n</a:p>\n"
+          ]
+        },
+        {
+          "type": 17,
+          "box": [
+            5717569,
+            3933748,
+            2701983,
+            392551
+          ],
+          "text": "Acorn Studio",
+          "wrap": true,
+          "auto": 0,
+          "paragraphs": [
+            "<a:p xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">\n  <a:pPr algn=\"l\">\n    <a:defRPr sz=\"1100\" b=\"0\">\n      <a:solidFill>\n        <a:srgbClr val=\"555555\"/>\n      </a:solidFill>\n      <a:latin typeface=\"Calibri\"/>\n    </a:defRPr>\n  </a:pPr>\n  <a:r>\n    <a:t>Acorn Studio</a:t>\n  </a:r>\n</a:p>\n"
+          ]
+        }
+      ]
+    ],
+    "100/null/LEGACY": [
+      [
+        {
+          "type": 17,
+          "box": [
+            457200,
+            137160,
+            11277295,
+            822960
+          ],
+          "text": "Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "wrap": true,
+          "auto": 0,
+          "paragraphs": [
+            "<a:p xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">\n  <a:pPr algn=\"ctr\">\n    <a:defRPr sz=\"3600\" b=\"1\">\n      <a:solidFill>\n        <a:srgbClr val=\"C8102E\"/>\n      </a:solidFill>\n      <a:latin typeface=\"Calibri\"/>\n    </a:defRPr>\n  </a:pPr>\n  <a:r>\n    <a:t>Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa</a:t>\n  </a:r>\n</a:p>\n"
+          ]
+        },
+        {
+          "type": 1,
+          "box": [
+            3393864,
+            2407158,
+            5403966,
+            2180844
+          ],
+          "text": "",
+          "wrap": null,
+          "auto": null,
+          "paragraphs": [
+            "<a:p xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">\n  <a:pPr algn=\"ctr\"/>\n</a:p>\n"
+          ]
+        },
+        {
+          "type": 13,
+          "box": [
+            3664062,
+            2625242,
+            1729269,
+            1526590
+          ],
+          "crop": [
+            0.0,
+            0.0,
+            0.0,
+            0.20548
+          ]
+        },
+        {
+          "type": 17,
+          "box": [
+            5717569,
+            2668859,
+            2701983,
+            436168
+          ],
+          "text": "Alex Reed 1",
+          "wrap": true,
+          "auto": 0,
+          "paragraphs": [
+            "<a:p xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">\n  <a:pPr algn=\"l\">\n    <a:defRPr sz=\"1400\" b=\"1\">\n      <a:solidFill>\n        <a:srgbClr val=\"C8102E\"/>\n      </a:solidFill>\n      <a:latin typeface=\"Calibri\"/>\n    </a:defRPr>\n  </a:pPr>\n  <a:r>\n    <a:t>Alex Reed 1</a:t>\n  </a:r>\n</a:p>\n"
+          ]
+        },
+        {
+          "type": 17,
+          "box": [
+            5717569,
+            3279495,
+            2701983,
+            523402
+          ],
+          "text": "Team Guide",
+          "wrap": true,
+          "auto": 0,
+          "paragraphs": [
+            "<a:p xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">\n  <a:pPr algn=\"l\">\n    <a:defRPr sz=\"1200\" b=\"0\">\n      <a:solidFill>\n        <a:srgbClr val=\"555555\"/>\n      </a:solidFill>\n      <a:latin typeface=\"Calibri\"/>\n    </a:defRPr>\n  </a:pPr>\n  <a:r>\n    <a:t>Team Guide</a:t>\n  </a:r>\n</a:p>\n"
+          ]
+        },
+        {
+          "type": 17,
+          "box": [
+            5717569,
+            3933748,
+            2701983,
+            392551
+          ],
+          "text": "Acorn Studio",
+          "wrap": true,
+          "auto": 0,
+          "paragraphs": [
+            "<a:p xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">\n  <a:pPr algn=\"l\">\n    <a:defRPr sz=\"1100\" b=\"0\">\n      <a:solidFill>\n        <a:srgbClr val=\"555555\"/>\n      </a:solidFill>\n      <a:latin typeface=\"Calibri\"/>\n    </a:defRPr>\n  </a:pPr>\n  <a:r>\n    <a:t>Acorn Studio</a:t>\n  </a:r>\n</a:p>\n"
+          ]
+        }
+      ]
+    ],
+    "147/absent/none": [
+      [
+        {
+          "type": 17,
+          "box": [
+            457200,
+            137160,
+            11277295,
+            822960
+          ],
+          "text": "Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "wrap": true,
+          "auto": 0,
+          "paragraphs": [
+            "<a:p xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">\n  <a:pPr algn=\"ctr\">\n    <a:defRPr sz=\"3600\" b=\"1\">\n      <a:solidFill>\n        <a:srgbClr val=\"C8102E\"/>\n      </a:solidFill>\n      <a:latin typeface=\"Calibri\"/>\n    </a:defRPr>\n  </a:pPr>\n  <a:r>\n    <a:t>Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa</a:t>\n  </a:r>\n</a:p>\n"
+          ]
+        },
+        {
+          "type": 1,
+          "box": [
+            3393864,
+            2407158,
+            5403966,
+            2180844
+          ],
+          "text": "",
+          "wrap": null,
+          "auto": null,
+          "paragraphs": [
+            "<a:p xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">\n  <a:pPr algn=\"ctr\"/>\n</a:p>\n"
+          ]
+        },
+        {
+          "type": 13,
+          "box": [
+            3664062,
+            2625242,
+            1729269,
+            1526590
+          ],
+          "crop": [
+            0.0,
+            0.0,
+            0.0,
+            0.20548
+          ]
+        },
+        {
+          "type": 17,
+          "box": [
+            5717569,
+            2668859,
+            2701983,
+            436168
+          ],
+          "text": "Alex Reed 1",
+          "wrap": true,
+          "auto": 0,
+          "paragraphs": [
+            "<a:p xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">\n  <a:pPr algn=\"l\">\n    <a:defRPr sz=\"1400\" b=\"1\">\n      <a:solidFill>\n        <a:srgbClr val=\"C8102E\"/>\n      </a:solidFill>\n      <a:latin typeface=\"Calibri\"/>\n    </a:defRPr>\n  </a:pPr>\n  <a:r>\n    <a:t>Alex Reed 1</a:t>\n  </a:r>\n</a:p>\n"
+          ]
+        },
+        {
+          "type": 17,
+          "box": [
+            5717569,
+            3279495,
+            2701983,
+            523402
+          ],
+          "text": "Team Guide",
+          "wrap": true,
+          "auto": 0,
+          "paragraphs": [
+            "<a:p xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">\n  <a:pPr algn=\"l\">\n    <a:defRPr sz=\"1200\" b=\"0\">\n      <a:solidFill>\n        <a:srgbClr val=\"555555\"/>\n      </a:solidFill>\n      <a:latin typeface=\"Calibri\"/>\n    </a:defRPr>\n  </a:pPr>\n  <a:r>\n    <a:t>Team Guide</a:t>\n  </a:r>\n</a:p>\n"
+          ]
+        },
+        {
+          "type": 17,
+          "box": [
+            5717569,
+            3933748,
+            2701983,
+            392551
+          ],
+          "text": "Acorn Studio",
+          "wrap": true,
+          "auto": 0,
+          "paragraphs": [
+            "<a:p xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">\n  <a:pPr algn=\"l\">\n    <a:defRPr sz=\"1100\" b=\"0\">\n      <a:solidFill>\n        <a:srgbClr val=\"555555\"/>\n      </a:solidFill>\n      <a:latin typeface=\"Calibri\"/>\n    </a:defRPr>\n  </a:pPr>\n  <a:r>\n    <a:t>Acorn Studio</a:t>\n  </a:r>\n</a:p>\n"
+          ]
+        }
+      ]
+    ],
+    "147/absent/LEGACY": [
+      [
+        {
+          "type": 17,
+          "box": [
+            457200,
+            137160,
+            11277295,
+            822960
+          ],
+          "text": "Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "wrap": true,
+          "auto": 0,
+          "paragraphs": [
+            "<a:p xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">\n  <a:pPr algn=\"ctr\">\n    <a:defRPr sz=\"3600\" b=\"1\">\n      <a:solidFill>\n        <a:srgbClr val=\"C8102E\"/>\n      </a:solidFill>\n      <a:latin typeface=\"Calibri\"/>\n    </a:defRPr>\n  </a:pPr>\n  <a:r>\n    <a:t>Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa</a:t>\n  </a:r>\n</a:p>\n"
+          ]
+        },
+        {
+          "type": 1,
+          "box": [
+            3393864,
+            2407158,
+            5403966,
+            2180844
+          ],
+          "text": "",
+          "wrap": null,
+          "auto": null,
+          "paragraphs": [
+            "<a:p xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">\n  <a:pPr algn=\"ctr\"/>\n</a:p>\n"
+          ]
+        },
+        {
+          "type": 13,
+          "box": [
+            3664062,
+            2625242,
+            1729269,
+            1526590
+          ],
+          "crop": [
+            0.0,
+            0.0,
+            0.0,
+            0.20548
+          ]
+        },
+        {
+          "type": 17,
+          "box": [
+            5717569,
+            2668859,
+            2701983,
+            436168
+          ],
+          "text": "Alex Reed 1",
+          "wrap": true,
+          "auto": 0,
+          "paragraphs": [
+            "<a:p xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">\n  <a:pPr algn=\"l\">\n    <a:defRPr sz=\"1400\" b=\"1\">\n      <a:solidFill>\n        <a:srgbClr val=\"C8102E\"/>\n      </a:solidFill>\n      <a:latin typeface=\"Calibri\"/>\n    </a:defRPr>\n  </a:pPr>\n  <a:r>\n    <a:t>Alex Reed 1</a:t>\n  </a:r>\n</a:p>\n"
+          ]
+        },
+        {
+          "type": 17,
+          "box": [
+            5717569,
+            3279495,
+            2701983,
+            523402
+          ],
+          "text": "Team Guide",
+          "wrap": true,
+          "auto": 0,
+          "paragraphs": [
+            "<a:p xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">\n  <a:pPr algn=\"l\">\n    <a:defRPr sz=\"1200\" b=\"0\">\n      <a:solidFill>\n        <a:srgbClr val=\"555555\"/>\n      </a:solidFill>\n      <a:latin typeface=\"Calibri\"/>\n    </a:defRPr>\n  </a:pPr>\n  <a:r>\n    <a:t>Team Guide</a:t>\n  </a:r>\n</a:p>\n"
+          ]
+        },
+        {
+          "type": 17,
+          "box": [
+            5717569,
+            3933748,
+            2701983,
+            392551
+          ],
+          "text": "Acorn Studio",
+          "wrap": true,
+          "auto": 0,
+          "paragraphs": [
+            "<a:p xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">\n  <a:pPr algn=\"l\">\n    <a:defRPr sz=\"1100\" b=\"0\">\n      <a:solidFill>\n        <a:srgbClr val=\"555555\"/>\n      </a:solidFill>\n      <a:latin typeface=\"Calibri\"/>\n    </a:defRPr>\n  </a:pPr>\n  <a:r>\n    <a:t>Acorn Studio</a:t>\n  </a:r>\n</a:p>\n"
+          ]
+        }
+      ]
+    ],
+    "147/null/none": [
+      [
+        {
+          "type": 17,
+          "box": [
+            457200,
+            137160,
+            11277295,
+            822960
+          ],
+          "text": "Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "wrap": true,
+          "auto": 0,
+          "paragraphs": [
+            "<a:p xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">\n  <a:pPr algn=\"ctr\">\n    <a:defRPr sz=\"3600\" b=\"1\">\n      <a:solidFill>\n        <a:srgbClr val=\"C8102E\"/>\n      </a:solidFill>\n      <a:latin typeface=\"Calibri\"/>\n    </a:defRPr>\n  </a:pPr>\n  <a:r>\n    <a:t>Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa</a:t>\n  </a:r>\n</a:p>\n"
+          ]
+        },
+        {
+          "type": 1,
+          "box": [
+            3393864,
+            2407158,
+            5403966,
+            2180844
+          ],
+          "text": "",
+          "wrap": null,
+          "auto": null,
+          "paragraphs": [
+            "<a:p xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">\n  <a:pPr algn=\"ctr\"/>\n</a:p>\n"
+          ]
+        },
+        {
+          "type": 13,
+          "box": [
+            3664062,
+            2625242,
+            1729269,
+            1526590
+          ],
+          "crop": [
+            0.0,
+            0.0,
+            0.0,
+            0.20548
+          ]
+        },
+        {
+          "type": 17,
+          "box": [
+            5717569,
+            2668859,
+            2701983,
+            436168
+          ],
+          "text": "Alex Reed 1",
+          "wrap": true,
+          "auto": 0,
+          "paragraphs": [
+            "<a:p xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">\n  <a:pPr algn=\"l\">\n    <a:defRPr sz=\"1400\" b=\"1\">\n      <a:solidFill>\n        <a:srgbClr val=\"C8102E\"/>\n      </a:solidFill>\n      <a:latin typeface=\"Calibri\"/>\n    </a:defRPr>\n  </a:pPr>\n  <a:r>\n    <a:t>Alex Reed 1</a:t>\n  </a:r>\n</a:p>\n"
+          ]
+        },
+        {
+          "type": 17,
+          "box": [
+            5717569,
+            3279495,
+            2701983,
+            523402
+          ],
+          "text": "Team Guide",
+          "wrap": true,
+          "auto": 0,
+          "paragraphs": [
+            "<a:p xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">\n  <a:pPr algn=\"l\">\n    <a:defRPr sz=\"1200\" b=\"0\">\n      <a:solidFill>\n        <a:srgbClr val=\"555555\"/>\n      </a:solidFill>\n      <a:latin typeface=\"Calibri\"/>\n    </a:defRPr>\n  </a:pPr>\n  <a:r>\n    <a:t>Team Guide</a:t>\n  </a:r>\n</a:p>\n"
+          ]
+        },
+        {
+          "type": 17,
+          "box": [
+            5717569,
+            3933748,
+            2701983,
+            392551
+          ],
+          "text": "Acorn Studio",
+          "wrap": true,
+          "auto": 0,
+          "paragraphs": [
+            "<a:p xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">\n  <a:pPr algn=\"l\">\n    <a:defRPr sz=\"1100\" b=\"0\">\n      <a:solidFill>\n        <a:srgbClr val=\"555555\"/>\n      </a:solidFill>\n      <a:latin typeface=\"Calibri\"/>\n    </a:defRPr>\n  </a:pPr>\n  <a:r>\n    <a:t>Acorn Studio</a:t>\n  </a:r>\n</a:p>\n"
+          ]
+        }
+      ]
+    ],
+    "147/null/LEGACY": [
+      [
+        {
+          "type": 17,
+          "box": [
+            457200,
+            137160,
+            11277295,
+            822960
+          ],
+          "text": "Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "wrap": true,
+          "auto": 0,
+          "paragraphs": [
+            "<a:p xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">\n  <a:pPr algn=\"ctr\">\n    <a:defRPr sz=\"3600\" b=\"1\">\n      <a:solidFill>\n        <a:srgbClr val=\"C8102E\"/>\n      </a:solidFill>\n      <a:latin typeface=\"Calibri\"/>\n    </a:defRPr>\n  </a:pPr>\n  <a:r>\n    <a:t>Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa</a:t>\n  </a:r>\n</a:p>\n"
+          ]
+        },
+        {
+          "type": 1,
+          "box": [
+            3393864,
+            2407158,
+            5403966,
+            2180844
+          ],
+          "text": "",
+          "wrap": null,
+          "auto": null,
+          "paragraphs": [
+            "<a:p xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">\n  <a:pPr algn=\"ctr\"/>\n</a:p>\n"
+          ]
+        },
+        {
+          "type": 13,
+          "box": [
+            3664062,
+            2625242,
+            1729269,
+            1526590
+          ],
+          "crop": [
+            0.0,
+            0.0,
+            0.0,
+            0.20548
+          ]
+        },
+        {
+          "type": 17,
+          "box": [
+            5717569,
+            2668859,
+            2701983,
+            436168
+          ],
+          "text": "Alex Reed 1",
+          "wrap": true,
+          "auto": 0,
+          "paragraphs": [
+            "<a:p xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">\n  <a:pPr algn=\"l\">\n    <a:defRPr sz=\"1400\" b=\"1\">\n      <a:solidFill>\n        <a:srgbClr val=\"C8102E\"/>\n      </a:solidFill>\n      <a:latin typeface=\"Calibri\"/>\n    </a:defRPr>\n  </a:pPr>\n  <a:r>\n    <a:t>Alex Reed 1</a:t>\n  </a:r>\n</a:p>\n"
+          ]
+        },
+        {
+          "type": 17,
+          "box": [
+            5717569,
+            3279495,
+            2701983,
+            523402
+          ],
+          "text": "Team Guide",
+          "wrap": true,
+          "auto": 0,
+          "paragraphs": [
+            "<a:p xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">\n  <a:pPr algn=\"l\">\n    <a:defRPr sz=\"1200\" b=\"0\">\n      <a:solidFill>\n        <a:srgbClr val=\"555555\"/>\n      </a:solidFill>\n      <a:latin typeface=\"Calibri\"/>\n    </a:defRPr>\n  </a:pPr>\n  <a:r>\n    <a:t>Team Guide</a:t>\n  </a:r>\n</a:p>\n"
+          ]
+        },
+        {
+          "type": 17,
+          "box": [
+            5717569,
+            3933748,
+            2701983,
+            392551
+          ],
+          "text": "Acorn Studio",
+          "wrap": true,
+          "auto": 0,
+          "paragraphs": [
+            "<a:p xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">\n  <a:pPr algn=\"l\">\n    <a:defRPr sz=\"1100\" b=\"0\">\n      <a:solidFill>\n        <a:srgbClr val=\"555555\"/>\n      </a:solidFill>\n      <a:latin typeface=\"Calibri\"/>\n    </a:defRPr>\n  </a:pPr>\n  <a:r>\n    <a:t>Acorn Studio</a:t>\n  </a:r>\n</a:p>\n"
+          ]
+        }
+      ]
+    ],
+    "200/absent/none": [
+      [
+        {
+          "type": 17,
+          "box": [
+            457200,
+            137160,
+            11277295,
+            822960
+          ],
+          "text": "Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\u2026",
+          "wrap": true,
+          "auto": 0,
+          "paragraphs": [
+            "<a:p xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">\n  <a:pPr algn=\"ctr\">\n    <a:defRPr sz=\"3600\" b=\"1\">\n      <a:solidFill>\n        <a:srgbClr val=\"C8102E\"/>\n      </a:solidFill>\n      <a:latin typeface=\"Calibri\"/>\n    </a:defRPr>\n  </a:pPr>\n  <a:r>\n    <a:t>Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\u2026</a:t>\n  </a:r>\n</a:p>\n"
+          ]
+        },
+        {
+          "type": 1,
+          "box": [
+            3393864,
+            2407158,
+            5403966,
+            2180844
+          ],
+          "text": "",
+          "wrap": null,
+          "auto": null,
+          "paragraphs": [
+            "<a:p xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">\n  <a:pPr algn=\"ctr\"/>\n</a:p>\n"
+          ]
+        },
+        {
+          "type": 13,
+          "box": [
+            3664062,
+            2625242,
+            1729269,
+            1526590
+          ],
+          "crop": [
+            0.0,
+            0.0,
+            0.0,
+            0.20548
+          ]
+        },
+        {
+          "type": 17,
+          "box": [
+            5717569,
+            2668859,
+            2701983,
+            436168
+          ],
+          "text": "Alex Reed 1",
+          "wrap": true,
+          "auto": 0,
+          "paragraphs": [
+            "<a:p xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">\n  <a:pPr algn=\"l\">\n    <a:defRPr sz=\"1400\" b=\"1\">\n      <a:solidFill>\n        <a:srgbClr val=\"C8102E\"/>\n      </a:solidFill>\n      <a:latin typeface=\"Calibri\"/>\n    </a:defRPr>\n  </a:pPr>\n  <a:r>\n    <a:t>Alex Reed 1</a:t>\n  </a:r>\n</a:p>\n"
+          ]
+        },
+        {
+          "type": 17,
+          "box": [
+            5717569,
+            3279495,
+            2701983,
+            523402
+          ],
+          "text": "Team Guide",
+          "wrap": true,
+          "auto": 0,
+          "paragraphs": [
+            "<a:p xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">\n  <a:pPr algn=\"l\">\n    <a:defRPr sz=\"1200\" b=\"0\">\n      <a:solidFill>\n        <a:srgbClr val=\"555555\"/>\n      </a:solidFill>\n      <a:latin typeface=\"Calibri\"/>\n    </a:defRPr>\n  </a:pPr>\n  <a:r>\n    <a:t>Team Guide</a:t>\n  </a:r>\n</a:p>\n"
+          ]
+        },
+        {
+          "type": 17,
+          "box": [
+            5717569,
+            3933748,
+            2701983,
+            392551
+          ],
+          "text": "Acorn Studio",
+          "wrap": true,
+          "auto": 0,
+          "paragraphs": [
+            "<a:p xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" xmlns:p=\"http://schemas.openxmlformats.org/presentationml/2006/main\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">\n  <a:pPr algn=\"l\">\n    <a:defRPr sz=\"1100\" b=\"0\">\n      <a:solidFill>\n        <a:srgbClr val=\"555555\"/>\n      </a:solidFill>\n      <a:latin typeface=\"Calibri\"/>\n    </a:defRPr>\n  </a:pPr>\n  <a:r>\n    <a:t>Acorn Studio</a:t>\n  </a:r>\n</a:p>\n"
+          ]
+        }
+      ]
+    ]
+  }
+}

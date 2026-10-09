@@ -12,7 +12,7 @@ from theme import (
     fit_font_size, photo_rect_mode,
 )
 from linked_bindings import register_shape
-from standard_people import render_standard_people_slide
+from standard_people import render_standard_people_slide, render_explicit_member_captions
 
 
 def _resolve_color(value, default):
@@ -139,6 +139,8 @@ def build_single_person_slide(prs, data=None, *, name_top=4.62, binding_names=No
             'photo': data.get('photo', ''), 'photo_crop_x': data.get('photo_crop_x'),
             'photo_crop_y': data.get('photo_crop_y'), 'photo_crop_zoom': data.get('photo_crop_zoom'),
         }
+        if data.get('memberFields') is not None:
+            person = dict(data)
         fields = (["detail"] if detail else []) + (["company"] if company else [])
         return render_standard_people_slide(
             prs, title=title, people=[person], detail_fields=fields,
@@ -151,6 +153,7 @@ def build_single_person_slide(prs, data=None, *, name_top=4.62, binding_names=No
                 'detail': binding_names.get('role', binding_names.get('category', 'role')),
                 'company': binding_names.get('company', 'company'),
             },
+            member_fields=data.get('memberFields'),
         )
 
     def bind(slot, shape):
@@ -192,6 +195,13 @@ def build_single_person_slide(prs, data=None, *, name_top=4.62, binding_names=No
             crop_y=data.get('photo_crop_y'),
             crop_zoom=data.get('photo_crop_zoom'),
         ))
+
+        if data.get('memberFields') is not None:
+            render_explicit_member_captions(
+                slide, data, data['memberFields'],
+                {'x': 5.0, 'y': 1.55, 'w': 7.5, 'h': 2.65}, bindings=binding_names,
+            )
+            return slide
 
         col_left = Inches(5.0)
         col_width = Inches(7.5)
@@ -316,6 +326,13 @@ def build_single_person_slide(prs, data=None, *, name_top=4.62, binding_names=No
         crop_zoom=data.get('photo_crop_zoom'),
     ))
 
+    if data.get('memberFields') is not None:
+        render_explicit_member_captions(
+            slide, data, data['memberFields'],
+            {'x': 4.79, 'y': 2.85, 'w': 7.5, 'h': 2.85}, bindings=binding_names,
+        )
+        return slide
+
     if legacy_subtitle:
         role_box = slide.shapes.add_textbox(
             left=int(Inches(4.79)), top=int(Inches(2.85)),
@@ -380,11 +397,13 @@ def build_side_by_side_slide(prs, data=None):
                 'name': data.get('name', ''), 'detail': data.get('subtitle', ''),
                 'photo': data.get('photo', ''), 'photo_crop_x': data.get('photo_crop_x'),
                 'photo_crop_y': data.get('photo_crop_y'), 'photo_crop_zoom': data.get('photo_crop_zoom'),
+                **({key: data.get(key, '') for key in ('role', 'category', 'company')} if data.get('memberFields') is not None else {}),
             }],
             detail_fields=['detail'] if data.get('subtitle', '') else [],
             title_color=RED, title_font_size=38, title_top=0.80,
             title_italic=str(data.get('italic_title', '')).lower() in ('true', '1', 'yes'),
             bindings={'title': 'title', 'photo': 'photo', 'name': 'name', 'detail': 'role'},
+            member_fields=data.get('memberFields'),
         )
     slide = prs.slides.add_slide(prs.slide_layouts[11])
 
@@ -436,6 +455,14 @@ def build_side_by_side_slide(prs, data=None):
 
     text_left = right_left + Inches(0.4)
     text_w = Inches(5.5)
+
+    if data.get('memberFields') is not None:
+        render_explicit_member_captions(
+            slide, data, data['memberFields'],
+            {'x': 6.4, 'y': 2.3, 'w': 5.5, 'h': 3.0},
+            name_color=BLACK, bindings={'detail': 'role'},
+        )
+        return slide
 
     # Role (large, black, bold)
     role = data.get('subtitle', '')
@@ -705,7 +732,7 @@ def _add_multi_person_text_block(slide, person, left_emu, top_emu, width_emu, he
 def _build_multi_person_rows(prs, title, people, title_color=None,
                              name_pt_override=None, role_pt_override=None,
                              role_color_override=None, role_bold_override=None,
-                             t_reserve_override=None, ph_override=None):
+                             t_reserve_override=None, ph_override=None, member_fields=None):
     """Render ONE multi_person slide for 1..10 people using the Task 2 layout table.
 
     Optional per-slide overrides (used by slide_12 Membership Committee and
@@ -724,18 +751,32 @@ def _build_multi_person_rows(prs, title, people, title_color=None,
             'photo': person.get('photo', ''), 'photo_crop_x': person.get('photo_crop_x'),
             'photo_crop_y': person.get('photo_crop_y'), 'photo_crop_zoom': person.get('photo_crop_zoom'),
         } for person in people]
+        if member_fields is not None:
+            standard_people = people
         return render_standard_people_slide(
             prs, title=title, people=standard_people, detail_fields=['detail'] if any(
-                person['detail'] for person in standard_people
+                person.get('detail', '') for person in standard_people
             ) else [],
             title_color=title_color or RED, title_font_size=36, title_top=0.35,
             bindings={'title': 'title', 'photo': 'photos', 'name': 'names', 'detail': 'roles'},
+            member_fields=member_fields,
         )
 
     # Count 1 — delegate to the canonical single-person layout for identical look.
     # Do this BEFORE creating a slide so we don't leave an empty slide behind.
     if count == 1:
         person = people[0]
+        if member_fields is not None:
+            # Keep the existing one-card portrait from the legacy delegation.
+            slide = build_single_person_slide(prs, {
+                'title': title, 'photo': person.get('photo', ''),
+            }, binding_names={'photo': 'photos'})
+            render_explicit_member_captions(
+                slide, person, member_fields,
+                {'x': 4.79, 'y': 2.85, 'w': 7.5, 'h': 2.85},
+                bindings={'name': 'names', 'detail': 'roles'},
+            )
+            return slide
         data = {
             'title': title,
             'name': person.get('name', ''),
@@ -836,6 +877,10 @@ def _build_multi_person_rows(prs, title, people, title_color=None,
             # of line width for long company names to fit on one line
             # instead of wrapping into the row below.
             text_extra = 0.15
+            if member_fields is not None:
+                # Use spare horizontal gutter for the new three-row captions;
+                # keep a 0.10-inch gap and leave every portrait untouched.
+                text_extra = max(text_extra, min(0.70, (gap_x - 0.10) / 2))
             text_left = card_x - text_extra
             text_width = pw + 2 * text_extra
             # Guard against running past slide edges on the outermost cards.
@@ -847,6 +892,16 @@ def _build_multi_person_rows(prs, title, people, title_color=None,
                 text_width = slide_right_limit - text_left
 
             text_top = row_y + ph + _MULTI_PERSON_TEXT_GAP
+            if member_fields is not None:
+                render_explicit_member_captions(
+                    slide, person, member_fields,
+                    {'x': text_left, 'y': text_top, 'w': text_width, 'h': t_reserve},
+                    name_pt=name_pt, detail_pt=role_pt, name_color=BLACK,
+                    detail_color=role_color_override or DARK_GRAY, align='center',
+                    bindings={'name': 'names', 'detail': 'roles'},
+                )
+                idx += 1
+                continue
             register_shape(slide, 'names', _add_multi_person_text_block(
                 slide, person,
                 Inches(text_left), Inches(text_top),
@@ -888,7 +943,7 @@ def build_multi_person_slide(prs, data=None):
     people = [p for p in people if p.get('name') or p.get('photo') or p.get('role')]
     # Name-only / blank modes carry no caption line: the legacy `role` field
     # of older payloads repeated the member name, which printed it twice.
-    if str(data.get('roleDisplayMode') or '').upper() in ('MEMBER_NAME', 'BLANK'):
+    if data.get('memberFields') is None and str(data.get('roleDisplayMode') or '').upper() in ('MEMBER_NAME', 'BLANK'):
         people = [{**p, 'role': ''} for p in people]
     tc_str = str(data.get('title_color', '')).lower()
     title_color = BLACK if tc_str == 'black' else None
@@ -933,6 +988,7 @@ def build_multi_person_slide(prs, data=None):
             role_bold_override=role_bold_override,
             t_reserve_override=t_reserve_override,
             ph_override=ph_override,
+            member_fields=data.get('memberFields'),
         )
     return slide
 

@@ -53,9 +53,9 @@ export {
  * one slide mapping (used by the UI to surface "auto-filled" feedback).
  *
  * @param {Record<string, any>} slides
- * @param {Array<{role: { name: string; maxPerSlide: number; maxSlidePages?: number | null; displayMode?: string; slideMappings: Array<{slideId: string; templateKey: string | null; displayMode?: string | null}> }, members: Array<any>}>} groups
+ * @param {Array<{role: { name: string; maxPerSlide: number; maxSlidePages?: number | null; displayMode?: string; fieldsUnderPhoto?: unknown; slideMappings: Array<{slideId: string; templateKey: string | null; displayMode?: string | null}> }, members: Array<any>}>} groups
  * @param {{
- *   buildSlideData: (templateKey: string, members: any[], roleName: string, displayMode: string) => any,
+ *   buildSlideData: (templateKey: string, members: any[], roleName: string, displayMode: string, fieldsUnderPhoto?: unknown) => any,
  *   resolveUploadPath: (url: string | null | undefined) => string,
  *   lookupCatalogTemplateKey: (slideId: string) => string | undefined,
  *   getSlideConfig?: (slideId: string) => unknown,
@@ -120,7 +120,7 @@ export function buildDesignationSlidesCore(slides, groups, deps) {
         roleMembers.forEach((member, index) => {
           const slideKey = index === 0 ? mapping.slideId : `${mapping.slideId}__${index + 1}`;
           slides[slideKey] = {
-            ...buildSlideData(templateKey, [member], role.name, displayMode),
+            ...buildSlideData(templateKey, [member], role.name, displayMode, role.fieldsUnderPhoto),
             _template_key: templateKey,
           };
         });
@@ -148,13 +148,13 @@ export function buildDesignationSlidesCore(slides, groups, deps) {
             offset += size;
             const slideKey = index === 0 ? mapping.slideId : `${mapping.slideId}__${index + 1}`;
             slides[slideKey] = {
-              ...buildSlideData(templateKey, chunk, role.name, displayMode),
+              ...buildSlideData(templateKey, chunk, role.name, displayMode, role.fieldsUnderPhoto),
               _template_key: templateKey,
             };
           });
         } else {
           slides[mapping.slideId] = {
-            ...buildSlideData(templateKey, roleMembers, role.name, displayMode),
+            ...buildSlideData(templateKey, roleMembers, role.name, displayMode, role.fieldsUnderPhoto),
             _template_key: templateKey,
           };
         }
@@ -165,7 +165,7 @@ export function buildDesignationSlidesCore(slides, groups, deps) {
       // decide (legacy behavior for templates we haven't taught this core
       // about yet). Emits a single slide.
       slides[mapping.slideId] = {
-        ...buildSlideData(templateKey, roleMembers, role.name, displayMode),
+        ...buildSlideData(templateKey, roleMembers, role.name, displayMode, role.fieldsUnderPhoto),
         _template_key: templateKey,
       };
     }

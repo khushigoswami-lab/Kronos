@@ -33,7 +33,7 @@ from theme import (
     _add_rounded_photo, _add_title, photo_rect_mode,
 )
 from linked_bindings import register_shape
-from standard_people import render_standard_people_slide
+from standard_people import render_standard_people_slide, render_explicit_member_captions
 
 
 def build_sponsor_card_slide(prs, data=None):
@@ -60,10 +60,12 @@ def build_sponsor_card_slide(prs, data=None):
                 'name': data.get('name', ''), 'detail': subtitle,
                 'photo': data.get('photo', ''), 'photo_crop_x': data.get('photo_crop_x'),
                 'photo_crop_y': data.get('photo_crop_y'), 'photo_crop_zoom': data.get('photo_crop_zoom'),
+                **({key: data.get(key, '') for key in ('role', 'category', 'company')} if data.get('memberFields') is not None else {}),
             }],
             detail_fields=['detail'] if subtitle else [],
             title_color=RED, title_font_size=40, title_top=0.35,
             bindings={'title': 'title', 'photo': 'photo', 'name': 'name', 'detail': 'subtitle'},
+            member_fields=data.get('memberFields'),
         )
 
     slide = prs.slides.add_slide(prs.slide_layouts[11])
@@ -85,6 +87,14 @@ def build_sponsor_card_slide(prs, data=None):
     ))
 
     # ── Subtitle textbox — BLACK bold at (4.79", 2.85") ──────────────
+    if data.get('memberFields') is not None:
+        render_explicit_member_captions(
+            slide, data, data['memberFields'],
+            {'x': 4.79, 'y': 2.85, 'w': 7.5, 'h': 2.85},
+            bindings={'detail': 'subtitle'},
+        )
+        return slide
+
     subtitle = (data.get('subtitle', '') or '').strip()
     if subtitle:
         subtitle_box = slide.shapes.add_textbox(
