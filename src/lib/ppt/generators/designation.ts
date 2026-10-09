@@ -122,12 +122,13 @@ export async function buildDesignationSlides(
     slides as Record<string, unknown>,
     groups,
     {
-      buildSlideData: (templateKey: string, members: unknown[], roleName: string, displayMode: string) =>
+      buildSlideData: (templateKey: string, members: unknown[], roleName: string, displayMode: string, fieldsUnderPhoto?: Parameters<typeof buildSlideData>[4]) =>
         buildSlideData(
           templateKey,
           members as Parameters<typeof buildSlideData>[1],
           roleName,
-          displayMode as DisplayMode
+          displayMode as DisplayMode,
+          fieldsUnderPhoto
         ),
       resolveUploadPath,
       lookupCatalogTemplateKey: (slideId: string) =>

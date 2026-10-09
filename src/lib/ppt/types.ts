@@ -1,6 +1,7 @@
 import { resolveRoleSubtitle } from "./resolve-role-subtitle.mjs";
 import { resolveCategorySubtitle } from "./resolve-category-subtitle.mjs";
 import { resolvePptAssetUrl } from "./asset-paths.ts";
+import { isMemberFields } from "./member-fields.mjs";
 
 export type SlideData = Record<string, unknown>;
 export type DisplayMode = "ROLE_TITLE" | "COMPANY_INFO" | "MEMBER_NAME" | "COMPANY_ONLY" | "BLANK";
@@ -141,7 +142,8 @@ export function buildSlideData(
   templateKey: string,
   members: MemberForSlide[],
   roleName: string,
-  displayMode: DisplayMode = "COMPANY_INFO"
+  displayMode: DisplayMode = "COMPANY_INFO",
+  fieldsUnderPhoto?: unknown
 ): SlideData {
   const photo = (m: MemberForSlide) => resolvePhotoPath(m.profile?.memberPhotoUrl);
   // Photo crop positioning coords forwarded to the Python renderer for the
@@ -152,6 +154,24 @@ export function buildSlideData(
     photo_crop_y: m.profile?.photoCropY ?? null,
     photo_crop_zoom: m.profile?.photoCropZoom ?? null,
   });
+
+  // Null/absent means today's behavior. Presenter and champions own their
+  // caption contract independently, so only the role-configurable families
+  // enter this explicit-field path.
+  if (fieldsUnderPhoto != null && ["single_person", "side_by_side", "multi_person", "sponsor_card"].includes(templateKey)) {
+    if (!isMemberFields(fieldsUnderPhoto)) throw new Error("Invalid fields under photo");
+    const flags = fieldsUnderPhoto;
+    const person = (m: MemberForSlide) => ({
+      name: fullName(m), photo: photo(m), ...cropFields(m), subtitle: "",
+      ...(flags.role ? { role: resolveRoleSubtitle(roleName, m.subRoleTitle) } : {}),
+      ...(flags.category ? { category: memberCategoryLeaf(m) } : {}),
+      ...(flags.company ? { company: (m.profile?.companyName || m.company || "").trim() } : {}),
+    });
+    if (templateKey === "multi_person") {
+      return { title: roleName, roleDisplayMode: displayMode, memberFields: { ...flags }, people: members.map(person) };
+    }
+    return members[0] ? { memberFields: { ...flags }, ...person(members[0]) } : {};
+  }
 
   switch (templateKey) {
     case "single_person": {

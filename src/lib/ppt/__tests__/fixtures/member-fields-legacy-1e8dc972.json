@@ -1,0 +1,351 @@
+{
+  "sha": "1e8dc9720ca5c37f4086fb922ffc2ea7e586a69d",
+  "provenance": "Recovered starting source read-only; not candidate output",
+  "cases": {
+    "single_person/ROLE_TITLE": {
+      "name": "Alex Reed",
+      "role": "Team Guide",
+      "subtitle": "Team Guide",
+      "company": "",
+      "category": "",
+      "photo": "",
+      "photo_crop_x": null,
+      "photo_crop_y": null,
+      "photo_crop_zoom": null
+    },
+    "single_person/COMPANY_INFO": {
+      "name": "Alex Reed",
+      "role": "",
+      "subtitle": "Acorn Studio",
+      "company": "Acorn Studio",
+      "category": "Design",
+      "photo": "",
+      "photo_crop_x": null,
+      "photo_crop_y": null,
+      "photo_crop_zoom": null
+    },
+    "single_person/MEMBER_NAME": {
+      "name": "Alex Reed",
+      "role": "",
+      "subtitle": "",
+      "company": "",
+      "category": "",
+      "photo": "",
+      "photo_crop_x": null,
+      "photo_crop_y": null,
+      "photo_crop_zoom": null
+    },
+    "single_person/COMPANY_ONLY": {
+      "name": "Alex Reed",
+      "role": "",
+      "subtitle": "",
+      "company": "Acorn Studio",
+      "category": "",
+      "photo": "",
+      "photo_crop_x": null,
+      "photo_crop_y": null,
+      "photo_crop_zoom": null
+    },
+    "single_person/BLANK": {
+      "name": "Alex Reed",
+      "role": "",
+      "subtitle": "",
+      "company": "",
+      "category": "",
+      "photo": "",
+      "photo_crop_x": null,
+      "photo_crop_y": null,
+      "photo_crop_zoom": null
+    },
+    "side_by_side/ROLE_TITLE": {
+      "name": "Alex Reed",
+      "role": "Team Guide",
+      "subtitle": "Team Guide",
+      "company": "",
+      "category": "",
+      "photo": "",
+      "photo_crop_x": null,
+      "photo_crop_y": null,
+      "photo_crop_zoom": null
+    },
+    "side_by_side/COMPANY_INFO": {
+      "name": "Alex Reed",
+      "role": "",
+      "subtitle": "Acorn Studio",
+      "company": "Acorn Studio",
+      "category": "Design",
+      "photo": "",
+      "photo_crop_x": null,
+      "photo_crop_y": null,
+      "photo_crop_zoom": null
+    },
+    "side_by_side/MEMBER_NAME": {
+      "name": "Alex Reed",
+      "role": "",
+      "subtitle": "",
+      "company": "",
+      "category": "",
+      "photo": "",
+      "photo_crop_x": null,
+      "photo_crop_y": null,
+      "photo_crop_zoom": null
+    },
+    "side_by_side/COMPANY_ONLY": {
+      "name": "Alex Reed",
+      "role": "",
+      "subtitle": "",
+      "company": "Acorn Studio",
+      "category": "",
+      "photo": "",
+      "photo_crop_x": null,
+      "photo_crop_y": null,
+      "photo_crop_zoom": null
+    },
+    "side_by_side/BLANK": {
+      "name": "Alex Reed",
+      "role": "",
+      "subtitle": "",
+      "company": "",
+      "category": "",
+      "photo": "",
+      "photo_crop_x": null,
+      "photo_crop_y": null,
+      "photo_crop_zoom": null
+    },
+    "multi_person/ROLE_TITLE": {
+      "title": "Team",
+      "roleDisplayMode": "ROLE_TITLE",
+      "people": [
+        {
+          "name": "Alex Reed",
+          "assignment": "Team Guide",
+          "company": "Acorn Studio",
+          "category": "Design",
+          "role": "Team Guide",
+          "photo": "",
+          "photo_crop_x": null,
+          "photo_crop_y": null,
+          "photo_crop_zoom": null
+        }
+      ]
+    },
+    "multi_person/COMPANY_INFO": {
+      "title": "Team",
+      "roleDisplayMode": "COMPANY_INFO",
+      "people": [
+        {
+          "name": "Alex Reed",
+          "assignment": "Team Guide",
+          "company": "Acorn Studio",
+          "category": "Design",
+          "role": "Acorn Studio",
+          "photo": "",
+          "photo_crop_x": null,
+          "photo_crop_y": null,
+          "photo_crop_zoom": null
+        }
+      ]
+    },
+    "multi_person/MEMBER_NAME": {
+      "title": "Team",
+      "roleDisplayMode": "MEMBER_NAME",
+      "people": [
+        {
+          "name": "Alex Reed",
+          "assignment": "Team Guide",
+          "company": "Acorn Studio",
+          "category": "Design",
+          "role": "",
+          "photo": "",
+          "photo_crop_x": null,
+          "photo_crop_y": null,
+          "photo_crop_zoom": null
+        }
+      ]
+    },
+    "multi_person/COMPANY_ONLY": {
+      "title": "Team",
+      "roleDisplayMode": "COMPANY_ONLY",
+      "people": [
+        {
+          "name": "Alex Reed",
+          "assignment": "Team Guide",
+          "company": "Acorn Studio",
+          "category": "Design",
+          "role": "Acorn Studio",
+          "photo": "",
+          "photo_crop_x": null,
+          "photo_crop_y": null,
+          "photo_crop_zoom": null
+        }
+      ]
+    },
+    "multi_person/BLANK": {
+      "title": "Team",
+      "roleDisplayMode": "BLANK",
+      "people": [
+        {
+          "name": "Alex Reed",
+          "assignment": "Team Guide",
+          "company": "Acorn Studio",
+          "category": "Design",
+          "role": "",
+          "photo": "",
+          "photo_crop_x": null,
+          "photo_crop_y": null,
+          "photo_crop_zoom": null
+        }
+      ]
+    },
+    "sponsor_card/ROLE_TITLE": {
+      "name": "Alex Reed",
+      "photo": "",
+      "photo_crop_x": null,
+      "photo_crop_y": null,
+      "photo_crop_zoom": null,
+      "subtitle": "Team Guide"
+    },
+    "sponsor_card/COMPANY_INFO": {
+      "name": "Alex Reed",
+      "photo": "",
+      "photo_crop_x": null,
+      "photo_crop_y": null,
+      "photo_crop_zoom": null,
+      "subtitle": "Acorn Studio"
+    },
+    "sponsor_card/MEMBER_NAME": {
+      "name": "Alex Reed",
+      "photo": "",
+      "photo_crop_x": null,
+      "photo_crop_y": null,
+      "photo_crop_zoom": null,
+      "subtitle": ""
+    },
+    "sponsor_card/COMPANY_ONLY": {
+      "name": "Alex Reed",
+      "photo": "",
+      "photo_crop_x": null,
+      "photo_crop_y": null,
+      "photo_crop_zoom": null,
+      "subtitle": ""
+    },
+    "sponsor_card/BLANK": {
+      "name": "Alex Reed",
+      "photo": "",
+      "photo_crop_x": null,
+      "photo_crop_y": null,
+      "photo_crop_zoom": null,
+      "subtitle": ""
+    },
+    "presenter_card/ROLE_TITLE": {
+      "name": "Alex Reed",
+      "photo": "",
+      "photo_crop_x": null,
+      "photo_crop_y": null,
+      "photo_crop_zoom": null,
+      "company": " Acorn Studio ",
+      "category": "Design"
+    },
+    "presenter_card/COMPANY_INFO": {
+      "name": "Alex Reed",
+      "photo": "",
+      "photo_crop_x": null,
+      "photo_crop_y": null,
+      "photo_crop_zoom": null,
+      "company": " Acorn Studio ",
+      "category": "Design"
+    },
+    "presenter_card/MEMBER_NAME": {
+      "name": "Alex Reed",
+      "photo": "",
+      "photo_crop_x": null,
+      "photo_crop_y": null,
+      "photo_crop_zoom": null,
+      "company": " Acorn Studio ",
+      "category": "Design"
+    },
+    "presenter_card/COMPANY_ONLY": {
+      "name": "Alex Reed",
+      "photo": "",
+      "photo_crop_x": null,
+      "photo_crop_y": null,
+      "photo_crop_zoom": null,
+      "company": " Acorn Studio ",
+      "category": "Design"
+    },
+    "presenter_card/BLANK": {
+      "name": "Alex Reed",
+      "photo": "",
+      "photo_crop_x": null,
+      "photo_crop_y": null,
+      "photo_crop_zoom": null,
+      "company": "",
+      "category": ""
+    },
+    "champions_auto/ROLE_TITLE": {
+      "members": [
+        {
+          "name": "Alex Reed",
+          "role": "Team Guide",
+          "company": "Acorn Studio",
+          "photo": "",
+          "photo_crop_x": null,
+          "photo_crop_y": null,
+          "photo_crop_zoom": null
+        }
+      ]
+    },
+    "champions_auto/COMPANY_INFO": {
+      "members": [
+        {
+          "name": "Alex Reed",
+          "role": "Acorn Studio",
+          "company": "Acorn Studio",
+          "photo": "",
+          "photo_crop_x": null,
+          "photo_crop_y": null,
+          "photo_crop_zoom": null
+        }
+      ]
+    },
+    "champions_auto/MEMBER_NAME": {
+      "members": [
+        {
+          "name": "Alex Reed",
+          "role": "",
+          "company": "Acorn Studio",
+          "photo": "",
+          "photo_crop_x": null,
+          "photo_crop_y": null,
+          "photo_crop_zoom": null
+        }
+      ]
+    },
+    "champions_auto/COMPANY_ONLY": {
+      "members": [
+        {
+          "name": "Alex Reed",
+          "role": "Acorn Studio",
+          "company": "Acorn Studio",
+          "photo": "",
+          "photo_crop_x": null,
+          "photo_crop_y": null,
+          "photo_crop_zoom": null
+        }
+      ]
+    },
+    "champions_auto/BLANK": {
+      "members": [
+        {
+          "name": "Alex Reed",
+          "role": "",
+          "company": "",
+          "photo": "",
+          "photo_crop_x": null,
+          "photo_crop_y": null,
+          "photo_crop_zoom": null
+        }
+      ]
+    }
+  }
+}

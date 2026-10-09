@@ -4,6 +4,7 @@ import { useState, useMemo, useCallback, useRef, useEffect, Suspense } from "rea
 import { useSession } from "next-auth/react";
 import { actorCacheScope } from "@/lib/authorization/cache-scope";
 import { RoleDefinitionDialog } from "@/components/roles/RoleDefinitionDialog";
+import { FieldsUnderPhotoControl } from "@/components/roles/FieldsUnderPhotoControl";
 import { assignmentSaveRows } from "@/components/roles/assignment-retention";
 import { BulkSlideLinkDialog } from "@/components/roles/BulkSlideLinkDialog";
 import { DisplayModeSelect } from "@/components/roles/DisplayModeSelect";
@@ -872,6 +873,8 @@ function RoleSection({ role, chapterId, assignments, members, justAddedClientId,
                 />
               </div>
             )}
+
+            {showDisplayMode && <FieldsUnderPhotoControl chapterId={chapterId} role={role} />}
 
             {showMaxPerSlide && (
               <div className="space-y-1">

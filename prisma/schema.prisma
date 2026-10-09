@@ -594,6 +594,8 @@ model RoleDefinition {
   /// champions_auto → 2, multi_person → unlimited).
   maxSlidePages      Int?
   displayMode        SlideDisplayMode     @default(COMPANY_INFO)
+  /// Null preserves legacy captions; explicit booleans select at most three rows.
+  fieldsUnderPhoto   Json?
   createdAt          DateTime             @default(now())
   updatedAt          DateTime             @updatedAt
   updatedBy          String?

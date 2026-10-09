@@ -8,6 +8,9 @@ import { DESIGNATION_DISPLAY_MODES, DESIGNATION_TEMPLATE_KEYS, LEGACY_TITLE_ONLY
 import { lockOwnedRoles, validateOperations, replaceValidatedMappings } from "../ppt/role-slide-mapping-service";
 import { RoleSlideLinkError } from "../ppt/role-slide-link-preview";
 import type { MappingOperation } from "../ppt/role-slide-link-contract";
+import { isMemberFields } from "../ppt/member-fields.mjs";
+const fieldsUnderPhoto = z.object({ role: z.boolean().optional(), category: z.boolean().optional(), company: z.boolean().optional() }).strict().refine(isMemberFields, "Choose Name only, Role, Category, Company, or Category and Company.").nullable();
+export const updateRoleFieldsUnderPhotoSchema = z.object({ fieldsUnderPhoto }).strict();
 const mode = z.enum(DESIGNATION_DISPLAY_MODES);
 const mapping = z.object({ slideId: z.string().min(1).max(200), displayOrder: z.number().int().min(0).default(0), displayMode: mode.optional(), templateKey: z.string().min(1).nullable().optional() }).strict().superRefine((row, ctx) => {
   if (row.templateKey && !DESIGNATION_TEMPLATE_KEYS.includes(row.templateKey as typeof DESIGNATION_TEMPLATE_KEYS[number]) && !(row.templateKey === "title_only" && row.slideId === LEGACY_TITLE_ONLY_SLIDE_KEY)) ctx.addIssue({ code: "custom", path: ["templateKey"], message: "Choose a supported designation template." });
@@ -15,7 +18,7 @@ const mapping = z.object({ slideId: z.string().min(1).max(200), displayOrder: z.
 const mappings = z.array(mapping).max(500).superRefine((rows, ctx) => { if (new Set(rows.map((row) => row.slideId)).size !== rows.length) ctx.addIssue({ code: "custom", message: "A slide may appear only once." }); });
 const metadata = z.object({ name: z.string().trim().min(1).max(100), allowMultiple: z.boolean(), frequency: z.enum(["WEEKLY", "MONTHLY", "TENURE"]), maxPerSlide: z.number().int().min(1).max(50).optional(), maxSlidePages: z.number().int().min(1).max(20).nullable().optional(), displayMode: mode.optional() });
 export const createRoleDefinitionSchema = metadata.extend({ mappings: mappings.optional() }).strict();
-export const updateRoleDefinitionSchema = metadata.partial().extend({ isActive: z.boolean().optional(), mappings: mappings.optional(), expectedMappingRevision: z.number().int().min(0).optional() }).strict();
+export const updateRoleDefinitionSchema = metadata.partial().extend({ fieldsUnderPhoto: fieldsUnderPhoto.optional(), isActive: z.boolean().optional(), mappings: mappings.optional(), expectedMappingRevision: z.number().int().min(0).optional() }).strict();
 export const replaceRoleMappingsSchema = z.object({ mappings, expectedMappingRevision: z.number().int().min(0).optional() }).strict();
 export const reorderRoleDefinitionsSchema = z.object({ orderedIds: z.array(z.string().uuid()).min(1) }).strict().superRefine((input, ctx) => {
   if (new Set(input.orderedIds).size !== input.orderedIds.length) ctx.addIssue({ code: "custom", message: "A role may appear only once." });
@@ -87,14 +90,31 @@ export async function updateRoleDefinition(chapterId: string, roleId: string, ac
   const parsed = parse(updateRoleDefinitionSchema, input); actorScope(chapterId, actor, parsed.mappings !== undefined);
   return transaction(db, chapterId, actor, async (tx) => {
     const role = (await lockOwnedRoles(tx, chapterId, [roleId]))[0]; revision(role, parsed.expectedMappingRevision);
-    const { mappings: rows, ...data } = parsed; delete data.expectedMappingRevision;
+    const { mappings: rows, fieldsUnderPhoto: fields, ...data } = parsed; delete data.expectedMappingRevision;
     const transition = parsed.isActive !== undefined && parsed.isActive !== role.isActive;
     if (transition && parsed.isActive === false) await seatingReferences(tx, chapterId, roleId);
     const mapsChanged = rows !== undefined && await saveMaps(tx, chapterId, role, actor, rows, parsed.displayMode ?? role.displayMode);
-    const metadataChanged = Object.entries(data).some(([key, value]) => role[key as keyof RoleDefinition] !== value);
+    const metadataChanged = Object.entries(data).some(([key, value]) => role[key as keyof RoleDefinition] !== value)
+      || (fields !== undefined && JSON.stringify(role.fieldsUnderPhoto) !== JSON.stringify(fields));
     if (!mapsChanged && !metadataChanged) return role;
-    const updated = await tx.roleDefinition.update({ where: { id: roleId }, data: { ...data, updatedBy: actor.userId, ...(!mapsChanged ? { mappingRevision: { increment: 1 } } : {}) }, include: { slideMappings: true } });
+    const updated = await tx.roleDefinition.update({ where: { id: roleId }, data: { ...data, ...(fields !== undefined ? { fieldsUnderPhoto: fields === null ? Prisma.DbNull : fields } : {}), updatedBy: actor.userId, ...(!mapsChanged ? { mappingRevision: { increment: 1 } } : {}) }, include: { slideMappings: true } });
     await history(tx, chapterId, actor, transition ? parsed.isActive ? "ACTIVATE" : "DEACTIVATE" : "UPDATE", updated, role, updated); return updated;
+  });
+}
+/** Narrow PPT caption writer: no names, mappings, activation or assignments. */
+export async function updateRoleFieldsUnderPhoto(chapterId: string, roleId: string, actor: ChapterActionActor, input: unknown, db: PrismaClient = prisma) {
+  if (!chapterId) throw bad("Select a chapter", 400);
+  if (actor.chapterId !== chapterId || !actor.capabilities.includes("ppt.edit")) throw bad("Forbidden", 403);
+  const parsed = parse(updateRoleFieldsUnderPhotoSchema, input);
+  return transaction(db, chapterId, actor, async (tx) => {
+    const role = (await lockOwnedRoles(tx, chapterId, [roleId]))[0];
+    if (JSON.stringify(role.fieldsUnderPhoto) === JSON.stringify(parsed.fieldsUnderPhoto)) return role;
+    const updated = await tx.roleDefinition.update({ where: { id: roleId }, data: {
+      fieldsUnderPhoto: parsed.fieldsUnderPhoto === null ? Prisma.DbNull : parsed.fieldsUnderPhoto,
+      updatedBy: actor.userId, mappingRevision: { increment: 1 },
+    }, include: { slideMappings: true } });
+    await history(tx, chapterId, actor, "UPDATE", updated, role, updated);
+    return updated;
   });
 }
 export async function deleteRoleDefinition(chapterId: string, roleId: string, actor: ChapterActionActor, db: PrismaClient = prisma) {
