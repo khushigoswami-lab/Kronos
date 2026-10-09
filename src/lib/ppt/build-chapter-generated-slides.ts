@@ -11,6 +11,7 @@ import { SLIDE_SPEC_MAP } from "@/lib/ppt-slides";
 
 const MEMBER_SELECT = {
   id: true,
+  createdAt: true,
   firstName: true,
   lastName: true,
   company: true,
