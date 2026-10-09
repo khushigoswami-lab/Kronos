@@ -8,14 +8,14 @@
 
 1. **Each lane starts with "check before building".** Before changing code, the agent reads the task here and in the triage plan, checks the current code on `next`, and writes down what it will change, which files, and how it will prove it. Khushi reads it and corrects the lane if it misread what the task must achieve (section 3).
 2. **The lane builds with tests first**, opens an MR to `next`, and attaches its evidence: test output, and for slide changes a generated deck plus screenshots.
-3. **Merge one MR at a time:** rebase on current `next`, pipeline green on that exact commit, merge, wait for the staging deploy (about 20 minutes). If `next` goes red, revert that merge before anything else merges.
+3. **Merge one MR at a time:** rebase on current `next`, pipeline green on that exact commit, merge, wait for the staging deploy (a `next` pipeline takes about 12 minutes; a full merge cycle about 17). If `next` goes red, revert that merge before anything else merges.
 4. **Manual verification right after each merge is deployed** (staging.letsdoitsmartly.com): test as a real user, and open the deck in **real PowerPoint**. Record PASS or FAIL in the tracking issue (section 5). A FAIL goes back to the lane as a fix MR.
 5. **A task is PASS only with all three:** (a) the lane's tests and evidence, (b) the staging check, (c) the PowerPoint check.
 6. **Sasha releases** by fast-forwarding `main` to a green `next` commit. Production deploys on its own.
 
 ## 2. Lanes
 
-Suggested split into six lanes. Each lane owns its files; no two lanes edit the same file, except `src/app/api/ppt/auto-generate/route.ts` (L5 merges first, L3 rebases after).
+Suggested split into six lanes. Each lane owns its files. A few files are needed by two lanes (`auto-generate/route.ts`, `full_generation.py`, `slide_templates.py`, the Slide Manager panel files, `schema.prisma`); the triage plan section C lists who owns each, and the merge order below settles them.
 
 | Lane | Tasks, in order | Must-have |
 |---|---|---|
@@ -36,7 +36,7 @@ Suggested split into six lanes. Each lane owns its files; no two lanes edit the 
 | 13:30 | **Release R1** (Sasha): G50, I02 + W5-A, N09, CI-PYTEST |
 | by 14:30 | F02 merged and verified on staging; Sasha checks Deepak is flagged in production |
 | 15:00 | **Release R1b** (Sasha): F02 |
-| 13:30–18:30 | Must-haves merged one at a time, each verified about 20–30 minutes after merge: L08, N04 (L6) → N01 (L5) → J06 then L01 (L4) → K04 (L3) → N02 (L2) |
+| 13:30–18:30 | Must-haves merged one at a time, each verified right after its deploy. **Merge order for the whole day:** G50 → CI-PYTEST → N09 → I02+W5-A (R1) → L08 → F02 → N04 (R1b) → N01 → J06 fields → K04 copies → N02 → L01 photo audit |
 | 19:00 | **Freeze:** one `next` commit recorded in the issue; nothing else merges tonight unless it fixes a FAIL |
 | 19:00–21:00 | Full-deck walkthrough in PowerPoint on the frozen commit |
 | Sat 10 Oct | Users check slides and software on staging; fixes the same day |
@@ -65,7 +65,7 @@ Suggested split into six lanes. Each lane owns its files; no two lanes edit the 
 |---|---|---|---|---|
 | 6 | **Must-have 3: L08** even champions (L6) | Champions are spread evenly, at most 8 per slide: 9 gives 5 + 4, 18 gives 6 + 6 + 6, never 8 + 1. Covers Most Visitors too | Tests; a seed script for a 9-way tie month | Staging: load the test month, generate. PowerPoint: 5 + 4, no single-person slide |
 | 7 | **Must-have 5: N04-LITE** last-minute stats (L6) | Closing the stats editor with unsaved changes asks first; "Saved" time shows; a direct link opens Global and India stats | Tests for the close guard and the link | Staging as Showrunner: open the link, change a number, close (asked), save (Saved shown), generate. PowerPoint: the new number is on the slide. Note how long it took |
-| 8 | **N01** skip a bad slide safely (L5) | If one slide fails, the deck still downloads and the screen names every slide left out: Generate panel, header Download, switched-off slides, missing attachments | Tests per path; a way to force one slide to fail on staging | Staging: break one slide, download both ways. The deck arrives and the warning names the slide |
+| 8 | **N01** skip a bad slide safely (L5) | If one slide fails, the deck still downloads and the screen names every slide left out: Generate panel, header Download, switched-off slides, missing attachments | Tests per path; a staging data fixture that makes one slide fail (a deleted layout document; triage section C) | Staging: break one slide, download both ways. The deck arrives and the warning names the slide |
 | 9 | **Must-have 2: J06-LITE** under-photo text (L4) | Name always; then **either** Role/Assignment Title **or** Category and/or Company. Max 3 lines, photos exactly as today. The settings screen cannot make a 4th line. Showrunner can change these settings without other admin powers. Roles nobody changes keep an identical slide | Renderer tests for all counts and combinations, old-format slides unchanged, Node and Python in one MR | Staging as Showrunner: President = Name + Role; a group role = Name + Category + Company; generate. PowerPoint: counts 1, 2, 3, 4, 5, 8 — each field on its own line, photos not moved, long names in full |
 | 10 | **Must-have 4: L01.2/L01.3** photo size and alignment (L4) | Every member photo uses the standard size for its count and lines up. Measured first; only slides that are off get fixed | Before/after measurement table | PowerPoint: page through for odd sizes, overlaps, text under the footer |
 | 11 | **Must-have 1: K04-EARLY** exact copies (L3) | One slide per role. Repeats (President 13, Gold Sponsor 2, Title Sponsor 2, Welcome Visitors 2–3) are exact copies of the first. Edit the first, all copies follow. Copies cannot be edited; Assignments shows one slide per role | Tests; a **read-only report** listing any copy that differs from its original (those go to Sasha, never overwritten automatically); before/after deck comparison | Staging: edit the original President slide, generate, all copies change; editing a copy is blocked with "Edit original"; deleting the original is blocked. PowerPoint: every copy in its own position with the right text |
@@ -80,6 +80,8 @@ Suggested split into six lanes. Each lane owns its files; no two lanes edit the 
 | Saturday | Users check slides and software on staging; fixes the same afternoon |
 | After Saturday sign-off | Sasha releases the must-haves to production (Sat evening or Mon morning), before the Tue 13 Oct 20:00 deploy freeze |
 | Monday onwards | UX and rebuild work on staging only; data sweeps (sponsor import, PALMS upload, Green Smiley) |
+
+**Khushi's time on Friday:** about 8 hours of the 10:00–21:00 window (lane reports, merging, checks after each merge, full-deck walkthrough), with about 2.5 hours of slack. If the day slips, cut from the end of the merge order, never G50, I02, N09 or F02.
 
 ## 5. Tracking
 
