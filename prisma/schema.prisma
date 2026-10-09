@@ -179,6 +179,7 @@ model Member {
   updatedAt            DateTime                 @updatedAt
   connectedByMemberId  String?
   droppedAt            DateTime?
+  waitingForBni        Boolean                  @default(false)
   attendanceRecords    AttendanceRecord[]
   designations         ChapterDesignation[]
   meetingRegistrations MeetingRegistration[]

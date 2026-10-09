@@ -7,6 +7,9 @@ const SEATING_MEMBER_SELECT = {
   lastName: true,
   company: true,
   category: true,
+  status: true,
+  createdAt: true,
+  waitingForBni: true,
   profile: {
     select: {
       memberPhotoUrl: true,
@@ -84,9 +87,9 @@ export function resolveMemberCardRoster(
     members = ordered;
     source = "MANUAL_SELECTION";
   } else if (seatingMembers !== undefined) {
-    // Seating is already in seat order. Unseated active members are excluded
-    // from these two member-card sections when seating is available.
-    members = seatingMembers;
+    // W5-A: Seated active members first in seat order; unseated active members
+    // appended in stable order (createdAt, then id); inactive members dropped.
+    members = mergeSeatingWithActive(seatingMembers, activeMembers);
     source = "SEATING";
   } else {
     members = activeMembers;
@@ -259,11 +262,58 @@ export async function loadSeatingMemberCount(
   return (await loadMemberCardRosterPreflight(chapterId, request)).plannedCount;
 }
 
+/**
+ * W5-A: Combine seating order with active chapter members.
+ * 1. Seated active members in seat order.
+ * 2. Inactive seated members are dropped.
+ * 3. Unseated active members appended in stable order: member creation time (createdAt), then id.
+ */
 export function mergeSeatingWithActive(
   seatingMembers: MemberForSlide[],
   activeMembers: MemberForSlide[]
 ): MemberForSlide[] {
-  const seen = new Set(seatingMembers.map((m) => m.id));
-  const extras = activeMembers.filter((m) => !seen.has(m.id));
-  return [...seatingMembers, ...extras];
+  if (seatingMembers.length === 0) {
+    return [];
+  }
+
+  const activeById = new Map<string, MemberForSlide>();
+  for (const m of activeMembers) {
+    if (m.id) {
+      activeById.set(m.id, m);
+    }
+  }
+
+  const seen = new Set<string>();
+  const seatedActive: MemberForSlide[] = [];
+
+  for (const m of seatingMembers) {
+    // Inactive seated member is dropped
+    if (m.status && m.status !== "ACTIVE") {
+      continue;
+    }
+    if (m.id) {
+      if (activeById.size > 0 && !activeById.has(m.id)) {
+        // Not an active member of this chapter, drop
+        continue;
+      }
+      if (!seen.has(m.id)) {
+        seen.add(m.id);
+        seatedActive.push(activeById.get(m.id) ?? m);
+      }
+    } else {
+      // Mock / un-ID'd member in tests
+      seatedActive.push(m);
+    }
+  }
+
+  // Unseated active members appended in stable order: member creation time, then id
+  const unseatedActive = activeMembers.filter((m) => !m.id || !seen.has(m.id));
+  unseatedActive.sort((a, b) => {
+    const timeA = a.createdAt ? new Date(a.createdAt).getTime() : 0;
+    const timeB = b.createdAt ? new Date(b.createdAt).getTime() : 0;
+    if (timeA !== timeB) return timeA - timeB;
+    return (a.id ?? "").localeCompare(b.id ?? "");
+  });
+
+  return [...seatedActive, ...unseatedActive];
 }
