@@ -1,9 +1,12 @@
-"""Review regressions through real Node generation and Python deck dispatch."""
+"""Real-generator contract fixtures dispatched by Python, without Node or Git.
+
+The standard Node Vitest suite independently rebuilds every complete input in
+l4_generator_contract.json and requires exact equality with its actual outputs.
+Only the fictional photo token is replaced with a local synthetic image here.
+"""
 import copy
 import json
-import subprocess
 import sys
-import types
 from pathlib import Path
 
 import pytest
@@ -12,30 +15,19 @@ from pptx import Presentation
 sys.path.insert(0, str(Path(__file__).parent))
 from fields_fixtures import CHOICES, RECT, THEME_A, BASE_SHA, render, serialize, synthetic_photo
 
-ROOT = Path(__file__).resolve().parents[2]
+FIXTURES = Path(__file__).parent / "fixtures"
+CONTRACT = json.loads((FIXTURES / "l4_generator_contract.json").read_text(encoding="utf-8"))
 
 
 def generated_payload(template, fields, photo, count=1, long=False, mode="BLANK", vary=False):
-    # Real generator + real buildSlideData, with fictional pre-grouped DB rows.
-    source = """
-import { buildSlideData } from './src/lib/ppt/types.ts';
-import { buildDesignationSlidesCore } from './src/lib/ppt/generators/designation-core.mjs';
-const [template, fields, photo, count, long, mode, vary] = JSON.parse(process.argv[1]);
-const members = Array.from({length: count}, (_, i) => ({
-  firstName: long ? 'W' + 'w'.repeat(59) : 'Alex', lastName: `Reed ${i + 1}`,
-  company: long ? 'M' + 'm'.repeat(199) : vary ? `Acorn Studio ${i + 1}` : 'Acorn Studio',
-  category: 'Design', subRoleTitle: vary ? `Team Guide ${i + 1}` : 'Team Guide', profile: {memberPhotoUrl: photo}
-}));
-const slides = {};
-buildDesignationSlidesCore(slides, [{role: {name: 'Synthetic Team', maxPerSlide: 8,
-  fieldsUnderPhoto: fields, displayMode: mode,
-  slideMappings: [{slideId: 'synthetic', templateKey: template}]}, members}],
-  {buildSlideData, resolveUploadPath: x => x, lookupCatalogTemplateKey: () => undefined});
-process.stdout.write(JSON.stringify(slides.synthetic));
-"""
-    return json.loads(subprocess.check_output(
-        ["node", "--input-type=module", "-e", source,
-         json.dumps([template, fields, str(photo), count, long, mode, vary])], cwd=ROOT, text=True))
+    parameters = dict(template=template, fields=fields, count=count, long=long, mode=mode, vary=vary)
+    matches = [case for case in CONTRACT["cases"] if case["parameters"] == parameters]
+    assert len(matches) == 1, f"Missing or ambiguous real-generator contract: {parameters}"
+    data = copy.deepcopy(matches[0]["output"]["slides"]["synthetic"])
+    for person in data.get("people", [data]):
+        assert person["photo"] == CONTRACT["photoToken"]
+        person["photo"] = str(photo)
+    return data
 
 
 def captions(raw):
@@ -53,7 +45,7 @@ def photo_boxes(raw):
     ("multi_person", 1), ("multi_person", 4), ("multi_person", 8),
 ])
 @pytest.mark.parametrize("fields", CHOICES)
-def test_theme_a_real_node_payload_preserves_selected_rows(template, count, fields, baseline_builders, monkeypatch, tmp_path):
+def test_theme_a_real_node_payload_preserves_selected_rows(template, count, fields, baseline_photos, tmp_path):
     photo = synthetic_photo(tmp_path / "fictional.png")
     data = generated_payload(template, fields, photo, count)
     actual = render(template, data, THEME_A)
@@ -78,11 +70,12 @@ def test_theme_a_real_node_payload_preserves_selected_rows(template, count, fiel
             assert company.top == both_company.top
     assert len(captions(actual)) <= count * (1 + sum(fields.values())) + 1
     # Every selection retains its pre-fix portrait geometry.
-    import slide_templates
-    with monkeypatch.context() as patch:
-        patch.setitem(slide_templates.TEMPLATE_MAP, template, baseline_builders[template])
-        baseline = render(template, data, THEME_A)
-    assert photo_boxes(actual) == photo_boxes(baseline)
+    # Single-person business captions choose its pre-existing top-weighted
+    # portrait. All other inputs use the ordinary BLANK geometry. Both branches
+    # were captured in the immutable starting-source G1/G2 fixture.
+    mode = "COMPANY_INFO" if template == "single_person" and (fields.get("category") or fields.get("company")) else "BLANK"
+    baseline = baseline_photos[f"ThemeA/{template}/{count}/{mode}"]
+    assert photo_boxes(actual) == [shape["box"] for slide in baseline for shape in slide if shape["type"] == 13]
 
 
 @pytest.mark.parametrize("template,count", [("sponsor_card", 1), ("side_by_side", 1),
@@ -128,57 +121,44 @@ def test_theme_a_linked_reference_has_no_explicit_company_fallback(count, fields
 
 
 @pytest.fixture(scope="module")
-def baseline_builders():
-    result = {}
-    for filename, names in [("templates_person.py", ["single_person", "side_by_side", "multi_person"]),
-                            ("templates_sponsor_card.py", ["sponsor_card"])]:
-        source = subprocess.check_output(["git", "--no-optional-locks", "show",
-                                          f"99eb41e9:ppt-service/{filename}"], cwd=ROOT, encoding="utf-8")
-        module = types.ModuleType("l4_review_baseline_" + filename)
-        exec(compile(source, filename, "exec"), module.__dict__)
-        for name in names:
-            result[name] = getattr(module, f"build_{name}_slide")
-    return result
+def baseline_photos():
+    snapshot = json.loads((FIXTURES / "fields_legacy_1e8dc972.json").read_text(encoding="utf-8"))
+    assert snapshot["sha"] == BASE_SHA
+    return snapshot["cases"]
 
 
 @pytest.fixture(scope="module")
 def baseline_linked():
-    source = subprocess.check_output(["git", "--no-optional-locks", "show",
-                                      f"{BASE_SHA}:ppt-service/linked_layout.py"], cwd=ROOT, encoding="utf-8")
-    module = types.ModuleType("l4_title_baseline")
-    exec(compile(source, "linked_layout_at_1e8dc972.py", "exec"), module.__dict__)
-    return module
+    snapshot = json.loads((FIXTURES / "l4_title_baseline_1e8dc972.json").read_text(encoding="utf-8"))
+    assert snapshot["provenance"]["sourceSha"] == BASE_SHA
+    assert snapshot["provenance"]["sourceSha256"] == "d54ef121390070ec6a82e3d7b9076569b293cde5b181fb9dc8e3fe59c2aa14e3"
+    return snapshot["cases"]
 
 
 @pytest.mark.parametrize("length", [50, 100, 147])
 @pytest.mark.parametrize("fields", ["absent", None])
 @pytest.mark.parametrize("theme", [None, {"chromeMode": "LEGACY"}])
-def test_v1_complete_legacy_title_matches_actual_baseline(length, fields, theme, baseline_linked, monkeypatch, tmp_path):
-    import linked_layout
+def test_v1_complete_legacy_title_matches_actual_baseline(length, fields, theme, baseline_linked, tmp_path):
     photo = synthetic_photo(tmp_path / "fictional.png")
     data = generated_payload("multi_person", None, photo, 1)
     data["title"] = "A" + "a" * (length - 1)
     if fields is None:
         data["memberFields"] = None
     candidate = render("linked_v1", copy.deepcopy(data), theme)
-    with monkeypatch.context() as patch:
-        patch.setattr(linked_layout, "_render_member_card_grid", baseline_linked._render_member_card_grid)
-        baseline = render("linked_v1", copy.deepcopy(data), theme)
-    title = next(s for s in captions(baseline) if s.text == data["title"])
+    key = f'{length}/{"null" if fields is None else "absent"}/{"LEGACY" if theme else "none"}'
+    baseline = baseline_linked[key]
+    title = next(s for s in captions(candidate) if s.text == data["title"])
     assert title.text_frame.paragraphs[0].font.size.pt == 36
-    assert serialize(candidate) == serialize(baseline)
+    assert serialize(candidate) == baseline
 
 
-def test_v1_title_removes_only_baseline_cutoff(baseline_linked, monkeypatch, tmp_path):
-    import linked_layout
+def test_v1_title_removes_only_baseline_cutoff(baseline_linked, tmp_path):
     photo = synthetic_photo(tmp_path / "fictional.png")
     data = generated_payload("multi_person", None, photo)
     data["title"] = "A" + "a" * 199
     candidate = render("linked_v1", copy.deepcopy(data), None)
-    with monkeypatch.context() as patch:
-        patch.setattr(linked_layout, "_render_member_card_grid", baseline_linked._render_member_card_grid)
-        baseline = render("linked_v1", copy.deepcopy(data), None)
-    assert any("\u2026" in s.text for s in captions(baseline))
+    baseline = baseline_linked["200/absent/none"]
+    assert any("\u2026" in shape.get("text", "") for slide in baseline for shape in slide)
     title = next(s for s in captions(candidate) if s.text == data["title"])
     assert 1 <= title.text_frame.paragraphs[0].font.size.pt < 36
 
