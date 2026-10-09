@@ -150,6 +150,30 @@ deploy-helpers-test:
     - bash scripts/tests/test-deploy-helpers.sh
     - bash scripts/tests/test-release-failure-paths.sh
 
+# Run Python slide-code tests for ppt-service (gates deploy-next)
+ppt-service-pytest:
+  stage: validate
+  image: python:3.12-slim
+  tags:
+    - docker
+  needs: []
+  variables:
+    GIT_DEPTH: "0"
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+      changes:
+        - "ppt-service/**"
+        - "scripts/ci/check-deselect-growth.sh"
+        - ".gitlab-ci.yml"
+    - if: $CI_COMMIT_BRANCH == "next"
+  before_script:
+    - apt-get update && apt-get install -y --no-install-recommends ffmpeg git
+    - git fetch --unshallow || true
+    - pip install --no-cache-dir pytest -r ppt-service/requirements.txt
+  script:
+    - bash scripts/ci/check-deselect-growth.sh ppt-service/ci-deselect.txt
+    - cd ppt-service && python -m pytest tests/ -q $(sed -n 's/^--deselect /--deselect /p' ci-deselect.txt)
+
 # --- Build stage ---
 
 # Verify the app builds successfully (MR only ? no Docker, no push)
@@ -330,6 +354,7 @@ deploy-next:
   needs:
     - unit-tests
     - build-next
+    - ppt-service-pytest
     - job: semgrep-sast
       optional: true
     - job: secret_detection
