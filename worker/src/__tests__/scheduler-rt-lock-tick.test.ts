@@ -40,6 +40,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+// legacy path; production rows use the ramp since the 20261009150000 migration
 describe("cron mode (live Kronos row)", () => {
   test("Tue 06:00:07Z tick queues the daily job and caps the next tick at the Tue 21:30 IST cutoff", async () => {
     vi.setSystemTime(at("2026-10-06T06:00:07Z"));

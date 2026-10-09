@@ -275,6 +275,7 @@ async function evaluateMeetingDaySchedule(
  * Evaluate legacy cron-based schedule
  * Uses three cron expressions based on day of month
  */
+// DEPRECATED: every row now uses the ramp; this path is a fallback
 async function evaluateCronSchedule(
   schedule: {
     id: string;

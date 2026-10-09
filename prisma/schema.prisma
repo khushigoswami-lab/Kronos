@@ -408,7 +408,7 @@ model BniFetchSchedule {
   id                      String    @id @default(uuid())
   chapterId               String    @unique
   isEnabled               Boolean   @default(false)
-  useMeetingDayScheduling Boolean   @default(false)
+  useMeetingDayScheduling Boolean   @default(true)
   frequencyConfig         Json?
   lastSchedulingPhase     String?
   earlyMonthCron          String    @default("0 6 1-7 * *")
