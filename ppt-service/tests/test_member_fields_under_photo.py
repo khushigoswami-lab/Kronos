@@ -113,7 +113,8 @@ def test_v1_master_owns_fields_but_long_text_is_never_cut(tmp_path):
     photo = synthetic_photo(tmp_path / "fictional.png")
     data = explicit_data("linked_v1", 4, {}, photo, long=True)
     shapes = text_shapes(render("linked_v1", data))
-    # A v1 assignment policy owns assignment + company, even for Name-only.
+    # Renderer-only check of supplied facts, not evidence that Node supplies
+    # them. test_l4_review_regressions exercises that generator boundary.
     assert any(s.text == "Team Guide" for s in shapes)
     assert sum(s.text == "M" + "m" * 199 for s in shapes) == 4
     for row in data["people"]:

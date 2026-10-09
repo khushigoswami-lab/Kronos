@@ -15,7 +15,7 @@ from pptx.util import Inches, Pt
 
 from linked_bindings import register_shape
 from reference_member_cards import lt20_card_width, lt20_line_height, reference_card_geometry
-from theme import DARK_GRAY, RED, _add_rounded_photo, _add_title, photo_rect_mode, place_lt20_grid_title
+from theme import BLACK, DARK_GRAY, RED, _add_rounded_photo, _add_title, photo_rect_mode, place_lt20_grid_title
 from theme_runtime import current_chapter_theme
 
 
@@ -113,6 +113,33 @@ def _add_caption(slide, text: str, bbox, *, size: float, color: RGBColor, bold: 
     paragraph.font.color.rgb = color
     paragraph.font.bold = bold
     return shape
+
+
+def render_explicit_member_captions(slide, person, member_fields, bbox, *,
+                                    name_pt=28, detail_pt=24, name_color=RED,
+                                    detail_color=BLACK, align="left", bindings=None):
+    """Fill three fixed caption rows without changing a legacy portrait box."""
+    from templates_weekly import _fit_member_size
+    bindings = bindings or {}
+    detail_key = "role" if member_fields.get("role") else "category"
+    values = [("name", person.get("name", "")),
+              (detail_key, person.get(detail_key, "") if member_fields.get(detail_key) else ""),
+              ("company", person.get("company", "") if member_fields.get("company") else "")]
+    row_height = bbox["h"] / 3
+    for index, (field, value) in enumerate(values):
+        text = str(value or "").strip()
+        if not text:
+            continue
+        row = dict(bbox, y=bbox["y"] + index * row_height, h=row_height)
+        size = _fit_member_size(text, name_pt if index == 0 else detail_pt,
+                                row["w"], field, font_family=_measure_family(),
+                                bold=index == 0, slot_height_in=row_height, max_lines=1)
+        shape = _add_caption(slide, text, row, size=size,
+                             color=name_color if index == 0 else detail_color,
+                             bold=index == 0, align=align)
+        key = bindings.get(field, bindings.get("detail", field) if index == 1 else field)
+        if key:
+            register_shape(slide, key, shape)
 
 
 def render_standard_people_slide(

@@ -168,7 +168,16 @@ export function buildSlideData(
       ...(flags.company ? { company: (m.profile?.companyName || m.company || "").trim() } : {}),
     });
     if (templateKey === "multi_person") {
-      return { title: roleName, roleDisplayMode: displayMode, memberFields: { ...flags }, people: members.map(person) };
+      return {
+        title: roleName, roleDisplayMode: displayMode, memberFields: { ...flags }, people: members.map(person),
+        // Saved v1 masters own their caption policy. Keep their source facts
+        // separate from the selected-only standard/reference person contract.
+        memberCardFacts: members.map((m) => ({
+          assignment: resolveRoleSubtitle(roleName, m.subRoleTitle),
+          category: memberCategoryLeaf(m),
+          company: (m.profile?.companyName || m.company || "").trim(),
+        })),
+      };
     }
     return members[0] ? { memberFields: { ...flags }, ...person(members[0]) } : {};
   }

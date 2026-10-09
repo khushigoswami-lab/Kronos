@@ -220,6 +220,20 @@ def _render_member_card_grid(prs, data, document, asset_lookup, slot):
     people = data.get("people", [])
     if not isinstance(people, list):
         raise ValueError("member-card grid requires a people list")
+    # Only the validated saved v1 policy consumes these parallel source facts.
+    # Standard/reference builders continue using selected-only person fields.
+    facts = data.get("memberCardFacts")
+    if (data.get("memberFields") is not None and facts is not None
+            and slot["framePolicy"].get("version") == "member_card_grid.v1"
+            and slot["framePolicy"].get("referenceLayout") is not True):
+        fields = {"assignment", "category", "company"}
+        if (not isinstance(facts, list) or len(facts) != len(people)
+                or any(not isinstance(p, dict) for p in people)
+                or any(not isinstance(f, dict) or set(f) != fields
+                       or any(not isinstance(f[k], str) for k in fields) for f in facts)):
+            raise ValueError("member-card source facts must match each person")
+        from theme import title_case
+        people = [{**p, **f, "company": title_case(f["company"])} for p, f in zip(people, facts)]
     people = [person for person in people if isinstance(person, dict) and any(
         person.get(field) for field in ("name", "photo", "assignment", "company", "category")
     )]
@@ -257,6 +271,14 @@ def _render_member_card_grid(prs, data, document, asset_lookup, slot):
                 "maxLines": 1, "preferredFontSizePt": title_font.get("size", 36),
                 "minFontSizePt": min(12, title_font.get("size", 36)),
             }, family=title_font.get("family", "Calibri"), bold=title_font.get("weight", 700) >= 600)
+            # Complete legacy titles retained their configured size even
+            # when the fitter suggested a smaller font. Only replace cutoff.
+            if data.get("memberFields") is None:
+                preferred = title_font.get("size", 36)
+                minimum = min(12, preferred)
+                cutoff_capacity = max(1, int(config["bbox"]["w"] * 12 * (12 / minimum)))
+                if len(title_text) <= cutoff_capacity:
+                    title_size = preferred
             title_shape = _card_textbox(
                 slide,
                 title_text,
@@ -518,8 +540,19 @@ def _render_reference_member_cards(prs, data, document, asset_lookup, slot, peop
                 is_name = caption["field"] == "name"
                 font = slot.get("nameFont" if is_name else "detailFont") or {}
                 size = font.get("size", (32 if is_name else 26) if len(chunk) == 1 else (18 if is_name else 16))
+                text = str(_reference_member_value(person, caption["field"], data.get("roleDisplayMode"), data.get("memberFields")))
+                if data.get("memberFields") is not None:
+                    if not text:
+                        continue
+                    from templates_weekly import _fit_member_size
+                    size = _fit_member_size(
+                        text, size, caption["bbox"]["w"], caption["field"],
+                        font_family=_caption_measure_family(font.get("family", "Arial")),
+                        bold=font.get("weight", 700 if is_name else 400) >= 600,
+                        slot_height_in=caption["bbox"]["h"], max_lines=1,
+                    )
                 shape = _card_textbox(
-                    slide, str(_reference_member_value(person, caption["field"], data.get("roleDisplayMode"))),
+                    slide, text,
                     caption["bbox"], font_size=size,
                     color=_hex_to_rgb(font.get("color", "#C8102E" if is_name else "#222222")),
                     bold=font.get("weight", 700 if is_name else 400) >= 600,
