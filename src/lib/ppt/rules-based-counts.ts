@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { filterConsecutiveGreenMembers } from "./rules/consecutive-green-members";
+import { previousCalendarMonths } from "./rules/previous-calendar-months.mjs";
 import {
   countClubTierValues,
   parseLifetimeSponsorships,
@@ -64,19 +65,21 @@ async function countConsecutiveGreen(
   currentMonth: string,
   requiredMonths: number
 ): Promise<number> {
+  const expectedMonths = previousCalendarMonths(currentMonth, requiredMonths);
   const previousMonths = await prisma.monthlyScore.findMany({
-    where: { chapterId, month: { lt: currentMonth } },
+    where: { chapterId, month: { in: expectedMonths } },
     select: { month: true },
     distinct: ["month"],
     orderBy: { month: "desc" },
-    take: requiredMonths,
   });
-  if (previousMonths.length !== requiredMonths) return 0;
+  const availableMonths = new Set(previousMonths.map((row) => row.month));
+  if (expectedMonths.some((month) => !availableMonths.has(month))) return 0;
   const greenRows = await prisma.monthlyScore.findMany({
     where: {
       chapterId,
       colorStatus: "GREEN",
-      month: { in: previousMonths.map((m) => m.month) },
+      month: { in: expectedMonths },
+      member: { status: "ACTIVE" },
     },
     select: { memberId: true, totalScore: true },
   });
