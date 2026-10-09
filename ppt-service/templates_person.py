@@ -12,7 +12,7 @@ from theme import (
     fit_font_size, photo_rect_mode,
 )
 from linked_bindings import register_shape
-from standard_people import render_standard_people_slide
+from standard_people import render_standard_people_slide, render_explicit_member_captions
 
 
 def _resolve_color(value, default):
@@ -196,6 +196,13 @@ def build_single_person_slide(prs, data=None, *, name_top=4.62, binding_names=No
             crop_zoom=data.get('photo_crop_zoom'),
         ))
 
+        if data.get('memberFields') is not None:
+            render_explicit_member_captions(
+                slide, data, data['memberFields'],
+                {'x': 5.0, 'y': 1.55, 'w': 7.5, 'h': 2.65}, bindings=binding_names,
+            )
+            return slide
+
         col_left = Inches(5.0)
         col_width = Inches(7.5)
 
@@ -319,6 +326,13 @@ def build_single_person_slide(prs, data=None, *, name_top=4.62, binding_names=No
         crop_zoom=data.get('photo_crop_zoom'),
     ))
 
+    if data.get('memberFields') is not None:
+        render_explicit_member_captions(
+            slide, data, data['memberFields'],
+            {'x': 4.79, 'y': 2.85, 'w': 7.5, 'h': 2.85}, bindings=binding_names,
+        )
+        return slide
+
     if legacy_subtitle:
         role_box = slide.shapes.add_textbox(
             left=int(Inches(4.79)), top=int(Inches(2.85)),
@@ -441,6 +455,14 @@ def build_side_by_side_slide(prs, data=None):
 
     text_left = right_left + Inches(0.4)
     text_w = Inches(5.5)
+
+    if data.get('memberFields') is not None:
+        render_explicit_member_captions(
+            slide, data, data['memberFields'],
+            {'x': 6.4, 'y': 2.3, 'w': 5.5, 'h': 3.0},
+            name_color=BLACK, bindings={'detail': 'role'},
+        )
+        return slide
 
     # Role (large, black, bold)
     role = data.get('subtitle', '')
@@ -744,6 +766,17 @@ def _build_multi_person_rows(prs, title, people, title_color=None,
     # Do this BEFORE creating a slide so we don't leave an empty slide behind.
     if count == 1:
         person = people[0]
+        if member_fields is not None:
+            # Keep the existing one-card portrait from the legacy delegation.
+            slide = build_single_person_slide(prs, {
+                'title': title, 'photo': person.get('photo', ''),
+            }, binding_names={'photo': 'photos'})
+            render_explicit_member_captions(
+                slide, person, member_fields,
+                {'x': 4.79, 'y': 2.85, 'w': 7.5, 'h': 2.85},
+                bindings={'name': 'names', 'detail': 'roles'},
+            )
+            return slide
         data = {
             'title': title,
             'name': person.get('name', ''),
@@ -844,6 +877,10 @@ def _build_multi_person_rows(prs, title, people, title_color=None,
             # of line width for long company names to fit on one line
             # instead of wrapping into the row below.
             text_extra = 0.15
+            if member_fields is not None:
+                # Use spare horizontal gutter for the new three-row captions;
+                # keep a 0.10-inch gap and leave every portrait untouched.
+                text_extra = max(text_extra, min(0.70, (gap_x - 0.10) / 2))
             text_left = card_x - text_extra
             text_width = pw + 2 * text_extra
             # Guard against running past slide edges on the outermost cards.
@@ -855,6 +892,16 @@ def _build_multi_person_rows(prs, title, people, title_color=None,
                 text_width = slide_right_limit - text_left
 
             text_top = row_y + ph + _MULTI_PERSON_TEXT_GAP
+            if member_fields is not None:
+                render_explicit_member_captions(
+                    slide, person, member_fields,
+                    {'x': text_left, 'y': text_top, 'w': text_width, 'h': t_reserve},
+                    name_pt=name_pt, detail_pt=role_pt, name_color=BLACK,
+                    detail_color=role_color_override or DARK_GRAY, align='center',
+                    bindings={'name': 'names', 'detail': 'roles'},
+                )
+                idx += 1
+                continue
             register_shape(slide, 'names', _add_multi_person_text_block(
                 slide, person,
                 Inches(text_left), Inches(text_top),

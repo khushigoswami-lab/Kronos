@@ -43,7 +43,10 @@ describe("G4 exact payload and null legacy", () => {
       const selected = { ...("role" in fields ? { role: "Team Guide" } : {}), ...("category" in fields ? { category: "Design" } : {}), ...("company" in fields ? { company: "Acorn Studio" } : {}) };
       const person = { name: "Alex Reed", photo: "", ...crop, subtitle: "", ...selected };
       for (const mode of modes) {
-        const expected = template === "multi_person" ? { title: "Team", roleDisplayMode: mode, memberFields: fields, people: [person] } : { memberFields: fields, ...person };
+        const expected = template === "multi_person" ? {
+          title: "Team", roleDisplayMode: mode, memberFields: fields, people: [person],
+          memberCardFacts: [{ assignment: "Team Guide", category: "Design", company: "Acorn Studio" }],
+        } : { memberFields: fields, ...person };
         expect(buildSlideData(template, [member], "Team", mode, fields)).toEqual(expected);
       }
     });

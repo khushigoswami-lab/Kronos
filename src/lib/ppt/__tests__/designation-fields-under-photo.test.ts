@@ -72,9 +72,9 @@ describe("real designation wrapper forwards saved under-photo selections", () =>
         }));
         const expected = template === "multi_person"
           ? {
-            team: { title: "Team", roleDisplayMode: mode, memberFields: fields, people: people.slice(0, 3), _template_key: template },
-            team__2: { title: "Team", roleDisplayMode: mode, memberFields: fields, people: people.slice(3, 5), _template_key: template },
-            team__3: { title: "Team", roleDisplayMode: mode, memberFields: fields, people: people.slice(5, 7), _template_key: template },
+            team: { title: "Team", roleDisplayMode: mode, memberFields: fields, people: people.slice(0, 3), memberCardFacts: Array.from({ length: 3 }, () => ({ assignment: "Team Guide", category: "Design", company: "Acorn Studio" })), _template_key: template },
+            team__2: { title: "Team", roleDisplayMode: mode, memberFields: fields, people: people.slice(3, 5), memberCardFacts: Array.from({ length: 2 }, () => ({ assignment: "Team Guide", category: "Design", company: "Acorn Studio" })), _template_key: template },
+            team__3: { title: "Team", roleDisplayMode: mode, memberFields: fields, people: people.slice(5, 7), memberCardFacts: Array.from({ length: 2 }, () => ({ assignment: "Team Guide", category: "Design", company: "Acorn Studio" })), _template_key: template },
           }
           : Object.fromEntries(people.map((person, index) => [
             index === 0 ? "team" : `team__${index + 1}`,
@@ -93,6 +93,24 @@ describe("real designation wrapper forwards saved under-photo selections", () =>
     expect(slides).toEqual({
       team: { name: "Alex Reed 1", photo: "", ...crop, subtitle: "", company: "Acorn Studio", memberFields: fields, _template_key: "single_person" },
     });
+  });
+
+  it("keeps v1 source facts aligned with distinct members on every derived page", async () => {
+    const input = rows("multi_person", {}, "BLANK", 7);
+    input.forEach((entry, index) => {
+      entry.title = `Guide ${index + 1}`;
+      entry.member.profile!.companyName = `Studio ${index + 1}`;
+    });
+    queries.designations.mockResolvedValue(input);
+    const slides: Record<string, SlideData> = {};
+    await buildDesignationSlides(slides, "fixture-chapter");
+    const facts = Array.from({ length: 7 }, (_, index) => ({ assignment: `Guide ${index + 1}`, category: "Design", company: `Studio ${index + 1}` }));
+    expect(slides.team.memberCardFacts).toEqual(facts.slice(0, 3));
+    expect(slides.team__2.memberCardFacts).toEqual(facts.slice(3, 5));
+    expect(slides.team__3.memberCardFacts).toEqual(facts.slice(5, 7));
+    for (const slide of Object.values(slides)) {
+      for (const person of slide.people as SlideData[]) expect(Object.keys(person).sort()).toEqual(["name", "photo", "photo_crop_x", "photo_crop_y", "photo_crop_zoom", "subtitle"]);
+    }
   });
 });
 
