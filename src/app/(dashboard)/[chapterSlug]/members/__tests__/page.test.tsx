@@ -17,6 +17,10 @@ vi.mock("@/hooks/useMembers", () => ({
     isLoading: false,
     error: null,
   }),
+  useCreateMember: () => ({
+    mutateAsync: vi.fn(),
+    isPending: false,
+  }),
 }));
 
 vi.mock("@/components/members/MemberConnectionsDialog", () => ({
