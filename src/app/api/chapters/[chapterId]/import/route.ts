@@ -13,7 +13,7 @@ import { auth } from "@/lib/auth";
 import { authorizeChapterAction } from "@/lib/authorization/chapter-action";
 import { prisma } from "@/lib/prisma";
 import { z } from "zod";
-import { processImport, processPdfImport } from "@/lib/import/processor";
+import { processImport, processPdfImport, processSponsorImport } from "@/lib/import/processor";
 import { detectReportType, parseDateToMonth } from "@/lib/import/report-types";
 import { isPdfBuffer, parsePdfBuffer } from "@/lib/import/pdf-parser";
 import type { BniReportType } from "@/types/import";
@@ -208,12 +208,31 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
             { error: "Smart upload for Slips Audit not yet supported. Please use the full upload form." },
             { status: 400 }
           );
-        case "SPONSOR":
-          sponsorBuffer = fileBuffer;
-          return NextResponse.json(
-            { error: "Smart upload for Sponsor Report not yet supported. Please use the full upload form." },
-            { status: 400 }
-          );
+        case "SPONSOR": {
+          const result = await processSponsorImport({
+            chapterId,
+            reportMonth,
+            userId: authorization.actor.userId,
+            sponsorBuffer: fileBuffer,
+            fileName: genericFile.name,
+          });
+
+          if (!result.success) {
+            return NextResponse.json(
+              {
+                success: false,
+                error: result.errors[0] || "Import failed",
+                details: result.errors,
+              },
+              { status: 400 }
+            );
+          }
+
+          return NextResponse.json({
+            success: true,
+            data: result,
+          });
+        }
       }
     } else {
       // Legacy mode: require reportMonth and weeksInPeriod
@@ -232,6 +251,44 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       const palmsFile = formData.get("palmsFile") as File | null;
       const slipsFile = formData.get("slipsFile") as File | null;
       const sponsorFile = formData.get("sponsorFile") as File | null;
+
+      if (!palmsFile && sponsorFile) {
+        const validExtensions = [".xls", ".xlsx"];
+        const getExtension = (filename: string) =>
+          filename.slice(filename.lastIndexOf(".")).toLowerCase();
+
+        if (!validExtensions.includes(getExtension(sponsorFile.name))) {
+          return NextResponse.json(
+            { error: "Sponsor Report must be an Excel file (.xls or .xlsx)" },
+            { status: 400 }
+          );
+        }
+
+        const sponsorBuffer = await sponsorFile.arrayBuffer();
+        const result = await processSponsorImport({
+          chapterId,
+          reportMonth,
+          userId: authorization.actor.userId,
+          sponsorBuffer,
+          fileName: sponsorFile.name,
+        });
+
+        if (!result.success) {
+          return NextResponse.json(
+            {
+              success: false,
+              error: result.errors[0] || "Import failed",
+              details: result.errors,
+            },
+            { status: 400 }
+          );
+        }
+
+        return NextResponse.json({
+          success: true,
+          data: result,
+        });
+      }
 
       if (!palmsFile) {
         return NextResponse.json(

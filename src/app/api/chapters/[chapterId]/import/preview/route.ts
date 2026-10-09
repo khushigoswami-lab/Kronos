@@ -13,7 +13,7 @@ import { auth } from "@/lib/auth";
 import { userMayAccessChapterRoute } from "@/lib/chapter-api-access";
 import { prisma } from "@/lib/prisma";
 import { z } from "zod";
-import { generateImportPreview } from "@/lib/import/processor";
+import { generateImportPreview, generateSponsorPreview } from "@/lib/import/processor";
 import { detectReportType, parseDateToMonth } from "@/lib/import/report-types";
 import { isPdfBuffer, parsePdfBuffer } from "@/lib/import/pdf-parser";
 import type { BniReportType } from "@/types/import";
@@ -223,12 +223,28 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
             { error: "Smart upload for Slips Audit not yet supported. Please use the full upload form." },
             { status: 400 }
           );
-        case "SPONSOR":
-          sponsorBuffer = fileBuffer;
-          return NextResponse.json(
-            { error: "Smart upload for Sponsor Report not yet supported. Please use the full upload form." },
-            { status: 400 }
-          );
+        case "SPONSOR": {
+          const preview = await generateSponsorPreview({
+            chapterId,
+            reportMonth,
+            sponsorBuffer: fileBuffer,
+          });
+
+          if (!preview.isValid) {
+            return NextResponse.json(
+              {
+                error: preview.validationErrors[0] || "Failed to parse or validate Sponsor report",
+                details: preview.validationErrors,
+              },
+              { status: 400 }
+            );
+          }
+
+          return NextResponse.json({
+            success: true,
+            data: preview,
+          });
+        }
       }
     } else {
       // Legacy mode: require reportMonth and weeksInPeriod
@@ -247,6 +263,41 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       const palmsFile = formData.get("palmsFile") as File | null;
       const slipsFile = formData.get("slipsFile") as File | null;
       const sponsorFile = formData.get("sponsorFile") as File | null;
+
+      if (!palmsFile && sponsorFile) {
+        const validExtensions = [".xls", ".xlsx"];
+        const getExtension = (filename: string) =>
+          filename.slice(filename.lastIndexOf(".")).toLowerCase();
+
+        if (!validExtensions.includes(getExtension(sponsorFile.name))) {
+          return NextResponse.json(
+            { error: "Sponsor Report must be an Excel file (.xls or .xlsx)" },
+            { status: 400 }
+          );
+        }
+
+        const sponsorBuffer = await sponsorFile.arrayBuffer();
+        const preview = await generateSponsorPreview({
+          chapterId,
+          reportMonth,
+          sponsorBuffer,
+        });
+
+        if (!preview.isValid) {
+          return NextResponse.json(
+            {
+              error: preview.validationErrors[0] || "Failed to parse or validate Sponsor report",
+              details: preview.validationErrors,
+            },
+            { status: 400 }
+          );
+        }
+
+        return NextResponse.json({
+          success: true,
+          data: preview,
+        });
+      }
 
       if (!palmsFile) {
         return NextResponse.json(
