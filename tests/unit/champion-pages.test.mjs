@@ -53,9 +53,9 @@ test("B09-T01 retains each tied PALMS winner as a structured card and omits lowe
   assert.ok(plan.pages[0].members.every((winner) => winner.category));
 });
 
-test("B09-T02 paginates one category at a time at eight per slide (1, 2, 6, 8, 9, 13 and 17 tied winners)", () => {
+test("B09-T02 paginates one category at a time evenly at most eight per slide (1, 2, 6, 8, 9, 13 and 17 tied winners)", () => {
   const cases = [
-    [1, [1]], [2, [2]], [6, [6]], [7, [7]], [8, [8]], [9, [8, 1]], [13, [8, 5]], [17, [8, 8, 1]],
+    [1, [1]], [2, [2]], [6, [6]], [7, [7]], [8, [8]], [9, [5, 4]], [13, [7, 6]], [17, [6, 6, 5]], [18, [6, 6, 6]],
   ];
   for (const [winnerCount, expectedSizes] of cases) {
     const plan = buildChampionPagePlan({
@@ -80,21 +80,52 @@ test("B09-T02 paginates one category at a time at eight per slide (1, 2, 6, 8, 9
     twoCategories.pages.map((page) => [page.category, page.members.length]),
     [
       ["Most Referrals", 7],
-      ["Most Visitors", 8],
-      ["Most Visitors", 1],
+      ["Most Visitors", 5],
+      ["Most Visitors", 4],
     ],
   );
 });
 
-test("R5-T01 September's nine-way Most Visitors tie becomes 8 + 1 on two slides, one winner never dropped", () => {
+test("L08 September's nine-way Most Visitors tie becomes 5 + 4 on two slides, never 8 + 1", () => {
   const group = tiedGroup("Most Visitors", 9, 4);
   const plan = buildChampionPagePlan({ palmsGroups: [group], month: "2026-09" });
-  assert.deepEqual(plan.pages.map((page) => page.members.length), [8, 1]);
+  assert.deepEqual(plan.pages.map((page) => page.members.length), [5, 4]);
   assert.deepEqual(
     plan.pages.flatMap((page) => page.members.map((winner) => winner.id)),
     group.members.map((winner) => winner.id),
   );
   assert.deepEqual(plan.pages.map((page) => page.key), ["slide_37_champions", "slide_37_champions__2"]);
+});
+
+test("L08: parity test 0 to 30 items with max 8", () => {
+  for (let count = 0; count <= 30; count++) {
+    const plan = buildChampionPagePlan({
+      palmsGroups: count > 0 ? [tiedGroup("Most Referrals", count)] : [],
+      month: "2026-09",
+    });
+    if (count === 0) {
+      assert.equal(plan.pages[0].members.length, 0);
+    } else {
+      const sizes = plan.pages.map((p) => p.members.length);
+      assert.equal(sizes.reduce((a, b) => a + b, 0), count, `sum for ${count}`);
+      assert.ok(sizes.every((s) => s <= 8), `all <= 8 for ${count}`);
+      assert.ok(Math.max(...sizes) - Math.min(...sizes) <= 1, `even spread for ${count}`);
+      assert.equal(sizes.length, Math.ceil(count / 8), `page count for ${count}`);
+    }
+  }
+  // 18 gives [6, 6, 6]
+  const plan18 = buildChampionPagePlan({
+    palmsGroups: [tiedGroup("Most Referrals", 18)],
+    month: "2026-09",
+  });
+  assert.deepEqual(plan18.pages.map((p) => p.members.length), [6, 6, 6]);
+
+  // 9 gives [5, 4]
+  const plan9 = buildChampionPagePlan({
+    palmsGroups: [tiedGroup("Most Referrals", 9)],
+    month: "2026-09",
+  });
+  assert.deepEqual(plan9.pages.map((p) => p.members.length), [5, 4]);
 });
 
 test("R5-T02 PALMS champions ignore the role's per-slide size and page cap (no cap warning)", () => {
@@ -107,7 +138,7 @@ test("R5-T02 PALMS champions ignore the role's per-slide size and page cap (no c
   });
   assert.equal(plan.source, "PALMS");
   assert.equal(plan.capacity, CHAMPION_PALMS_MAX_PER_PAGE);
-  assert.deepEqual(plan.pages.map((page) => page.members.length), [8, 1]);
+  assert.deepEqual(plan.pages.map((page) => page.members.length), [5, 4]);
   assert.deepEqual(plan.warnings, []);
 });
 

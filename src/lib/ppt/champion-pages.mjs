@@ -1,3 +1,5 @@
+import { distributeEvenly } from "./generators/distribute-evenly.mjs";
+
 export const CHAMPION_PAGE_CAP_EXCEEDED = "CHAMPION_PAGE_CAP_EXCEEDED";
 
 export const CHAMPION_CATEGORY_ORDER = [
@@ -139,10 +141,13 @@ export function buildChampionPagePlan({
   const monthLabel = formatChampionMonth(month);
   const pages = [];
   for (const group of groups) {
-    const categoryPageCount = Math.ceil(group.members.length / capacity);
-    for (let offset = 0; offset < group.members.length; offset += capacity) {
+    const chunkSizes = distributeEvenly(group.members.length, capacity);
+    const categoryPageCount = chunkSizes.length;
+    let offset = 0;
+    for (let i = 0; i < chunkSizes.length; i++) {
+      const chunkSize = chunkSizes[i];
       const pageIndex = pages.length + 1;
-      const categoryPageIndex = Math.floor(offset / capacity) + 1;
+      const categoryPageIndex = i + 1;
       pages.push({
         key: pageIndex === 1 ? slideKey : `${slideKey}__${pageIndex}`,
         category: group.category,
@@ -152,8 +157,9 @@ export function buildChampionPagePlan({
         pageIndex,
         categoryPageIndex,
         categoryPageCount,
-        members: group.members.slice(offset, offset + capacity),
+        members: group.members.slice(offset, offset + chunkSize),
       });
+      offset += chunkSize;
     }
   }
 
