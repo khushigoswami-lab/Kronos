@@ -13,6 +13,7 @@ import { z } from "zod";
 import { isLayoutCompatible } from "@/lib/ppt/layout-compat";
 import type { MasterLayoutDocument } from "@/lib/ppt/master-layout";
 import { SLIDE_TEMPLATE_MAP } from "@/lib/ppt-slides";
+import { buildCopyIndex, copyDefinitionMetadata } from '@/lib/ppt/copy-follows-original.mjs';
 
 interface RouteParams {
   params: Promise<{ chapterId: string; slideId: string }>;
@@ -31,6 +32,18 @@ const updateSlideSchema = z.object({
   isArchived: z.boolean().optional(),
 });
 
+function copyIntegrityResponse() {
+  return NextResponse.json({ code: 'COPY_INTEGRITY_ERROR', error: 'This slide has an invalid copy dependency. Contact an administrator.' }, { status: 409 });
+}
+
+async function guardCopyDependencies(tx: Prisma.TransactionClient, chapterId: string, slideId: string) {
+  // A corrupt self-FK may cross chapters. Detect existence without exposing metadata.
+  const foreign = await tx.slideDefinition.findFirst({ where: { copyOfSlideId: slideId, chapterId: { not: chapterId } }, select: { id: true } });
+  if (foreign) return copyIntegrityResponse();
+  const copies = await tx.slideDefinition.findMany({ where: { chapterId, copyOfSlideId: slideId }, select: { id: true, label: true, section: true, displayOrder: true }, orderBy: { displayOrder: 'asc' } });
+  return copies.length ? NextResponse.json({ code: 'HAS_COPIES', error: `Remove these copies first: ${copies.map(copy => copy.label).join(', ')}.`, copies }, { status: 409 }) : null;
+}
+
 // GET /api/chapters/:chapterId/slide-definitions/:slideId
 export async function GET(request: NextRequest, { params }: RouteParams) {
   try {
@@ -44,7 +57,8 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
       return NextResponse.json({ error: "Slide definition not found" }, { status: 404 });
     }
 
-    return NextResponse.json({ data: slide });
+    const definitions = await prisma.slideDefinition.findMany({ where: { chapterId } });
+    return NextResponse.json({ data: { ...slide, ...copyDefinitionMetadata(slide, definitions) } });
   } catch (error) {
     console.error("Error fetching slide definition:", error);
     return NextResponse.json({ error: "Internal server error" }, { status: 500 });
@@ -64,6 +78,11 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
     }
 
     const body = await request.json();
+    if (existing.copyOfSlideId && ['label', 'config', 'templateKey', 'slideType', 'masterLayoutId', 'appliedLayoutSnapshot', 'copyOfSlideId'].some(key => Object.prototype.hasOwnProperty.call(body, key))) {
+      const definitions = await prisma.slideDefinition.findMany({ where: { chapterId } });
+      const root = buildCopyIndex(definitions).rootFor(existing);
+      return NextResponse.json({ code: 'COPY_FOLLOWS_ORIGINAL', error: `This slide follows '${root?.label ?? 'its original'}'. Edit the original.`, originalId: root?.id ?? null }, { status: 409 });
+    }
     const validated = updateSlideSchema.parse(body);
 
     let appliedLayoutSnapshot: Prisma.InputJsonValue | typeof Prisma.DbNull | undefined;
@@ -90,14 +109,27 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
     // R11 / M34 — record who made the edit. Falls back to null when the
     // mutation is reached without a session (defensive; this route is
     // session-gated above, so in practice actor is non-null here).
-    const slide = await prisma.slideDefinition.update({
-      where: { id: slideId },
-      data: {
+    const updateData = {
         ...validated,
         ...(appliedLayoutSnapshot !== undefined ? { appliedLayoutSnapshot } : {}),
         updatedBy: authorization.actor.userId,
-      },
-    });
+    };
+    const contentEdit = ['label', 'config', 'templateKey', 'slideType', 'masterLayoutId'].some(key => Object.prototype.hasOwnProperty.call(validated, key));
+    const updateWhere = { id: slideId, chapterId, ...(contentEdit ? { copyOfSlideId: null } : {}) };
+    let slide;
+    if (validated.isArchived) {
+      const result = await prisma.$transaction(async tx => {
+        await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "Chapter" WHERE "id" = ${chapterId} FOR UPDATE`);
+        const response = await guardCopyDependencies(tx, chapterId, slideId);
+        if (response) return { data: null, response };
+        return { data: await tx.slideDefinition.update({ where: updateWhere, data: updateData }), response: null };
+      });
+      if (result.response) return result.response;
+      slide = result.data;
+    } else {
+      // A conversion committed after the initial read must invalidate a content edit.
+      slide = await prisma.slideDefinition.update({ where: updateWhere, data: updateData });
+    }
 
     // Fire-and-forget: delete any asset files that were replaced or removed
     // by this update. Awaiting would penalize the response for filesystem I/O
@@ -132,6 +164,7 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
 
     return NextResponse.json({ data: slide });
   } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025') return NextResponse.json({ code: 'COPY_FOLLOWS_ORIGINAL', error: 'This slide changed while editing. Refresh and edit its original.' }, { status: 409 });
     if (error instanceof z.ZodError) {
       return NextResponse.json({ error: "Validation error", details: error.flatten() }, { status: 400 });
     }
@@ -153,21 +186,28 @@ export async function DELETE(request: NextRequest, { params }: RouteParams) {
     }
 
     if (!existing.isCustom) {
-      const archived = await prisma.slideDefinition.update({
-        where: { id: slideId },
-        data: { isArchived: true, isEnabled: false, updatedBy: authorization.actor.userId },
+      const result = await prisma.$transaction(async tx => {
+        await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "Chapter" WHERE "id" = ${chapterId} FOR UPDATE`);
+        const response = await guardCopyDependencies(tx, chapterId, slideId);
+        if (response) return { data: null, response };
+        return { data: await tx.slideDefinition.update({ where: { id: slideId, chapterId }, data: { isArchived: true, isEnabled: false, updatedBy: authorization.actor.userId } }), response: null };
       });
-      return NextResponse.json({ data: archived, archived: true });
+      if (result.response) return result.response;
+      return NextResponse.json({ data: result.data, archived: true });
     }
 
-    // Delete asset files BEFORE the row goes away. Awaited (unlike PUT) so
-    // that if cleanup fails we don't lose the row reference to the orphans.
-    // If the Prisma delete below then fails, the user can retry — the file
-    // cleanup is idempotent (ENOENT is treated as already-cleaned).
-    //
-    // Round 5 N2 (Fix D): refcount before unlink. Old clones (created before
-    // Fix B) may still share asset paths with this slide; skip any path
-    // another SlideDefinition's config still references.
+    // Serialize with copy creation and guard all dependencies before any mutation.
+    const deleted = await prisma.$transaction(async tx => {
+      await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "Chapter" WHERE "id" = ${chapterId} FOR UPDATE`);
+      const response = await guardCopyDependencies(tx, chapterId, slideId);
+      if (response) return { response };
+      await tx.roleSlideMapping.deleteMany({ where: { chapterId, slideId: existing.slideKey } });
+      await tx.slideDefinition.delete({ where: { id: slideId, chapterId } });
+      return { response: null };
+    });
+    if (deleted.response) return deleted.response;
+
+    // Unlink only after the guarded deletion committed. Shared paths remain protected.
     const assetPaths = collectAssetPaths(existing.config);
     if (assetPaths.length > 0) {
       const siblings = await prisma.slideDefinition.findMany({
@@ -189,26 +229,9 @@ export async function DELETE(request: NextRequest, { params }: RouteParams) {
       }
     }
 
-    // R11 M33: cascade DELETE the RoleSlideMapping rows whose `slideId` field
-    // points at this slide's slideKey. RoleSlideMapping.slideId stores
-    // slideKey strings (NOT a Prisma FK to SlideDefinition.id — see
-    // schema.prisma + generators/designation.ts), so the database does not
-    // cascade them automatically. Without this cleanup, every clone-then-
-    // delete leaves orphan mappings that pollute /numbering and /slide-health
-    // queries (the R10 verification report flagged this).
-    //
-    // Order matters: mappings deleted FIRST, then the SlideDefinition row.
-    // If the second delete fails after the first succeeds, the user can
-    // retry — orphan mappings without a backing slide are still preferable
-    // to mappings clinging to a deleted slide row.
-    await prisma.roleSlideMapping.deleteMany({
-      where: { slideId: existing.slideKey },
-    });
-
-    await prisma.slideDefinition.delete({ where: { id: slideId } });
-
     return NextResponse.json({ success: true });
   } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2003') return copyIntegrityResponse();
     console.error("Error deleting slide definition:", error);
     return NextResponse.json({ error: "Internal server error" }, { status: 500 });
   }

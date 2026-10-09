@@ -13,7 +13,11 @@ export async function handleRoleSlideLinks<T>(request: NextRequest, chapterId: s
   const parsed = schema.safeParse(body); if (!parsed.success) return NextResponse.json({ error: "Invalid role slide-link request", details: parsed.error.issues }, { status: 400 });
   try { return NextResponse.json({ data: await action(ppt.actor, parsed.data) }, { headers: { "Cache-Control": "private, no-store" } }); }
   catch (error) {
-    if (error instanceof RoleSlideLinkError) return NextResponse.json({ error: error.message, ...(error.details !== undefined ? { details: error.details } : {}) }, { status: error.status, headers: { "Cache-Control": "private, no-store" } });
+    if (error instanceof RoleSlideLinkError) {
+      const details = error.details;
+      const code = details && typeof details === 'object' && 'code' in details && typeof details.code === 'string' ? details.code : undefined;
+      return NextResponse.json({ error: error.message, ...(code ? { code } : {}), ...(details !== undefined ? { details } : {}) }, { status: error.status, headers: { "Cache-Control": "private, no-store" } });
+    }
     console.error("Role slide-link request failed", error); return NextResponse.json({ error: "Slide links could not be saved. Your selection has been retained." }, { status: 500 });
   }
 }

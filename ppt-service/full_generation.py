@@ -1,6 +1,7 @@
 """Full-deck presentation generation shared by synchronous and job callers."""
 import json
 import re
+from copy import deepcopy
 from dataclasses import dataclass, field
 from typing import Any, Mapping
 
@@ -66,31 +67,63 @@ def _apply_defaults(data, fields):
 
 def build_slides_config(payload: Mapping[str, Any]) -> list[dict[str, Any]]:
     """Build the ordered render configuration using the legacy route semantics."""
-    slide_data = payload.get('slides', {})
+    slide_data = deepcopy(payload.get('slides', {}))
     enabled = payload.get('enabled', {})
 
     custom_slides = payload.get('custom_slides', [])
-    all_slides = list(MEETING_SLIDES)
+    all_slides = deepcopy(MEETING_SLIDES)
     for custom_slide in custom_slides:
         all_slides.append(custom_slide)
 
     custom_defs = payload.get('custom_slide_defs', []) if isinstance(payload, dict) else []
+    available_custom_defs = []
     if isinstance(custom_defs, list):
-        known_ids = {slide['id'] for slide in all_slides}
         for custom_def in custom_defs:
-            if not isinstance(custom_def, dict):
+            if not isinstance(custom_def, dict) or not isinstance(custom_def.get('id'), str):
                 continue
-            custom_id = custom_def.get('id')
-            if not custom_id or custom_id in known_ids:
-                continue
-            all_slides.append({
-                'id': custom_id,
-                'label': custom_def.get('label', custom_id),
+            available_custom_defs.append({
+                'id': custom_def['id'], 'label': custom_def.get('label', custom_def['id']),
                 'section': custom_def.get('section', 'Custom'),
                 'template': custom_def.get('template') or 'title_only',
-                'fields': custom_def.get('fields', []),
-                'order': 10_000,
+                'fields': custom_def.get('fields', []), 'order': custom_def.get('order', 10_000),
             })
+
+    # Linked copies include catalog ids as well as new ids. Preserve the root's
+    # exact renderer/field shape; custom_slide_defs deliberately ignores known ids.
+    copy_entries = payload.get('slide_copies', [])
+    copy_by_id = {entry['id']: entry for entry in copy_entries
+                  if isinstance(entry, dict) and isinstance(entry.get('id'), str)} if isinstance(copy_entries, list) else {}
+    definitions = {slide['id']: slide for slide in all_slides}
+    for custom_def in available_custom_defs:
+        definitions.setdefault(custom_def['id'], custom_def)
+    resolved_copies = {}
+    for copy_id, entry in copy_by_id.items():
+        root_id = entry.get('copy_of')
+        seen = {copy_id}
+        while isinstance(root_id, str) and root_id in copy_by_id and root_id not in seen:
+            seen.add(root_id)
+            root_id = copy_by_id[root_id].get('copy_of')
+        root_def = definitions.get(root_id) if isinstance(root_id, str) and root_id not in seen else None
+        if not root_def or root_id in copy_by_id:
+            # Invalid links never use stale copy payloads or a catalog fallback.
+            all_slides = [slide for slide in all_slides if slide['id'] != copy_id]
+            continue
+        copy_def = deepcopy(root_def)
+        copy_def.update(id=copy_id, label=entry.get('label', root_def.get('label')),
+                        section=entry.get('section', root_def.get('section')),
+                        order=entry.get('order', root_def.get('order', 10_000)))
+        copy_def.pop('recurring_group', None)
+        all_slides = [slide for slide in all_slides if slide['id'] != copy_id]
+        all_slides.append(copy_def)
+        resolved_copies[copy_id] = root_id
+
+    # Process slide_copies BEFORE the known-id custom definition filter. Built-in
+    # copies retain their root's renderer, and custom copies can use custom roots.
+    known_ids = {slide['id'] for slide in all_slides} | set(copy_by_id)
+    for custom_def in available_custom_defs:
+        if custom_def['id'] not in known_ids:
+            all_slides.append(custom_def)
+            known_ids.add(custom_def['id'])
 
     slide_order = payload.get('slide_order', []) if isinstance(payload, dict) else []
     if isinstance(slide_order, list) and slide_order:
@@ -127,6 +160,15 @@ def build_slides_config(payload: Mapping[str, Any]) -> list[dict[str, Any]]:
                     slide_data[slide_id] = dict(source_data)
                 elif not any(value for key, value in existing.items() if key not in ('title',)):
                     slide_data[slide_id] = dict(source_data)
+
+    # Recurring originals may acquire their legacy source above. Resolve copies
+    # afterwards so disabled roots still feed enabled repeats with current data.
+    for copy_id, root_id in resolved_copies.items():
+        for key in [copy_id] + _collect_overflow_keys(slide_data, copy_id):
+            slide_data.pop(key, None)
+        slide_data[copy_id] = deepcopy(slide_data.get(root_id, {}))
+        for key in _collect_overflow_keys(slide_data, root_id):
+            slide_data[copy_id + key[len(root_id):]] = deepcopy(slide_data[key])
 
     slides_config = []
     for slide_def in all_slides:
@@ -214,7 +256,7 @@ def generate_full_deck(payload: Mapping[str, Any], output_path: str) -> Generati
     if not slides_config:
         raise NoRenderableSlidesError('No slides to generate')
     labels = {slide['id']: slide.get('label', slide['id']) for slide in MEETING_SLIDES}
-    for definition in payload.get('custom_slide_defs', []) + payload.get('custom_slides', []):
+    for definition in payload.get('custom_slide_defs', []) + payload.get('custom_slides', []) + payload.get('slide_copies', []):
         if isinstance(definition, dict) and isinstance(definition.get('id'), str):
             labels[definition['id']] = definition.get('label', definition['id'])
     if isinstance(payload.get('slide_labels'), dict):

@@ -51,6 +51,7 @@ import {
 } from "@/lib/ppt/draft-role-mapping-preview";
 import { RoleSlideLinkError } from "@/lib/ppt/role-slide-link-preview";
 import { proposedNewRoleSchema, validateNewRoleTemplatePreview } from "@/lib/ppt/new-role-template-preview";
+import { buildCopyIndex } from '@/lib/ppt/copy-follows-original.mjs';
 
 const PPT_SERVICE_URL =
   process.env.PPT_SERVICE_URL ||
@@ -64,7 +65,8 @@ export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ slideKey: string }> },
 ) {
-  const { slideKey } = await params;
+  let { slideKey } = await params;
+  let previewOf: string | null = null;
 
   const session = await auth();
   if (!session?.user) {
@@ -103,10 +105,14 @@ export async function GET(
     throw error;
   }
 
-  const [slide, chapter] = await Promise.all([
+  const [requestedSlide, chapter] = await Promise.all([
     prisma.slideDefinition.findFirst({
       where: { chapterId, slideKey },
       select: {
+        id: true,
+        chapterId: true,
+        copyOfSlideId: true,
+        isArchived: true,
         slideKey: true,
         slideType: true,
         isCustom: true,
@@ -131,8 +137,17 @@ export async function GET(
     }),
   ]);
 
-  if (!slide) {
+  if (!requestedSlide) {
     return NextResponse.json({ error: "Slide not found" }, { status: 404 });
+  }
+  let slide = requestedSlide;
+  if (slide.copyOfSlideId) {
+    const definitions = await prisma.slideDefinition.findMany({ where: { chapterId } });
+    const root = buildCopyIndex(definitions).rootFor(definitions.find(def => def.id === slide.id)!);
+    if (!root) return NextResponse.json({ code: 'COPY_ORIGINAL_UNAVAILABLE', error: 'The original slide is unavailable.' }, { status: 409 });
+    slide = root;
+    slideKey = root.slideKey;
+    previewOf = root.slideKey;
   }
 
   let data: Record<string, unknown> = {};
@@ -322,6 +337,7 @@ export async function GET(
     headers: {
       "Content-Type": "image/png",
       "Cache-Control": "private, max-age=300",
+      ...(previewOf ? { 'x-preview-of': previewOf } : {}),
     },
   });
 }
@@ -412,6 +428,7 @@ export async function POST(
     prisma.slideDefinition.findFirst({
       where: { id: slideId, chapterId, slideKey },
       select: {
+        copyOfSlideId: true,
         slideKey: true,
         slideType: true,
         isCustom: true,
@@ -436,6 +453,7 @@ export async function POST(
     }),
   ]);
   if (!slide || !chapter) return NextResponse.json({ error: "Slide not found" }, { status: 404 });
+  if (slide.copyOfSlideId) return NextResponse.json({ code: 'COPY_FOLLOWS_ORIGINAL', error: 'This slide follows its original. Edit and preview the original.' }, { status: 409 });
 
   const normalLayoutTemplateKey = slide.templateKey || SLIDE_TEMPLATE_MAP[slideKey] || "title_only";
   let slideTemplateKey = normalLayoutTemplateKey;

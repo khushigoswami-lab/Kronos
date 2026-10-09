@@ -4,10 +4,10 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ApplyRoleSlideLinksInput, PreviewRoleSlideLinksInput } from "@/lib/ppt/role-slide-link-contract";
 import type { RoleSlideLinkPreview, RoleSlideLinkResult } from "@/lib/ppt/role-slide-mapping-service";
 export type RoleSlideLinkScope = { chapterId: string | null; actorUserId: string | null; permissionRevision?: string; enabled?: boolean; roleIds?: string[]; intent?: "onboarding" | "manual" };
-export class RoleSlideLinkApiError extends Error { constructor(message: string, public status: number, public details?: unknown) { super(message); } }
+export class RoleSlideLinkApiError extends Error { constructor(message: string, public status: number, public details?: unknown, public code?: string) { super(message); } }
 async function post<T>(url: string, input: unknown, signal: AbortSignal): Promise<T> {
   const response = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input), signal, cache: "no-store" });
-  const body = await response.json(); if (!response.ok) throw new RoleSlideLinkApiError(body.error || "Slide links could not be loaded.", response.status, body.details);
+  const body = await response.json(); if (!response.ok) throw new RoleSlideLinkApiError(body.error || "Slide links could not be loaded.", response.status, body.details, body.code);
   if (body.data === undefined) throw new Error("Slide links did not return a result. Try again."); return body.data;
 }
 export function useRoleSlideLinks(scope: RoleSlideLinkScope) {

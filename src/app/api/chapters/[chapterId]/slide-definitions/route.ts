@@ -11,6 +11,7 @@ import {
 import { SLIDE_SECTIONS, SLIDE_TEMPLATE_MAP } from "@/lib/ppt-slides";
 import { resolveEditHistory } from "@/lib/slide-manager/resolve-edit-history";
 import { z } from "zod";
+import { buildCopyIndex, copyDefinitionMetadata } from '@/lib/ppt/copy-follows-original.mjs';
 
 /**
  * R9 / M29 — when a chapter has NO slides yet in the target section, derive
@@ -107,6 +108,8 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
       where,
       orderBy: { displayOrder: "asc" },
     });
+    const copyDefinitions = await prisma.slideDefinition.findMany({ where: { chapterId } });
+    const copyIndex = buildCopyIndex(copyDefinitions);
 
     // R11 / M34 — gather edit-history candidates for every slide in this
     // chapter. For DESIGNATION rows, the badge takes MAX of (slide,
@@ -207,9 +210,11 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
         }
       }
       const history = resolveEditHistory(candidates);
+      const renderingSource = s.copyOfSlideId ? copyIndex.rootFor(s) : s;
       return {
         ...s,
-        effectiveTemplateKey: templateBySlideKey.get(s.slideKey)?.trim() || s.templateKey?.trim() || SLIDE_TEMPLATE_MAP[s.slideKey] || null,
+        ...copyDefinitionMetadata(s, copyDefinitions, copyIndex),
+        effectiveTemplateKey: renderingSource ? templateBySlideKey.get(renderingSource.slideKey)?.trim() || renderingSource.templateKey?.trim() || SLIDE_TEMPLATE_MAP[renderingSource.slideKey] || null : null,
         // Strip the raw User.id from the wire — the client only needs the
         // resolved display name. Keeps the response payload tighter and
         // avoids leaking ids that aren't otherwise referenceable from the

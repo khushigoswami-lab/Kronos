@@ -85,6 +85,18 @@ function logoOnlyTheme(logoAssetId = "logo-asset-1"): ChapterThemeBrandFields {
 }
 
 describe("resolveChapterSlideLayouts", () => {
+  it('copy and overflow layouts follow the root renderer and snapshot, replacing stale copied layouts', () => {
+    const rootSnapshot = { ...blankDoc, templateKey: 'multi_person' };
+    const result = resolveChapterSlideLayouts(makeContext({
+      slideDefs: [
+        { id: 'root', chapterId: 'chapter-1', slideKey: 'slide_06_gold_sponsor', templateKey: 'multi_person', label: 'Gold Sponsor', masterLayoutId: null, appliedLayoutSnapshot: rootSnapshot },
+        { id: 'copy', chapterId: 'chapter-1', slideKey: 'slide_copy_gold', copyOfSlideId: 'root', templateKey: 'title_only', label: 'Gold Again', masterLayoutId: null, appliedLayoutSnapshot: { ...blankDoc, templateKey: 'title_only' } },
+      ],
+    }), []);
+    expect(result.resolvedLayouts.slide_copy_gold).toEqual(result.resolvedLayouts.slide_06_gold_sponsor);
+    expect(result.resolvedLayouts.slide_copy_gold?.templateKey).toBe('multi_person');
+    expect(expandLinkedLayoutKeys(result.linkedLayoutKeys, ['slide_copy_gold__2'])).toContain('slide_copy_gold__2');
+  });
   it("injects a selected flag-false CUSTOM snapshot", () => {
     const result = resolveChapterSlideLayouts(makeContext(), []);
     expect(result.resolvedLayouts).toEqual({

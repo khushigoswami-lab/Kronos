@@ -13,6 +13,7 @@ import { baseLayoutSettings, type ChapterThemeSettings } from "./chapter-theme-s
 import { buildAppliedLayoutSnapshot } from "./managed-layout-publication";
 import { SLIDE_TEMPLATE_MAP } from "@/lib/ppt-slides";
 import type { PptLayoutOption } from "@prisma/client";
+import { withOriginalLayouts } from './copy-follows-original.mjs';
 
 // ============================================================================
 // chapter-layout-injection — shared layout resolution + payload injection for
@@ -44,6 +45,9 @@ export interface ChapterLayoutInjectionContext {
   activeMasterLayoutId?: string | null;
   /** Catalog rows needed for per-slide override resolution. */
   slideDefs: Array<{
+    id?: string;
+    chapterId?: string;
+    copyOfSlideId?: string | null;
     slideKey: string;
     templateKey: string | null;
     /** Final template emitted by runtime generation, when it differs from the catalog row. */
@@ -133,7 +137,7 @@ export function expandLinkedLayoutKeys(
   const linkedBase = new Set(linkedLayoutKeys);
   const output = new Set(linkedLayoutKeys);
   for (const originId of originIds) {
-    const baseKey = originId.split("__", 1)[0];
+    const baseKey = originId.replace(/__\d+$/, '');
     if (linkedBase.has(baseKey)) output.add(originId);
   }
   return [...output];
@@ -189,7 +193,8 @@ export function resolveChapterSlideLayouts(
 
   const resolvedLayouts: Record<string, MasterLayoutDocument | null> = {};
   const linkedLayoutKeys: string[] = [];
-  for (const def of ctx.slideDefs) {
+  const effectiveDefs = withOriginalLayouts(ctx.slideDefs);
+  for (const def of effectiveDefs) {
     const template = resolveEffectiveTemplateKey(def);
     // An applied snapshot is the published contract. The mutable MasterLayout
     // document remains a migration-compatible fallback only for legacy rows
@@ -237,7 +242,7 @@ export function resolveChapterSlideLayouts(
   if (composeTheme || hasManagedLayout) {
     const dims = options?.assetDimensions ?? {};
     const templateBySlideKey = new Map(
-      ctx.slideDefs.map((d) => [
+      effectiveDefs.map((d) => [
         d.slideKey,
         d.templateKey || SLIDE_TEMPLATE_MAP[d.slideKey] || null,
       ]),

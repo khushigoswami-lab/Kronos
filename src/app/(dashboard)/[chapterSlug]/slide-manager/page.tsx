@@ -80,6 +80,7 @@ import {
 } from "@/components/ui/select";
 import { useSlideSections } from "@/hooks/useSlideSections";
 import { buildSlideManagerLayoutHref } from "@/app/layouts/lib/slide-manager-context";
+import { NON_COPYABLE_SLIDE_KEYS } from '@/lib/ppt/copy-follows-original.mjs';
 import {
   AddSectionDialog,
   RenameSectionDialog,
@@ -178,12 +179,13 @@ function SortableSlide({ slide, onToggle, onDelete, onClone, onEditContent, onPr
   const linkedRole = health?.linkedRole;
   // R12 / Change A — gate also covers custom DESIGNATION rows so admins can
   // edit the display label of admin-added rows like "Dhurandhar of Kronos".
-  const isEditable = isEditableContent(slide);
+  const isEditable = !slide.copyOfSlideId && isEditableContent(slide);
   const hasContent = isEditable && Object.keys(slide.config ?? {}).length > 0;
 
   // R12 / Change B3 — single contextual chip per slide type. Health issues
   // override the type-specific chip so red flags always win the slot.
   const infoChip = (() => {
+    if (slide.copyOfSlideId) return <span className="text-xs text-muted-foreground">Follows Original</span>;
     if (health && health.status !== "OK") {
       return <SlideHealthPill status={health.status} issue={health.issue} />;
     }
@@ -309,7 +311,14 @@ function SortableSlide({ slide, onToggle, onDelete, onClone, onEditContent, onPr
           >
             {slide.label}
           </span>
-          {slide.masterLayoutId && (
+          {slide.copyOfSlideId && (
+            <span className="text-xs text-muted-foreground">
+              Follows {slide.copyOf?.label ?? 'Original'}{' '}
+              {slide.copyOf && <button type="button" className="text-primary underline underline-offset-2" onClick={(e) => { e.stopPropagation(); onEditContent({ ...slide, id: slide.copyOf!.id, slideKey: slide.copyOf!.slideKey, copyOfSlideId: null }); }}>Edit Original</button>}
+            </span>
+          )}
+          {!!slide.copies?.length && <Badge variant="secondary" className="text-xs">Reused {slide.copies.length} Times</Badge>}
+          {!slide.copyOfSlideId && slide.masterLayoutId && (
             <Badge
               variant="outline"
               className="text-[10px] px-1.5 py-0 h-4 shrink-0 font-medium border-primary/40 bg-primary/5 text-primary flex items-center gap-1 cursor-pointer hover:bg-primary/10"
@@ -473,9 +482,9 @@ function SortableSlide({ slide, onToggle, onDelete, onClone, onEditContent, onPr
             e.stopPropagation();
             onAddLayout(slide);
           }}
-          disabled={isPending}
+          disabled={isPending || !!slide.copyOfSlideId}
           aria-label={`Add layout for ${slide.label}`}
-          title={slide.masterLayoutId ? "Change this slide's layout" : "Add Layout"}
+          title={slide.copyOfSlideId ? 'Layout Follows Original' : slide.masterLayoutId ? "Change this slide's layout" : "Add Layout"}
           className={cn(
             "h-11 w-11 sm:h-7 sm:w-7 p-0 cursor-pointer text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
             slide.masterLayoutId && "text-primary",
@@ -483,7 +492,7 @@ function SortableSlide({ slide, onToggle, onDelete, onClone, onEditContent, onPr
         >
           <LayoutGrid className="h-3.5 w-3.5" />
         </Button>
-        <Button
+        {!NON_COPYABLE_SLIDE_KEYS.has(slide.copyOf?.slideKey ?? slide.slideKey) && <Button
           variant="ghost"
           size="sm"
           onPointerDown={(e) => e.stopPropagation()}
@@ -492,11 +501,12 @@ function SortableSlide({ slide, onToggle, onDelete, onClone, onEditContent, onPr
             onClone(slide.id);
           }}
           disabled={isPending || isCloning}
-          aria-label="Clone slide"
-          className="h-11 w-11 sm:h-7 sm:w-7 p-0 cursor-pointer text-muted-foreground hover:text-foreground opacity-0 group-hover:opacity-100 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 motion-safe:transition-opacity"
+          aria-label="Use This Slide Again"
+          title="Use This Slide Again"
+          className="h-11 w-11 sm:h-7 sm:w-7 p-0 cursor-pointer text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
         >
           <Copy className="h-3.5 w-3.5" />
-        </Button>
+        </Button>}
         <Switch
           checked={slide.isEnabled}
           onCheckedChange={(checked: boolean) => onToggle(slide.id, checked)}
@@ -777,7 +787,7 @@ export default function SlideManagerPage() {
   const { data: session } = useSession();
   const isSuperAdmin = session?.user?.role === "SUPER_ADMIN";
   const queryClient = useQueryClient();
-  const { data, isLoading } = useSlideDefinitions(selectedChapterId, false);
+  const { data, isLoading } = useSlideDefinitions(selectedChapterId, false, true);
   const { data: health } = useSlideHealth(selectedChapterId);
   const updateSlide = useUpdateSlide(selectedChapterId);
   const reorderSlides = useReorderSlides(selectedChapterId);
@@ -1002,8 +1012,8 @@ export default function SlideManagerPage() {
       if (localSlides) {
         setLocalSlides(localSlides.filter((s) => s.id !== slideId));
       }
-    } catch {
-      // Error handled by mutation
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'This slide could not be deleted.');
     }
   };
 
@@ -1122,8 +1132,8 @@ export default function SlideManagerPage() {
       });
       setLocalSlides(null);
       setHasUnsavedChanges(false);
-    } catch {
-      // Error handled by mutation
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'This slide could not be used again.');
     }
   };
 
@@ -1313,7 +1323,7 @@ export default function SlideManagerPage() {
                   onToggle={handleToggle}
                   onDelete={handleDelete}
                   onClone={handleClone}
-                  onEditContent={setContentSlide}
+                  onEditContent={(slide) => setContentSlide(data?.data.find(original => original.id === (slide.copyOf?.id ?? slide.id)) ?? slide)}
                   onPreviewContent={(slide) => {
                     const baseRange = numbering[slide.slideKey];
                     setPreviewTotalPages(baseRange ? Math.max(1, baseRange.end - baseRange.start + 1) : 1);
@@ -1411,7 +1421,7 @@ export default function SlideManagerPage() {
         totalPages={previewTotalPages}
         onEditContent={(slide) => {
           setPreviewSlide(null);
-          setContentSlide(slide);
+          setContentSlide(data?.data.find(original => original.id === (slide.copyOf?.id ?? slide.id)) ?? slide);
         }}
       />
 

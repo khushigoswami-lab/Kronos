@@ -36,11 +36,13 @@ export async function previewRoleSlideLinks(chapterId: string, actor: ChapterAct
     if (parsed.roleIds && roles.length !== parsed.roleIds.length) throw bad("Role not found", 404);
     if (roles.length > 100) throw bad("Select at most 100 roles explicitly. No roles were truncated.", 400);
     const [slides, ownership, consumed, active] = await Promise.all([
-      tx.slideDefinition.findMany({ where: { chapterId }, select: { slideKey: true, label: true, slideType: true, isArchived: true } }),
+      tx.slideDefinition.findMany({ where: { chapterId }, select: { slideKey: true, label: true, slideType: true, isArchived: true, copyOfSlideId: true } }),
       tx.roleSlideMapping.findMany({ where: { chapterId }, select: { slideId: true, roleDefinitionId: true, roleDefinition: { select: { name: true } } } }),
       chapter.roleDefaultVersionId ? getRoleDefaultVersion(chapter.roleDefaultVersionId, tx) : null, getActiveRoleDefaults(tx),
     ]);
-    const suggestions = suggestRoleSlideLinks({ roles: roles.map(roleOf), slides: slides.map((slide) => ({ slideId: slide.slideKey, name: slide.label, type: slide.slideType, archived: slide.isArchived })), owners: ownership.map((row) => ({ slideId: row.slideId, roleId: row.roleDefinitionId, roleName: row.roleDefinition.name })), consumed, active });
+    const copyKeys = new Set(slides.filter(slide => slide.copyOfSlideId).map(slide => slide.slideKey));
+    const suggestions = suggestRoleSlideLinks({ roles: roles.map(roleOf), slides: slides.filter(slide => !slide.copyOfSlideId).map((slide) => ({ slideId: slide.slideKey, name: slide.label, type: slide.slideType, archived: slide.isArchived })), owners: ownership.map((row) => ({ slideId: row.slideId, roleId: row.roleDefinitionId, roleName: row.roleDefinition.name })), consumed, active })
+      .map(entry => ({ ...entry, candidates: entry.candidates.filter(candidate => !copyKeys.has(candidate.slideId)) }));
     const operations = parsed.draftOperations ?? [];
     if (operations.some((entry) => !roles.some((role) => role.id === entry.roleId))) throw bad("Role not found", 404);
     if (operations.length) await validateOperations(tx, chapterId, roles, operations);
@@ -71,7 +73,7 @@ export async function lockOwnedRoles(tx: Tx, chapterId: string, roleIds: string[
 export async function validateOperations(tx: Tx, chapterId: string, roles: LockedRole[], operations: MappingOperation[]) {
   const keys = operations.flatMap((entry) => entry.mappings.map((row) => row.slideId));
   const [slides, ownership] = await Promise.all([
-    tx.slideDefinition.findMany({ where: { chapterId, slideKey: { in: keys } }, select: { slideKey: true, slideType: true, isArchived: true } }),
+    tx.slideDefinition.findMany({ where: { chapterId, slideKey: { in: keys } }, select: { slideKey: true, slideType: true, isArchived: true, copyOfSlideId: true } }),
     tx.roleSlideMapping.findMany({ where: { chapterId, slideId: { in: keys } }, select: { slideId: true, roleDefinitionId: true, roleDefinition: { select: { name: true } } } }),
   ]);
   for (const operation of operations) {
@@ -80,6 +82,7 @@ export async function validateOperations(tx: Tx, chapterId: string, roles: Locke
     if (operation.mode === "add-if-unmapped" && role.slideMappings.length) throw bad("Role already has mappings. Explicit replacement review is required.");
     for (const row of operation.mappings) {
       const slide = slides.find((entry) => entry.slideKey === row.slideId); const type = slide?.slideType ?? SLIDE_SPEC_MAP.get(row.slideId)?.type;
+      if (slide?.copyOfSlideId) throw bad('This slide follows its original and cannot be linked separately.', 409, { code: 'COPY_CANNOT_BE_MAPPED', slideId: row.slideId });
       if (!type) throw bad("Slide not found", 404);
       if (slide?.isArchived || !isCompatibleDesignationTemplate(row.templateKey, type, row.displayMode, row.slideId)) throw bad("Choose a supported template for an active designation slide.", 400, { slideId: row.slideId });
       const owner = ownership.find((entry) => entry.slideId === row.slideId && entry.roleDefinitionId !== role.id);
@@ -177,6 +180,8 @@ export async function undoRoleSlideLinks(chapterId: string, actor: ChapterAction
         if (!role.isActive || role.mappingRevision !== previous.mappingRevision || role.updatedAt.toISOString() !== previous.updatedAt) throw bad("Role changed after Apply. Undo would overwrite a later edit.");
       }
       if (mappingState(mappingSnapshot(roles.flatMap((role) => role.slideMappings))) !== mappingState(retainedMappingsSchema.parse(currentParent.afterMappings))) throw bad("Mappings changed after Apply. Undo would overwrite a later edit.");
+      const linkedCopy = await tx.slideDefinition.findFirst({ where: { chapterId, slideKey: { in: beforeMappings.map(row => row.slideId) }, copyOfSlideId: { not: null } }, select: { slideKey: true } });
+      if (linkedCopy) throw bad('This slide follows its original and cannot be linked separately.', 409, { code: 'COPY_CANNOT_BE_MAPPED', slideId: linkedCopy.slideKey });
       const owners = await tx.roleSlideMapping.findMany({ where: { chapterId, slideId: { in: beforeMappings.map((row) => row.slideId) } }, include: { roleDefinition: { select: { name: true } } } });
       for (const row of beforeMappings) {
         if (row.chapterId !== chapterId || !roles.some((role) => role.id === row.roleDefinitionId)) throw bad("Undo snapshot is invalid.", 503);
