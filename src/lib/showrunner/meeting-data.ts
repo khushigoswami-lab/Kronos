@@ -1,22 +1,10 @@
 import { prisma } from "@/lib/prisma";
-import { nextDay, type Day } from "date-fns";
-import type { MeetingDay } from "@prisma/client";
+import { defaultMeetingDate } from "@/lib/ppt/default-meeting-date";
 
 // ============================================================================
 // Showrunner meeting-data aggregation — one read endpoint powering the
 // /showrunner overview (member stats, attendance, pending work, last deck).
 // ============================================================================
-
-/** JS Date#getDay() value per MeetingDay enum. */
-const MEETING_DAY_INDEX: Record<MeetingDay, number> = {
-  SUNDAY: 0,
-  MONDAY: 1,
-  TUESDAY: 2,
-  WEDNESDAY: 3,
-  THURSDAY: 4,
-  FRIDAY: 5,
-  SATURDAY: 6,
-};
 
 function toDateOnlyIso(date: Date): string {
   return date.toISOString().slice(0, 10);
@@ -139,10 +127,7 @@ export async function buildShowrunnerSummary(
     | null
     | undefined;
 
-  const nextMeeting = nextDay(
-    new Date(),
-    MEETING_DAY_INDEX[chapter?.meetingDay ?? "WEDNESDAY"] as Day,
-  );
+  const nextMeetingDate = defaultMeetingDate(new Date(), chapter);
 
   return {
     members: { ...memberCounts, total: memberCounts.active + memberCounts.onLeave + memberCounts.inactive },
@@ -157,6 +142,6 @@ export async function buildShowrunnerSummary(
           generatedAt: numbering.generatedAt ?? null,
         }
       : null,
-    nextMeetingDate: toDateOnlyIso(nextMeeting),
+    nextMeetingDate,
   };
 }
