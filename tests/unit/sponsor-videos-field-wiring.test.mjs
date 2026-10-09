@@ -64,7 +64,10 @@ test("meeting_config.py exposes sponsor_videos field on all 3 silver sponsor sli
 
 test("auto-generate uses the shared merge and its actual payload excludes sponsor inputs while retaining generated people", () => {
   const route = readFileSync(join(REPO, "src/app/api/ppt/auto-generate/route.ts"), "utf8");
-  assert.match(route, /applyGeneratedSlideDefinitionConfig\(slides, slideDefsWithContent\)/);
+  assert.match(
+    route, /\bapplyGeneratedSlideDefinitionConfig\s*\(\s*slides\s*,/,
+    "auto-generate must use the shared config merge; definitions may be filtered to selected roots",
+  );
   const source = readFileSync(join(REPO, "src/lib/ppt/build-chapter-generated-slides.ts"), "utf8");
   const exports = {};
   const forbiddenIo = new Proxy({}, { get() { throw Error("config merge attempted I/O"); } });
