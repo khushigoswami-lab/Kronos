@@ -19,12 +19,12 @@ Suggested split into six lanes. Each lane owns its files. A few files are needed
 
 | Lane | Tasks, in order | Must-have |
 |---|---|---|
-| **L1 Data safety** | G50 roster guard → I02 hand-added member + W5-A auto-seating → F02 fetch ramp | deadline items |
+| **L1 Data safety** | G50 roster guard → I02 hand-added member + W5-A auto-seating → F02 fetch ramp → F07 MR 1 sponsor import scoring | deadline items + deck data |
 | **L2 Pipeline and date** | CI-PYTEST → N09 Wednesday date → N02 one download | deadline items |
 | **L3 Slide copies** | K04-EARLY: exact copies + conversion report | 1 |
 | **L4 Photo text and photos** | J06-LITE under-photo fields (+ Showrunner permission) → L01.2/L01.3 photo size audit and fixes | 2, 4 |
 | **L5 Skip safely** | rebase !374 → N01 skip a failing slide + visible warning on every path (one bundle) | reliability |
-| **L6 Champions and stats** | L08 even champions → N04-LITE last-minute stats | 3, 5 |
+| **L6 Champions and stats** | L08 even champions → N04-LITE last-minute stats → F10 Green Smiley | 3, 5 + deck data |
 
 ## 2a. Timeline (IST, targets)
 
@@ -36,11 +36,13 @@ Suggested split into six lanes. Each lane owns its files. A few files are needed
 | 13:30 | **Release R1** (Sasha): G50, I02 + W5-A, N09, CI-PYTEST |
 | by 14:30 | F02 merged and verified on staging; Sasha checks Deepak is flagged in production |
 | 15:00 | **Release R1b** (Sasha): F02 |
-| 13:30–18:30 | Must-haves merged one at a time, each verified right after its deploy. **Merge order for the whole day:** G50 → CI-PYTEST → N09 → I02+W5-A (R1) → L08 → F02 → N04 (R1b) → N01 → J06 fields → K04 copies → N02 → L01 photo audit |
+| 13:30–18:30 | Must-haves merged one at a time, each verified right after its deploy. **Merge order for the whole day:** G50 → CI-PYTEST → N09 → I02+W5-A (R1) → L08 → F02 → N04 (R1b) → N01 → F10 → J06 fields → F07 → K04 copies → N02 → L01 photo audit |
 | 19:00 | **Freeze:** one `next` commit recorded in the issue; nothing else merges tonight unless it fixes a FAIL |
 | 19:00–21:00 | Full-deck walkthrough in PowerPoint on the frozen commit |
 | Sat 10 Oct | Users check slides and software on staging; fixes the same day |
-| After Saturday sign-off | **Release R2** (Sasha): the must-haves, before the Tue 13 Oct 20:00 deploy freeze |
+| Fri about 21:30 | **Release R2** (Sasha): everything on the frozen commit, **if every item is PASS** |
+| Sat 10 Oct, by 14:00 latest | If anything was not PASS on Friday: fix, verify, then release R2. **No later than 14:00 Saturday** |
+| Saturday | Users check slides and software (production if R2 went out Friday, otherwise staging) |
 
 ## 3. Every task: what it achieves and how it is checked
 
@@ -70,22 +72,25 @@ Suggested split into six lanes. Each lane owns its files. A few files are needed
 | 10 | **Must-have 4: L01.2/L01.3** photo size and alignment (L4) | Every member photo uses the standard size for its count and lines up. Measured first; only slides that are off get fixed | Before/after measurement table | PowerPoint: page through for odd sizes, overlaps, text under the footer |
 | 11 | **Must-have 1: K04-EARLY** exact copies (L3) | One slide per role. Repeats (President 13, Gold Sponsor 2, Title Sponsor 2, Welcome Visitors 2–3) are exact copies of the first. Edit the first, all copies follow. Copies cannot be edited; Assignments shows one slide per role | Tests; a **read-only report** listing any copy that differs from its original (those go to Sasha, never overwritten automatically); before/after deck comparison | Staging: edit the original President slide, generate, all copies change; editing a copy is blocked with "Edit original"; deleting the original is blocked. PowerPoint: every copy in its own position with the right text |
 | 12 | **N02** one download (L2) | Generate gives one clear Download, no duplicate or confusing buttons | Tests | Staging: generate and download once as Showrunner |
+| 13 | **F10** Green Smiley (L6) | Green Smiley shows members who were green in each of the last 3 calendar months, using complete history, active members only | Tests for the 3-month rule; a fixture month | Staging: generate; PowerPoint: the Green Smiley slide lists the expected members for the fixture |
+| 14 | **F07 MR 1** sponsor import scoring (L1) | A sponsor import recalculates scores once, so sponsor points are no longer 0 for everyone; a failed import says why. The Clubs and Recognition slides then show the right members | Tests: import then scores updated; a failing row gives a reason | Staging: run the sponsor import with the sample file, check scores, generate; PowerPoint: Clubs and Recognition slides show members |
 
 ## 4. After the freeze
 
 | When | What |
 |---|---|
 | Fri 19:00 | Candidate frozen on staging (one `next` commit, recorded in the issue) |
-| Fri 19:00–21:00 | Full-deck PowerPoint walkthrough of items 6–12 on the frozen commit; fails go back to lanes |
-| Saturday | Users check slides and software on staging; fixes the same afternoon |
-| After Saturday sign-off | Sasha releases the must-haves to production (Sat evening or Mon morning), before the Tue 13 Oct 20:00 deploy freeze |
+| Fri 19:00–21:00 | Full-deck PowerPoint walkthrough of items 6–14 on the frozen commit; fails go back to lanes |
+| Fri about 21:30 | Sasha releases R2 if every item is PASS |
+| Sat by 14:00 | Otherwise: fixes, re-verify, release R2 no later than 14:00 |
+| Until after Wed 14 Oct | UX and rebuild work stays OFF `next` (separate branches), so a hotfix release cannot carry unfinished work |
 | Monday onwards | UX and rebuild work on staging only; data sweeps (sponsor import, PALMS upload, Green Smiley) |
 
 **Khushi's time on Friday:** about 8 hours of the 10:00–21:00 window (lane reports, merging, checks after each merge, full-deck walkthrough), with about 2.5 hours of slack. If the day slips, cut from the end of the merge order, never G50, I02, N09 or F02.
 
 ## 5. Tracking
 
-One GitLab issue, **"PPT Friday waves (9 Oct)"**, holds a checklist of items 1–12 with three ticks each (a / b / c), the MR link per item, and the frozen candidate commit. PASS or FAIL is recorded there with a one-line note or a screenshot.
+One GitLab issue, **"PPT Friday waves (9 Oct)"**, holds a checklist of items 1–14 with three ticks each (a / b / c), the MR link per item, and the frozen candidate commit. PASS or FAIL is recorded there with a one-line note or a screenshot.
 
 ## 6. House rules (bind every task)
 

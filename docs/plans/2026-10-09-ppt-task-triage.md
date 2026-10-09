@@ -480,7 +480,7 @@ Before each release Sasha (or Khushi, read-only) checks: `git merge-base --is-an
 |---|---|---|---|
 | **R1** | bundle 1b (I02 + W5-A) merged and deployed | G50, CI-PYTEST, N09, I02 + W5-A | Fri 13:30 |
 | **R1b** | bundle 3 (F02) merged and deployed | R1 plus F02-MIN | Fri 15:00, only after Sasha's SELECT shows Deepak flagged in production. Hard latest Mon 12 Oct 12:00 |
-| **R2** | the frozen candidate `S` plus Friday-evening and Saturday fix merges, after Saturday sign-off | R1b plus bundles 4 to 8 (the five must-haves, N01, N02) | Sat evening, or Mon morning (Q5). Hard latest Tue 13 Oct 18:00 (freeze 20:00) |
+| **R2** | the frozen candidate `S` plus Friday-evening and Saturday fix merges, when every item is PASS | R1b plus bundles 4 to 8 (the five must-haves, N01, N02) plus F10 and F07 MR 1 | **Fri about 21:30 if all PASS; otherwise Sat, no later than 14:00** (owner, Q5) |
 | **Hotfix** | the fix merged onto `next` | R2 plus the fix | Only if needed Tue 13 Oct; Sasha fast-forwards again |
 
 The hotfix path means any hotfix also ships whatever else is on `next`. So **UX and REBUILD work does not merge to `next` until after the 14 Oct meeting** (owner question Q2). Until then it lives on branches.
@@ -714,7 +714,7 @@ Matches the waves sheet (section 2a). Targets, not promises.
 | **19:00** | **Freeze**: the `next` tip is recorded in the tracking issue as `S`. Nothing else merges tonight unless it fixes a FAIL |
 | 19:00 to 21:00 | Full-deck PowerPoint walkthrough on `S` (C.8) |
 | Sat 10 Oct | Users check slides and software on staging. Fixes the same day: at most two fix merges in the morning and three in the afternoon, spaced 25 minutes, each re-checked |
-| after Saturday sign-off | **R2**: Sasha fast-forwards `main` to the signed-off `next` SHA (Sat evening or Mon morning, Q5), before the Tue 13 Oct 20:00 freeze |
+| Fri about 21:30, or Sat by 14:00 | **R2**: Sasha fast-forwards `main` to the verified `next` SHA: Friday evening if every item is PASS, otherwise Saturday no later than 14:00 (owner, Q5) |
 | Mon 12 Oct | Production copy report to Sasha; identical copies converted with a rollback file kept. F02 hard latest is Mon 12:00 if R1b slipped |
 | Tue 13 Oct | Hotfix only (fix on `next`, Sasha fast-forwards again). Deploy freeze from 20:00 until the 21:30 R&T lock has finished |
 
@@ -730,6 +730,14 @@ Matches the waves sheet (section 2a). Targets, not promises.
 **Never cut:** G50, I02 + W5-A, N09, F02 (deadline Tue 13 Oct 20:00), N01 with its warnings on all four paths, N02, and each must-have in at least its degraded form with the owner's acceptance. No waivers.
 
 ### C.13 Owner questions (only the real open ones)
+
+> **Owner answers, 9 Oct about 10:30 IST (these override the table below):**
+> - **Q1, Q2, Q4:** defaults accepted (Company alone stays on line 3; Role + Company not offered; differing copies kept separate).
+> - **Q3:** **F10 Green Smiley and F07 MR 1 are built TODAY**, not Monday. F10 joins lane L6 after N04; F07 MR 1 joins lane L1 after F02. Merge order: … N04 (R1b) → N01 → F10 → J06 → F07 → K04 → N02 → L01. Specs: B/A tables above and the phase plans; same gate, same three-part check. F08 stays after the meeting.
+> - **Q5:** **R2 is released Friday evening if every item is PASS; otherwise Saturday, no later than 14:00.**
+> - **Q6:** yes. UX and REBUILD work stays off `next` until after Wed 14 Oct.
+> - **Q7:** pending (logins and production SELECTs).
+
 
 | # | Question | Default (work starts on it) |
 |---|---|---|
