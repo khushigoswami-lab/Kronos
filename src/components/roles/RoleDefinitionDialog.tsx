@@ -15,8 +15,14 @@ import { applyTemplateToSelected, canSelectDraftCandidate, changeDraftCandidate,
 import type { ProposedNewRole } from "@/lib/ppt/new-role-template-preview";
 import type { SlideLinkCandidate } from "@/lib/ppt/role-slide-link-suggestions";
 import type { RoleSlideLinkPreview } from "@/lib/ppt/role-slide-mapping-service";
+import { FieldsUnderPhotoControl, RolePhotoFieldsDialog } from "./FieldsUnderPhotoControl";
 export type RoleDefinitionDialogProps = { chapterId: string; role?: RoleDefinition; onClose: () => void };
 export function RoleDefinitionDialog(props: RoleDefinitionDialogProps) {
+  const { data: session } = useSession();
+  if (props.role && session?.user?.role === "LT_MEMBER") return <RolePhotoFieldsDialog chapterId={props.chapterId} role={props.role} onClose={props.onClose} />;
+  return <RoleDefinitionLoader {...props} />;
+}
+function RoleDefinitionLoader(props: RoleDefinitionDialogProps) {
   const slides = useSlideDefinitions(props.chapterId); const roles = useRoleDefinitions(props.chapterId, { includeInactive: true });
   if (!slides.data || !roles.data) return <Dialog open onOpenChange={(open) => { if (!open) props.onClose(); }}><DialogContent><DialogHeader><DialogTitle>{props.role ? "Edit Role" : "Add New Role"}</DialogTitle><DialogDescription>Loading owned role and slide state.</DialogDescription></DialogHeader>{slides.isError || roles.isError ? <p role="alert">Role editor unavailable. Close and try again.</p> : <p role="status">Loading role editor…</p>}</DialogContent></Dialog>;
   return <RoleDefinitionEditor {...props} slides={slides.data.data} roles={roles.data.data} />;
@@ -50,6 +56,7 @@ export function RoleDefinitionEditor({ chapterId, role, onClose, slides, roles }
       <label className="text-sm">Maximum slide pages (blank for unlimited)<Input aria-label="Maximum slide pages" type="number" min={1} max={20} value={maxSlidePages ?? ""} disabled={pending} onChange={(event) => { setMaxSlidePages(event.target.value ? Number(event.target.value) : null); setTarget(null); }} /></label>
       {role && <label className="flex min-h-11 items-center gap-2 text-sm"><input type="checkbox" checked={active} disabled={pending} onChange={(event) => setActive(event.target.checked)} />Role active</label>}
     </div>
+    {role && session?.user?.role && <FieldsUnderPhotoControl chapterId={chapterId} role={role} />}
     {role && !role.isActive && <p className="text-sm text-muted-foreground">Inactive role links and holders are retained. Reactivate and save before editing links.</p>}
     <SlideLinkCandidateTable draft={draft} query={query} setQuery={setQuery} disabled={pending || !!role && !role.isActive} change={(id, key, patch) => changed(changeDraftCandidate(draft, id, key, patch))} replace={(id, value) => changed(replaceDraftRole(draft, id, value))} applyTemplate={(key) => changed(applyTemplateToSelected(draft, key).draft)} preview={(row) => setTarget({ row, mode: "current" })} selectFiltered={(value) => { let next = draft; for (const entry of draft) for (const row of entry.candidates) if (matchesSlideLinkFilter(entry, row, query) && (!value || canSelectDraftCandidate(row))) next = changeDraftCandidate(next, entry.role.id, row.slideId, { selected: value }); changed(next); }} />
     {invalid && <p role="alert" className="text-sm text-destructive">{invalid}</p>}{error && <p role="alert" className="text-sm text-destructive">{error}</p>}

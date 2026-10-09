@@ -60,10 +60,12 @@ def build_sponsor_card_slide(prs, data=None):
                 'name': data.get('name', ''), 'detail': subtitle,
                 'photo': data.get('photo', ''), 'photo_crop_x': data.get('photo_crop_x'),
                 'photo_crop_y': data.get('photo_crop_y'), 'photo_crop_zoom': data.get('photo_crop_zoom'),
+                **({key: data.get(key, '') for key in ('role', 'category', 'company')} if data.get('memberFields') is not None else {}),
             }],
             detail_fields=['detail'] if subtitle else [],
             title_color=RED, title_font_size=40, title_top=0.35,
             bindings={'title': 'title', 'photo': 'photo', 'name': 'name', 'detail': 'subtitle'},
+            member_fields=data.get('memberFields'),
         )
 
     slide = prs.slides.add_slide(prs.slide_layouts[11])

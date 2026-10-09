@@ -56,7 +56,7 @@ def _caption_lines(people: Sequence[Mapping[str, Any]], fields: Sequence[str], c
     return [1] * (1 + len(fields))
 
 
-def _uniform_sizes(people: Sequence[Mapping[str, Any]], fields: Sequence[str], card_width: float, lines):
+def _uniform_sizes(people: Sequence[Mapping[str, Any]], fields: Sequence[str], card_width: float, lines, *, explicit=False):
     """Fit each normal-card role before its text-height box is laid out."""
     from templates_weekly import _fit_member_size
 
@@ -66,7 +66,7 @@ def _uniform_sizes(people: Sequence[Mapping[str, Any]], fields: Sequence[str], c
     for field, max_pt, line_count in zip(("name", *fields), maximums, lines):
         # Two-line fallback fitting needs a provisional maximum-height box;
         # geometry is then rebuilt from the emitted fitted size below.
-        height = line_count * lt20_line_height(max_pt) if line_count > 1 else None
+        height = line_count * lt20_line_height(max_pt) if explicit or line_count > 1 else None
         sizes[field] = min(
             _fit_member_size(
                 str(person.get(field, "") or ""), max_pt, card_width, field,
@@ -77,7 +77,7 @@ def _uniform_sizes(people: Sequence[Mapping[str, Any]], fields: Sequence[str], c
     return sizes
 
 
-def _hero_uniform_sizes(people: Sequence[Mapping[str, Any]], geometry):
+def _hero_uniform_sizes(people: Sequence[Mapping[str, Any]], geometry, *, explicit=False):
     """Keep the separate LT20 hero fitting contract unchanged."""
     from templates_weekly import _fit_member_size
 
@@ -87,6 +87,7 @@ def _hero_uniform_sizes(people: Sequence[Mapping[str, Any]], geometry):
             _fit_member_size(
                 str(person.get(caption["field"], "") or ""), caption["max_pt"], caption["bbox"]["w"],
                 caption["field"], font_family=family, bold=caption["field"] == "name",
+                **({"slot_height_in": caption["bbox"]["h"], "max_lines": 1} if explicit else {}),
             )
             for person in people
         )
@@ -125,6 +126,7 @@ def render_standard_people_slide(
     title_top: float = 0.35,
     title_italic: bool = False,
     bindings: Mapping[str, str | None] | None = None,
+    member_fields: Mapping[str, bool] | None = None,
 ):
     """Render one rect-mode people page through the P1.1 LT20 grid engine.
 
@@ -137,6 +139,15 @@ def render_standard_people_slide(
         raise ValueError("standard people slides accept between 1 and 8 members")
     if len(detail_fields) > 2 or any(field not in _CANONICAL_DETAIL_FIELDS for field in detail_fields):
         raise ValueError("standard people slides accept only detail and company captions")
+
+    explicit = member_fields is not None
+    if explicit:
+        # One semantic detail slot; no subtitle fallback and no joined labels.
+        people = [{**person,
+                   "detail": person.get("role", "") if member_fields.get("role") else (
+                       person.get("category", "") if member_fields.get("category") else ""),
+                   "company": person.get("company", "") if member_fields.get("company") else ""}
+                  for person in people]
 
     bindings = bindings or {}
     slide = prs.slides.add_slide(prs.slide_layouts[11])
@@ -154,11 +165,11 @@ def render_standard_people_slide(
     fields = list(_CANONICAL_DETAIL_FIELDS)
     if len(people) == 1:
         geometry = reference_card_geometry(1, fields, LT20_PEOPLE_BBOX, style="lt20")
-        sizes = _hero_uniform_sizes(people, geometry)
+        sizes = _hero_uniform_sizes(people, geometry, explicit=explicit)
     else:
         card_width = lt20_card_width(len(people), LT20_PEOPLE_BBOX)
         lines = _caption_lines(people, fields, card_width)
-        sizes = _uniform_sizes(people, fields, card_width, lines)
+        sizes = _uniform_sizes(people, fields, card_width, lines, explicit=explicit)
         geometry = reference_card_geometry(
             len(people), fields, LT20_PEOPLE_BBOX, style="lt20",
             name_pt=_NAME_PT, detail_pt=_DETAIL_PT, caption_lines=lines,

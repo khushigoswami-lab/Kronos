@@ -127,14 +127,8 @@ def _relative_card_box(card_box, relative_frame):
     }
 
 
-def _fitted_card_text(value, box, fit):
-    """Apply the persisted shrink-then-clamp policy inside a fixed frame.
-
-    python-pptx has no reliable measurement API for a PowerPoint font.  The
-    conservative capacity model chooses the policy's minimum font only when
-    needed, then clamps the source label before rendering.  The text box is
-    fixed-height, so captions cannot grow into adjacent cards or chrome.
-    """
+def _fitted_card_text(value, box, fit, *, family="Calibri", bold=False):
+    """Retain ordinary legacy sizes; fit overflow without cutting any label."""
     text = " ".join(str(value or "").split())
     max_lines = fit["maxLines"]
     preferred = fit["preferredFontSizePt"]
@@ -151,7 +145,9 @@ def _fitted_card_text(value, box, fit):
     minimum_capacity = capacity_for(minimum)
     if len(text) <= minimum_capacity:
         return text, minimum
-    return text[:max(1, minimum_capacity - 1)].rstrip() + "…", minimum
+    from templates_weekly import _fit_member_size
+    return text, _fit_member_size(text, minimum, box["w"], "detail", font_family=family,
+                                  bold=bold, slot_height_in=box["h"], max_lines=max_lines)
 
 
 def _card_textbox(slide, text, box, *, font_size, color, bold=False, family="Calibri",
@@ -257,14 +253,15 @@ def _render_member_card_grid(prs, data, document, asset_lookup, slot):
         if title_value:
             config = title_slot or title_fallback
             title_font = config.get("defaultFont") or {}
+            title_text, title_size = _fitted_card_text(title_value, config["bbox"], {
+                "maxLines": 1, "preferredFontSizePt": title_font.get("size", 36),
+                "minFontSizePt": min(12, title_font.get("size", 36)),
+            }, family=title_font.get("family", "Calibri"), bold=title_font.get("weight", 700) >= 600)
             title_shape = _card_textbox(
                 slide,
-                _fitted_card_text(title_value, config["bbox"], {
-                    "maxLines": 1, "preferredFontSizePt": title_font.get("size", 36),
-                    "minFontSizePt": min(12, title_font.get("size", 36)),
-                })[0],
+                title_text,
                 config["bbox"],
-                font_size=title_font.get("size", 36),
+                font_size=title_size,
                 color=_hex_to_rgb(title_font.get("color", "#C8102E")),
                 bold=title_font.get("weight", 700) >= 600,
                 family=title_font.get("family", "Calibri"),
@@ -307,8 +304,9 @@ def _render_member_card_grid(prs, data, document, asset_lookup, slot):
             )
             name_policy = policy["name"]
             name_box = _relative_card_box(card_box, name_policy["frame"])
-            name_text, name_size = _fitted_card_text(person.get(name_policy["field"]), name_box, name_policy["fit"])
             name_font = slot.get("nameFont") or {}
+            name_text, name_size = _fitted_card_text(person.get(name_policy["field"]), name_box, name_policy["fit"],
+                                                     family=name_font.get("family", "Calibri"), bold=name_font.get("weight", 700) >= 600)
             _card_textbox(
                 slide, name_text, name_box,
                 font_size=name_size,
@@ -325,7 +323,8 @@ def _render_member_card_grid(prs, data, document, asset_lookup, slot):
                     continue
                 detail_box = _relative_card_box(card_box, detail_policy["frame"])
                 detail_text, detail_size = _fitted_card_text(
-                    person.get(detail_policy["field"]), detail_box, detail_policy["fit"]
+                    person.get(detail_policy["field"]), detail_box, detail_policy["fit"],
+                    family=detail_font.get("family", "Calibri"), bold=detail_font.get("weight", 400) >= 600,
                 )
                 _card_textbox(
                     slide,
@@ -349,6 +348,10 @@ def _reference_member_details(data, policy):
     Automatic recognition payloads have no assignment mode; their explicit
     selected-master fields remain authoritative.
     """
+    flags = data.get("memberFields")
+    if flags is not None:
+        # Always reserve both semantic slots, including the hero's row 2.
+        return ["role" if flags.get("role") else "category" if flags.get("category") else "detail", "company"]
     mode = data.get("roleDisplayMode")
     if mode == "ROLE_TITLE":
         return ["assignment"]
@@ -360,7 +363,9 @@ def _reference_member_details(data, policy):
             if (p := policy.get(key)) is not None]
 
 
-def _reference_member_value(person, field, mode):
+def _reference_member_value(person, field, mode, member_fields=None):
+    if member_fields is not None:
+        return (person.get(field) or "") if field == "name" or member_fields.get(field) else ""
     if field == "company" and mode == "COMPANY_INFO":
         return person.get("company") or person.get("category") or ""
     return person.get(field) or ""
@@ -391,13 +396,14 @@ def _lt20_caption_plan(chunk, fields, data, slot, card_width):
     return [1] * (1 + len(fields))
 
 
-def _lt20_caption_size(text, caption, family, bold):
+def _lt20_caption_size(text, caption, family, bold, *, explicit=False):
     """Largest size <= the caption's maximum at which its text fits (one line; wrapped inside the box when it must)."""
     from templates_weekly import _fit_member_size
     box = caption["bbox"]
-    height = box["h"] if (caption.get("hero") or caption.get("lines", 1) > 1) else None
+    height = box["h"] if (explicit or caption.get("hero") or caption.get("lines", 1) > 1) else None
     return _fit_member_size(text, caption["max_pt"], box["w"], caption["field"],
-                            font_family=family, bold=bold, slot_height_in=height)
+                            font_family=family, bold=bold, slot_height_in=height,
+                            **({"max_lines": 1} if explicit else {}))
 
 
 def _lt20_caption_sizes(chunk, fields, data, slot, card_width, caption_lines):
@@ -408,11 +414,11 @@ def _lt20_caption_sizes(chunk, fields, data, slot, card_width, caption_lines):
     for field, line_count in zip(["name", *fields], caption_lines):
         _, font, bold = _lt20_caption_style(slot, field)
         maximum = font.get("size", _LT20_NAME_PT if field == "name" else _LT20_DETAIL_PT)
-        provisional_height = line_count * lt20_line_height(maximum) if line_count > 1 else None
+        provisional_height = line_count * lt20_line_height(maximum) if data.get("memberFields") is not None or line_count > 1 else None
         family = _caption_measure_family(font.get("family", "Arial"))
         sizes[field] = min(
             _fit_member_size(
-                str(_reference_member_value(person, field, data.get("roleDisplayMode"))), maximum, card_width,
+                str(_reference_member_value(person, field, data.get("roleDisplayMode"), data.get("memberFields"))), maximum, card_width,
                 field, font_family=family, bold=bold, slot_height_in=provisional_height, max_lines=line_count,
             )
             for person in chunk
@@ -485,10 +491,12 @@ def _render_reference_member_cards(prs, data, document, asset_lookup, slot, peop
             for caption in card["text"]:
                 if rect_mode:
                     is_name, font, bold = _lt20_caption_style(slot, caption["field"])
-                    text = str(_reference_member_value(person, caption["field"], data.get("roleDisplayMode")))
+                    text = str(_reference_member_value(person, caption["field"], data.get("roleDisplayMode"), data.get("memberFields")))
+                    if data.get("memberFields") is not None and not text:
+                        continue
                     family = font.get("family", "Arial")
                     size = caption_sizes[caption["field"]] if caption_sizes is not None else _lt20_caption_size(
-                        text, caption, _caption_measure_family(family), bold,
+                        text, caption, _caption_measure_family(family), bold, explicit=data.get("memberFields") is not None,
                     )
                     if caption.get("hero"):
                         # Hero: fixed LT20 sizes; name in grey, company in the primary colour, role in text colour.
