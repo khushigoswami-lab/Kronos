@@ -1,4 +1,8 @@
 import { z } from "zod";
+import { normalizeAllowedPages } from "@/lib/roles/allowed-pages";
+
+// Canonicalised at the API boundary so every reader sees leading-slash paths.
+const allowedPagesSchema = z.array(z.string()).transform(normalizeAllowedPages);
 
 const assignmentSchema = z.object({
   id: z.string().uuid("Invalid designation ID").optional(),
@@ -20,7 +24,7 @@ export const createLtUserSchema = z.object({
   roleDefinitionIds: z
     .array(z.string().uuid("Invalid role definition ID"))
     .min(1, "At least one role designation is required"),
-  allowedPages: z.array(z.string()).optional(),
+  allowedPages: allowedPagesSchema.optional(),
 });
 
 export const updateLtUserSchema = z.object({
@@ -31,7 +35,7 @@ export const updateLtUserSchema = z.object({
     .array(z.string().uuid("Invalid role definition ID"))
     .optional(),
   assignments: z.array(assignmentSchema).max(1000).optional(),
-  allowedPages: z.array(z.string()).optional(),
+  allowedPages: allowedPagesSchema.optional(),
 }).refine((value) => !(value.assignments && value.roleDefinitionIds), { message: "Use assignment snapshots or legacy role IDs, not both" });
 
 export const resetLtPasswordSchema = z.object({

@@ -149,6 +149,35 @@ describe("auth.ts live JWT refresh", () => {
     expect(mockRevokeUnpaidAddonModuleSubscriptions).not.toHaveBeenCalled();
   });
 
+  it("normalizes legacy slashless allowedPages so an LT member reaches /<chapter>/showrunner", async () => {
+    (prisma.user.findUnique as ReturnType<typeof vi.fn>).mockResolvedValue({
+      ...liveChapterAdmin,
+      role: "LT_MEMBER",
+      memberId: "member-a",
+      allowedPages: ["showrunner", "seating/", "/showrunner"],
+    });
+    (prisma.chapterDesignation.findMany as ReturnType<typeof vi.fn>).mockResolvedValue([]);
+
+    const token = await capturedConfig.callbacks.jwt({
+      token: { id: "user-a", role: "LT_MEMBER", chapterId: CHAPTER_A },
+      trigger: "update",
+    });
+    const session = await capturedConfig.callbacks.session({ session: { user: {} }, token });
+
+    expect(token.allowedPages).toEqual(["/showrunner", "/seating"]);
+    expect(session.user.allowedPages).toEqual(["/showrunner", "/seating"]);
+
+    const authedUser = { ...session.user, chapterSlug: "chapter-a", planKeys: ["ppt"], pptSetupCompleted: true };
+    const request = (path: string) => ({ nextUrl: new URL(`http://localhost${path}`) }) as any;
+    // The LT gate lets the allowed page through (a slashless value used to bounce to "/chapter-ashowrunner").
+    expect(
+      await authConfig.callbacks!.authorized!({ auth: { user: authedUser }, request: request("/chapter-a/showrunner") } as any),
+    ).toBe(true);
+    // Root landing resolves to the real page.
+    const landing: any = await authConfig.callbacks!.authorized!({ auth: { user: authedUser }, request: request("/dashboard") } as any);
+    expect(landing.headers.get("location")).toBe("http://localhost/chapter-a/showrunner");
+  });
+
   it("switches an authorized current chapter without healing or copying paid state", async () => {
     (prisma.chapter.findUnique as ReturnType<typeof vi.fn>).mockResolvedValue({
       slug: "chapter-b",

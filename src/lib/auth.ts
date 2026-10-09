@@ -12,6 +12,7 @@ import { PLAN_KEYS, type PlanKey } from "@/lib/plans";
 import { loadChapterModuleEntitlements } from "@/lib/billing/module-entitlements";
 import { checkChapterSeatLimit } from "@/lib/seat-limit";
 import { userCanAccessChapter } from "@/lib/chapter-access";
+import { normalizeAllowedPages } from "@/lib/roles/allowed-pages";
 import { getPagePlanMap, type PagePlanMap } from "@/lib/page-plan-map";
 
 // Fail closed at auth module load — never start with a missing signing secret (except during static page collection/build).
@@ -161,7 +162,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
                 firstName: user.firstName,
                 lastName: user.lastName,
                 memberId: user.memberId ?? null,
-                allowedPages: user.allowedPages ?? [],
+                allowedPages: normalizeAllowedPages(user.allowedPages ?? []),
               };
             }
           }
@@ -206,7 +207,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
           firstName: user.firstName,
           lastName: user.lastName,
           memberId: user.memberId ?? null,
-          allowedPages: user.allowedPages ?? [],
+          allowedPages: normalizeAllowedPages(user.allowedPages ?? []),
         };
       },
     }),
@@ -247,7 +248,8 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
       token.firstName = currentUser.firstName;
       token.lastName = currentUser.lastName;
       token.memberId = currentUser.memberId ?? null;
-      token.allowedPages = currentUser.allowedPages ?? [];
+      // Normalize so legacy rows (slashless / id-style values) work without a data migration.
+      token.allowedPages = normalizeAllowedPages(currentUser.allowedPages ?? []);
 
       const switchChapterId = requestedChapterFromUpdate(trigger, session);
       const previousChapterId =
