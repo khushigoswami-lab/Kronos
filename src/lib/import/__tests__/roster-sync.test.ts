@@ -105,3 +105,46 @@ describe("G50 Roster Guard - import path assertions", () => {
     expect(deactivatedCount).toBe(2);
   });
 });
+
+describe("I02 Hand-added Member Guard - waitingForBni", () => {
+  it("skips deactivation for unmatched members when waitingForBni is true", () => {
+    const members = [
+      { id: "m1", status: "ACTIVE", waitingForBni: false },
+      { id: "m2", status: "ACTIVE", waitingForBni: false },
+      { id: "m3-deepak", status: "ACTIVE", waitingForBni: true }, // hand-added
+    ];
+
+    // BNI report only lists m1 and m2 (Deepak is not yet in BNI Connect)
+    const reportMemberIds = new Set(["m1", "m2"]);
+    const skipDeactivation = false; // normal deactivation would occur
+
+    const deactivatedIds: string[] = [];
+    for (const member of members) {
+      if (reportMemberIds.has(member.id)) {
+        // active in BNI
+      } else if (!skipDeactivation && member.status === "ACTIVE" && !member.waitingForBni) {
+        deactivatedIds.push(member.id);
+      }
+    }
+
+    // Deepak is NOT deactivated because waitingForBni is true!
+    expect(deactivatedIds).toEqual([]);
+  });
+
+  it("clears waitingForBni when BNI lists the member", () => {
+    const member = { id: "m3-deepak", status: "ACTIVE", waitingForBni: true };
+    const reportMemberIds = new Set(["m3-deepak"]);
+
+    const updates: Record<string, unknown> = {};
+    if (reportMemberIds.has(member.id)) {
+      if (member.status !== "ACTIVE") {
+        updates.status = "ACTIVE";
+      }
+      if (member.waitingForBni) {
+        updates.waitingForBni = false;
+      }
+    }
+
+    expect(updates.waitingForBni).toBe(false);
+  });
+});

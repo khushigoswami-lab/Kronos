@@ -73,7 +73,7 @@ describe("member-card roster preflight", () => {
     mocks.memberCount.mockResolvedValue(1);
   });
 
-  it("plans exactly the seated roster that Weekly and Referrals generation uses", async () => {
+  it("plans exactly the seated roster that Weekly and Referrals generation uses (including unseated active members)", async () => {
     mocks.seatingOrderFindFirst.mockResolvedValue(publishedSeatingWith(SEATED_MEMBER));
 
     const preflight = seatingMembers.loadMemberCardRosterPreflight;
@@ -81,8 +81,8 @@ describe("member-card roster preflight", () => {
 
     const plan = await preflight!(CHAPTER_ID);
 
-    expect(plan.memberIds).toEqual(["member-seated"]);
-    expect(plan.plannedCount).toBe(1);
+    expect(plan.memberIds).toEqual(["member-seated", "member-unseated"]);
+    expect(plan.plannedCount).toBe(2);
     expect(plan.zeroReason).toBeNull();
     expect(plan.source).toBe("SEATING");
   });
@@ -204,5 +204,67 @@ describe("member-card roster preflight", () => {
     expect(plan.zeroReason).toBe(
       "No unambiguous seated members are available for Weekly Presentation and Referrals & Testimonials.",
     );
+  });
+
+  describe("W5-A seating and hand-added member roster behavior", () => {
+    const seat1 = { id: "m1", firstName: "Seat", lastName: "One", company: "C1", category: "Cat1", status: "ACTIVE", profile: null };
+    const seat2 = { id: "m2", firstName: "Seat", lastName: "Two", company: "C2", category: "Cat2", status: "ACTIVE", profile: null };
+    const seat3 = { id: "m3", firstName: "Seat", lastName: "Three", company: "C3", category: "Cat3", status: "ACTIVE", profile: null };
+    const handAdded = {
+      id: "m4-hand-added",
+      firstName: "HandAdded",
+      lastName: "Member",
+      company: "C4",
+      category: "Cat4",
+      status: "ACTIVE",
+      waitingForBni: true,
+      createdAt: new Date("2026-10-09T08:00:00Z"),
+      profile: null,
+    };
+
+    it("seating with 3 seats, 4 active members (one hand-added, flagged): roster is 3 + 1 in order", () => {
+      const activeMembers = [seat1, seat2, seat3, handAdded];
+      const seatingMembersList = [seat1, seat2, seat3];
+
+      const plan = seatingMembers.resolveMemberCardRoster(
+        activeMembers as never,
+        {},
+        seatingMembersList as never,
+      );
+
+      expect(plan.memberIds).toEqual(["m1", "m2", "m3", "m4-hand-added"]);
+      expect(plan.plannedCount).toBe(4);
+      expect(plan.source).toBe("SEATING");
+    });
+
+    it("drops an inactive seated member from the roster", () => {
+      const inactiveSeated = { id: "m-inactive", firstName: "Old", lastName: "Member", company: "C0", category: "Cat0", status: "INACTIVE", profile: null };
+      const activeMembers = [seat1, seat2];
+      const seatingMembersList = [seat1, inactiveSeated, seat2];
+
+      const plan = seatingMembers.resolveMemberCardRoster(
+        activeMembers as never,
+        {},
+        seatingMembersList as never,
+      );
+
+      expect(plan.memberIds).toEqual(["m1", "m2"]);
+      expect(plan.plannedCount).toBe(2);
+      expect(plan.source).toBe("SEATING");
+    });
+
+    it("no seating at all keeps today's behaviour (ACTIVE_MEMBERS source)", () => {
+      const activeMembers = [seat1, seat2, seat3, handAdded];
+
+      const plan = seatingMembers.resolveMemberCardRoster(
+        activeMembers as never,
+        {},
+        undefined,
+      );
+
+      expect(plan.memberIds).toEqual(["m1", "m2", "m3", "m4-hand-added"]);
+      expect(plan.plannedCount).toBe(4);
+      expect(plan.source).toBe("ACTIVE_MEMBERS");
+    });
   });
 });

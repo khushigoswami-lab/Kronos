@@ -129,6 +129,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
         category: data.category,
         joinDate: data.joinDate,
         bniConnectId: data.bniConnectId,
+        waitingForBni: true,
       },
     });
 

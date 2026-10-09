@@ -11,6 +11,9 @@ export interface MemberForSlide {
   lastName: string;
   company: string;
   category: string;
+  status?: string;
+  createdAt?: Date | string | null;
+  waitingForBni?: boolean;
   // Per-assignment sub-role label (e.g. "Go Green Coordinator" inside the
   // parent "Membership Committee" role). Only consulted when displayMode
   // is ROLE_TITLE. Null/empty falls back to the role name.
