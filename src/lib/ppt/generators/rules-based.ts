@@ -3,7 +3,6 @@ import { SlideData, MemberForSlide, resolvePhotoPath, resolveUploadPath, fullNam
 import { loadPublishedSeatingMembers, resolveMemberCardRoster } from "../seating-members";
 import { categoryLeaf, resolveCategorySubtitle } from "../resolve-category-subtitle";
 import { filterConsecutiveGreenMembers } from "../rules/consecutive-green-members";
-import { previousCalendarMonths } from "../rules/previous-calendar-months.mjs";
 import { previousCalendarMonth } from "../rules/previous-calendar-month";
 import { topByMetric } from "../rules/top-by-metric";
 import { colorStatusToHex, prevMonthKeyFromMeetingDate } from "../rules/photo-ring-color";
@@ -645,22 +644,18 @@ async function buildConsecutiveGreenSlide(
   currentMonth: string,
   opts: { slideKey: string; requiredMonths: number }
 ): Promise<void> {
-  const expectedMonths = previousCalendarMonths(currentMonth, opts.requiredMonths);
   const previousMonths = await prisma.monthlyScore.findMany({
-    where: { chapterId, month: { in: expectedMonths } },
+    where: { chapterId, month: { lt: currentMonth } },
     select: { month: true },
     distinct: ["month"],
     orderBy: { month: "desc" },
+    take: opts.requiredMonths,
   });
-  const availableMonths = new Set(previousMonths.map((row) => row.month));
-  const missingMonths = expectedMonths.filter((month) => !availableMonths.has(month));
-  if (missingMonths.length > 0) {
-    console.warn(`[ppt] green smiley skipped: no scores for ${missingMonths.join(", ")}`);
-    return;
-  }
+  if (previousMonths.length !== opts.requiredMonths) return;
 
+  const monthList = previousMonths.map((m) => m.month);
   const greenRows = await prisma.monthlyScore.findMany({
-    where: { chapterId, month: { in: expectedMonths }, colorStatus: "GREEN", member: { status: "ACTIVE" } },
+    where: { chapterId, month: { in: monthList }, colorStatus: "GREEN" },
     select: {
       memberId: true,
       totalScore: true,
