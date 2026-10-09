@@ -37,6 +37,7 @@ import { toast } from "sonner";
 import { useChapterContext } from "@/contexts/ChapterContext";
 import { useMembers } from "@/hooks/useMembers";
 import { usePptGenerationJob } from "@/hooks/usePptGenerationJob";
+import { DeckWarnings } from "@/components/ppt/DeckWarnings";
 import {
   clearPptBuilderJobPointer,
   createPptBuilderJobPointer,
@@ -593,6 +594,7 @@ export default function PPTBuilderPage() {
       </div>
 
       {/* Mode Toggle */}
+      {pptJob.progress.downloadUrl && <DeckWarnings warnings={pptJob.progress.warnings} />}
       <div className="flex gap-2">
         <button
           onClick={() => setMode("auto")}

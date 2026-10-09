@@ -237,7 +237,7 @@ describe("POST /api/ppt/auto-generate chapter theme", () => {
     );
     expect(Object.values(expectedResolution.resolvedLayouts).some(Boolean)).toBe(true);
     const expectedBody = injectChapterLayouts({
-      body: { slides: payload.slides, enabled: payload.enabled, slide_order: payload.slide_order, custom_slide_defs: payload.custom_slide_defs, warnings: payload.warnings },
+      body: { slides: payload.slides, enabled: payload.enabled, slide_order: payload.slide_order, custom_slide_defs: payload.custom_slide_defs, slide_labels: payload.slide_labels, warnings: payload.warnings },
       chapterId: CHAPTER_ID,
       isReferenceChapter: false,
       resolution: { ...expectedResolution, linkedLayoutKeys: expandLinkedLayoutKeys(expectedResolution.linkedLayoutKeys, Object.keys(payload.slides as object)) },

@@ -142,20 +142,6 @@ describe("PPT job runtime parsers", () => {
       },
     ],
     [
-      "unrecognized warning code",
-      {
-        ...queuedStatus(),
-        warnings: [
-          {
-            code: "UNRECOGNIZED",
-            slideKey: "slide_37_champions",
-            configuredCap: 3,
-            requiredPages: 4,
-          },
-        ],
-      },
-    ],
-    [
       "impossible warning page count",
       {
         ...queuedStatus(),

@@ -28,6 +28,7 @@ import {
 import { useChapterContext } from "@/contexts/ChapterContext";
 import { useSession } from "next-auth/react";
 import { usePptAutoGenerate } from "@/hooks/usePptAutoGenerate";
+import { DeckWarnings } from "./DeckWarnings";
 import {
   PPT_DECK_TYPE_LABELS,
   PPT_DECK_TYPES,
@@ -125,10 +126,7 @@ export function PptDownloadHeaderButton() {
 
   const handleDownload = async () => {
     if (!chapterId) return;
-    const result = await generate({ meetingDate, chapterId });
-    if (result) {
-      setOpen(false);
-    }
+    await generate({ meetingDate, chapterId });
   };
 
   return (
@@ -248,6 +246,7 @@ export function PptDownloadHeaderButton() {
             )}
           </div>
 
+          <DeckWarnings warnings={progress.warnings} />
           {isGenerating && (
             <div className="rounded-lg border border-primary/20 bg-primary/5 p-3 space-y-2">
               <div className="flex items-center gap-2 text-xs font-medium text-primary">
@@ -265,6 +264,13 @@ export function PptDownloadHeaderButton() {
         </div>
 
         <DialogFooter className="flex justify-between sm:justify-between">
+          {progress.phase === "done" && progress.downloadUrl && (
+            <Button asChild variant="outline">
+              <a href={progress.downloadUrl} download={progress.filename ?? undefined}>
+                Download ZIP
+              </a>
+            </Button>
+          )}
           <Button
             type="button"
             variant="ghost"

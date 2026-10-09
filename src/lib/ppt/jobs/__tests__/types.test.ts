@@ -1,0 +1,35 @@
+import { describe, expect, it } from "vitest";
+import { parsePptJobStatus } from "../types";
+
+const status = {
+  jobId: "11111111-1111-4111-8111-111111111111", chapterId: "fixture",
+  status: "READY", phase: "ready", queuePosition: null, slidesCount: 2,
+  slideKeys: ["before", "after"], filename: "deck.zip", artifactSize: 12,
+  etag: "etag", createdAt: "2026-10-09T10:00:00Z", startedAt: null,
+  completedAt: "2026-10-09T10:00:01Z", expiresAt: "2026-10-10T10:00:01Z", error: null,
+};
+
+describe("PPT warning union", () => {
+  it.each(["SLIDE_OMITTED", "SLIDE_SKIPPED_MISSING_MEDIA", "SLIDE_NOT_IN_DECK_ORDER", "ATTACHMENT_MISSING"])(
+    "preserves %s with its label and reason", (code) => {
+      const warning = { code, slideKey: "bad", label: "Test Slide", reason: "Its layout is missing." };
+      expect(parsePptJobStatus({ ...status, warnings: [warning] }).warnings).toEqual([warning]);
+    },
+  );
+  it("unknown future fields cannot invalidate a downloadable job", () => {
+    expect(parsePptJobStatus({ ...status, warnings: [{
+      code: "FUTURE_WARNING", slideKey: "test", label: "Test Slide",
+      privatePath: "/private/member.jpg", detail: { newSchema: true },
+    }] }).warnings).toEqual([{ code: "FUTURE_WARNING", slideKey: "test", label: "Test Slide" }]);
+    expect(parsePptJobStatus({ ...status, warnings: [{ code: "FUTURE_WARNING", slideKey: 4, label: null }] }).warnings)
+      .toEqual([{ code: "FUTURE_WARNING" }]);
+  });
+  it("known owned keys and status identity stay strict", () => {
+    const warning = { code: "SLIDE_OMITTED", slideKey: "bad", label: "Test Slide", reason: "Its layout is missing." };
+    expect(() => parsePptJobStatus({ ...status, warnings: [{ ...warning, privatePath: "/private" }] })).toThrow();
+    expect(() => parsePptJobStatus({ ...status, warnings: [{ ...warning, reason: null }] })).toThrow();
+    expect(() => parsePptJobStatus({ ...status, jobId: "invalid", warnings: [{ code: "FUTURE" }] })).toThrow();
+    expect(() => parsePptJobStatus({ ...status, chapterId: null, warnings: [{ code: "FUTURE" }] })).toThrow();
+    expect(() => parsePptJobStatus({ ...status, internalPath: "/private", warnings: [] })).toThrow();
+  });
+});
