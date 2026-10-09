@@ -5,7 +5,6 @@
  * The PDF has a consistent structure with header metadata and tabular data.
  */
 
-import * as pdfParse from "pdf-parse";
 import type { BniReportType } from "@/types/import";
 
 // PDF-specific row type (different from Excel parser)
@@ -51,11 +50,18 @@ export async function parsePdfBuffer(buffer: ArrayBuffer): Promise<PdfParseResul
   const warnings: string[] = [];
 
   try {
-    // Convert ArrayBuffer to Buffer for pdf-parse
-    const nodeBuffer = Buffer.from(buffer);
-    const pdfData = await (pdfParse as unknown as (buffer: Buffer) => Promise<{ text: string }>)(nodeBuffer);
-
-    const text = pdfData.text;
+    // Excel routes also import the PDF signature check. Load the Node PDF
+    // runtime only when parsing a PDF, inside the existing error boundary.
+    const { PDFParse } = await import("pdf-parse");
+    // PDF.js can transfer its input to a worker. Keep the caller's buffer intact
+    // because the import route may parse the same PDF again in the processor.
+    const parser = new PDFParse({ data: new Uint8Array(buffer.slice(0)) });
+    let text: string;
+    try {
+      text = (await parser.getText()).text;
+    } finally {
+      await parser.destroy();
+    }
     const lines = text.split("\n").map((l: string) => l.trim()).filter((l: string) => l.length > 0);
 
     // Detect if this is a PALMS report

@@ -12,7 +12,18 @@ const nextConfig: NextConfig = {
   output: "standalone",
 
   // External packages for server-side usage
-  serverExternalPackages: ["nodemailer"],
+  // Keep pdf-parse's Node entry, native canvas loading and PDF worker paths
+  // intact. Its browser/PDF.js runtime must not be bundled into import routes.
+  serverExternalPackages: ["nodemailer", "pdf-parse"],
+  // PDF.js loads these through Node/dynamic paths that standalone tracing
+  // cannot discover. Include the native binding and worker for PDF imports.
+  outputFileTracingIncludes: {
+    "/api/chapters/*/import{,/**}": [
+      "./node_modules/@napi-rs/canvas/**/*",
+      "./node_modules/@napi-rs/canvas-*/**/*",
+      "./node_modules/pdfjs-dist/legacy/build/pdf.worker.mjs",
+    ],
+  },
 
   // Production optimizations
   poweredByHeader: false,
