@@ -6,7 +6,7 @@
  */
 
 import { prisma } from "../src/lib/prisma";
-import { previousCalendarMonth } from "../src/lib/date-utils";
+import { previousCalendarMonth } from "../src/lib/ppt/rules/previous-calendar-month";
 
 async function main() {
   const chapterSlug = process.argv[2] || "kronos";
@@ -30,42 +30,56 @@ async function main() {
     process.exit(1);
   }
 
-  const now = new Date();
-  const currentMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
-  const reportMonth = previousCalendarMonth(currentMonth);
+  const reportMonth = previousCalendarMonth();
 
   console.log(`Seeding 9-way tie for chapter "${chapter.name}" (${chapterSlug}) in month ${reportMonth}...`);
 
   for (let i = 0; i < 9; i++) {
     const member = chapter.members[i];
-    await prisma.rawActivityData.upsert({
+    const existing = await prisma.rawActivityData.findFirst({
       where: {
-        chapterId_memberId_reportType_reportMonth: {
-          chapterId: chapter.id,
-          memberId: member.id,
-          reportType: "MONTHLY",
-          reportMonth,
-        },
-      },
-      update: {
-        visitorsInvited: 10,
-        referralsGiven: 1,
-        oneToOnes: 1,
-        tyfcbValue: 1000,
-        importedAt: new Date(),
-      },
-      create: {
         chapterId: chapter.id,
         memberId: member.id,
         reportType: "MONTHLY",
         reportMonth,
-        visitorsInvited: 10,
-        referralsGiven: 1,
-        oneToOnes: 1,
-        tyfcbValue: 1000,
-        importedAt: new Date(),
       },
     });
+
+    if (existing) {
+      await prisma.rawActivityData.update({
+        where: { id: existing.id },
+        data: {
+          visitorsInvited: 10,
+          referralsGiven: 1,
+          oneToOnes: 1,
+          tyfcbValue: 1000,
+          importedAt: new Date(),
+        },
+      });
+    } else {
+      await prisma.rawActivityData.create({
+        data: {
+          chapterId: chapter.id,
+          memberId: member.id,
+          reportType: "MONTHLY",
+          reportMonth,
+          visitorsInvited: 10,
+          referralsGiven: 1,
+          referralsReceived: 0,
+          oneToOnes: 1,
+          tyfcbValue: 1000,
+          attendanceRate: 100,
+          attendanceCount: 4,
+          totalMeetings: 4,
+          weeksInPeriod: 4,
+          ceus: 0,
+          sponsorships: 0,
+          source: "MANUAL",
+          importedBy: "seed",
+          importedAt: new Date(),
+        },
+      });
+    }
     console.log(`  [${i + 1}/9] ${member.firstName} ${member.lastName} -> 10 visitors`);
   }
 
