@@ -2,14 +2,17 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { NextRequest } from "next/server";
 import type { Session } from "next-auth";
 
-vi.mock("@/lib/prisma", () => ({
-  prisma: {
+vi.mock("@/lib/prisma", () => {
+  const tx = {
     slideDefinition: {
       findFirst: vi.fn(),
+      findMany: vi.fn().mockResolvedValue([]),
       update: vi.fn(),
     },
-  },
-}));
+    $queryRaw: vi.fn(),
+  };
+  return { prisma: { ...tx, $transaction: vi.fn(async action => action(tx)) } };
+});
 
 vi.mock("@/lib/auth", () => ({ auth: vi.fn() }));
 vi.mock("@/lib/authorization/chapter-action", () => ({

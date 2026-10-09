@@ -21,6 +21,8 @@ export async function GET(request: NextRequest) {
     const authorization = await authorizePptChapterAction(session, requestedChapterId, "ppt.read");
     if (!authorization.ok) return pptAuthErrorResponse(authorization);
     const chapterId = authorization.chapterId;
+    const copyDefinitions = await prisma.slideDefinition.findMany({ where: { chapterId, copyOfSlideId: { not: null }, isArchived: false }, select: { slideKey: true, copyOfSlideId: true } });
+    const copyKeys = new Set(copyDefinitions.filter(def => def.copyOfSlideId).map(def => def.slideKey));
 
     const mappings = await prisma.roleSlideMapping.findMany({
       where: { chapterId },
@@ -74,6 +76,7 @@ export async function GET(request: NextRequest) {
       : null;
 
     const rows: SlideHealthRow[] = SLIDE_CATALOG.map((spec) => {
+      if (copyKeys.has(spec.id)) return { slideId: spec.id, label: spec.label, type: spec.type, section: spec.section, status: 'OK' };
       if (
         enabledMemberCardKeys.has(spec.id) &&
         memberCardPreflight?.plannedCount === 0

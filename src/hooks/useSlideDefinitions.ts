@@ -22,6 +22,9 @@ export interface SlideDefinition {
   /** Per-slide layout override — null means "inherit the chapter's active layout". */
   masterLayoutId: string | null;
   appliedLayoutSnapshot?: MasterLayoutDocument | null;
+  copyOfSlideId?: string | null;
+  copyOf?: { id: string; slideKey: string; label: string; section: string; displayOrder: number } | null;
+  copies?: { id: string; slideKey: string; label: string; section: string; displayOrder: number }[];
   /**
    * R11 / M34 — last-edit metadata for the /slide-manager edit-history
    * badge. For DESIGNATION rows the API resolves MAX of
@@ -61,7 +64,7 @@ export interface SlideDefinitionsResponse {
   numberingSlidesCount?: number | null;
 }
 
-export function useSlideDefinitions(chapterId: string | null, enabledOnly = false) {
+export function useSlideDefinitions(chapterId: string | null, enabledOnly = false, includeCopies = false) {
   return useQuery({
     queryKey: ["slide-definitions", chapterId, enabledOnly],
     queryFn: async () => {
@@ -72,6 +75,8 @@ export function useSlideDefinitions(chapterId: string | null, enabledOnly = fals
       return res.json() as Promise<SlideDefinitionsResponse>;
     },
     enabled: !!chapterId,
+    // Role and layout pickers cannot assign copies; Slide Manager explicitly requests inventory.
+    select: (data: SlideDefinitionsResponse) => includeCopies ? data : { ...data, data: data.data.filter(slide => !slide.copyOfSlideId) },
   });
 }
 
@@ -111,7 +116,7 @@ export function useUpdateSlide(chapterId: string | null) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(data),
       });
-      if (!res.ok) throw new Error("Failed to update slide");
+      if (!res.ok) { const body = await res.json(); throw new Error(body.error || 'Failed to update slide'); }
       return res.json();
     },
     onSuccess: () => {
@@ -165,7 +170,7 @@ export function useCloneSlide(chapterId: string | null) {
       const res = await fetch(`/api/chapters/${chapterId}/slide-definitions/${slideId}/clone`, {
         method: "POST",
       });
-      if (!res.ok) throw new Error("Failed to clone slide");
+      if (!res.ok) { const body = await res.json(); throw new Error(body.error || 'This slide could not be used again.'); }
       return res.json();
     },
     onSuccess: () => {

@@ -64,7 +64,7 @@ vi.mock("@/lib/ppt/jobs/client", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/ppt/jobs/client")>()),
   submitPptJob: mocks.submitPptJob,
 }));
-vi.mock("@/lib/ppt-slides", () => ({ SLIDE_SPEC_MAP: new Map(), SLIDE_CATALOG: [] }));
+vi.mock("@/lib/ppt-slides", () => ({ SLIDE_SPEC_MAP: new Map(), SLIDE_CATALOG: [], SLIDE_TEMPLATE_MAP: {} }));
 vi.mock("@/lib/ppt/slide-style-overrides", () => ({
   applySlideStyleOverrides: mocks.applySlideStyleOverrides,
 }));
@@ -169,6 +169,13 @@ function submittedPayload() {
   return mocks.submitPptJob.mock.calls[0][0].payload as {
     slide_order: string[];
     enabled: Record<string, boolean>;
+    slides: Record<string, Record<string, unknown>>;
+    slide_copies: { id: string; copy_of: string }[];
+    custom_slide_defs: { id: string }[];
+    slide_labels: Record<string, string>;
+    warnings: Array<{ code: string; slideKey: string; label: string; reason?: string }>;
+    resolved_layouts: Record<string, unknown>;
+    linked_layout_keys: string[];
   };
 }
 
@@ -197,6 +204,141 @@ describe("POST /api/ppt/auto-generate saved deck selection", () => {
     mocks.resolveAssetPathsDeep.mockImplementation((value) => value);
     mocks.collectExternalAttachments.mockResolvedValue([]);
     mocks.submitPptJob.mockResolvedValue(queuedSubmission());
+  });
+
+  it('sends built-in and new copies separately, overwrites stale payload after manual overrides, and permits them when root is in saved deck', async () => {
+    const root = definition(SLIDE_A, 'slide_a', false, { displayOrder: 1 });
+    const repeat = definition(SLIDE_B, 'slide_10_president_announcement_2', true, { copyOfSlideId: SLIDE_A, displayOrder: 2 });
+    const custom = definition(SLIDE_C, 'slide_copy_abcdef123456', true, { copyOfSlideId: SLIDE_B, displayOrder: 3, isCustom: true });
+    mocks.prisma.slideDefinition.findMany.mockResolvedValue([root, repeat, custom]);
+    mocks.prisma.pptSequence.findFirst.mockResolvedValue({ orderedSlideDefinitionIds: [SLIDE_A], updatedAt: new Date('2026-10-08'), deckType: 'DEFAULT_MEETING_SEQUENCE' });
+    const response = await POST(validRequest({ slides: { slide_a: { title: 'Final Root', media: ['fixture.mp4'] }, slide_10_president_announcement_2: { title: 'Stale Copy' } } }));
+    expect(response.status).toBe(202);
+    const payload = submittedPayload();
+    expect(payload.slide_copies).toEqual([
+      expect.objectContaining({ id: repeat.slideKey, copy_of: root.slideKey }),
+      expect.objectContaining({ id: custom.slideKey, copy_of: root.slideKey }),
+    ]);
+    expect(payload.custom_slide_defs).toEqual([]);
+    expect(payload.slides[repeat.slideKey]).toEqual(payload.slides[root.slideKey]);
+    expect(payload.slides[custom.slideKey]).toEqual(payload.slides[root.slideKey]);
+    expect(payload.enabled).toMatchObject({ slide_a: false, [repeat.slideKey]: true, [custom.slideKey]: true });
+    expect(payload.slide_order).toEqual([root.slideKey, repeat.slideKey, custom.slideKey]);
+    expect(mocks.prisma.slideDefinition.findMany.mock.calls[0][0].where.isEnabled).toBeUndefined();
+  });
+
+  it('keeps each copy switch independent and disables invalid links', async () => {
+    mocks.prisma.slideDefinition.findMany.mockResolvedValue([
+      definition(SLIDE_A, 'slide_a', true),
+      definition(SLIDE_B, 'repeat', false, { copyOfSlideId: SLIDE_A }),
+      definition(SLIDE_C, 'broken', true, { copyOfSlideId: 'absent' }),
+    ]);
+    expect((await POST(validRequest({ slides: { broken: { name: 'Stale Invalid Content' }, broken__2: { name: 'Stale Invalid Overflow' } } }))).status).toBe(202);
+    expect(submittedPayload().enabled).toMatchObject({ slide_a: true, repeat: false, broken: false });
+    expect(submittedPayload().slide_copies).toContainEqual(expect.objectContaining({ id: 'broken', copy_of: '' }));
+    expect(submittedPayload().slides.broken).toBeUndefined(); expect(submittedPayload().slides.broken__2).toBeUndefined();
+  });
+
+  it('warns for an enabled unavailable original without leaking its identity or warning for a disabled copy', async () => {
+    mocks.prisma.slideDefinition.findMany.mockResolvedValue([
+      definition(SLIDE_A, 'slide_a'),
+      definition(SLIDE_B, 'broken', true, { copyOfSlideId: 'private-foreign-id', label: 'Unavailable Repeat' }),
+      definition(SLIDE_C, 'off', false, { copyOfSlideId: 'private-foreign-id' }),
+    ]);
+    expect((await POST(validRequest({ slides: { broken: { title: 'Stale Content' } } }))).status).toBe(202);
+    expect(submittedPayload().warnings).toEqual([{
+      code: 'SLIDE_OMITTED', slideKey: 'broken', label: 'Unavailable Repeat',
+      reason: 'Its original slide is unavailable.',
+    }]);
+    expect(submittedPayload().enabled.broken).toBe(false);
+    expect(JSON.stringify(submittedPayload().warnings)).not.toContain('private-foreign-id');
+  });
+
+  it('keeps copy-specific labels and warns for missing root media instead of incorrectly excluding the copy from its saved deck', async () => {
+    mocks.prisma.slideDefinition.findMany.mockResolvedValue([
+      definition(SLIDE_A, 'slide_a', false, { templateKey: 'video', config: {}, displayOrder: 1 }),
+      definition(SLIDE_B, 'repeat', true, { copyOfSlideId: SLIDE_A, label: 'Video Again', config: {}, displayOrder: 2 }),
+    ]);
+    mocks.prisma.pptSequence.findFirst.mockResolvedValue({ orderedSlideDefinitionIds: [SLIDE_A], updatedAt: new Date('2026-10-08'), deckType: 'DEFAULT_MEETING_SEQUENCE' });
+    expect((await POST(validRequest())).status).toBe(202);
+    expect(submittedPayload().slide_labels.repeat).toBe('Video Again');
+    expect(submittedPayload().warnings).toEqual([{
+      code: 'SLIDE_SKIPPED_MISSING_MEDIA', slideKey: 'repeat', label: 'Video Again',
+      reason: 'Its required media is missing.',
+    }]);
+    expect(submittedPayload().enabled).toMatchObject({ slide_a: false, repeat: false });
+  });
+
+  it('preserves L4 memberFields, exact root layouts and overflow through a disabled root and nested copy', async () => {
+    const snapshot = { version: 1, size: { w: 13.333, h: 7.5, unit: 'in' }, background: { type: 'theme' }, elements: [], slots: [], templateKey: 'multi_person' };
+    mocks.prisma.slideDefinition.findMany.mockResolvedValue([
+      definition(SLIDE_A, 'slide_a', false, { chapterId: CHAPTER_ID, templateKey: 'multi_person', appliedLayoutSnapshot: snapshot, displayOrder: 1 }),
+      definition(SLIDE_B, 'repeat', true, { chapterId: CHAPTER_ID, copyOfSlideId: SLIDE_A, displayOrder: 2 }),
+      definition(SLIDE_C, 'nested', true, { chapterId: CHAPTER_ID, copyOfSlideId: SLIDE_B, displayOrder: 3 }),
+    ]);
+    const fields = { role: false, category: true, company: true };
+    const data = { title: 'Synthetic Team', _template_key: 'multi_person', memberFields: fields, people: [{ name: 'Synthetic Person', role: 'Fixture Role', category: 'Fixture Category', company: 'Hidden Company' }] };
+    expect((await POST(validRequest({ slides: { slide_a: data, slide_a__2: data, nested: { memberFields: { company: true } } } }))).status).toBe(202);
+    const payload = submittedPayload();
+    for (const key of ['repeat', 'nested', 'repeat__2', 'nested__2']) {
+      expect(payload.slides[key]).toMatchObject({ memberFields: fields, people: data.people });
+    }
+    expect(payload.resolved_layouts.repeat).toEqual(snapshot);
+    expect(payload.resolved_layouts.nested).toEqual(snapshot);
+    expect(payload.linked_layout_keys).toEqual(expect.arrayContaining(['repeat', 'nested', 'repeat__2', 'nested__2']));
+    expect(payload.slide_copies).toEqual([
+      expect.objectContaining({ id: 'repeat', copy_of: 'slide_a' }),
+      expect.objectContaining({ id: 'nested', copy_of: 'slide_a' }),
+    ]);
+  });
+
+  it.each([false, true])('shares the disabled original linked target and reports every enabled copy when the attachment is missing=%s', async missing => {
+    const actualBundle = await vi.importActual<typeof import('@/lib/ppt/bundle')>('@/lib/ppt/bundle');
+    mocks.prepareExternalPptxPayload.mockImplementation(actualBundle.prepareExternalPptxPayload);
+    mocks.prisma.slideDefinition.findMany.mockResolvedValue([
+      definition(SLIDE_A, 'slide_a', false, { templateKey: 'external_pptx', isCustom: true, chapterId: CHAPTER_ID, displayOrder: 1 }),
+      definition(SLIDE_B, 'repeat', true, { copyOfSlideId: SLIDE_A, label: 'Linked Again', chapterId: CHAPTER_ID, displayOrder: 2 }),
+      definition(SLIDE_C, 'nested', true, { copyOfSlideId: SLIDE_B, label: 'Linked Third', chapterId: CHAPTER_ID, displayOrder: 3 }),
+    ]);
+    if (missing) mocks.collectExternalAttachments.mockRejectedValue(Object.assign(new Error('private path'), { code: 'ENOENT' }));
+    else mocks.collectExternalAttachments.mockImplementation(async (map: Record<string, string>) => Object.entries(map).map(([key, sourcePath]) => ({ memberName: `presentations/${key}.pptx`, sourcePath, size: 1, mtimeNs: '1' })));
+    expect((await POST(validRequest({ slides: { slide_a: { pptx_path: '/uploads/synthetic-linked.pptx' } } }))).status).toBe(202);
+    const payload = submittedPayload();
+    expect(payload.enabled).toMatchObject({ slide_a: false, repeat: !missing, nested: !missing });
+    if (missing) {
+      expect(payload.warnings).toEqual(expect.arrayContaining([
+        expect.objectContaining({ code: 'ATTACHMENT_MISSING', slideKey: 'repeat', label: 'Linked Again' }),
+        expect.objectContaining({ code: 'ATTACHMENT_MISSING', slideKey: 'nested', label: 'Linked Third' }),
+      ]));
+      expect(payload.slides.repeat.pptx_path).toBeUndefined();
+      expect(payload.slides.nested.pptx_rel_target).toBeUndefined();
+      expect(mocks.submitPptJob.mock.calls[0][0].attachments).toEqual([]);
+    } else {
+      expect(payload.warnings).toEqual([]);
+      expect(payload.slides.repeat.pptx_rel_target).toBe('./presentations/slide_a.pptx');
+      expect(payload.slides.nested.pptx_rel_target).toBe('./presentations/slide_a.pptx');
+      expect(mocks.submitPptJob.mock.calls[0][0].attachments.map((a: { memberName: string }) => a.memberName)).toEqual(['presentations/slide_a.pptx']);
+    }
+  });
+
+  it.each([
+    { off: 'repeat', active: 'nested', label: 'Linked Third' },
+    { off: 'nested', active: 'repeat', label: 'Linked Again' },
+  ])('names enabled attachment users while omitting the disabled $off copy warning', async ({ off, active, label }) => {
+    const actualBundle = await vi.importActual<typeof import('@/lib/ppt/bundle')>('@/lib/ppt/bundle');
+    mocks.prepareExternalPptxPayload.mockImplementation(actualBundle.prepareExternalPptxPayload);
+    mocks.collectExternalAttachments.mockRejectedValue(Object.assign(new Error('private path'), { code: 'ENOENT' }));
+    mocks.prisma.slideDefinition.findMany.mockResolvedValue([
+      definition(SLIDE_A, 'slide_a', true, { templateKey: 'external_pptx', label: 'Linked Original', displayOrder: 1 }),
+      definition(SLIDE_B, 'repeat', off !== 'repeat', { copyOfSlideId: SLIDE_A, label: 'Linked Again', displayOrder: 2 }),
+      definition(SLIDE_C, 'nested', off !== 'nested', { copyOfSlideId: SLIDE_B, label: 'Linked Third', displayOrder: 3 }),
+    ]);
+    expect((await POST(validRequest({ slides: { slide_a: { pptx_path: '/uploads/synthetic-linked.pptx' } } }))).status).toBe(202);
+    expect(submittedPayload().warnings).toEqual([
+      { code: 'ATTACHMENT_MISSING', slideKey: 'slide_a', label: 'Linked Original', reason: 'Its linked PowerPoint file is missing.' },
+      { code: 'ATTACHMENT_MISSING', slideKey: active, label, reason: 'Its linked PowerPoint file is missing.' },
+    ]);
+    expect(submittedPayload().enabled).toMatchObject({ slide_a: false, repeat: false, nested: false });
   });
 
   it("generates from an explicit sequenceId in the saved order, keeping disabled slides out", async () => {

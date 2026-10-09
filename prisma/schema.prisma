@@ -750,6 +750,12 @@ model SlideDefinition {
   masterLayoutId String?
   /// Immutable document captured on explicit Apply; master.document is editable.
   appliedLayoutSnapshot Json?
+  /// Content, people and layout follow this chapter-owned root; copies keep order and visibility.
+  copyOfSlideId String?
+  archiveBatchId String?
+  archivedAt DateTime?
+  copyOf SlideDefinition? @relation("SlideCopies", fields: [copyOfSlideId], references: [id], onDelete: Restrict)
+  copies SlideDefinition[] @relation("SlideCopies")
   createdAt      DateTime      @default(now())
   updatedAt      DateTime      @updatedAt
   updatedBy      String?
@@ -763,6 +769,7 @@ model SlideDefinition {
   @@index([chapterId, displayOrder])
   @@index([chapterId, isArchived])
   @@index([masterLayoutId])
+  @@index([copyOfSlideId])
 }
 
 model PptSequence {

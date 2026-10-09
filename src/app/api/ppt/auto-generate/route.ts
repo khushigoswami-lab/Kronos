@@ -24,6 +24,7 @@ import {
   isInterleaveOnlySlide,
 } from "@/lib/ppt/slide-asset-check";
 import { deriveCloneTitle, looksLikeClone } from "@/lib/ppt/clone-title-helper";
+import { applyCopiesFollowOriginal, buildCopyIndex, buildSlideCopies, copyDeckAllowed, includeCopySlideOrder } from '@/lib/ppt/copy-follows-original.mjs';
 import {
   buildZipDownloadFilename,
   DeckCutoffInputError,
@@ -442,7 +443,8 @@ export async function POST(request: NextRequest) {
     //      below needs to see the /uploads/ prefix to identify external-pptx
     //      slides; resolveAssetPathsDeep runs after that, just before forwarding.
     const slideDefsWithContent = await prisma.slideDefinition.findMany({
-      where: { chapterId, isEnabled: true },
+      // A disabled original still supplies an enabled copy. Copies never own content.
+      where: { chapterId, copyOfSlideId: null, isArchived: false },
       select: { slideKey: true, config: true },
     });
     markAutoGenerateStep("slideDefs-content", {
@@ -461,6 +463,8 @@ export async function POST(request: NextRequest) {
       orderBy: { displayOrder: "asc" },
       select: {
         id: true,
+        chapterId: true,
+        copyOfSlideId: true,
         slideKey: true,
         templateKey: true,
         label: true,
@@ -476,6 +480,8 @@ export async function POST(request: NextRequest) {
       },
     });
     markAutoGenerateStep("slideDefs-all", { count: allSlideDefs.length });
+    const copyIndex = buildCopyIndex(allSlideDefs);
+    const slideCopies = buildSlideCopies(allSlideDefs, copyIndex);
     let slideOrder = allSlideDefs.map((d) => d.slideKey);
     let sequenceKeySet: Set<string> | null = null;
     const requestedSequenceId = parsedBody.data.sequenceId;
@@ -512,7 +518,7 @@ export async function POST(request: NextRequest) {
     // (image_slide, title_only, big_value, text_content) can pull what they
     // need from slide_data. See meeting_config.py for the full field schema.
     const customSlideDefs = allSlideDefs
-      .filter((d) => d.isCustom)
+      .filter((d) => d.isCustom && !d.copyOfSlideId)
       .map((d) => {
         // M19 / R11 M33: Strip trailing " (Copy)" the clone API appends so the
         // rendered title matches the original slide's title rather than the
@@ -587,6 +593,10 @@ export async function POST(request: NextRequest) {
       }
     }
 
+    // After ALL original content overrides: callers cannot supply stale copy data.
+    applyCopiesFollowOriginal(slides, slideCopies.map(copy => ({ copyKey: copy.id, rootKey: copy.copy_of })));
+    slideOrder = includeCopySlideOrder(slideOrder, allSlideDefs, copyIndex, sequenceKeySet ?? deckSlideIds);
+
     // Build the `enabled` dict from the FULL SlideDefinition catalog (including
     // disabled rows) so every known slide_id has an explicit boolean. Without
     // this, missing keys flowed into Python's legacy `enabled.get(id, True)`
@@ -598,22 +608,24 @@ export async function POST(request: NextRequest) {
     // a near-blank or all-black slide that breaks the deck flow. Skipping is
     // consistent with slide-numbering's "count=0 → no position" convention.
     const slideDefsForEnabled = allSlideDefs.map((def) => {
+      const effectiveDef = def.copyOfSlideId ? copyIndex.rootFor(def) : def;
       const finalSlideData = slides[def.slideKey];
       const slideAsConfig = finalSlideData && Object.keys(finalSlideData).length > 0
         ? finalSlideData
         : (def.config ?? {});
       const skipFromDeck = slideHasMissingRequiredAsset(
         def.slideKey,
-        def.templateKey,
+        effectiveDef?.templateKey ?? def.templateKey,
         slideAsConfig
       );
-      const deckAllowed = sequenceKeySet
-        ? sequenceKeySet.has(def.slideKey)
-        : (deckSlideIds?.has(def.slideKey) ?? true);
+      const deckAllowed = copyDeckAllowed(def, copyIndex, sequenceKeySet ?? deckSlideIds);
       if (def.isEnabled && !def.isArchived && !isInterleaveOnlySlide(def.slideKey, def.templateKey)) {
         if (!deckAllowed) {
           generationWarnings.push(slideWarning("SLIDE_NOT_IN_DECK_ORDER", def.slideKey,
             def.label, "It is not in the selected deck order."));
+        } else if (!effectiveDef) {
+          generationWarnings.push(slideWarning("SLIDE_OMITTED", def.slideKey,
+            def.label, "Its original slide is unavailable."));
         } else if (skipFromDeck) {
           generationWarnings.push(slideWarning("SLIDE_SKIPPED_MISSING_MEDIA", def.slideKey,
             def.label, "Its required media is missing."));
@@ -623,7 +635,7 @@ export async function POST(request: NextRequest) {
         slideKey: def.slideKey,
         isEnabled: applyAutoGeneratePayloadVisibility(
           def.slideKey,
-          def.isEnabled && !def.isArchived && !skipFromDeck && deckAllowed,
+          def.isEnabled && !def.isArchived && Boolean(effectiveDef) && !skipFromDeck && deckAllowed,
           finalSlideData,
         ),
       };
@@ -639,6 +651,7 @@ export async function POST(request: NextRequest) {
       slide_order: slideOrder,
       custom_slide_defs: customSlideDefs,
       slide_labels: Object.fromEntries(allSlideDefs.map((def) => [def.slideKey, def.label])),
+      ...(slideCopies.length ? { slide_copies: slideCopies } : {}),
       warnings: generationWarnings,
     };
     markAutoGenerateStep("meeting-data-built", {
@@ -649,7 +662,16 @@ export async function POST(request: NextRequest) {
     // Detect external_pptx slides and bake relative hyperlinks; collect the
     // slug → source-path map for the zip bundler. Mutates meetingData.slides in place.
     try {
-      const externalMap = prepareExternalPptxPayload(meetingData);
+      // Disabled roots are rendering sources for enabled copies. Prepare their
+      // attachment targets too without making the root itself visible in the deck.
+      const requiredCopyRoots = Object.fromEntries(copyIndex.copies
+        .filter(copy => enabledDict[copy.copyKey])
+        .map(copy => [copy.rootKey, true]));
+      // Copies use the root's baked target, including when that root is off.
+      // Prepare each source once, then propagate its target before collection.
+      const copyAttachmentSwitches = Object.fromEntries(slideCopies.map(copy => [copy.id, false]));
+      const externalMap = prepareExternalPptxPayload({ ...meetingData, enabled: { ...enabledDict, ...copyAttachmentSwitches, ...requiredCopyRoots } });
+      applyCopiesFollowOriginal(slides, slideCopies.map(copy => ({ copyKey: copy.id, rootKey: copy.copy_of })));
       markAutoGenerateStep("external-prepared", {
         external: Object.keys(externalMap).length,
       });
@@ -729,6 +751,9 @@ export async function POST(request: NextRequest) {
               chapter.activeLayoutSnapshot as MasterLayoutDocument | null,
             activeMasterLayoutId: chapter.activeMasterLayoutId,
             slideDefs: allSlideDefs.map((d) => ({
+              id: d.id,
+              chapterId: d.chapterId,
+              copyOfSlideId: d.copyOfSlideId,
               slideKey: d.slideKey,
               templateKey: d.templateKey,
               effectiveTemplateKey: runtimeEffectiveTemplateKey(
@@ -778,11 +803,29 @@ export async function POST(request: NextRequest) {
       });
       // Absent linked decks get a visible warning. Invalid paths, permissions
       // and file metadata still fail submission; every stat remains bounded.
+      const copiedAttachmentGroups = [...new Set(copyIndex.copies.map(copy => copy.rootKey))]
+        .filter(rootKey => Object.prototype.hasOwnProperty.call(externalMap, rootKey))
+        .map(rootKey => {
+          const keys = new Set([rootKey, ...copyIndex.copies.filter(copy => copy.rootKey === rootKey).map(copy => copy.copyKey)]);
+          return { rootKey, keys, requested: allSlideDefs.filter(def => keys.has(def.slideKey) && resolvedMeetingData.enabled[def.slideKey]) };
+        });
       const { attachments, warnings: attachmentWarnings } = await collectSkipSafeAttachments(
         externalMap, payloadToSubmit,
         Object.fromEntries(allSlideDefs.map((def) => [def.slideKey, def.label])),
       );
-      generationWarnings.push(...attachmentWarnings);
+      // L5 disables every entry sharing an absent target but emits one warning
+      // for that target. Name every requested root/copy, excluding switches
+      // that were already off, without changing non-copy attachment handling.
+      const missingCopiedAttachments = copiedAttachmentGroups.filter(group =>
+        !attachments.some(attachment => attachment.memberName === `presentations/${group.rootKey}.pptx`));
+      generationWarnings.push(...attachmentWarnings.filter(warning =>
+        !missingCopiedAttachments.some(group => group.keys.has(warning.slideKey))));
+      for (const group of missingCopiedAttachments) {
+        for (const definition of group.requested) {
+          generationWarnings.push(slideWarning("ATTACHMENT_MISSING", definition.slideKey,
+            definition.label, "Its linked PowerPoint file is missing."));
+        }
+      }
       payloadToSubmit = { ...payloadToSubmit, warnings: generationWarnings };
       markAutoGenerateStep("attachments", {
         count: attachments.length,

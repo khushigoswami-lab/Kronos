@@ -12,8 +12,8 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { NextRequest } from "next/server";
 import type { Session } from "next-auth";
 
-vi.mock("@/lib/prisma", () => ({
-  prisma: {
+vi.mock("@/lib/prisma", () => {
+  const tx = {
     slideDefinition: {
       findFirst: vi.fn(),
       findMany: vi.fn(),
@@ -23,8 +23,10 @@ vi.mock("@/lib/prisma", () => ({
     roleSlideMapping: {
       deleteMany: vi.fn(),
     },
-  },
-}));
+    $queryRaw: vi.fn(),
+  };
+  return { prisma: { ...tx, $transaction: vi.fn(async action => action(tx)) } };
+});
 
 vi.mock("@/lib/auth", () => ({
   auth: vi.fn(),
@@ -139,7 +141,7 @@ describe("R11 M33 — DELETE cascades RoleSlideMapping rows", () => {
     expect(res.status).toBe(200);
 
     expect(prisma.roleSlideMapping.deleteMany).toHaveBeenCalledWith({
-      where: { slideId: SLIDE_KEY },
+      where: { chapterId: CHAPTER_ID, slideId: SLIDE_KEY },
     });
     expect(prisma.slideDefinition.delete).toHaveBeenCalledWith({
       where: { id: SLIDE_ID },

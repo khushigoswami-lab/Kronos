@@ -218,6 +218,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
         const applied = await tx.slideDefinition.updateMany({
           where: {
             chapterId,
+            copyOfSlideId: null,
             isArchived: false,
             slideKey: { in: plan.slideKeys },
           },
@@ -264,6 +265,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
         await tx.slideDefinition.updateMany({
           where: {
             chapterId,
+            copyOfSlideId: null,
             slideType: { not: "STATIC" },
           },
           data: { masterLayoutId, appliedLayoutSnapshot: document },
@@ -271,6 +273,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
         await tx.slideDefinition.updateMany({
           where: {
             chapterId,
+            copyOfSlideId: null,
             slideType: "STATIC",
             masterLayoutId,
           },
@@ -283,6 +286,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
         await tx.slideDefinition.updateMany({
           where: {
             chapterId,
+            copyOfSlideId: null,
             slideType: "STATIC",
           },
           data: { masterLayoutId, appliedLayoutSnapshot: document },
@@ -290,6 +294,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
         await tx.slideDefinition.updateMany({
           where: {
             chapterId,
+            copyOfSlideId: null,
             slideType: { not: "STATIC" },
             masterLayoutId,
           },
@@ -304,6 +309,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
         await tx.slideDefinition.updateMany({
           where: {
             chapterId,
+            copyOfSlideId: null,
             slideKey: { in: selectedSlideKeys },
           },
           data: { masterLayoutId, appliedLayoutSnapshot: document },
