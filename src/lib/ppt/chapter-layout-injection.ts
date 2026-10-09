@@ -3,6 +3,7 @@ import { resolveEffectiveLayout } from "./resolve-effective-layout";
 import { resolveChapterLayoutSource } from "./layout-options";
 import { collectDocumentAssetIds } from "./collect-document-asset-ids";
 import { buildLayoutAssetLookup } from "./layout-asset-lookup";
+import { isLayoutCompatible } from "./layout-compat";
 import {
   mergeChapterThemeIntoDocument,
   type AssetDimensions,
@@ -212,7 +213,15 @@ export function resolveChapterSlideLayouts(
       slideOverrideDocument: explicitOverride,
       chapterActiveSnapshot: chapterSource,
     });
-    resolvedLayouts[def.slideKey] = stampDocumentTemplateKey(result.document, template);
+    const document = stampDocumentTemplateKey(result.document, template);
+    if (document && !isLayoutCompatible(template, document)) {
+      console.warn(
+        `[chapter-layout-injection] linked layout for ${def.slideKey} ignored: ${template ?? "unknown"} cannot render ${document.templateKey ?? "an untyped"} layout`,
+      );
+      resolvedLayouts[def.slideKey] = null;
+      continue;
+    }
+    resolvedLayouts[def.slideKey] = document;
     if (explicitOverride || hasSelectedChapterSource) {
       linkedLayoutKeys.push(def.slideKey);
     }

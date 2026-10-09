@@ -275,8 +275,16 @@ def _build_full_presentation(slides_config, output_path=None, chapter_id=None,
                         # Structural preflight only. The source producer determines
                         # one-card versus combined grid bindings; composition checks
                         # conditional slots against those objects before mutation.
-                        validate_bound_layout(template_name, resolved_doc, defer_source_mode=True)
-                        linked_bound = True
+                        try:
+                            validate_bound_layout(template_name, resolved_doc, defer_source_mode=True)
+                            linked_bound = True
+                        except ValueError as exc:
+                            if str(exc) != "linked layout template does not match runtime template":
+                                raise
+                            logging.getLogger(__name__).warning(
+                                "Bound layout skipped for %s (%s): keeping the builder's own output",
+                                origin_id, exc,
+                            )
             # Weekly member media must paint after its resolved layout chrome
             # so the saved product-media slot stays visible. Reference-chapter
             # and interleaved Power Slot cards retain their existing builders.

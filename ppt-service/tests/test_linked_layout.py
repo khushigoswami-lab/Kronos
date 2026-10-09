@@ -145,6 +145,14 @@ def test_runtime_template_mismatch_fails_before_rendering():
         render("video", {"title": "Synthetic"}, doc("image_slide"))
 
 
+def test_incompatible_external_presentation_layout_keeps_builtin_slide(caplog):
+    _, prs = render("external_pptx", {"title": "Presentation"}, doc("title_only"))
+
+    assert len(prs.slides) == 1
+    assert text_shape(prs, "Presentation")
+    assert "keeping the builder's own output" in caplog.text
+
+
 def test_explicit_selection_without_document_is_not_silent_legacy():
     with pytest.raises(ValueError, match="document"):
         render("video", {"title": "Synthetic"}, None)
