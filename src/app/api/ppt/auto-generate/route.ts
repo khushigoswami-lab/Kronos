@@ -553,7 +553,12 @@ export async function POST(request: NextRequest) {
           ],
         };
       });
-    applyGeneratedSlideDefinitionConfig(slides, slideDefsWithContent);
+    // Disabled originals supply content only for enabled copies in this deck.
+    const requiredContentKeys = new Set(allSlideDefs
+      .filter(def => def.isEnabled && !def.isArchived && copyDeckAllowed(def, copyIndex, sequenceKeySet ?? deckSlideIds))
+      .map(def => copyIndex.rootFor(def)?.slideKey)
+      .filter((key): key is string => Boolean(key)));
+    applyGeneratedSlideDefinitionConfig(slides, slideDefsWithContent.filter(def => requiredContentKeys.has(def.slideKey)));
 
     // 4a. Apply per-slide style overrides (data-driven font/layout knobs for
     //     specific slide_ids; future theme builder will replace this static map).
@@ -614,7 +619,7 @@ export async function POST(request: NextRequest) {
         ? finalSlideData
         : (def.config ?? {});
       const skipFromDeck = slideHasMissingRequiredAsset(
-        def.slideKey,
+        effectiveDef?.slideKey ?? def.slideKey,
         effectiveDef?.templateKey ?? def.templateKey,
         slideAsConfig
       );
@@ -634,13 +639,25 @@ export async function POST(request: NextRequest) {
       return {
         slideKey: def.slideKey,
         isEnabled: applyAutoGeneratePayloadVisibility(
-          def.slideKey,
+          effectiveDef?.slideKey ?? def.slideKey,
           def.isEnabled && !def.isArchived && Boolean(effectiveDef) && !skipFromDeck && deckAllowed,
           finalSlideData,
         ),
       };
     });
     const enabledDict = buildEnabledDict(slideDefsForEnabled, body.enabled);
+    const requiredCopyRoots = Object.fromEntries(copyIndex.copies
+      .filter(copy => enabledDict[copy.copyKey])
+      .map(copy => [copy.rootKey, true]));
+    // Python validates assets globally before rendering. Remove unused catalog
+    // content (including overflow/manual data), retaining roots needed by copies.
+    for (const def of allSlideDefs) {
+      if (enabledDict[def.slideKey] || requiredCopyRoots[def.slideKey]) continue;
+      const prefix = `${def.slideKey}__`;
+      for (const key of Object.keys(slides)) {
+        if (key === def.slideKey || (key.startsWith(prefix) && /^\d+$/.test(key.slice(prefix.length)))) delete slides[key];
+      }
+    }
     markAutoGenerateStep("enabled-dict", {
       enabledTrue: Object.values(enabledDict).filter(Boolean).length,
     });
@@ -664,9 +681,6 @@ export async function POST(request: NextRequest) {
     try {
       // Disabled roots are rendering sources for enabled copies. Prepare their
       // attachment targets too without making the root itself visible in the deck.
-      const requiredCopyRoots = Object.fromEntries(copyIndex.copies
-        .filter(copy => enabledDict[copy.copyKey])
-        .map(copy => [copy.rootKey, true]));
       // Copies use the root's baked target, including when that root is off.
       // Prepare each source once, then propagate its target before collection.
       const copyAttachmentSwitches = Object.fromEntries(slideCopies.map(copy => [copy.id, false]));

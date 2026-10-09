@@ -34,7 +34,7 @@ describe('L3 edit guards with L5 authorization and layout compatibility', () => 
     expect(mocks.update).not.toHaveBeenCalled();
     const allowed = await PUT(request({ isEnabled: false }), params(copy.id));
     expect(allowed.status).toBe(200);
-    expect(mocks.update).toHaveBeenCalledWith({ where: { id: copy.id }, data: { isEnabled: false, updatedBy: 'operator' } });
+    expect(mocks.update).toHaveBeenCalledWith({ where: { id: copy.id, chapterId }, data: { isEnabled: false, updatedBy: 'operator' } });
   });
 
   it('keeps L5 incompatible-layout rejection on the original before mutation', async () => {

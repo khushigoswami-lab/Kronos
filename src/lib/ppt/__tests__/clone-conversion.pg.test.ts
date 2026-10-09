@@ -1,11 +1,12 @@
 // @vitest-environment node
 import { randomUUID } from 'node:crypto';
-import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { Prisma, PrismaClient } from '@prisma/client';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { applyConversionReport, createConversionReport, rollbackConversion, loadConversionState } from '../../../../scripts/ppt/clone-conversion-store';
 import { canonicalHash } from '../../../../scripts/ppt/clone-conversion-core.mjs';
+import { databaseIdentity, main, readMeetingCatalog } from '../../../../scripts/ppt/convert-clones-to-linked';
 
 const url = process.env.PPT_LIVE_GUARD_TEST_DATABASE_URL;
 const db = new PrismaClient({ datasources: { db: { url } } });
@@ -35,7 +36,8 @@ describe.sequential('conversion real DB backup, drift and exact inverse', () => 
     if (!url) throw Error('Critical conversion tests require PPT_LIVE_GUARD_TEST_DATABASE_URL; never silently skip.');
     const target = new URL(url);
     if (!['postgres:', 'postgresql:'].includes(target.protocol) || target.hostname !== '127.0.0.1' || target.pathname !== '/attempt_fixture' || process.env.DATABASE_URL !== url) throw Error('Critical conversion tests require exact controller loopback fixture.');
-    directory = await mkdtemp(path.resolve('artifacts/day1/l3-copies/conversion-fixture-'));
+    await mkdir(path.resolve('.scratch/l3-review-fix'), { recursive: true });
+    directory = await mkdtemp(path.resolve('.scratch/l3-review-fix/conversion-fixture-'));
   });
   afterAll(async () => { for (const chapterId of chapters) { await db.slideDefinition.deleteMany({ where: { chapterId, copyOfSlideId: { not: null } } }); await db.chapter.delete({ where: { id: chapterId } }); } await db.$disconnect(); });
   it('report is read-only; identical converts, differing is unchanged; repeat no-op and rollback/reapply restore hashes', async () => {
@@ -81,6 +83,22 @@ describe.sequential('conversion real DB backup, drift and exact inverse', () => 
     const f = await fixture(); const report = await createConversionReport(db, f.chapter.slug, catalog, identity); const beforeHash = canonicalHash(await loadConversionState(db, f.chapter.id));
     await expect(applyConversionReport(db, report, catalog, identity, path.join(directory, 'missing-parent', 'backup.json'))).rejects.toThrow();
     expect(canonicalHash(await loadConversionState(db, f.chapter.id))).toBe(beforeHash);
+  });
+  it.each([
+    ['--include-groups', 'welcome-visitors'],
+    ['--original', 'president=slide_04_president_announcement_1'],
+    ['--output', 'ignored.json'],
+  ])('CLI apply rejects report-generation flag %s before any DB mutation or backup', async (flag, value) => {
+    const f = await fixture(); const actualCatalog = readMeetingCatalog();
+    const report = await createConversionReport(db, f.chapter.slug, actualCatalog, databaseIdentity(url!));
+    expect(report.plan.candidates.some(row => row.status === 'identical')).toBe(true);
+    const beforeHash = canonicalHash(await loadConversionState(db, f.chapter.id));
+    const reportFile = path.join(directory, `${flag.slice(2)}-report.json`);
+    const backupFile = path.join(directory, `${flag.slice(2)}-rejected-backup.json`);
+    await writeFile(reportFile, JSON.stringify(report));
+    await expect(main(['--chapter', f.chapter.slug, '--apply', '--report-file', reportFile, '--backup', backupFile, flag, value])).rejects.toThrow(/report-generation.*apply|apply.*report-generation/i);
+    expect(canonicalHash(await loadConversionState(db, f.chapter.id))).toBe(beforeHash);
+    await expect(readFile(backupFile)).rejects.toMatchObject({ code: 'ENOENT' });
   });
   it('SQL NULL and JSON null snapshots both restore exactly with a repeat Apply no-op', async () => {
     const f = await fixture();

@@ -29,8 +29,10 @@ const escape = value => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 export function parseConversionArgs(argv) {
   const args = { mode: 'report', includeGroups: [...DEFAULT_INCLUDE_GROUPS], original: {} };
   let modeCount = 0;
+  const reportGenerationFlags = [];
   for (let i = 0; i < argv.length; i++) {
     const key = argv[i];
+    if (['--include-groups', '--original', '--output'].includes(key)) reportGenerationFlags.push(key);
     if (['--report', '--dry-run', '--apply'].includes(key)) { args.mode = key.slice(2); modeCount++; continue; }
     if (!['--chapter', '--rollback', '--include-groups', '--report-file', '--output', '--backup', '--original'].includes(key)) throw Error(`Unknown option ${key}; --force is unavailable.`);
     const value = argv[++i]; if (!value || value.startsWith('--')) throw Error(`Value required for ${key}`);
@@ -43,6 +45,7 @@ export function parseConversionArgs(argv) {
     if (key === '--original') { const [group, id, extra] = value.split('='); if (!group || !id || extra) throw Error('--original requires group=exact-slide-key'); args.original[group] = id; }
   }
   if (!args.chapter || modeCount > 1) throw Error('One mode and an exact --chapter slug are required.');
+  if (args.mode === 'apply' && reportGenerationFlags.length) throw Error(`Report-generation flags ${reportGenerationFlags.join(', ')} cannot be used during apply. Generate a new report and apply its pinned --report-file.`);
   if (args.includeGroups.some(group => group !== 'legacy-clones' && !COPY_GROUPS.some(g => g.name === group)) || Object.keys(args.original).some(group => group !== 'legacy-clones' && !COPY_GROUPS.some(g => g.name === group))) throw Error('Unknown group; exact group names are required.');
   if (args.includeGroups.includes('leadership')) throw Error('Leadership is report-only.');
   if (args.mode === 'apply' && !args.reportFile) throw Error('--apply requires --report-file from the read-only report.');

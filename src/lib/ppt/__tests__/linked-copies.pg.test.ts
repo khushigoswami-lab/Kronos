@@ -154,12 +154,12 @@ describe.sequential('linked copy real DB transactions and live authorization', (
     const f = await fixture();
     await db().slideDefinition.update({ where: { id: f.root.id }, data: { isCustom, config: { image: `/uploads/slide-content/${f.chapterId}/${f.root.id}/synthetic.png` } } });
     state.assetDelete.mockClear();
-    const findMany = db().slideDefinition.findMany.bind(db().slideDefinition);
-    const spy = vi.spyOn(db().slideDefinition, 'findMany').mockImplementationOnce((async (args: Parameters<typeof findMany>[0]) => {
-      const result = await findMany(args);
+    const findFirst = db().slideDefinition.findFirst.bind(db().slideDefinition);
+    const spy = vi.spyOn(db().slideDefinition, 'findFirst').mockImplementationOnce((async (args: Parameters<typeof findFirst>[0]) => {
+      const result = await findFirst(args);
       await db().slideDefinition.create({ data: { chapterId: f.chapterId, slideKey: 'racing_copy', label: 'Racing Copy', section: 'Close', slideType: 'DESIGNATION', templateKey: 'single_person', copyOfSlideId: f.root.id } });
       return result;
-    }) as unknown as typeof findMany);
+    }) as unknown as typeof findFirst);
     try {
       const denied = await remove(request('DELETE'), params(f.chapterId, f.root.id));
       expect(denied.status).toBe(409); expect(await denied.json()).toMatchObject({ code: 'HAS_COPIES', copies: [{ label: 'Racing Copy' }] });
@@ -187,6 +187,29 @@ describe.sequential('linked copy real DB transactions and live authorization', (
     const denied = await edit(request('PUT', { isArchived: true }), params(f.chapterId, f.root.id));
     expect(denied.status).toBe(409); expect((await denied.json()).code).toBe('HAS_COPIES');
     expect((await db().slideDefinition.findUniqueOrThrow({ where: { id: f.root.id } })).isArchived).toBe(false);
+  });
+  it.each([
+    ['put-archive', false], ['delete-custom', false], ['delete-system', false],
+    ['put-archive', true], ['delete-custom', true], ['delete-system', true],
+  ])('blocks foreign self-FK dependents with a generic diagnostic and zero cleanup (%s, local copy=%s)', async (operation, localCopy) => {
+    const f = await fixture(); const foreign = await fixture();
+    state.session = { user: { id: f.user.id, role: 'CHAPTER_ADMIN', chapterId: f.chapterId, planKeys: [] } };
+    if (operation === 'delete-system') await db().slideDefinition.update({ where: { id: f.root.id }, data: { isCustom: false } });
+    const corrupt = await db().slideDefinition.create({ data: { chapterId: foreign.chapterId, slideKey: 'foreign-corrupt-copy', label: 'PRIVATE FOREIGN LABEL', section: 'PRIVATE FOREIGN SECTION', slideType: 'STATIC', templateKey: 'title_only', copyOfSlideId: f.root.id, displayOrder: 9876 } });
+    if (localCopy) await db().slideDefinition.create({ data: { chapterId: f.chapterId, slideKey: 'local-copy', label: 'Local Copy', section: 'Close', slideType: 'STATIC', templateKey: 'title_only', copyOfSlideId: f.root.id } });
+    const before = await db().slideDefinition.findUniqueOrThrow({ where: { id: f.root.id } });
+    const mappings = await db().roleSlideMapping.findMany({ where: { chapterId: f.chapterId } });
+    state.assetDelete.mockClear();
+    try {
+      const response = operation === 'put-archive' ? await edit(request('PUT', { isArchived: true }), params(f.chapterId, f.root.id)) : await remove(request('DELETE'), params(f.chapterId, f.root.id));
+      expect(response.status).toBe(409);
+      const body = await response.json();
+      expect(body).toEqual({ code: 'COPY_INTEGRITY_ERROR', error: 'This slide has an invalid copy dependency. Contact an administrator.' });
+      for (const privateValue of [corrupt.id, corrupt.label, corrupt.section, foreign.chapterId, '9876']) expect(JSON.stringify(body)).not.toContain(privateValue);
+      expect(await db().slideDefinition.findUniqueOrThrow({ where: { id: f.root.id } })).toEqual(before);
+      expect(await db().roleSlideMapping.findMany({ where: { chapterId: f.chapterId } })).toEqual(mappings);
+      expect(state.assetDelete).not.toHaveBeenCalled();
+    } finally { await db().slideDefinition.delete({ where: { id: corrupt.id } }); }
   });
   it('a retained mapping receipt cannot restore a mapping to a row converted into a copy', async () => {
     const f = await fixture();

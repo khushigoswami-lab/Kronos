@@ -52,7 +52,7 @@ describe("DELETE default slide archives instead of hard-delete", () => {
   });
 
   it("sets isArchived on catalog slides and does not delete the row", async () => {
-    vi.mocked(prisma.slideDefinition.findFirst).mockResolvedValue({
+    vi.mocked(prisma.slideDefinition.findFirst).mockResolvedValue(null).mockResolvedValueOnce({
       id: SLIDE_ID,
       chapterId: CHAPTER_ID,
       slideKey: "slide_01_welcome",
@@ -76,7 +76,7 @@ describe("DELETE default slide archives instead of hard-delete", () => {
     const json = await res.json();
     expect(json.archived).toBe(true);
     expect(prisma.slideDefinition.update).toHaveBeenCalledWith({
-      where: { id: SLIDE_ID },
+      where: { id: SLIDE_ID, chapterId: CHAPTER_ID },
       data: expect.objectContaining({ isArchived: true, isEnabled: false }),
     });
   });

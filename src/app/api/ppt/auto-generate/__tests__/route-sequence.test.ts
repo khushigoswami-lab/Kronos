@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
+import { execFileSync } from 'node:child_process';
 
 import type { PptJobAdmission } from "@/lib/ppt/jobs/types";
 
@@ -48,9 +49,9 @@ vi.mock("@/lib/ppt", () => ({
   buildRulesBasedSlides: mocks.buildRulesBasedSlides,
   buildDataDrivenSlides: mocks.buildDataDrivenSlides,
 }));
-vi.mock("@/lib/ppt/build-chapter-generated-slides", () => ({
+vi.mock("@/lib/ppt/build-chapter-generated-slides", async importOriginal => ({
   buildChapterGeneratedSlides: mocks.buildChapterGeneratedSlides,
-  applyGeneratedSlideDefinitionConfig: vi.fn(),
+  applyGeneratedSlideDefinitionConfig: (await importOriginal<typeof import('@/lib/ppt/build-chapter-generated-slides')>()).applyGeneratedSlideDefinitionConfig,
 }));
 vi.mock("@/lib/ppt/seating-members", () => ({
   loadPublishedSeatingMembers: mocks.loadPublishedSeatingMembers,
@@ -237,6 +238,67 @@ describe("POST /api/ppt/auto-generate saved deck selection", () => {
     expect(submittedPayload().enabled).toMatchObject({ slide_a: true, repeat: false, broken: false });
     expect(submittedPayload().slide_copies).toContainEqual(expect.objectContaining({ id: 'broken', copy_of: '' }));
     expect(submittedPayload().slides.broken).toBeUndefined(); expect(submittedPayload().slides.broken__2).toBeUndefined();
+  });
+
+  it.each([
+    { copyEnabled: false, selected: true, asset: '/uploads/slide-content/l3-missing.pptx' },
+    { copyEnabled: true, selected: false, asset: '/uploads/slide-content/l3-missing.pptx' },
+    { copyEnabled: true, selected: false, asset: '/uploads/../foreign.pptx' },
+  ])('excludes unused disabled original assets at the actual preparation/Python validation boundary ($copyEnabled/$selected/$asset)', async ({ copyEnabled, selected, asset }) => {
+    const actualBundle = await vi.importActual<typeof import('@/lib/ppt/bundle')>('@/lib/ppt/bundle');
+    mocks.prepareExternalPptxPayload.mockImplementation(actualBundle.prepareExternalPptxPayload);
+    mocks.resolveAssetPathsDeep.mockImplementation(actualBundle.resolveAssetPathsDeep);
+    mocks.prisma.slideDefinition.findMany.mockResolvedValue([
+      definition(SLIDE_A, 'slide_a', true),
+      definition(SLIDE_B, 'unused_root', false, { isCustom: true, templateKey: 'external_pptx', config: { pptx_path: asset } }),
+      definition(SLIDE_C, 'unused_copy', copyEnabled, { copyOfSlideId: SLIDE_B }),
+    ]);
+    mocks.prisma.pptSequence.findFirst.mockResolvedValue({ orderedSlideDefinitionIds: selected ? [SLIDE_A, SLIDE_B] : [SLIDE_A], updatedAt: new Date('2026-10-08'), deckType: 'DEFAULT_MEETING_SEQUENCE' });
+    expect((await POST(validRequest())).status).toBe(202);
+    const payload = submittedPayload();
+    const validation = () => execFileSync('python', ['-c', 'import json, sys; from pathlib import Path; sys.path.insert(0, str(Path("ppt-service").resolve())); from ppt_jobs.assets import validate_renderer_asset_paths; validate_renderer_asset_paths(json.load(sys.stdin), [Path.cwd()]); print("validated")'], { input: JSON.stringify(payload), encoding: 'utf8' });
+    expect(validation().trim()).toBe('validated');
+    expect(payload.slides.unused_root).toBeUndefined();
+    expect(payload.slides.unused_copy).toBeUndefined();
+    expect(mocks.submitPptJob.mock.calls[0][0].attachments).toEqual([]);
+  });
+
+  it('rejects a malformed disabled original asset when its selected copy actually needs it', async () => {
+    const actualBundle = await vi.importActual<typeof import('@/lib/ppt/bundle')>('@/lib/ppt/bundle');
+    mocks.prepareExternalPptxPayload.mockImplementation(actualBundle.prepareExternalPptxPayload);
+    mocks.prisma.slideDefinition.findMany.mockResolvedValue([
+      definition(SLIDE_A, 'slide_a'),
+      definition(SLIDE_B, 'needed_root', false, { isCustom: true, templateKey: 'external_pptx', config: { pptx_path: '/uploads/../foreign.pptx' } }),
+      definition(SLIDE_C, 'needed_copy', true, { copyOfSlideId: SLIDE_B }),
+    ]);
+    expect((await POST(validRequest())).status).toBe(502);
+    expect(mocks.submitPptJob).not.toHaveBeenCalled();
+  });
+
+  it.each([false, true])('preserves National Anthem media exemption on the selected copy and original enabled=%s', async rootEnabled => {
+    mocks.prisma.slideDefinition.findMany.mockResolvedValue([
+      definition(SLIDE_A, 'slide_02_national_anthem', rootEnabled, { templateKey: 'video', config: {}, displayOrder: 1 }),
+      definition(SLIDE_B, 'anthem_again', true, { copyOfSlideId: SLIDE_A, label: 'Anthem Again', displayOrder: 2 }),
+    ]);
+    expect((await POST(validRequest())).status).toBe(202);
+    const payload = submittedPayload();
+    expect(payload.enabled).toMatchObject({ slide_02_national_anthem: rootEnabled, anthem_again: true });
+    expect(payload.slide_order).toEqual(['slide_02_national_anthem', 'anthem_again']);
+    expect(payload.slide_labels.anthem_again).toBe('Anthem Again');
+    expect(payload.warnings).toEqual([]);
+  });
+
+  it.each(['slide_03a_birthdays', 'slide_20a_triple_diamond_club', 'slide_20b_four_diamonds_club'])('applies %s empty-people suppression to a selected nested copy while retaining its own switch', async rootKey => {
+    mocks.prisma.slideDefinition.findMany.mockResolvedValue([
+      definition(SLIDE_A, rootKey, false, { displayOrder: 1 }),
+      definition(SLIDE_B, 'off_copy', false, { copyOfSlideId: SLIDE_A, displayOrder: 2 }),
+      definition(SLIDE_C, 'people_again', true, { copyOfSlideId: SLIDE_B, label: 'People Again', displayOrder: 3 }),
+    ]);
+    expect((await POST(validRequest({ slides: { [rootKey]: { people: [] } } }))).status).toBe(202);
+    expect(submittedPayload().enabled).toMatchObject({ [rootKey]: false, off_copy: false, people_again: false });
+    mocks.submitPptJob.mockClear();
+    expect((await POST(validRequest({ slides: { [rootKey]: { people: [{ name: 'Synthetic Person' }] } } }))).status).toBe(202);
+    expect(submittedPayload().enabled).toMatchObject({ [rootKey]: false, off_copy: false, people_again: true });
   });
 
   it('warns for an enabled unavailable original without leaking its identity or warning for a disabled copy', async () => {

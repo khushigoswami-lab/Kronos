@@ -98,3 +98,13 @@ test('no force flag; arguments are exact and apply requires an existing report',
   assert.deepEqual(parseConversionArgs(['--chapter', 'fixture', '--report']).mode, 'report');
   assert.throws(() => parseConversionArgs(['--chapter', 'fixture', '--include-groups', 'fuzzy', '--report']), /group/i);
 });
+
+test('apply rejects explicit report-generation flags even if they match the pinned defaults', () => {
+  for (const flags of [['--include-groups', 'welcome-visitors'], ['--original', 'president=slide_04_president_announcement_1'], ['--output', 'ignored.json']]) {
+    for (const args of [flags.concat(['--apply']), ['--apply', ...flags]]) {
+      assert.throws(() => parseConversionArgs(['--chapter', 'fixture', '--report-file', 'report.json', ...args]), /report-generation.*apply|apply.*report-generation/i);
+    }
+  }
+  assert.equal(parseConversionArgs(['--chapter', 'fixture', '--apply', '--report-file', 'report.json']).mode, 'apply');
+  assert.equal(parseConversionArgs(['--chapter', 'fixture', '--report', '--original', 'president=slide_04_president_announcement_1']).original.president, 'slide_04_president_announcement_1');
+});
