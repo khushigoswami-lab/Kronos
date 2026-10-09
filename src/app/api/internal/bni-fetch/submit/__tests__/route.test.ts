@@ -1,8 +1,9 @@
-﻿import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
-const { mockWithClaimedSubmission, mockTx } = vi.hoisted(() => ({
+const { mockWithClaimedSubmission, mockTx, mockRecalculate } = vi.hoisted(() => ({
   mockWithClaimedSubmission: vi.fn(),
+  mockRecalculate: vi.fn().mockResolvedValue(undefined),
   mockTx: {
     chapter: { findUnique: vi.fn() },
     bniFetchHistory: { findFirst: vi.fn(), create: vi.fn() },
@@ -26,6 +27,10 @@ vi.mock("@/lib/import/html-parser", () => ({
   parseHtmlVisitorReport: vi.fn(),
 }));
 vi.mock("@/lib/bni-fetch-alerts", () => ({ checkFetchTransitionAndAlert: vi.fn() }));
+vi.mock("@/lib/scoring/calculator", () => ({
+  recalculateAllScores: mockRecalculate,
+  getRolling6Months: vi.fn(() => ["2026-07", "2026-06", "2026-05", "2026-04", "2026-03", "2026-02"]),
+}));
 
 import { checkFetchTransitionAndAlert } from "@/lib/bni-fetch-alerts";
 
@@ -134,6 +139,23 @@ describe("POST /api/internal/bni-fetch/submit — claimed report receipt boundar
       previousSuccess: true,
       currentSuccess: false,
     }));
+  });
+
+  it("triggers recalculateAllScores when SPONSOR report succeeds", async () => {
+    mockWithClaimedSubmission.mockImplementation(async () => ({
+      chapterId: "chapter-1",
+      replayed: false,
+      result: {
+        success: true,
+        response: { success: true },
+        alert: { chapterId: "chapter-1", chapterName: "Kronos", reportType: "SPONSOR", previousSuccess: null, errorMessage: null },
+        recalculate: "SPONSOR",
+      },
+    }));
+
+    const response = await POST(buildRequest({ reportType: "SPONSOR" }));
+    expect(response.status).toBe(200);
+    expect(mockRecalculate).toHaveBeenCalledWith("chapter-1");
   });
 });
 

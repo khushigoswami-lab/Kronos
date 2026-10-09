@@ -24,7 +24,10 @@ import { parsePdfBuffer, type PdfPalmsRow } from "./pdf-parser";
 import { parseHtmlPalmsReport, parseHtmlSponsorReport, isHtmlContent } from "./html-parser";
 import { MemberMatcher } from "./member-matcher";
 import { normalizeName } from "./fuzzy-match";
-import { validateImportFiles, type ValidationError } from "./validator";
+import { validateImportFiles, validateChapterName, type ValidationError } from "./validator";
+import { parseDateToMonth } from "./report-types";
+import { recalculateAllScores } from "@/lib/scoring/calculator";
+import { resolveBniConnectChapterName } from "@/lib/bni-connect-chapter-name";
 
 export interface ProcessorInput {
   chapterId: string;
@@ -537,9 +540,14 @@ export async function processImport(input: ProcessorInput): Promise<ImportResult
     if (sponsorCount > 0) sponsorsUpdated++;
   }
 
-  // TODO: Trigger score recalculation for affected members
-  // For now, just count the members that would need recalculation
-  scoresRecalculated = fromPalms;
+  // Trigger score recalculation for affected members
+  try {
+    const recalc = await recalculateAllScores(input.chapterId);
+    scoresRecalculated = recalc.membersProcessed;
+  } catch (error) {
+    console.error("Score recalculation failed after import:", error);
+    errors.push("Score recalculation failed after import");
+  }
 
   return {
     success: true,
@@ -714,6 +722,15 @@ export async function processPdfImport(input: PdfProcessorInput): Promise<Import
     fromPalms++;
   }
 
+  let scoresRecalculated = fromPalms;
+  try {
+    const recalc = await recalculateAllScores(input.chapterId);
+    scoresRecalculated = recalc.membersProcessed;
+  } catch (error) {
+    console.error("Score recalculation failed after PDF import:", error);
+    errors.push("Score recalculation failed after PDF import");
+  }
+
   return {
     success: true,
     importBatchId: importBatch.id,
@@ -727,7 +744,427 @@ export async function processPdfImport(input: PdfProcessorInput): Promise<Import
       fromSlips: 0,
       sponsorsUpdated: 0,
     },
-    scoresRecalculated: fromPalms,
+    scoresRecalculated,
+    errors,
+  };
+}
+
+export interface SponsorPreviewInput {
+  chapterId: string;
+  reportMonth: string;
+  sponsorBuffer: ArrayBuffer;
+}
+
+/**
+ * Generate preview for standalone Sponsor report upload
+ */
+export async function generateSponsorPreview(
+  input: SponsorPreviewInput
+): Promise<ImportPreviewResult> {
+  const warnings: string[] = [];
+  const errors: string[] = [];
+
+  let sponsorData: SponsorReportData | null = null;
+  if (isHtmlContent(input.sponsorBuffer)) {
+    const htmlContent = new TextDecoder().decode(input.sponsorBuffer);
+    const htmlResult = parseHtmlSponsorReport(htmlContent);
+    if (!htmlResult.success || !htmlResult.data) {
+      return {
+        reportType: "SPONSOR",
+        reportMonth: input.reportMonth,
+        weeksInPeriod: 4,
+        memberMatches: { matched: [], unmatched: [], matchRate: 0 },
+        validationWarnings: warnings,
+        validationErrors: [htmlResult.error || "Failed to parse HTML Sponsor report"],
+        isValid: false,
+        fileInfo: {},
+        sampleData: [],
+        expectedChanges: { newRecords: 0, updatedRecords: 0 },
+      };
+    }
+    sponsorData = htmlResult.data;
+    warnings.push(...htmlResult.warnings);
+  } else {
+    const sponsorResult = parseExcelBuffer(input.sponsorBuffer, {
+      dateFilter: { from: input.reportMonth, to: input.reportMonth },
+    });
+    if (!sponsorResult.success || !sponsorResult.data || sponsorResult.data.type !== "SPONSOR") {
+      return {
+        reportType: "SPONSOR",
+        reportMonth: input.reportMonth,
+        weeksInPeriod: 4,
+        memberMatches: { matched: [], unmatched: [], matchRate: 0 },
+        validationWarnings: warnings,
+        validationErrors: [sponsorResult.error || "Failed to parse Sponsor report"],
+        isValid: false,
+        fileInfo: {},
+        sampleData: [],
+        expectedChanges: { newRecords: 0, updatedRecords: 0 },
+      };
+    }
+    sponsorData = sponsorResult.data as SponsorReportData;
+    warnings.push(...sponsorResult.warnings);
+  }
+
+  const chapter = await prisma.chapter.findUnique({
+    where: { id: input.chapterId },
+    select: {
+      name: true,
+      bniCredential: { select: { bniConnectChapterName: true } },
+    },
+  });
+
+  if (sponsorData.metadata.chapterName && chapter?.name) {
+    const expectedChapterName = resolveBniConnectChapterName(
+      chapter.name,
+      chapter.bniCredential?.bniConnectChapterName
+    );
+    const validation = validateChapterName(
+      sponsorData.metadata.chapterName,
+      expectedChapterName
+    );
+    if (!validation.isValid) {
+      const errMsgs = validation.errors.map((e) => e.message);
+      errors.push(...(errMsgs.length > 0 ? errMsgs : ["Chapter name mismatch in sponsor report"]));
+    }
+  }
+
+  if (sponsorData.aggregatedByMember.length === 0) {
+    errors.push("No recognized sponsor groups in the report");
+  }
+
+  const members = await prisma.member.findMany({
+    where: { chapterId: input.chapterId, status: "ACTIVE" },
+    select: { id: true, firstName: true, lastName: true },
+  });
+
+  const matcher = new MemberMatcher(members);
+  const sponsorMatch = matcher.matchFromSponsors(sponsorData.aggregatedByMember);
+
+  return {
+    reportType: "SPONSOR",
+    reportMonth: input.reportMonth,
+    weeksInPeriod: 4,
+    memberMatches: sponsorMatch,
+    validationWarnings: warnings,
+    validationErrors: errors,
+    isValid: errors.length === 0,
+    fileInfo: {
+      sponsorRecordCount: sponsorData.records.length,
+    },
+    sampleData: sponsorData.records.slice(0, 10).map((r) => ({
+      sponsorName: r.sponsorName,
+      sponsoredName: r.sponsoredName,
+      applicationDate: r.applicationDate,
+      sponsoredChapter: r.sponsoredChapter,
+    })),
+    expectedChanges: {
+      newRecords: 0,
+      updatedRecords: sponsorMatch.matched.length,
+    },
+  };
+}
+
+export interface SponsorProcessorInput {
+  chapterId: string;
+  reportMonth: string;
+  userId: string;
+  sponsorBuffer: ArrayBuffer;
+  fileName?: string;
+}
+
+/**
+ * Process standalone Sponsor report upload and update activity data and scores
+ */
+export async function processSponsorImport(
+  input: SponsorProcessorInput
+): Promise<ImportResult> {
+  const errors: string[] = [];
+  const warnings: string[] = [];
+
+  let sponsorData: SponsorReportData | null = null;
+  if (isHtmlContent(input.sponsorBuffer)) {
+    const htmlContent = new TextDecoder().decode(input.sponsorBuffer);
+    const htmlResult = parseHtmlSponsorReport(htmlContent);
+    if (!htmlResult.success || !htmlResult.data) {
+      return {
+        success: false,
+        importBatchId: "",
+        reportMonth: input.reportMonth,
+        membersProcessed: 0,
+        membersMatched: 0,
+        membersUnmatched: 0,
+        unmatchedNames: [],
+        dataImported: { fromPalms: 0, fromSlips: 0, sponsorsUpdated: 0 },
+        scoresRecalculated: 0,
+        errors: [htmlResult.error || "Failed to parse HTML Sponsor report"],
+      };
+    }
+    sponsorData = htmlResult.data;
+    warnings.push(...htmlResult.warnings);
+  } else {
+    const sponsorResult = parseExcelBuffer(input.sponsorBuffer, {
+      dateFilter: { from: input.reportMonth, to: input.reportMonth },
+    });
+    if (!sponsorResult.success || !sponsorResult.data || sponsorResult.data.type !== "SPONSOR") {
+      return {
+        success: false,
+        importBatchId: "",
+        reportMonth: input.reportMonth,
+        membersProcessed: 0,
+        membersMatched: 0,
+        membersUnmatched: 0,
+        unmatchedNames: [],
+        dataImported: { fromPalms: 0, fromSlips: 0, sponsorsUpdated: 0 },
+        scoresRecalculated: 0,
+        errors: [sponsorResult.error || "Failed to parse Sponsor report"],
+      };
+    }
+    sponsorData = sponsorResult.data as SponsorReportData;
+    warnings.push(...sponsorResult.warnings);
+  }
+
+  const chapter = await prisma.chapter.findUnique({
+    where: { id: input.chapterId },
+    select: {
+      name: true,
+      bniCredential: { select: { bniConnectChapterName: true } },
+    },
+  });
+
+  if (!chapter) {
+    return {
+      success: false,
+      importBatchId: "",
+      reportMonth: input.reportMonth,
+      membersProcessed: 0,
+      membersMatched: 0,
+      membersUnmatched: 0,
+      unmatchedNames: [],
+      dataImported: { fromPalms: 0, fromSlips: 0, sponsorsUpdated: 0 },
+      scoresRecalculated: 0,
+      errors: ["Chapter not found"],
+    };
+  }
+
+  if (sponsorData.metadata.chapterName && chapter.name) {
+    const expectedChapterName = resolveBniConnectChapterName(
+      chapter.name,
+      chapter.bniCredential?.bniConnectChapterName
+    );
+    const validation = validateChapterName(
+      sponsorData.metadata.chapterName,
+      expectedChapterName
+    );
+    if (!validation.isValid) {
+      const errMsgs = validation.errors.map((e) => e.message);
+      return {
+        success: false,
+        importBatchId: "",
+        reportMonth: input.reportMonth,
+        membersProcessed: 0,
+        membersMatched: 0,
+        membersUnmatched: 0,
+        unmatchedNames: [],
+        dataImported: { fromPalms: 0, fromSlips: 0, sponsorsUpdated: 0 },
+        scoresRecalculated: 0,
+        errors: errMsgs.length > 0 ? errMsgs : ["Chapter name mismatch in sponsor report"],
+      };
+    }
+  }
+
+  if (sponsorData.aggregatedByMember.length === 0) {
+    return {
+      success: false,
+      importBatchId: "",
+      reportMonth: input.reportMonth,
+      membersProcessed: 0,
+      membersMatched: 0,
+      membersUnmatched: 0,
+      unmatchedNames: [],
+      dataImported: { fromPalms: 0, fromSlips: 0, sponsorsUpdated: 0 },
+      scoresRecalculated: 0,
+      errors: ["No recognized sponsor groups in the report"],
+    };
+  }
+
+  const members = await prisma.member.findMany({
+    where: { chapterId: input.chapterId, status: "ACTIVE" },
+    select: { id: true, firstName: true, lastName: true },
+  });
+
+  const matcher = new MemberMatcher(members);
+  const sponsorPerMonth = new Map<string, Map<string, number>>();
+  const sponsorLifetime = new Map<string, number>();
+
+  for (const record of sponsorData.records) {
+    const normalizedName = normalizeName(record.sponsorName);
+    const month = record.applicationDate
+      ? (parseDateToMonth(record.applicationDate) || record.applicationDate.substring(0, 7))
+      : input.reportMonth;
+
+    if (!sponsorPerMonth.has(normalizedName)) {
+      sponsorPerMonth.set(normalizedName, new Map());
+    }
+    const monthMap = sponsorPerMonth.get(normalizedName)!;
+    monthMap.set(month, (monthMap.get(month) || 0) + 1);
+  }
+
+  for (const agg of sponsorData.aggregatedByMember) {
+    const normalizedName = normalizeName(agg.sponsorName);
+    sponsorLifetime.set(normalizedName, agg.sponsorshipsInPeriod);
+  }
+
+  let membersUpdated = 0;
+  const unmatchedSponsors: string[] = [];
+
+  const importBatch = await prisma.importBatch.create({
+    data: {
+      chapterId: input.chapterId,
+      reportType: ReportType.MONTHLY,
+      reportMonth: input.reportMonth,
+      fileName: input.fileName || "Sponsor_Report.xlsx",
+      rowsTotal: sponsorData.records.length,
+      rowsSuccessful: 0,
+      rowsFailed: 0,
+      importedBy: input.userId,
+    },
+  });
+
+  for (const [normalizedName, lifetimeCount] of sponsorLifetime.entries()) {
+    const sponsorName =
+      sponsorData.aggregatedByMember.find(
+        (a) => normalizeName(a.sponsorName) === normalizedName
+      )?.sponsorName || normalizedName;
+
+    const matchResult = matcher.matchName(sponsorName);
+
+    if (!matchResult.memberId) {
+      unmatchedSponsors.push(sponsorName);
+      continue;
+    }
+
+    const monthCounts = sponsorPerMonth.get(normalizedName);
+    if (monthCounts) {
+      for (const [month, count] of monthCounts.entries()) {
+        const existingMonthRow = await prisma.rawActivityData.findFirst({
+          where: {
+            memberId: matchResult.memberId,
+            reportMonth: month,
+            reportType: ReportType.MONTHLY,
+          },
+          select: { id: true },
+        });
+
+        if (existingMonthRow) {
+          await prisma.rawActivityData.update({
+            where: { id: existingMonthRow.id },
+            data: { sponsorships: count },
+          });
+        } else {
+          await prisma.rawActivityData.create({
+            data: {
+              memberId: matchResult.memberId,
+              chapterId: input.chapterId,
+              reportMonth: month,
+              reportType: ReportType.MONTHLY,
+              attendanceRate: new Prisma.Decimal(0),
+              attendanceCount: 0,
+              totalMeetings: 0,
+              referralsGiven: 0,
+              referralsReceived: 0,
+              oneToOnes: 0,
+              weeksInPeriod: 4,
+              ceus: new Prisma.Decimal(0),
+              visitorsInvited: 0,
+              tyfcbValue: new Prisma.Decimal(0),
+              sponsorships: count,
+              source: ImportSource.MANUAL,
+              importBatchId: importBatch.id,
+              importedBy: input.userId,
+              rawRowData: month === input.reportMonth ? { lifetimeSponsorships: lifetimeCount } : {},
+            },
+          });
+        }
+      }
+    }
+
+    const existing = await prisma.rawActivityData.findFirst({
+      where: { memberId: matchResult.memberId, reportMonth: input.reportMonth, reportType: ReportType.MONTHLY },
+      select: { id: true, rawRowData: true },
+    });
+
+    if (existing) {
+      const currentRaw = (existing.rawRowData as Record<string, unknown>) || {};
+      await prisma.rawActivityData.update({
+        where: { id: existing.id },
+        data: {
+          rawRowData: { ...currentRaw, lifetimeSponsorships: lifetimeCount },
+        },
+      });
+    } else {
+      await prisma.rawActivityData.create({
+        data: {
+          memberId: matchResult.memberId,
+          chapterId: input.chapterId,
+          reportMonth: input.reportMonth,
+          reportType: ReportType.MONTHLY,
+          attendanceRate: new Prisma.Decimal(0),
+          attendanceCount: 0,
+          totalMeetings: 0,
+          referralsGiven: 0,
+          referralsReceived: 0,
+          oneToOnes: 0,
+          weeksInPeriod: 4,
+          ceus: new Prisma.Decimal(0),
+          visitorsInvited: 0,
+          tyfcbValue: new Prisma.Decimal(0),
+          sponsorships: monthCounts?.get(input.reportMonth) ?? 0,
+          source: ImportSource.MANUAL,
+          importBatchId: importBatch.id,
+          importedBy: input.userId,
+          rawRowData: { lifetimeSponsorships: lifetimeCount },
+        },
+      });
+    }
+
+    membersUpdated++;
+  }
+
+  await prisma.importBatch.update({
+    where: { id: importBatch.id },
+    data: {
+      rowsSuccessful: membersUpdated,
+      rowsFailed: unmatchedSponsors.length,
+      errors: unmatchedSponsors.length > 0
+        ? unmatchedSponsors.map((name) => ({ name, error: "Member not matched" }))
+        : undefined,
+    },
+  });
+
+  let scoresRecalculated = 0;
+  try {
+    const recalcResult = await recalculateAllScores(input.chapterId);
+    scoresRecalculated = recalcResult.membersProcessed;
+  } catch (error) {
+    console.error("Score recalculation failed after sponsor import:", error);
+    errors.push("Failed to recalculate scores after sponsor import");
+  }
+
+  return {
+    success: true,
+    importBatchId: importBatch.id,
+    reportMonth: input.reportMonth,
+    membersProcessed: sponsorData.aggregatedByMember.length,
+    membersMatched: membersUpdated,
+    membersUnmatched: unmatchedSponsors.length,
+    unmatchedNames: unmatchedSponsors,
+    dataImported: {
+      fromPalms: 0,
+      fromSlips: 0,
+      sponsorsUpdated: membersUpdated,
+    },
+    scoresRecalculated,
     errors,
   };
 }

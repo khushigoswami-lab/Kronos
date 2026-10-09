@@ -55,7 +55,7 @@ type SubmissionReceipt = {
     previousSuccess: boolean | null;
     errorMessage: string | null;
   };
-  recalculate: "PALMS" | "SLIPS_AUDIT" | null;
+  recalculate: "PALMS" | "SLIPS_AUDIT" | "SPONSOR" | null;
 };
 
 export async function POST(request: NextRequest) {
@@ -185,7 +185,7 @@ export async function POST(request: NextRequest) {
             previousSuccess: previous?.success ?? null,
             errorMessage: imported.success ? null : imported.errors?.join("; ") ?? null,
           },
-          recalculate: null,
+          recalculate: imported.success ? "SPONSOR" : null,
         };
       }
 
@@ -257,6 +257,11 @@ export async function POST(request: NextRequest) {
       if (accepted.result.recalculate === "SLIPS_AUDIT") {
         recalculateAllScores(accepted.chapterId).catch((error) =>
           console.error("Score recalculation failed after SLIPS_AUDIT:", error),
+        );
+      }
+      if (accepted.result.recalculate === "SPONSOR") {
+        await recalculateAllScores(accepted.chapterId).catch((error) =>
+          console.error("Score recalculation failed after SPONSOR:", error),
         );
       }
     }
@@ -765,14 +770,44 @@ async function processSponsorHtml(
     const monthCounts = sponsorPerMonth.get(normalizedName);
     if (monthCounts) {
       for (const [month, count] of monthCounts.entries()) {
-        await tx.rawActivityData.updateMany({
+        const monthRow = await tx.rawActivityData.findFirst({
           where: {
             memberId: matchResult.memberId,
             reportMonth: month,
             reportType: "MONTHLY",
           },
-          data: { sponsorships: count },
+          select: { id: true },
         });
+
+        if (monthRow) {
+          await tx.rawActivityData.update({
+            where: { id: monthRow.id },
+            data: { sponsorships: count },
+          });
+        } else {
+          await tx.rawActivityData.create({
+            data: {
+              memberId: matchResult.memberId,
+              chapterId,
+              reportMonth: month,
+              reportType: "MONTHLY",
+              attendanceRate: new Prisma.Decimal(0),
+              attendanceCount: 0,
+              totalMeetings: 0,
+              referralsGiven: 0,
+              referralsReceived: 0,
+              oneToOnes: 0,
+              weeksInPeriod: 4,
+              ceus: new Prisma.Decimal(0),
+              visitorsInvited: 0,
+              tyfcbValue: new Prisma.Decimal(0),
+              sponsorships: count,
+              source: ImportSource.BNI_AUTOMATION,
+              importedBy: resolveImportUser(userId),
+              rawRowData: month === reportMonth ? { lifetimeSponsorships: lifetimeCount } : {},
+            },
+          });
+        }
       }
     }
 
@@ -787,6 +822,29 @@ async function processSponsorHtml(
         where: { id: existing.id },
         data: {
           rawRowData: { ...currentRaw, lifetimeSponsorships: lifetimeCount },
+        },
+      });
+    } else {
+      await tx.rawActivityData.create({
+        data: {
+          memberId: matchResult.memberId,
+          chapterId,
+          reportMonth,
+          reportType: "MONTHLY",
+          attendanceRate: new Prisma.Decimal(0),
+          attendanceCount: 0,
+          totalMeetings: 0,
+          referralsGiven: 0,
+          referralsReceived: 0,
+          oneToOnes: 0,
+          weeksInPeriod: 4,
+          ceus: new Prisma.Decimal(0),
+          visitorsInvited: 0,
+          tyfcbValue: new Prisma.Decimal(0),
+          sponsorships: monthCounts?.get(reportMonth) ?? 0,
+          source: ImportSource.BNI_AUTOMATION,
+          importedBy: resolveImportUser(userId),
+          rawRowData: { lifetimeSponsorships: lifetimeCount },
         },
       });
     }
