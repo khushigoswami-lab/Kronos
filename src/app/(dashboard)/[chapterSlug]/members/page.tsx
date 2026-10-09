@@ -25,6 +25,7 @@ import { Badge } from "@/components/ui/badge";
 import { formatDate } from "@/lib/utils";
 import { Search, Eye, Loader2, AlertCircle, Link2 } from "lucide-react";
 import { MemberConnectionsDialog } from "@/components/members/MemberConnectionsDialog";
+import { AddMemberDialog } from "@/components/members/AddMemberDialog";
 
 export default function MembersPage() {
   const { selectedChapterId: chapterId, isSuperAdmin } = useChapterContext();
@@ -73,8 +74,9 @@ export default function MembersPage() {
 
   return (
     <div>
-      <div className="mb-4">
+      <div className="mb-4 flex items-center justify-between">
         <h1 className="text-2xl font-bold text-foreground">Members</h1>
+        <AddMemberDialog chapterId={chapterId} />
       </div>
 
       <div className="bg-card rounded-lg shadow border">
