@@ -1,0 +1,164 @@
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { SlideDefinition, SlideDefinitionsResponse } from "@/hooks/useSlideDefinitions";
+
+const state = vi.hoisted(() => ({
+  definitions: undefined as SlideDefinitionsResponse | undefined,
+  chapterId: "chapter",
+}));
+const mutation = { mutateAsync: vi.fn().mockResolvedValue({}), mutate: vi.fn(), isPending: false };
+vi.mock("@/hooks/useSlideDefinitions", () => ({
+  useSlideDefinitions: () => ({ data: state.definitions, isLoading: !state.definitions }),
+  useUpdateSlide: () => mutation, useReorderSlides: () => mutation,
+  useCreateSlide: () => mutation, useDeleteSlide: () => mutation, useCloneSlide: () => mutation,
+}));
+vi.mock("@/contexts/ChapterContext", () => ({ useChapterContext: () => ({ selectedChapterId: state.chapterId }) }));
+vi.mock("next-auth/react", () => ({ useSession: () => ({ data: { user: { role: "CHAPTER_ADMIN" } } }) }));
+vi.mock("@tanstack/react-query", () => ({ useQuery: () => ({}), useQueryClient: () => ({ invalidateQueries: vi.fn() }) }));
+vi.mock("@/hooks/useSlideHealth", () => ({ useSlideHealth: () => ({ data: { rows: [] } }) }));
+vi.mock("@/hooks/useSlideSections", () => ({ useSlideSections: () => ({ sections: ["Stats"] }) }));
+vi.mock("@/hooks/useSlideSchemas", () => ({ useSchemaForSlide: () => ({
+  schema: { fields: [{ key: "stats", label: "Stats", type: "stat_list" }] }, isLoading: false, error: null,
+}) }));
+vi.mock("@/components/ppt/GenerateDeckPanel", () => ({ GenerateDeckPanel: () => null }));
+vi.mock("../SequencesPanel", () => ({ SequencesPanel: () => null }));
+vi.mock("../SlidePreviewPanel", () => ({ SlidePreviewPanel: () => null }));
+vi.mock("@/components/slide-manager/AddSlideDialog", () => ({ AddSlideDialog: () => null }));
+
+import SlideManagerPage from "../page";
+
+function stats(key: string, extra: Partial<SlideDefinition> = {}): SlideDefinition {
+  return { id: key, chapterId: "chapter", slideKey: key,
+    label: key === "slide_28_global_stats" ? "Global stats" : "India stats",
+    slideType: "DATA_DRIVEN", section: "Stats", templateKey: "stats", displayOrder: 28,
+    isEnabled: true, isCustom: false, masterLayoutId: null,
+    config: { stats: [{ value: "11,707", label: "Chapters", _rowId: "stat-1" }] }, ...extra,
+  };
+}
+function loaded(slides: SlideDefinition[]) { state.definitions = { data: slides, sections: ["Stats"] }; }
+beforeEach(() => {
+  state.definitions = undefined;
+  state.chapterId = "chapter";
+  window.history.replaceState({}, "", "/kronos/slide-manager");
+});
+
+describe("N04 real page bookmark wiring", () => {
+  it.each(["slide_28_global_stats", "slide_29_india_stats"])("opens %s after async definitions arrive, then never reopens on refetch", async (key) => {
+    window.history.replaceState({}, "", `?edit=${key}`);
+    const view = render(<SlideManagerPage />);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    loaded([stats(key)]);
+    view.rerender(<SlideManagerPage />);
+    expect(await screen.findByRole("dialog", { name: stats(key).label })).toBeVisible();
+    fireEvent.change(screen.getByLabelText("Stat 1 value"), { target: { value: "local draft" } });
+    loaded([stats(key, { config: { stats: [{ value: "server refetch", label: "Chapters", _rowId: "stat-1" }] } })]);
+    view.rerender(<SlideManagerPage />);
+    expect(screen.getByLabelText("Stat 1 value")).toHaveValue("local draft");
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await screen.findByText(/^Saved /);
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    loaded([stats(key)]);
+    view.rerender(<SlideManagerPage />);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("copy bookmarks wait for their original and open only the original", async () => {
+    window.history.replaceState({}, "", "?edit=copy");
+    const copy = stats("copy", { label: "Copy stats", copyOfSlideId: "slide_28_global_stats" });
+    loaded([copy]);
+    const view = render(<SlideManagerPage />);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    loaded([copy, stats("slide_28_global_stats")]);
+    view.rerender(<SlideManagerPage />);
+    expect(await screen.findByRole("dialog", { name: "Global stats" })).toBeVisible();
+    expect(screen.queryByRole("dialog", { name: "Copy stats" })).not.toBeInTheDocument();
+  });
+
+  it("Edit original keeps copies readonly and opens the original's actual config", async () => {
+    const original = stats("slide_28_global_stats");
+    const copy = stats("copy", { label: "Copy stats", copyOfSlideId: original.id, copyOf: {
+      id: original.id, slideKey: original.slideKey, label: original.label, section: "Stats", displayOrder: 28,
+    }, config: { stats: [{ value: "stale copy value", label: "Chapters", _rowId: "stat-1" }] } });
+    loaded([original, copy]);
+    render(<SlideManagerPage />);
+    expect(screen.queryByRole("button", { name: "Edit content for Copy stats" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Edit original/i }));
+    expect(await screen.findByRole("dialog", { name: "Global stats" })).toBeVisible();
+    expect(screen.getByLabelText("Stat 1 value")).toHaveValue("11,707");
+  });
+
+  it("Edit original follows the original id even when expanded metadata has a stale slide key", async () => {
+    const original = stats("slide_28_global_stats");
+    const other = stats("slide_29_india_stats");
+    const copy = stats("copy", { label: "Copy stats", copyOfSlideId: original.id, copyOf: {
+      id: original.id, slideKey: other.slideKey, label: original.label, section: "Stats", displayOrder: 28,
+    } });
+    loaded([original, other, copy]);
+    render(<SlideManagerPage />);
+    fireEvent.click(screen.getByRole("button", { name: /Edit original/i }));
+    expect(await screen.findByRole("dialog", { name: "Global stats" })).toBeVisible();
+    expect(screen.queryByRole("dialog", { name: "India stats" })).not.toBeInTheDocument();
+  });
+
+  it("Edit original fails closed when expanded metadata disagrees with the copy's original id", () => {
+    const original = stats("slide_28_global_stats");
+    const other = stats("slide_29_india_stats");
+    const copy = stats("copy", { label: "Copy stats", copyOfSlideId: original.id, copyOf: {
+      id: other.id, slideKey: other.slideKey, label: other.label, section: "Stats", displayOrder: 29,
+    } });
+    loaded([original, other, copy]);
+    render(<SlideManagerPage />);
+    fireEvent.click(screen.getByRole("button", { name: /Edit original/i }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("does not open data belonging to a previously selected chapter", () => {
+    window.history.replaceState({}, "", "?edit=slide_28_global_stats");
+    loaded([stats("slide_28_global_stats", { chapterId: "old-chapter" })]);
+    render(<SlideManagerPage />);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("late bookmark data never replaces an editor the user already opened", async () => {
+    window.history.replaceState({}, "", "?edit=slide_28_global_stats");
+    loaded([stats("slide_29_india_stats")]);
+    const view = render(<SlideManagerPage />);
+    fireEvent.click(screen.getByRole("button", { name: /Edit content/i }));
+    expect(await screen.findByRole("dialog", { name: "India stats" })).toBeVisible();
+    fireEvent.change(screen.getByLabelText("Stat 1 value"), { target: { value: "India draft" } });
+    loaded([stats("slide_29_india_stats"), stats("slide_28_global_stats")]);
+    view.rerender(<SlideManagerPage />);
+    expect(screen.getByRole("dialog", { name: "India stats" })).toBeVisible();
+    expect(screen.getByLabelText("Stat 1 value")).toHaveValue("India draft");
+  });
+
+  it("a manually closed editor consumes a still-loading bookmark", async () => {
+    window.history.replaceState({}, "", "?edit=slide_28_global_stats");
+    loaded([stats("slide_29_india_stats")]);
+    const view = render(<SlideManagerPage />);
+    fireEvent.click(screen.getByRole("button", { name: /Edit content/i }));
+    await screen.findByRole("dialog", { name: "India stats" });
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    loaded([stats("slide_29_india_stats"), stats("slide_28_global_stats")]);
+    view.rerender(<SlideManagerPage />);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("reopening before refetch uses the locally saved config", async () => {
+    loaded([stats("slide_28_global_stats")]);
+    render(<SlideManagerPage />);
+    fireEvent.click(screen.getByRole("button", { name: /Edit content/i }));
+    await screen.findByRole("dialog", { name: "Global stats" });
+    fireEvent.change(screen.getByLabelText("Stat 1 value"), { target: { value: "saved value" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await screen.findByText(/^Saved /);
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    fireEvent.click(screen.getByRole("button", { name: /Edit content/i }));
+    await screen.findByRole("dialog", { name: "Global stats" });
+    expect(screen.getByLabelText("Stat 1 value")).toHaveValue("saved value");
+    expect(screen.queryByText(/^Saved /)).not.toBeInTheDocument();
+  });
+});

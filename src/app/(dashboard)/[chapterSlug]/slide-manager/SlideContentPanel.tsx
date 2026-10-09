@@ -1,13 +1,22 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import {
   Sheet,
   SheetContent,
   SheetHeader,
   SheetTitle,
+  SheetDescription,
   SheetFooter,
 } from "@/components/ui/sheet";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+  DialogFooter,
+} from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
@@ -21,6 +30,7 @@ import {
 } from "@/hooks/useSlideDefinitions";
 import { DynamicField } from "./fields";
 import { resolveStaticFields } from "./resolveStaticFields";
+import { useConfirmDiscard } from "./useConfirmDiscard";
 import { cn } from "@/lib/utils";
 
 interface Props {
@@ -61,27 +71,46 @@ export function SlideContentPanel({
   const [draft, setDraft] = useState<Record<string, unknown>>({});
   const [dirty, setDirty] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [lastSavedTime, setLastSavedTime] = useState<string | null>(null);
+  const session = useRef(0);
+  const editRevision = useRef(0);
+  const cancelDiscardButton = useRef<HTMLButtonElement>(null);
+  const isCopy = !!slide?.copyOfSlideId;
+  const { showConfirmDialog, requestClose, confirmDiscard, cancelDiscard } =
+    useConfirmDiscard(dirty, () => onOpenChange(false));
 
   const saving = updateSlide.isPending;
 
   // Reset draft when the open slide changes OR when the panel reopens
   useEffect(() => {
+    session.current += 1;
+    editRevision.current = 0;
+    cancelDiscard();
     if (slide && open) {
       const config = (slide.config as Record<string, unknown>) ?? {};
       setDraft(config);
       setDirty(false);
       setSaveError(null);
+      setLastSavedTime(null);
     }
+    // Invalidate pending completions on close, switch, reopen, and unmount.
+    return () => { session.current += 1; };
+    // Same-slide refetches must not replace the user's draft.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [slide?.id, open]);
+  }, [slide?.id, chapterId, open, cancelDiscard]);
 
   const handleFieldChange = useCallback((key: string, value: unknown) => {
+    if (isCopy) return;
+    editRevision.current += 1;
     setDraft((d) => ({ ...d, [key]: value }));
     setDirty(true);
-  }, []);
+    setLastSavedTime(null);
+  }, [isCopy]);
 
   async function handleSave() {
-    if (!slide) return;
+    if (!slide || !open || isCopy || saving) return;
+    const savedSession = session.current;
+    const savedRevision = editRevision.current;
     setSaveError(null);
     // Include hidden field defaults so they pass through to Python
     const payload: Record<string, unknown> = { ...draft };
@@ -98,15 +127,23 @@ export function SlideContentPanel({
     }
     try {
       await updateSlide.mutateAsync({ slideId: slide.id, config: payload });
+      if (session.current !== savedSession) return;
       onSaved?.({ id: slide.id, config: payload });
-      onOpenChange(false);
+      if (editRevision.current === savedRevision) {
+        setDirty(false);
+        setLastSavedTime(new Date().toLocaleTimeString([], {
+          hour: "2-digit", minute: "2-digit", hour12: false,
+        }));
+      }
     } catch (e) {
+      if (session.current !== savedSession) return;
       setSaveError(e instanceof Error ? e.message : "Save failed");
     }
   }
 
   return (
-    <Sheet open={open} onOpenChange={onOpenChange}>
+    <>
+    <Sheet open={open} onOpenChange={(nextOpen) => nextOpen ? onOpenChange(true) : requestClose()}>
       <SheetContent
         side="right"
         className="w-full sm:max-w-[480px] overflow-y-auto"
@@ -115,9 +152,11 @@ export function SlideContentPanel({
           <>
             <SheetHeader>
               <SheetTitle>{slide.label}</SheetTitle>
+              <SheetDescription className="sr-only">Review and edit slide content.</SheetDescription>
               <div className="flex gap-2 items-center text-xs mt-1">
                 <Badge variant="outline">{slide.templateKey || "custom"}</Badge>
                 {dirty && <Badge variant="secondary">Unsaved</Badge>}
+                {lastSavedTime && <span role="status" className="text-muted-foreground">Saved {lastSavedTime}</span>}
               </div>
             </SheetHeader>
             <div className="px-4 py-6 space-y-6">
@@ -134,7 +173,7 @@ export function SlideContentPanel({
                   id="slide-timer-toggle"
                   checked={Boolean(draft.showTimer)}
                   onCheckedChange={(v) => handleFieldChange("showTimer", v)}
-                  disabled={saving}
+                  disabled={isCopy}
                 />
               </div>
 
@@ -148,6 +187,7 @@ export function SlideContentPanel({
                     <div className="grid grid-cols-2 gap-3 mt-1">
                       <button
                         type="button"
+                        disabled={isCopy}
                         onClick={() => handleFieldChange("fetchMode", "auto")}
                         className={cn(
                           "flex flex-col text-left p-3.5 rounded-lg border text-sm transition-all cursor-pointer",
@@ -171,6 +211,7 @@ export function SlideContentPanel({
 
                       <button
                         type="button"
+                        disabled={isCopy}
                         onClick={() => handleFieldChange("fetchMode", "manual")}
                         className={cn(
                           "flex flex-col text-left p-3.5 rounded-lg border text-sm transition-all cursor-pointer",
@@ -206,7 +247,7 @@ export function SlideContentPanel({
                           placeholder="e.g. 185"
                           value={(draft.value as string) ?? ""}
                           onChange={(e) => handleFieldChange("value", e.target.value)}
-                          disabled={saving}
+                          disabled={isCopy}
                           autoFocus
                           required
                         />
@@ -224,7 +265,7 @@ export function SlideContentPanel({
                           placeholder="Referral Passed Last Month"
                           value={(draft.title as string) ?? ""}
                           onChange={(e) => handleFieldChange("title", e.target.value)}
-                          disabled={saving}
+                          disabled={isCopy}
                         />
                       </div>
                     </div>
@@ -264,7 +305,7 @@ export function SlideContentPanel({
                           onChange={(v) => handleFieldChange(field.key, v)}
                           chapterId={chapterId}
                           slideId={slide.id}
-                          disabled={saving}
+                          disabled={isCopy}
                         />
                       );
                     }
@@ -276,7 +317,7 @@ export function SlideContentPanel({
                             id={`field-${field.key}`}
                             value={(draft[field.key] as string) ?? ""}
                             onChange={(e) => handleFieldChange(field.key, e.target.value)}
-                            disabled={saving}
+                            disabled={isCopy}
                           />
                         ) : field.type === "toggle" ? (
                           <Switch
@@ -293,14 +334,14 @@ export function SlideContentPanel({
                             onCheckedChange={(v) =>
                               handleFieldChange(field.key, v ? "true" : "false")
                             }
-                            disabled={saving}
+                            disabled={isCopy}
                           />
                         ) : (
                           <Input
                             id={`field-${field.key}`}
                             value={(draft[field.key] as string) ?? ""}
                             onChange={(e) => handleFieldChange(field.key, e.target.value)}
-                            disabled={saving}
+                            disabled={isCopy}
                           />
                         )}
                       </div>
@@ -335,13 +376,13 @@ export function SlideContentPanel({
                         onChange={(v) => handleFieldChange(f.key, v)}
                         chapterId={chapterId}
                         slideId={slide.id}
-                        disabled={saving}
+                        disabled={isCopy}
                       />
                     ))}
                 </>
               )}
               {saveError && (
-                <div className="text-sm text-destructive border border-destructive/30 bg-destructive/10 rounded p-2">
+                <div role="alert" className="text-sm text-destructive border border-destructive/30 bg-destructive/10 rounded p-2">
                   {saveError}
                 </div>
               )}
@@ -350,15 +391,14 @@ export function SlideContentPanel({
               <SheetFooter>
                 <Button
                   variant="outline"
-                  onClick={() => onOpenChange(false)}
-                  disabled={saving}
+                  onClick={requestClose}
                   className="cursor-pointer"
                 >
                   Cancel
                 </Button>
                 <Button
                   onClick={handleSave}
-                  disabled={saving || !dirty}
+                  disabled={saving || !dirty || isCopy}
                   className="cursor-pointer"
                 >
                   {saving ? "Saving…" : "Save"}
@@ -369,5 +409,21 @@ export function SlideContentPanel({
         )}
       </SheetContent>
     </Sheet>
+    <Dialog open={showConfirmDialog} onOpenChange={(nextOpen) => !nextOpen && cancelDiscard()}>
+      <DialogContent onOpenAutoFocus={(event) => {
+        event.preventDefault();
+        cancelDiscardButton.current?.focus();
+      }}>
+        <DialogHeader>
+          <DialogTitle>Discard your changes?</DialogTitle>
+          <DialogDescription>Your unsaved changes will be lost.</DialogDescription>
+        </DialogHeader>
+        <DialogFooter>
+          <Button ref={cancelDiscardButton} variant="outline" onClick={cancelDiscard}>Cancel</Button>
+          <Button variant="destructive" onClick={confirmDiscard}>Discard</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+    </>
   );
 }
