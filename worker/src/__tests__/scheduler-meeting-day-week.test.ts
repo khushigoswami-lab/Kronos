@@ -34,6 +34,53 @@ afterEach(() => {
 });
 
 describe("meeting-day scheduling week ramp (Task F02-MIN)", () => {
+  test("Fri 9 Oct 11:59 IST minimum jitter persists now + 10.8h and stays not due on the next poll", async () => {
+    vi.setSystemTime(at("2026-10-09T06:29:00.000Z"));
+    vi.mocked(Math.random).mockReturnValue(0);
+    fakeDb.state.schedules = [kronosSchedule({ useMeetingDayScheduling: true })];
+
+    await evaluateSchedules();
+
+    expect(scheduleRow().nextScheduledAt.toISOString()).toBe("2026-10-09T17:17:00.000Z");
+    expect(scheduleRow().lastSchedulingPhase).toBe("default");
+    const jobsBeforePoll = created().length;
+    vi.setSystemTime(at("2026-10-09T06:30:00.000Z"));
+
+    await evaluateSchedules();
+
+    expect(scheduleRow().lastScheduledAt.toISOString()).toBe("2026-10-09T06:29:00.000Z");
+    expect(scheduleRow().nextScheduledAt.toISOString()).toBe("2026-10-09T17:17:00.000Z");
+    expect(created()).toHaveLength(jobsBeforePoll);
+  });
+
+  test.each([
+    ["21:00 IST", "2026-10-13T15:30:00.000Z"],
+    ["21:29:59 IST", "2026-10-13T15:59:59.000Z"],
+  ])("Tue 13 Oct %s: the 21:30 chapter cutoff overrides the 1.8h minimum gap", async (_label, iso) => {
+    vi.setSystemTime(at(iso));
+    vi.mocked(Math.random).mockReturnValue(0);
+    fakeDb.state.schedules = [kronosSchedule({ useMeetingDayScheduling: true })];
+
+    await evaluateSchedules();
+
+    expect(created().some((j) => j.triggerType === "SCHEDULED")).toBe(true);
+    expect(scheduleRow().nextScheduledAt.toISOString()).toBe("2026-10-13T16:00:00.000Z");
+    expect(scheduleRow().nextScheduledAt.getTime() - at(iso).getTime()).toBeLessThan(108 * 60_000);
+  });
+
+  test.each([
+    ["21:30 IST", "2026-10-13T16:00:00.000Z", "2026-10-13T18:00:00.000Z"],
+    ["23:30 IST", "2026-10-13T18:00:00.000Z", "2026-10-13T20:00:00.000Z"],
+  ])("Tue 13 Oct %s: no ordinary jobs while two-hour poll timestamps continue", async (_label, iso, expected) => {
+    vi.setSystemTime(at(iso));
+    fakeDb.state.schedules = [kronosSchedule({ useMeetingDayScheduling: true })];
+
+    await evaluateSchedules();
+
+    expect(created()).toHaveLength(0);
+    expect(scheduleRow().nextScheduledAt.toISOString()).toBe(expected);
+  });
+
   test("Fri 9 Oct 13:00 IST (default phase) queues all four and schedules midnight IST", async () => {
     // 13:00 IST = 07:30 UTC
     vi.setSystemTime(at("2026-10-09T07:30:00.000Z"));

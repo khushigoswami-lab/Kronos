@@ -372,6 +372,9 @@ export function calculateNextFetchTimeAligned(
   frequency: FrequencyConfig,
   now: Date
 ): Date {
+  const intervalMs = frequency.intervalHours * 60 * 60 * 1000;
+  let baseTime = new Date(now.getTime() + intervalMs);
+
   if (phase === "default") {
     // For default phase, schedule at midnight and noon IST (twice daily)
     // IST midnight = UTC 18:30 previous day
@@ -392,18 +395,15 @@ export function calculateNextFetchTimeAligned(
     }
 
     // Get whichever is sooner
-    const baseTime = midnight < noon ? midnight : noon;
-
-    // Apply jitter: ±10% of 12 hours = ±72 minutes
-    const jitterMs = frequency.intervalHours * 60 * 60 * 1000 * (frequency.jitterPercent / 100);
-    const jitter = (Math.random() * 2 - 1) * jitterMs;
-    baseTime.setTime(baseTime.getTime() + jitter);
-
-    return baseTime;
+    baseTime = midnight < noon ? midnight : noon;
   }
 
-  // For aggressive phases, use regular interval-based scheduling with jitter
-  return calculateNextFetchTime(frequency.intervalHours, frequency.jitterPercent);
+  const jitterMs = intervalMs * (frequency.jitterPercent / 100);
+  const jitter = (Math.random() * 2 - 1) * jitterMs;
+  // Match shouldFetchNow's cadence lower bound, without allowing a past result.
+  // The scheduler's chapter-aware cutoff cap remains the final authority.
+  const minIntervalMs = Math.max(0, intervalMs * (1 - frequency.jitterPercent / 100));
+  return new Date(Math.max(baseTime.getTime() + jitter, now.getTime() + minIntervalMs));
 }
 
 /**
