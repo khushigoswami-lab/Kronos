@@ -89,6 +89,7 @@ async function enableSchedule(
     },
     update: {
       isEnabled: true,
+      useMeetingDayScheduling: true,
       nextScheduledAt: null,
     },
     select: { id: true, isEnabled: true },
@@ -104,6 +105,7 @@ async function disableSchedule(
     create: {
       chapterId,
       isEnabled: false,
+      useMeetingDayScheduling: true,
     },
     update: {
       isEnabled: false,

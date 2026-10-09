@@ -139,4 +139,49 @@ describe("executeBniAutomationCommand", () => {
       data: { isValidated: false, validationStatus: "INITIALIZING", validationError: null },
     });
   });
+
+  it("re-enabling an existing schedule sets useMeetingDayScheduling to true and clears nextScheduledAt", async () => {
+    mockTx.bniFetchJob.findFirst.mockResolvedValue(null);
+    mockTx.bniFetchJob.create.mockResolvedValue({ id: "validation-1" });
+
+    await executeBniAutomationCommand({
+      chapterId: CHAPTER_ID,
+      actorId: ACTOR_ID,
+      action: "ENABLE_SCHEDULE",
+      idempotencyKey: "enable-ramp-key",
+    });
+
+    expect(mockTx.bniFetchSchedule.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { chapterId: CHAPTER_ID },
+        update: {
+          isEnabled: true,
+          useMeetingDayScheduling: true,
+          nextScheduledAt: null,
+        },
+      }),
+    );
+  });
+
+  it("disable schedule creates row with useMeetingDayScheduling true", async () => {
+    mockTx.bniFetchJob.findFirst.mockResolvedValue(null);
+
+    await executeBniAutomationCommand({
+      chapterId: CHAPTER_ID,
+      actorId: ACTOR_ID,
+      action: "DISABLE_SCHEDULE",
+      idempotencyKey: "disable-ramp-key",
+    });
+
+    expect(mockTx.bniFetchSchedule.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { chapterId: CHAPTER_ID },
+        create: {
+          chapterId: CHAPTER_ID,
+          isEnabled: false,
+          useMeetingDayScheduling: true,
+        },
+      }),
+    );
+  });
 });
