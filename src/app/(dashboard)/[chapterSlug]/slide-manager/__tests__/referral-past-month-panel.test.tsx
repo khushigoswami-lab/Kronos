@@ -87,7 +87,8 @@ describe("SlideContentPanel — Referral Passed Last Month (Auto-Fetch vs Manual
         }),
       });
       expect(onSaved).toHaveBeenCalled();
-      expect(onOpenChange).toHaveBeenCalledWith(false);
+      expect(onOpenChange).not.toHaveBeenCalled();
+      expect(screen.getByText(/^Saved /)).toBeInTheDocument();
     });
   });
 });

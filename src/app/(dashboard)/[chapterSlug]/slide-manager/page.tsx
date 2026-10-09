@@ -26,6 +26,7 @@ import { SequencesPanel } from "./SequencesPanel";
 import { applySlideUpdate } from "./applySlideUpdate";
 import { buildSlideToggleHandler } from "./slideToggleHandler";
 import { isEditableContent } from "./isEditableContent";
+import { resolveSlideForEdit, useSlideEditLink } from "./edit-link";
 import { resolveSlideRangeDisplay } from "./resolveSlideRangeDisplay";
 import { uploadFileWithProgress } from "./fields/upload";
 import { collectOverflowRows } from "@/lib/slide-manager/collect-overflow-rows";
@@ -314,7 +315,7 @@ function SortableSlide({ slide, onToggle, onDelete, onClone, onEditContent, onPr
           {slide.copyOfSlideId && (
             <span className="text-xs text-muted-foreground">
               Follows {slide.copyOf?.label ?? 'Original'}{' '}
-              {slide.copyOf && <button type="button" className="text-primary underline underline-offset-2" onClick={(e) => { e.stopPropagation(); onEditContent({ ...slide, id: slide.copyOf!.id, slideKey: slide.copyOf!.slideKey, copyOfSlideId: null }); }}>Edit Original</button>}
+              {slide.copyOf && <button type="button" className="text-primary underline underline-offset-2" onClick={(e) => { e.stopPropagation(); onEditContent(slide); }}>Edit original</button>}
             </span>
           )}
           {!!slide.copies?.length && <Badge variant="secondary" className="text-xs">Reused {slide.copies.length} Times</Badge>}
@@ -850,6 +851,7 @@ export default function SlideManagerPage() {
   const [localSlides, setLocalSlides] = useState<SlideDefinition[] | null>(null);
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
   const [contentSlide, setContentSlide] = useState<SlideDefinition | null>(null);
+  useSlideEditLink(data?.data, selectedChapterId, contentSlide, setContentSlide);
   const [previewSlide, setPreviewSlide] = useState<SlideDefinition | null>(null);
   const [previewTotalPages, setPreviewTotalPages] = useState(1);
   const [layoutPickerSlide, setLayoutPickerSlide] = useState<SlideDefinition | null>(null);
@@ -1323,7 +1325,10 @@ export default function SlideManagerPage() {
                   onToggle={handleToggle}
                   onDelete={handleDelete}
                   onClone={handleClone}
-                  onEditContent={(slide) => setContentSlide(data?.data.find(original => original.id === (slide.copyOf?.id ?? slide.id)) ?? slide)}
+                  onEditContent={(slide) => {
+                    const target = resolveSlideForEdit(slides, slide.slideKey);
+                    if (target) setContentSlide(target);
+                  }}
                   onPreviewContent={(slide) => {
                     const baseRange = numbering[slide.slideKey];
                     setPreviewTotalPages(baseRange ? Math.max(1, baseRange.end - baseRange.start + 1) : 1);
@@ -1421,7 +1426,8 @@ export default function SlideManagerPage() {
         totalPages={previewTotalPages}
         onEditContent={(slide) => {
           setPreviewSlide(null);
-          setContentSlide(data?.data.find(original => original.id === (slide.copyOf?.id ?? slide.id)) ?? slide);
+          const target = resolveSlideForEdit(slides, slide.slideKey);
+          if (target) setContentSlide(target);
         }}
       />
 
