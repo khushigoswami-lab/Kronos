@@ -1,0 +1,311 @@
+{
+  "cases": [
+    {
+      "id": "disabled-copy-missing-original",
+      "copyEnabled": false,
+      "selected": true,
+      "asset": "/uploads/slide-content/l3-missing.pptx",
+      "payload": {
+        "slides": {
+          "slide_a": {
+            "title": "slide_a"
+          },
+          "slide_b": {
+            "title": "B"
+          },
+          "slide_c": {
+            "title": "C"
+          },
+          "slide_01_welcome": {
+            "date": "26 - August - 2026"
+          }
+        },
+        "enabled": {
+          "slide_a": true,
+          "unused_root": false,
+          "unused_copy": false
+        },
+        "slide_order": [
+          "slide_a",
+          "unused_root",
+          "unused_copy"
+        ],
+        "custom_slide_defs": [
+          {
+            "id": "unused_root",
+            "template": "external_pptx",
+            "label": "unused_root",
+            "section": "Opening",
+            "fields": [
+              {
+                "key": "title",
+                "type": "text",
+                "default": "unused_root"
+              },
+              {
+                "key": "image",
+                "type": "photo"
+              },
+              {
+                "key": "video_path",
+                "type": "video"
+              },
+              {
+                "key": "pptx_path",
+                "type": "pptx"
+              },
+              {
+                "key": "full_slide",
+                "type": "hidden",
+                "default": ""
+              },
+              {
+                "key": "full_bleed",
+                "type": "hidden",
+                "default": ""
+              },
+              {
+                "key": "value",
+                "type": "text",
+                "default": ""
+              },
+              {
+                "key": "label",
+                "type": "text",
+                "default": ""
+              }
+            ]
+          }
+        ],
+        "slide_labels": {
+          "slide_a": "slide_a",
+          "unused_root": "unused_root",
+          "unused_copy": "unused_copy"
+        },
+        "slide_copies": [
+          {
+            "id": "unused_copy",
+            "copy_of": "unused_root",
+            "label": "unused_copy",
+            "section": "Opening",
+            "order": 10000
+          }
+        ],
+        "warnings": [],
+        "chapter_theme": {
+          "id": "none",
+          "name": "No theme",
+          "chromeMode": "LEGACY"
+        }
+      }
+    },
+    {
+      "id": "unselected-copy-missing-original",
+      "copyEnabled": true,
+      "selected": false,
+      "asset": "/uploads/slide-content/l3-missing.pptx",
+      "payload": {
+        "slides": {
+          "slide_a": {
+            "title": "slide_a"
+          },
+          "slide_b": {
+            "title": "B"
+          },
+          "slide_c": {
+            "title": "C"
+          },
+          "slide_01_welcome": {
+            "date": "26 - August - 2026"
+          }
+        },
+        "enabled": {
+          "slide_a": true,
+          "unused_root": false,
+          "unused_copy": false
+        },
+        "slide_order": [
+          "slide_a"
+        ],
+        "custom_slide_defs": [
+          {
+            "id": "unused_root",
+            "template": "external_pptx",
+            "label": "unused_root",
+            "section": "Opening",
+            "fields": [
+              {
+                "key": "title",
+                "type": "text",
+                "default": "unused_root"
+              },
+              {
+                "key": "image",
+                "type": "photo"
+              },
+              {
+                "key": "video_path",
+                "type": "video"
+              },
+              {
+                "key": "pptx_path",
+                "type": "pptx"
+              },
+              {
+                "key": "full_slide",
+                "type": "hidden",
+                "default": ""
+              },
+              {
+                "key": "full_bleed",
+                "type": "hidden",
+                "default": ""
+              },
+              {
+                "key": "value",
+                "type": "text",
+                "default": ""
+              },
+              {
+                "key": "label",
+                "type": "text",
+                "default": ""
+              }
+            ]
+          }
+        ],
+        "slide_labels": {
+          "slide_a": "slide_a",
+          "unused_root": "unused_root",
+          "unused_copy": "unused_copy"
+        },
+        "slide_copies": [
+          {
+            "id": "unused_copy",
+            "copy_of": "unused_root",
+            "label": "unused_copy",
+            "section": "Opening",
+            "order": 10000
+          }
+        ],
+        "warnings": [
+          {
+            "code": "SLIDE_NOT_IN_DECK_ORDER",
+            "slideKey": "unused_copy",
+            "label": "unused_copy",
+            "reason": "It is not in the selected deck order."
+          }
+        ],
+        "chapter_theme": {
+          "id": "none",
+          "name": "No theme",
+          "chromeMode": "LEGACY"
+        }
+      }
+    },
+    {
+      "id": "unselected-copy-malformed-original",
+      "copyEnabled": true,
+      "selected": false,
+      "asset": "/uploads/../foreign.pptx",
+      "payload": {
+        "slides": {
+          "slide_a": {
+            "title": "slide_a"
+          },
+          "slide_b": {
+            "title": "B"
+          },
+          "slide_c": {
+            "title": "C"
+          },
+          "slide_01_welcome": {
+            "date": "26 - August - 2026"
+          }
+        },
+        "enabled": {
+          "slide_a": true,
+          "unused_root": false,
+          "unused_copy": false
+        },
+        "slide_order": [
+          "slide_a"
+        ],
+        "custom_slide_defs": [
+          {
+            "id": "unused_root",
+            "template": "external_pptx",
+            "label": "unused_root",
+            "section": "Opening",
+            "fields": [
+              {
+                "key": "title",
+                "type": "text",
+                "default": "unused_root"
+              },
+              {
+                "key": "image",
+                "type": "photo"
+              },
+              {
+                "key": "video_path",
+                "type": "video"
+              },
+              {
+                "key": "pptx_path",
+                "type": "pptx"
+              },
+              {
+                "key": "full_slide",
+                "type": "hidden",
+                "default": ""
+              },
+              {
+                "key": "full_bleed",
+                "type": "hidden",
+                "default": ""
+              },
+              {
+                "key": "value",
+                "type": "text",
+                "default": ""
+              },
+              {
+                "key": "label",
+                "type": "text",
+                "default": ""
+              }
+            ]
+          }
+        ],
+        "slide_labels": {
+          "slide_a": "slide_a",
+          "unused_root": "unused_root",
+          "unused_copy": "unused_copy"
+        },
+        "slide_copies": [
+          {
+            "id": "unused_copy",
+            "copy_of": "unused_root",
+            "label": "unused_copy",
+            "section": "Opening",
+            "order": 10000
+          }
+        ],
+        "warnings": [
+          {
+            "code": "SLIDE_NOT_IN_DECK_ORDER",
+            "slideKey": "unused_copy",
+            "label": "unused_copy",
+            "reason": "It is not in the selected deck order."
+          }
+        ],
+        "chapter_theme": {
+          "id": "none",
+          "name": "No theme",
+          "chromeMode": "LEGACY"
+        }
+      }
+    }
+  ]
+}

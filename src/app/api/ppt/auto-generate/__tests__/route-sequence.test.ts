@@ -1,8 +1,25 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
-import { execFileSync } from 'node:child_process';
+import unusedAssetContracts from "../../../../../../tests/fixtures/ppt-unused-assets-route-payloads.json";
 
 import type { PptJobAdmission } from "@/lib/ppt/jobs/types";
+
+// This suite belongs to the Node-only CI job. Fail on any subprocess rather
+// than accidentally depending on Python (or another locally installed tool).
+vi.mock("node:child_process", async importOriginal => {
+  const actual = await importOriginal<typeof import("node:child_process")>();
+  const forbidden = () => { throw new Error("Node-only route unit tests must not invoke subprocesses"); };
+  const blocked = {
+    exec: forbidden,
+    execSync: forbidden,
+    execFile: forbidden,
+    execFileSync: forbidden,
+    spawn: forbidden,
+    spawnSync: forbidden,
+    fork: forbidden,
+  };
+  return { ...actual, ...blocked, default: { ...actual, ...blocked } };
+});
 
 const CHAPTER_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const SLIDE_A = "11111111-1111-4111-8111-111111111111";
@@ -240,11 +257,10 @@ describe("POST /api/ppt/auto-generate saved deck selection", () => {
     expect(submittedPayload().slides.broken).toBeUndefined(); expect(submittedPayload().slides.broken__2).toBeUndefined();
   });
 
-  it.each([
-    { copyEnabled: false, selected: true, asset: '/uploads/slide-content/l3-missing.pptx' },
-    { copyEnabled: true, selected: false, asset: '/uploads/slide-content/l3-missing.pptx' },
-    { copyEnabled: true, selected: false, asset: '/uploads/../foreign.pptx' },
-  ])('excludes unused disabled original assets at the actual preparation/Python validation boundary ($copyEnabled/$selected/$asset)', async ({ copyEnabled, selected, asset }) => {
+  // These committed payloads were captured from real POST calls with the real
+  // preparation/path helpers, without normalizing any paths, dates or fields.
+  // The Python suite validates these same payloads with the actual validator.
+  it.each(unusedAssetContracts.cases)('excludes unused disabled original assets in the shared renderer contract ($id)', async ({ copyEnabled, selected, asset, payload: expectedPayload }) => {
     const actualBundle = await vi.importActual<typeof import('@/lib/ppt/bundle')>('@/lib/ppt/bundle');
     mocks.prepareExternalPptxPayload.mockImplementation(actualBundle.prepareExternalPptxPayload);
     mocks.resolveAssetPathsDeep.mockImplementation(actualBundle.resolveAssetPathsDeep);
@@ -256,8 +272,7 @@ describe("POST /api/ppt/auto-generate saved deck selection", () => {
     mocks.prisma.pptSequence.findFirst.mockResolvedValue({ orderedSlideDefinitionIds: selected ? [SLIDE_A, SLIDE_B] : [SLIDE_A], updatedAt: new Date('2026-10-08'), deckType: 'DEFAULT_MEETING_SEQUENCE' });
     expect((await POST(validRequest())).status).toBe(202);
     const payload = submittedPayload();
-    const validation = () => execFileSync('python', ['-c', 'import json, sys; from pathlib import Path; sys.path.insert(0, str(Path("ppt-service").resolve())); from ppt_jobs.assets import validate_renderer_asset_paths; validate_renderer_asset_paths(json.load(sys.stdin), [Path.cwd()]); print("validated")'], { input: JSON.stringify(payload), encoding: 'utf8' });
-    expect(validation().trim()).toBe('validated');
+    expect(payload).toStrictEqual(expectedPayload);
     expect(payload.slides.unused_root).toBeUndefined();
     expect(payload.slides.unused_copy).toBeUndefined();
     expect(mocks.submitPptJob.mock.calls[0][0].attachments).toEqual([]);
