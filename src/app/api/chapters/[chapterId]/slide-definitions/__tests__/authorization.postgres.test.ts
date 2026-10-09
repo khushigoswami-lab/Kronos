@@ -50,14 +50,30 @@ function request(label: string) {
 
 describePg("POST slide definitions live authorization (Postgres fixture)", () => {
   beforeEach(async () => {
+    await prisma.chapterModuleSubscription.deleteMany({ where: { chapterId: { in: [CHAPTER_A, CHAPTER_B] } } });
     await prisma.slideDefinition.deleteMany({ where: { chapterId: { in: [CHAPTER_A, CHAPTER_B] } } });
     await prisma.user.deleteMany({ where: { id: { in: [ADMIN_A, ADMIN_INACTIVE] } } });
     await prisma.chapter.deleteMany({ where: { id: { in: [CHAPTER_A, CHAPTER_B] } } });
     await createChapter(CHAPTER_A);
     await createChapter(CHAPTER_B);
+    const ppt = await prisma.module.upsert({
+      where: { key: "ppt" },
+      create: { key: "ppt", name: "Fixture PPT" },
+      update: {},
+    });
+    const now = Date.now();
+    await prisma.chapterModuleSubscription.create({
+      data: {
+        chapterId: CHAPTER_A,
+        moduleId: ppt.id,
+        currentPeriodStart: new Date(now - 86_400_000),
+        currentPeriodEnd: new Date(now + 30 * 86_400_000),
+      },
+    });
   });
 
   afterEach(async () => {
+    await prisma.chapterModuleSubscription.deleteMany({ where: { chapterId: { in: [CHAPTER_A, CHAPTER_B] } } });
     await prisma.slideDefinition.deleteMany({ where: { chapterId: { in: [CHAPTER_A, CHAPTER_B] } } });
     await prisma.user.deleteMany({ where: { id: { in: [ADMIN_A, ADMIN_INACTIVE] } } });
     await prisma.chapter.deleteMany({ where: { id: { in: [CHAPTER_A, CHAPTER_B] } } });

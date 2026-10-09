@@ -1,4 +1,4 @@
-﻿// @vitest-environment node
+// @vitest-environment node
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { PrismaClient } from "@prisma/client";
@@ -45,6 +45,14 @@ function session(userId: string, role = "SUPER_ADMIN", chapterId: string | null 
 describe("PPT live actor authorization PostgreSQL fixture", () => {
   beforeAll(async () => {
     if (!prisma) return;
+    await prisma.chapterModuleSubscription.deleteMany({
+      where: {
+        OR: [
+          { chapterId: { in: [ids.chapterA, ids.chapterB] } },
+          { chapter: { slug: { startsWith: slugPrefix } } },
+        ],
+      },
+    });
     await prisma.user.deleteMany({ where: { email: { startsWith: slugPrefix } } });
     await prisma.chapter.deleteMany({ where: { slug: { startsWith: slugPrefix } } });
 
@@ -53,6 +61,20 @@ describe("PPT live actor authorization PostgreSQL fixture", () => {
         { id: ids.chapterA, name: "PPT Guard A", slug: `${slugPrefix}-a`, status: "ACTIVE" },
         { id: ids.chapterB, name: "PPT Guard B", slug: `${slugPrefix}-b`, status: "ACTIVE" },
       ],
+    });
+    const ppt = await prisma.module.upsert({
+      where: { key: "ppt" },
+      create: { key: "ppt", name: "Fixture PPT" },
+      update: {},
+    });
+    const now = Date.now();
+    await prisma.chapterModuleSubscription.create({
+      data: {
+        chapterId: ids.chapterA,
+        moduleId: ppt.id,
+        currentPeriodStart: new Date(now - 86_400_000),
+        currentPeriodEnd: new Date(now + 30 * 86_400_000),
+      },
     });
     await prisma.member.create({
       data: {
@@ -144,6 +166,14 @@ describe("PPT live actor authorization PostgreSQL fixture", () => {
 
   afterAll(async () => {
     if (!prisma) return;
+    await prisma.chapterModuleSubscription.deleteMany({
+      where: {
+        OR: [
+          { chapterId: { in: [ids.chapterA, ids.chapterB] } },
+          { chapter: { slug: { startsWith: slugPrefix } } },
+        ],
+      },
+    });
     await prisma.user.deleteMany({ where: { email: { startsWith: slugPrefix } } });
     await prisma.chapter.deleteMany({ where: { slug: { startsWith: slugPrefix } } });
     await prisma.$disconnect();
