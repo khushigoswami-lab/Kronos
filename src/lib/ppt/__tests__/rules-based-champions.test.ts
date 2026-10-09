@@ -166,14 +166,14 @@ const pageMembers = (slides: Record<string, SlideData>, key: string) =>
   (slides[key] as unknown as { members: Array<Record<string, unknown>> }).members;
 
 describe("R5 rule-based champions", () => {
-  it("makes a nine-way tie 8 + 1, ignoring the role's per-slide size and max pages (no cap warning)", async () => {
+  it("distributes a nine-way tie evenly as 5 + 4, ignoring the role's per-slide size and max pages (no cap warning)", async () => {
     const rows = Array.from({ length: 9 }, (_, i) => champRow(i + 1));
     // The role says 2 per slide and at most 1 page: neither applies to PALMS champions.
     const { slides, warnings, prevMonth } = await buildChampionSlides(rows);
 
     expect(championKeys(slides)).toEqual(["slide_37_champions", "slide_37_champions__2"]);
-    expect(pageMembers(slides, "slide_37_champions")).toHaveLength(8);
-    expect(pageMembers(slides, "slide_37_champions__2")).toHaveLength(1);
+    expect(pageMembers(slides, "slide_37_champions")).toHaveLength(5);
+    expect(pageMembers(slides, "slide_37_champions__2")).toHaveLength(4);
     expect(warnings.filter((warning) => warning.code === "CHAMPION_PAGE_CAP_EXCEEDED")).toEqual([]);
 
     const [year, month] = prevMonth.split("-").map(Number);
