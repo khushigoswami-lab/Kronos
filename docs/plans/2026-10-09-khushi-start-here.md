@@ -1,4 +1,5 @@
 # Start here: PPT build handoff (for Khushi, from 10 Oct 2026)
+> **Friday 9 Oct: start with [2026-10-09-ppt-friday-waves.md](2026-10-09-ppt-friday-waves.md).**
 
 **Goal:** the presentation (PPT) system works fully for the Wednesday meeting. You build it phase by phase, in the order below. Every task is written out, with its cause in the code, the files to change, the test to write first, and how it counts as done.
 
