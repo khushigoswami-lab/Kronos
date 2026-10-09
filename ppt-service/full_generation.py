@@ -1,7 +1,7 @@
 """Full-deck presentation generation shared by synchronous and job callers."""
 import json
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Mapping
 
 from meeting_config import MEETING_SLIDES
@@ -15,10 +15,15 @@ OVERFLOW_KEY_RE = re.compile(r'^(?P<base>.+)__(?P<idx>\d+)$')
 class GenerationResult:
     slides_count: int
     slide_keys: list[str | None]
+    omitted: list[dict] = field(default_factory=list)
 
 
 class NoRenderableSlidesError(ValueError):
     """Raised only when payload filtering leaves no slides to render."""
+
+
+class AllSlidesFailedError(ValueError):
+    """Every requested slide failed; an empty deck is not a usable result."""
 
 
 def _collect_overflow_keys(slide_data, base_id):
@@ -208,7 +213,17 @@ def generate_full_deck(payload: Mapping[str, Any], output_path: str) -> Generati
     slides_config = build_slides_config(payload)
     if not slides_config:
         raise NoRenderableSlidesError('No slides to generate')
-    kwargs = {}
+    labels = {slide['id']: slide.get('label', slide['id']) for slide in MEETING_SLIDES}
+    for definition in payload.get('custom_slide_defs', []) + payload.get('custom_slides', []):
+        if isinstance(definition, dict) and isinstance(definition.get('id'), str):
+            labels[definition['id']] = definition.get('label', definition['id'])
+    if isinstance(payload.get('slide_labels'), dict):
+        labels.update(payload['slide_labels'])
+    for config in slides_config:
+        origin = config.get('_origin_id')
+        key = OVERFLOW_KEY_RE.sub(r'\g<base>', origin) if isinstance(origin, str) else origin
+        config['label'] = labels.get(key, key)
+    kwargs = {'isolate_slides': True}
     if 'chapter_id' in payload:
         kwargs['chapter_id'] = payload['chapter_id']
     if 'kronos_chapter_id' in payload:
@@ -222,8 +237,11 @@ def generate_full_deck(payload: Mapping[str, Any], output_path: str) -> Generati
     if 'chapter_theme' in payload:
         kwargs['chapter_theme'] = payload['chapter_theme']
     presentation = build_full_presentation(slides_config, output_path, **kwargs)
+    omitted = list(getattr(presentation, '_omitted_slides', []))
+    if not presentation.slides and omitted:
+        raise AllSlidesFailedError('All slides failed to generate')
     slide_keys = [
-        key.split('__', 1)[0] if isinstance(key, str) and '__' in key else key
+        OVERFLOW_KEY_RE.sub(r'\g<base>', key) if isinstance(key, str) else key
         for key in list(getattr(presentation, '_origin_keys', []))
     ]
-    return GenerationResult(len(presentation.slides), slide_keys)
+    return GenerationResult(len(presentation.slides), slide_keys, omitted)

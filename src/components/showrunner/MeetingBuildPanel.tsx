@@ -16,6 +16,7 @@ import {
   type MeetingBuildStatus,
 } from "@/hooks/useShowrunner";
 import { usePptAutoGenerate } from "@/hooks/usePptAutoGenerate";
+import { DeckWarnings } from "@/components/ppt/DeckWarnings";
 
 const STATUS_META: Record<MeetingBuildStatus, { label: string; variant: "outline" | "green" | "orange" | "secondary" }> = {
   PLANNED: { label: "Planned", variant: "outline" },
@@ -125,6 +126,7 @@ export function MeetingBuildPanel({ chapterId }: { chapterId: string }) {
         </div>
       </CardHeader>
       <CardContent className="space-y-4">
+        {hasReviewDeck && <DeckWarnings warnings={progress.warnings} />}
         {canManage && (
           <div className="space-y-2 rounded-md border border-border/60 p-3">
             <Label htmlFor="build-meeting-date" className="text-xs text-muted-foreground">

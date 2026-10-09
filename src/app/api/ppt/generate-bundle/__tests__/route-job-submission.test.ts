@@ -126,6 +126,49 @@ function definitions() {
 }
 
 describe("POST /api/ppt/generate-bundle job submission", () => {
+  it("skips a missing manual attachment with a named warning and preserves download submission", async () => {
+    mocks.prisma.slideDefinition.findMany.mockResolvedValue([
+      { slideKey: "slide_9", label: "Test Linked Deck", isEnabled: true, templateKey: "external_pptx", config: {} },
+    ]);
+    mocks.collectExternalAttachments.mockRejectedValue(Object.assign(new Error("private /app/uploads/slide_9.pptx"), { code: "ENOENT" }));
+    const response = await POST(manualRequest({ slides: {
+      slide_9: { pptx_path: "/uploads/slide_9.pptx", pptx_rel_target: "./presentations/slide_9.pptx" },
+    } }));
+    expect(response.status).toBe(202);
+    expect(mocks.submitPptJob.mock.calls[0][0]).toMatchObject({
+      attachments: [], payload: { slide_labels: { slide_9: "Test Linked Deck" }, enabled: { slide_9: false }, warnings: [{
+        code: "ATTACHMENT_MISSING", slideKey: "slide_9", label: "Test Linked Deck",
+        reason: "Its linked PowerPoint file is missing.",
+      }] },
+    });
+  });
+
+  it("warns when the manual catalog enables a slide with missing required media", async () => {
+    mocks.prisma.slideDefinition.findMany.mockResolvedValue([
+      { slideKey: "test_image", label: "Test Image", isEnabled: true, templateKey: "image_slide", config: {} },
+      { slideKey: "off_image", label: "Off Image", isEnabled: false, templateKey: "image_slide", config: {} },
+    ]);
+    mocks.prepareExternalPptxPayload.mockReturnValue({});
+    expect((await POST(manualRequest())).status).toBe(202);
+    expect(mocks.submitPptJob.mock.calls[0][0].payload.warnings).toEqual([{
+      code: "SLIDE_SKIPPED_MISSING_MEDIA", slideKey: "test_image", label: "Test Image",
+      reason: "Its required media is missing.",
+    }]);
+  });
+
+  it.each(["EACCES", "EPERM"])("does not skip a forbidden manual attachment (%s)", async (code) => {
+    mocks.collectExternalAttachments.mockRejectedValue(Object.assign(new Error("forbidden"), { code }));
+    expect((await POST(manualRequest())).status).toBe(400);
+    expect(mocks.submitPptJob).not.toHaveBeenCalled();
+  });
+  it("does not downgrade a traversal path to a missing-attachment success", async () => {
+    const actual = await vi.importActual<typeof import("@/lib/ppt/bundle")>("@/lib/ppt/bundle");
+    mocks.prepareExternalPptxPayload.mockImplementation(actual.prepareExternalPptxPayload);
+    const response = await POST(manualRequest({ slides: { escape: { pptx_path: "/uploads/../secret.pptx" } }, enabled: { escape: true } }));
+    expect(response.status).not.toBe(202);
+    expect(mocks.collectExternalAttachments).not.toHaveBeenCalled();
+    expect(mocks.submitPptJob).not.toHaveBeenCalled();
+  });
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.auth.mockResolvedValue(chapterAdminSession(CHAPTER_ID));

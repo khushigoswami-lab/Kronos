@@ -252,15 +252,36 @@ describe("layout resolution in BASE_LAYOUT", () => {
   });
 
   it("builds the replacement exactly like Apply builds a snapshot, including a managed master", () => {
-    const managed = createManagedLayoutDocument("bni-video-centred");
+    const managed = createManagedLayoutDocument("bni-title-only-standard");
     const context = ctx({ masterLayouts: [{ id: FROM, name: "from", document: fromCurrent }, { id: TO, name: "managed", document: managed }] });
 
     const result = resolve(context, theme({}, base({ layoutOverrides: { [FROM]: TO } })));
 
     const expected = buildAppliedLayoutSnapshot(managed);
+    expect(result.resolvedLayouts.weekly?.templateKey).toBe("title_only");
+    expect(result.resolvedLayouts.weekly?.meta?.managedLayout?.catalogId).toBe("bni-title-only-standard");
     expect(result.resolvedLayouts.weekly?.meta?.managedLayout).toEqual(expected.meta?.managedLayout);
     expect(result.resolvedLayouts.weekly?.slots.map((s) => s.name)).toEqual(expected.slots.map((s) => s.name));
     expect(result.linkedLayoutKeys).toContain("weekly");
+  });
+
+  it("rejects a managed video replacement for a title-only slide without changing its neighbors", () => {
+    const managed = createManagedLayoutDocument("bni-video-centred");
+    const context = ctx({
+      masterLayouts: [
+        { id: FROM, name: "from", document: fromCurrent },
+        { id: TO, name: "managed video", document: managed },
+      ],
+    });
+
+    const result = resolve(context, theme({}, base({ layoutOverrides: { [FROM]: TO } })));
+
+    expect(result.resolvedLayouts.weekly).toBeNull();
+    expect(result.linkedLayoutKeys).not.toContain("weekly");
+    expect(elementIds(result.resolvedLayouts.other)).toEqual(["other-current"]);
+    expect(result.linkedLayoutKeys).toContain("other");
+    expect(result.resolvedLayouts.plain).toBeNull();
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("title_only cannot render video layout"));
   });
 
   it("ignores an override whose target is missing, archived or another chapter's, and warns", () => {

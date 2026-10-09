@@ -58,7 +58,7 @@ describe("slide definition item live authorization", () => {
       slots: [],
     };
     mocks.authorize.mockResolvedValueOnce({ ok: true, actor: { userId: "live-user", chapterId } });
-    mocks.findSlide.mockResolvedValueOnce({ id: slideId, chapterId, config: {} });
+    mocks.findSlide.mockResolvedValueOnce({ id: slideId, chapterId, config: {}, templateKey: "title_only" });
     mocks.findLayout.mockResolvedValueOnce({ id: "layout-a", document });
     mocks.updateSlide.mockResolvedValueOnce({ id: slideId });
 
@@ -75,5 +75,22 @@ describe("slide definition item live authorization", () => {
         appliedLayoutSnapshot: document,
       }),
     }));
+  });
+
+  it("rejects a layout whose template cannot render this slide", async () => {
+    mocks.authorize.mockResolvedValueOnce({ ok: true, actor: { userId: "live-user", chapterId } });
+    mocks.findSlide.mockResolvedValueOnce({ id: slideId, chapterId, config: {}, templateKey: "external_pptx" });
+    mocks.findLayout.mockResolvedValueOnce({
+      id: "layout-a",
+      document: { version: 1, size: { w: 13.333, h: 7.5, unit: "in" }, background: { type: "theme" }, elements: [], slots: [], templateKey: "title_only" },
+    });
+
+    const response = await PUT(new NextRequest(`http://fixture.test/api/chapters/${chapterId}/slide-definitions/${slideId}`, {
+      method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ masterLayoutId: "layout-a" }),
+    }), params);
+
+    expect(response.status).toBe(422);
+    await expect(response.json()).resolves.toEqual({ error: "external_pptx slides require an external_pptx-compatible layout" });
+    expect(mocks.updateSlide).not.toHaveBeenCalled();
   });
 });

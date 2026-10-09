@@ -22,7 +22,7 @@ from full_generation import GenerationResult, generate_full_deck
 
 from .assets import AssetValidationError, validate_renderer_asset_paths
 from .bundle import ArtifactTooLargeError, BundleValidationError, PublishedArtifact, publish_bundle
-from .models import JobRecord, JobRequest, JobStatus, utc_now
+from .models import JobRecord, JobRequest, JobStatus, JobWarning, utc_now
 from .retention import (
     DEFAULT_MAX_AGE_SECONDS,
     DEFAULT_MAX_BYTES,
@@ -440,6 +440,11 @@ class PptJobManager:
             result = self.renderer(render_payload, str(intermediate))
             record.slides_count = result.slides_count
             record.slide_keys = list(result.slide_keys)
+            record.warnings.extend(
+                JobWarning(code="SLIDE_OMITTED", slide_key=omitted["slide_key"],
+                           label=omitted["label"], reason=omitted["reason"])
+                for omitted in result.omitted
+            )
             record.phase = "packaging"
             self.store.save(record)
             log_job_event(

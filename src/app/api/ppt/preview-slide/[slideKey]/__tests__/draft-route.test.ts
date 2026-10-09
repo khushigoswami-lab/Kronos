@@ -587,7 +587,22 @@ describe("POST /api/ppt/preview-slide/[slideKey]", () => {
       data: expect.objectContaining({ marker: "chapter-a", chapter_name: "Chapter A" }),
     });
   });
-  it("uses the concrete chapter preset for normal preview instead of a stale custom snapshot", async () => {
+  it("uses the concrete chapter preset for a compatible title-only preview instead of a stale custom snapshot", async () => {
+    const slideKey = "slide_45_weekly_presentation_title";
+    mocks.findSlide.mockResolvedValueOnce({
+      slideKey,
+      slideType: "DATA_DRIVEN",
+      isCustom: false,
+      templateKey: "title_only",
+      label: "Weekly Presentation",
+      config: {},
+      masterLayoutId: null,
+      appliedLayoutSnapshot: null,
+    });
+    mocks.buildChapterGeneratedSlides.mockResolvedValueOnce({
+      slides: { [slideKey]: { title: "Weekly Presentation", marker: "chapter-a" } },
+      warnings: [],
+    });
     mocks.findChapter.mockResolvedValueOnce({
       isReferenceChapter: false,
       name: "Chapter A",
@@ -603,8 +618,8 @@ describe("POST /api/ppt/preview-slide/[slideKey]", () => {
     }) as typeof fetch;
 
     const response = await GET(
-      new NextRequest("http://x/api/ppt/preview-slide/welcome?chapterId=chapter-a"),
-      { params: Promise.resolve({ slideKey: "welcome" }) },
+      new NextRequest(`http://x/api/ppt/preview-slide/${slideKey}?chapterId=chapter-a`),
+      { params: Promise.resolve({ slideKey }) },
     );
 
     expect(response.status).toBe(200);
@@ -613,14 +628,61 @@ describe("POST /api/ppt/preview-slide/[slideKey]", () => {
     const captured = payload as {
       resolved_layouts: Record<string, unknown>;
     };
-    expect(captured.resolved_layouts.welcome).toEqual({
+    expect(captured.resolved_layouts[slideKey]).toEqual({
       ...getPptLayoutPresetDocument("EXECUTIVE_VIEW"),
-      templateKey: "welcome",
+      templateKey: "title_only",
+    });
+    expect(payload).toMatchObject({
+      slideKey,
+      data: { title: "Weekly Presentation", marker: "chapter-a" },
+      linked_layout_keys: [slideKey],
+      resolved_layouts: { [slideKey]: { background: { type: "color", value: "#0B1220" } } },
     });
     expect(mocks.buildChapterGeneratedSlides).toHaveBeenCalledWith("chapter-a", {});
     expect(vi.mocked(global.fetch).mock.calls.map(([url]) => String(url))).not.toEqual(
       expect.arrayContaining([expect.stringContaining("/meeting-data")]),
     );
+  });
+
+  it("keeps builtin welcome data and chapter branding when the concrete preset has incompatible slots", async () => {
+    mocks.findChapter.mockResolvedValueOnce({
+      isReferenceChapter: false,
+      name: "Chapter A",
+      tagline: "Grow",
+      meetingDay: "WEDNESDAY",
+      pptLayoutOption: "EXECUTIVE_VIEW",
+      activeLayoutSnapshot: { ...document, background: { type: "color", value: "#FF0000" } },
+    });
+    mocks.findTheme.mockResolvedValueOnce({
+      colorPrimary: "#3B48AE",
+      settings: { chromeMode: "BASE_LAYOUT", fontFamily: "Arial" },
+    });
+    const payloads: Record<string, unknown>[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (_url: string, init?: RequestInit) => {
+      payloads.push(JSON.parse(String(init?.body)));
+      return new Response(new ArrayBuffer(3), { status: 200 });
+    }));
+
+    const response = await GET(
+      new NextRequest("http://x/api/ppt/preview-slide/welcome?chapterId=chapter-a"),
+      { params: Promise.resolve({ slideKey: "welcome" }) },
+    );
+
+    expect(response.status).toBe(200);
+    expect(payloads).toHaveLength(1);
+    const payload = payloads[0];
+    expect(payload).not.toHaveProperty("resolved_layouts");
+    expect(payload).not.toHaveProperty("linked_layout_keys");
+    expect(payload).toMatchObject({
+      slideKey: "welcome",
+      data: { chapter_name: "Chapter A", tagline: "Grow", marker: "chapter-a" },
+      chapter_theme: {
+        chromeMode: "BASE_LAYOUT",
+        fontFamily: "Arial",
+        palette: { primary: "#3B48AE" },
+      },
+    });
+    expect(mocks.buildChapterGeneratedSlides).toHaveBeenCalledWith("chapter-a", {});
   });
 
   it("uses the selected generated overflow page for normal preview without reading shared service state", async () => {

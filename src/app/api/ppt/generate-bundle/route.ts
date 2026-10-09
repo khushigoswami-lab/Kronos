@@ -8,7 +8,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getDeployedBuildVersion } from "@/lib/deployed-build-version";
 import {
-  collectExternalAttachments,
   prepareExternalPptxPayload,
   resolveAssetPathsDeep,
 } from "@/lib/ppt/bundle";
@@ -22,7 +21,9 @@ import {
 import { authorizePptChapterAction } from "@/lib/ppt/jobs/authorization";
 import { PptJobHttpError, submitPptJob } from "@/lib/ppt/jobs/client";
 import { createPptJobFingerprint } from "@/lib/ppt/jobs/fingerprint";
-import { addPublicPptJobUrls } from "@/lib/ppt/jobs/types";
+import { addPublicPptJobUrls, type PptJobWarning } from "@/lib/ppt/jobs/types";
+import { collectSkipSafeAttachments } from "@/lib/ppt/jobs/attachments";
+import { slideWarning } from "@/lib/ppt/jobs/warnings";
 import { buildZipDownloadFilename } from "../auto-generate/cutoff";
 import {
   expandLinkedLayoutKeys,
@@ -131,6 +132,8 @@ export async function POST(request: NextRequest) {
     // chapterId selects the authorized data boundary; it is not renderer data.
     const payload: Record<string, unknown> = { ...incoming };
     delete payload.chapterId;
+    const generationWarnings: PptJobWarning[] = Array.isArray(payload.warnings)
+      ? [...payload.warnings] : [];
 
     // Preserve the manual builder's catalog-authoritative enabled dictionary,
     // missing-asset visibility, and Diamond visibility behavior.
@@ -165,6 +168,10 @@ export async function POST(request: NextRequest) {
           definition.templateKey,
           config,
         );
+        if (definition.isEnabled && skipFromDeck && !isInterleaveOnlySlide(definition.slideKey, definition.templateKey)) {
+          generationWarnings.push(slideWarning("SLIDE_SKIPPED_MISSING_MEDIA", definition.slideKey,
+            definition.label, "Its required media is missing."));
+        }
         return {
           slideKey: definition.slideKey,
           isEnabled: applyDiamondClubPayloadVisibility(
@@ -220,7 +227,10 @@ export async function POST(request: NextRequest) {
 
     let attachments;
     try {
-      attachments = await collectExternalAttachments(externalMap);
+      const collected = await collectSkipSafeAttachments(externalMap, resolvedPayload,
+        Object.fromEntries(slideDefinitions.map((def) => [def.slideKey, def.label ?? def.slideKey])));
+      attachments = collected.attachments;
+      generationWarnings.push(...collected.warnings);
     } catch {
       return errorResponse("Invalid external PPT attachment", 400);
     }
@@ -318,6 +328,8 @@ export async function POST(request: NextRequest) {
       buildChapterThemePayload(effectiveTheme),
       themeAssetRows,
     );
+    payloadToSubmit = { ...payloadToSubmit, warnings: generationWarnings,
+      slide_labels: Object.fromEntries(slideDefinitions.map((def) => [def.slideKey, def.label ?? def.slideKey])) };
 
     const fingerprint = createPptJobFingerprint({
       chapterId,

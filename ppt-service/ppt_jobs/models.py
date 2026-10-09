@@ -187,17 +187,33 @@ class JobStatus(str, Enum):
 
 @dataclass(frozen=True)
 class JobWarning:
-    """A durable, user-visible advisory emitted during PPT preparation."""
+    """Tagged warning union; each code owns an exact serialized schema."""
 
     code: str
     slide_key: str
-    configured_cap: int
-    required_pages: int
+    configured_cap: int | None = None
+    required_pages: int | None = None
+    label: str | None = None
+    reason: str | None = None
+
+    SLIDE_CODES: ClassVar[frozenset[str]] = frozenset({
+        "SLIDE_OMITTED", "SLIDE_SKIPPED_MISSING_MEDIA",
+        "SLIDE_NOT_IN_DECK_ORDER", "ATTACHMENT_MISSING",
+    })
 
     def __post_init__(self) -> None:
-        if self.code != "CHAMPION_PAGE_CAP_EXCEEDED":
-            raise ValueError("warning code must be CHAMPION_PAGE_CAP_EXCEEDED")
+        _require_string(self.code, "warning code")
         _require_string(self.slide_key, "warning slide_key")
+        if self.code in self.SLIDE_CODES:
+            _require_string(self.label, "warning label")
+            _require_string(self.reason, "warning reason")
+            if self.configured_cap is not None or self.required_pages is not None:
+                raise ValueError("slide warning has an invalid schema")
+            return
+        if self.code != "CHAMPION_PAGE_CAP_EXCEEDED":
+            raise ValueError("warning code is not recognized")
+        if self.label is not None or self.reason is not None:
+            raise ValueError("champion warning has an invalid schema")
         _require_non_negative_int(self.configured_cap, "warning configured_cap")
         _require_non_negative_int(self.required_pages, "warning required_pages")
         if self.configured_cap < 1:
@@ -207,6 +223,9 @@ class JobWarning:
 
     def to_dict(self) -> dict[str, Any]:
         self.__post_init__()
+        if self.code in self.SLIDE_CODES:
+            return {"code": self.code, "slide_key": self.slide_key,
+                    "label": self.label, "reason": self.reason}
         return {
             "code": self.code,
             "slide_key": self.slide_key,
@@ -215,6 +234,10 @@ class JobWarning:
         }
 
     def to_public_dict(self) -> dict[str, Any]:
+        self.__post_init__()
+        if self.code in self.SLIDE_CODES:
+            return {"code": self.code, "slideKey": self.slide_key,
+                    "label": self.label, "reason": self.reason}
         return {
             "code": self.code,
             "slideKey": self.slide_key,
@@ -226,9 +249,11 @@ class JobWarning:
     def from_dict(cls, value: object) -> JobWarning:
         if not isinstance(value, dict):
             raise ValueError("warning must be an object")
+        _require_string(value.get("code"), "warning code")
         _require_keys(
             value,
-            {"code", "slide_key", "configured_cap", "required_pages"},
+            ({"code", "slide_key", "label", "reason"} if value.get("code") in cls.SLIDE_CODES
+             else {"code", "slide_key", "configured_cap", "required_pages"}),
             "warning",
         )
         return cls(**value)
@@ -237,11 +262,16 @@ class JobWarning:
     def from_public_dict(cls, value: object) -> JobWarning:
         if not isinstance(value, dict):
             raise ValueError("public warning must be an object")
+        _require_string(value.get("code"), "warning code")
         _require_keys(
             value,
-            {"code", "slideKey", "configuredCap", "requiredPages"},
+            ({"code", "slideKey", "label", "reason"} if value.get("code") in cls.SLIDE_CODES
+             else {"code", "slideKey", "configuredCap", "requiredPages"}),
             "public warning",
         )
+        if value.get("code") in cls.SLIDE_CODES:
+            return cls(code=value["code"], slide_key=value["slideKey"],
+                       label=value["label"], reason=value["reason"])
         return cls(
             code=value["code"],
             slide_key=value["slideKey"],

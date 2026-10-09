@@ -35,7 +35,7 @@ def test_generate_full_deck_returns_rendered_count_and_normalized_origin_keys(
     monkeypatch.setattr(
         full_generation,
         "build_full_presentation",
-        lambda slides, output_path: FakePresentation(),
+        lambda slides, output_path, **kwargs: FakePresentation(),
     )
     result = full_generation.generate_full_deck(
         {

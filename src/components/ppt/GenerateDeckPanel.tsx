@@ -37,6 +37,7 @@ import { useChapterContext } from "@/contexts/ChapterContext";
 import { usePptAutoGenerate } from "@/hooks/usePptAutoGenerate";
 import { usePptSequences } from "@/hooks/usePptSequences";
 import { useThemePresets } from "@/hooks/useThemePresets";
+import { DeckWarnings } from "./DeckWarnings";
 
 /** Select value for "no saved deck": generate from the current slide order. */
 const CURRENT_SLIDE_ORDER = "current";
@@ -299,15 +300,7 @@ export function GenerateDeckPanel({
                   {progress.error}
                 </p>
               )}
-              {progress.warnings.map((warning) => (
-                <p
-                  key={`${warning.code}:${warning.slideKey}`}
-                  className="text-xs text-amber-700"
-                  role="alert"
-                >
-                  Champion recognition will include all {warning.requiredPages} required pages; the chapter advisory limit is {warning.configuredCap}.
-                </p>
-              ))}
+              <DeckWarnings warnings={progress.warnings} />
               {showDownload && (
                 <a
                   href={progress.downloadUrl!}
@@ -405,6 +398,7 @@ export function GenerateDeckPanel({
               )}
             </div>
 
+            <DeckWarnings warnings={progress.warnings} />
             {isGenerating && (
               <div className="rounded-lg border border-primary/20 bg-primary/5 p-3 space-y-2">
                 <div className="flex items-center gap-2 text-xs font-medium text-primary">

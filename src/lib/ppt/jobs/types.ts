@@ -27,12 +27,33 @@ export interface PptJobError {
   diagnosticId: string;
 }
 
-export interface PptJobWarning {
+export interface PptChampionWarning {
   code: "CHAMPION_PAGE_CAP_EXCEEDED";
   slideKey: string;
   configuredCap: number;
   requiredPages: number;
 }
+
+export type PptSlideWarningCode =
+  | "SLIDE_OMITTED"
+  | "SLIDE_SKIPPED_MISSING_MEDIA"
+  | "SLIDE_NOT_IN_DECK_ORDER"
+  | "ATTACHMENT_MISSING";
+
+export interface PptSlideWarning {
+  code: PptSlideWarningCode;
+  slideKey: string;
+  label: string;
+  reason: string;
+}
+
+export interface PptFutureWarning {
+  code: string;
+  slideKey?: string;
+  label?: string;
+}
+
+export type PptJobWarning = PptChampionWarning | PptSlideWarning | PptFutureWarning;
 
 export interface PptJobStatus {
   jobId: string;
@@ -74,8 +95,9 @@ const PPT_JOB_STATES = new Set<PptJobState>([
   "FAILED",
   "EXPIRED",
 ]);
-const PPT_JOB_WARNING_CODES = new Set<PptJobWarning["code"]>([
-  "CHAMPION_PAGE_CAP_EXCEEDED",
+const PPT_SLIDE_WARNING_CODES = new Set<string>([
+  "SLIDE_OMITTED", "SLIDE_SKIPPED_MISSING_MEDIA",
+  "SLIDE_NOT_IN_DECK_ORDER", "ATTACHMENT_MISSING",
 ]);
 
 const STATUS_KEYS = [
@@ -195,16 +217,31 @@ function parseWarnings(value: unknown): PptJobWarning[] {
 
   return value.map((warning, index) => {
     const record = requireRecord(warning);
+    const code = requireString(record.code, `warnings[${index}].code`);
+    if (PPT_SLIDE_WARNING_CODES.has(code)) {
+      requireExactKeys(record, ["code", "slideKey", "label", "reason"]);
+      return {
+        code: code as PptSlideWarningCode,
+        slideKey: requireString(record.slideKey, `warnings[${index}].slideKey`),
+        label: requireString(record.label, `warnings[${index}].label`),
+        reason: requireString(record.reason, `warnings[${index}].reason`),
+      };
+    }
+    if (code !== "CHAMPION_PAGE_CAP_EXCEEDED") {
+      // Future advisories must not prevent access to an otherwise valid job.
+      // Only retain public display identifiers, never arbitrary future data.
+      return {
+        code,
+        ...(typeof record.slideKey === "string" && record.slideKey ? { slideKey: record.slideKey } : {}),
+        ...(typeof record.label === "string" && record.label ? { label: record.label } : {}),
+      };
+    }
     requireExactKeys(record, [
       "code",
       "slideKey",
       "configuredCap",
       "requiredPages",
     ]);
-    const code = requireString(record.code, `warnings[${index}].code`);
-    if (!PPT_JOB_WARNING_CODES.has(code as PptJobWarning["code"])) {
-      invalid(`warnings[${index}].code is not recognized`);
-    }
     const configuredCap = requirePositiveInteger(
       record.configuredCap,
       `warnings[${index}].configuredCap`,
@@ -217,7 +254,7 @@ function parseWarnings(value: unknown): PptJobWarning[] {
       invalid(`warnings[${index}].requiredPages must exceed configuredCap`);
     }
     return {
-      code: code as PptJobWarning["code"],
+      code,
       slideKey: requireString(record.slideKey, `warnings[${index}].slideKey`),
       configuredCap,
       requiredPages,

@@ -1,0 +1,127 @@
+"""Warning union and durable omitted-slide lifecycle, with a real ZIP download."""
+import os
+import sys
+from zipfile import ZipFile
+
+import pytest
+from flask import Flask
+from pptx import Presentation
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from full_generation import GenerationResult
+from ppt_jobs.manager import PptJobManager
+from ppt_jobs.models import JobRecord, JobRequest, JobStatus, JobWarning
+from ppt_jobs.routes import create_jobs_blueprint
+from ppt_jobs.store import JobStore
+
+
+CODES = ["SLIDE_OMITTED", "SLIDE_SKIPPED_MISSING_MEDIA", "SLIDE_NOT_IN_DECK_ORDER", "ATTACHMENT_MISSING"]
+
+
+@pytest.mark.parametrize("code", CODES)
+def test_owned_warning_union_round_trips_strictly(code):
+    public = {"code": code, "slideKey": "test_slide", "label": "Test Slide", "reason": "Its layout is missing."}
+    warning = JobWarning.from_public_dict(public)
+    assert warning.to_public_dict() == public
+    assert JobWarning.from_dict(warning.to_dict()) == warning
+    with pytest.raises(ValueError, match="schema"):
+        JobWarning.from_public_dict({**public, "privatePath": "/private/photo.jpg"})
+    with pytest.raises(ValueError):
+        JobWarning.from_public_dict({**public, "reason": None})
+
+
+def test_old_records_and_champion_warning_remain_loadable(tmp_path):
+    store = JobStore(tmp_path / "jobs")
+    record, _ = store.create_or_get(JobRequest("a" * 64, "chapter", "deck.zip", {}, []))
+    legacy = record.to_dict()
+    del legacy["warnings"]
+    assert JobRecord.from_dict(legacy).warnings == []
+    champion = JobWarning("CHAMPION_PAGE_CAP_EXCEEDED", "champions", 1, 2)
+    assert JobWarning.from_dict(champion.to_dict()) == champion
+
+
+@pytest.mark.parametrize("code", [None, [], {}, 42])
+def test_non_string_warning_tag_is_rejected_as_invalid_input(code):
+    with pytest.raises(ValueError):
+        JobWarning.from_public_dict({"code": code, "slideKey": "test", "label": "Test", "reason": "Reason"})
+
+
+def test_runtime_omissions_append_before_ready_and_survive_reload_status_download(tmp_path):
+    champion = {"code": "CHAMPION_PAGE_CAP_EXCEEDED", "slideKey": "champions", "configuredCap": 1, "requiredPages": 2}
+    pre = {"code": "ATTACHMENT_MISSING", "slideKey": "attachment", "label": "Test Attachment", "reason": "Its linked PowerPoint file is missing."}
+    omitted = {"slide_key": "bad", "label": "Test Broken Slide", "reason": "Its layout is missing.", "diagnostic_id": "abcdef123456"}
+    snapshots = []
+
+    class ObservedStore(JobStore):
+        def save(self, record):
+            super().save(record)
+            snapshots.append(JobRecord.from_dict(record.to_dict()))
+
+    def render(payload, output_path):
+        prs = Presentation()
+        prs.slides.add_slide(prs.slide_layouts[6])
+        prs.save(output_path)
+        return GenerationResult(1, ["good"], [omitted])
+
+    store = ObservedStore(tmp_path / "jobs")
+    request = JobRequest("b" * 64, "chapter", "deck.zip", {"warnings": [champion, pre]}, [])
+    record, _ = store.create_or_get(request)
+    manager = PptJobManager(store, tmp_path / "downloads", renderer=render,
+                            allowed_attachment_roots=[], min_free_bytes=0)
+    manager._run_job(record.job_id)
+    ready = store.load(record.job_id)
+    expected = [champion, pre, {"code": "SLIDE_OMITTED", "slideKey": "bad", "label": "Test Broken Slide", "reason": "Its layout is missing."}]
+    assert ready.status is JobStatus.READY
+    assert [w.to_public_dict() for w in ready.warnings] == expected
+    assert all(len(r.warnings) == 3 for r in snapshots if r.phase in {"packaging", "ready"})
+
+    reloaded = PptJobManager(JobStore(tmp_path / "jobs"), tmp_path / "downloads",
+                             allowed_attachment_roots=[], min_free_bytes=0)
+    app = Flask(__name__)
+    app.register_blueprint(create_jobs_blueprint(reloaded))
+    with app.test_client() as client:
+        status = client.get(f"/jobs/{record.job_id}")
+        assert status.status_code == 200
+        assert status.json["warnings"] == expected
+        assert "diagnostic_id" not in str(status.json)
+        download = client.get(f"/jobs/{record.job_id}/download")
+        assert download.status_code == 200
+        import io
+        with ZipFile(io.BytesIO(download.data)) as archive:
+            assert archive.testzip() is None
+        download.close()
+        assert client.get(f"/jobs/{record.job_id}").json["warnings"] == expected
+
+
+@pytest.mark.parametrize("fixture_kind", ["malformed_photo", "invalid_title"])
+def test_data_only_fixture_reaches_isolation_after_asset_validation(tmp_path, fixture_kind):
+    """Actual fixture contract: existing allowed bytes, not a missing path or a hook."""
+    image = tmp_path / "test-invalid-image.jpg"
+    image.write_bytes(b"fixture bytes that are not an image")
+    payload = {
+        "custom_slide_defs": [
+            {"id": "fixture_before", "template": "title_only", "label": "Before"},
+            {"id": "fixture_bad", "template": "single_person" if fixture_kind == "malformed_photo" else "title_only", "label": "Test Broken Slide"},
+            {"id": "fixture_after", "template": "title_only", "label": "After"},
+        ],
+        "slides": {"fixture_before": {"title": "Before"},
+                   "fixture_bad": ({"name": "Fixture Person", "photo": str(image)} if fixture_kind == "malformed_photo" else {"title": {"fixture": "N01"}}),
+                   "fixture_after": {"title": "After"}},
+        "enabled": {"fixture_before": True, "fixture_bad": True, "fixture_after": True},
+        "slide_order": ["fixture_before", "fixture_bad", "fixture_after"],
+    }
+    store = JobStore(tmp_path / "jobs")
+    record, _ = store.create_or_get(JobRequest("c" * 64, "chapter", "deck.zip", payload, []))
+    manager = PptJobManager(store, tmp_path / "downloads", allowed_attachment_roots=[tmp_path], min_free_bytes=0)
+    manager._run_job(record.job_id)
+    ready = store.load(record.job_id)
+    assert ready.status is JobStatus.READY
+    assert ready.slide_keys == ["fixture_before", "fixture_after"]
+    assert [warning.to_public_dict() for warning in ready.warnings] == [{
+        "code": "SLIDE_OMITTED", "slideKey": "fixture_bad", "label": "Test Broken Slide",
+        "reason": "A photo or file could not be read." if fixture_kind == "malformed_photo" else "The slide could not be built.",
+    }]
+    with ZipFile(ready.artifact_path) as archive:
+        import io
+        deck = Presentation(io.BytesIO(archive.read("main.pptx")))
+        assert len(deck.slides) == 2

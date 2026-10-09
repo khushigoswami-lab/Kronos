@@ -8,14 +8,15 @@ import {
 } from "@/lib/ppt/build-chapter-generated-slides";
 import { loadPublishedSeatingMembers } from "@/lib/ppt/seating-members";
 import {
-  collectExternalAttachments,
   prepareExternalPptxPayload,
   resolveAssetPathsDeep,
 } from "@/lib/ppt/bundle";
 import { authorizePptChapterAction } from "@/lib/ppt/jobs/authorization";
 import { PptJobHttpError, submitPptJob } from "@/lib/ppt/jobs/client";
 import { createPptJobFingerprint } from "@/lib/ppt/jobs/fingerprint";
-import { addPublicPptJobUrls } from "@/lib/ppt/jobs/types";
+import { addPublicPptJobUrls, type PptJobWarning } from "@/lib/ppt/jobs/types";
+import { collectSkipSafeAttachments } from "@/lib/ppt/jobs/attachments";
+import { slideWarning } from "@/lib/ppt/jobs/warnings";
 import { applySlideStyleOverrides } from "@/lib/ppt/slide-style-overrides";
 import { buildEnabledDict } from "@/lib/ppt/build-enabled-dict";
 import {
@@ -424,11 +425,12 @@ export async function POST(request: NextRequest) {
     }
 
     markAutoGenerateStep("chapter-data-start");
-    const { slides, warnings: generationWarnings } = await buildChapterGeneratedSlides(
+    const { slides, warnings: generatedWarnings } = await buildChapterGeneratedSlides(
       chapterId,
       body,
       cutoff,
     );
+    const generationWarnings: PptJobWarning[] = [...generatedWarnings];
     markAutoGenerateStep("chapter-data-done", { slideKeys: Object.keys(slides).length });
 
     // 3.5. Per-slide content from SlideDefinition.config — set via the slide-manager
@@ -608,6 +610,15 @@ export async function POST(request: NextRequest) {
       const deckAllowed = sequenceKeySet
         ? sequenceKeySet.has(def.slideKey)
         : (deckSlideIds?.has(def.slideKey) ?? true);
+      if (def.isEnabled && !def.isArchived && !isInterleaveOnlySlide(def.slideKey, def.templateKey)) {
+        if (!deckAllowed) {
+          generationWarnings.push(slideWarning("SLIDE_NOT_IN_DECK_ORDER", def.slideKey,
+            def.label, "It is not in the selected deck order."));
+        } else if (skipFromDeck) {
+          generationWarnings.push(slideWarning("SLIDE_SKIPPED_MISSING_MEDIA", def.slideKey,
+            def.label, "Its required media is missing."));
+        }
+      }
       return {
         slideKey: def.slideKey,
         isEnabled: applyAutoGeneratePayloadVisibility(
@@ -627,6 +638,7 @@ export async function POST(request: NextRequest) {
       enabled: enabledDict,
       slide_order: slideOrder,
       custom_slide_defs: customSlideDefs,
+      slide_labels: Object.fromEntries(allSlideDefs.map((def) => [def.slideKey, def.label])),
       warnings: generationWarnings,
     };
     markAutoGenerateStep("meeting-data-built", {
@@ -764,12 +776,14 @@ export async function POST(request: NextRequest) {
         external: Object.keys(externalMap).length,
         keys: Object.keys(externalMap).slice(0, 20),
       });
-      // Include external PPTX decks in the ZIP (presentations/). Skip missing
-      // files so a bad/orphan pptx_path cannot hang or 502 the whole generate;
-      // uploaded Kronos reference decks must resolve so the ZIP matches prod.
-      const attachments = await collectExternalAttachments(externalMap, {
-        skipMissing: true,
-      });
+      // Absent linked decks get a visible warning. Invalid paths, permissions
+      // and file metadata still fail submission; every stat remains bounded.
+      const { attachments, warnings: attachmentWarnings } = await collectSkipSafeAttachments(
+        externalMap, payloadToSubmit,
+        Object.fromEntries(allSlideDefs.map((def) => [def.slideKey, def.label])),
+      );
+      generationWarnings.push(...attachmentWarnings);
+      payloadToSubmit = { ...payloadToSubmit, warnings: generationWarnings };
       markAutoGenerateStep("attachments", {
         count: attachments.length,
         requested: Object.keys(externalMap).length,
