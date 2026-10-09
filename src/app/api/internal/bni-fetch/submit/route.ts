@@ -27,6 +27,7 @@ import { validateChapterName } from "@/lib/import/validator";
 import { resolveBniConnectChapterName } from "@/lib/bni-connect-chapter-name";
 import { readRetainedLifetimeSponsorships } from "@/lib/import/retained-lifetime-sponsorships";
 import { assertRtLockAllowsImport } from "@/lib/bni-automation/rt-lock-guard";
+import { shouldSkipDeactivation } from "@/lib/import/roster-sync";
 
 const WORKER_API_KEY = process.env.WORKER_API_KEY;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -554,6 +555,19 @@ async function processPalmsHtml(
     let activatedCount = 0;
     let deactivatedCount = 0;
 
+    const currentActiveCount = members.filter((m) => m.status === "ACTIVE").length;
+    const matchedActiveCount = members.filter(
+      (m) => m.status === "ACTIVE" && reportMemberIds.has(m.id)
+    ).length;
+    const skipDeactivation = shouldSkipDeactivation(currentActiveCount, matchedActiveCount);
+
+    if (skipDeactivation) {
+      console.warn(
+        `[GUARD] PALMS report matched only ${matchedActiveCount}/${currentActiveCount} active members. ` +
+          `Skipping deactivation to prevent mass data loss. Report may be invalid.`
+      );
+    }
+
     for (const member of members) {
       if (reportMemberIds.has(member.id)) {
         if (member.status !== "ACTIVE") {
@@ -563,7 +577,7 @@ async function processPalmsHtml(
           });
           activatedCount++;
         }
-      } else if (member.status === "ACTIVE") {
+      } else if (!skipDeactivation && member.status === "ACTIVE") {
         await tx.member.update({
           where: { id: member.id },
           data: { status: "INACTIVE" },
@@ -905,11 +919,14 @@ async function processSlipsAuditHtml(
   // the report is likely bad (e.g., BNI Connect returned "No Matching Records Found").
   // Skip deactivation to prevent mass data loss.
   const currentActiveCount = allMembers.filter((m) => m.status === "ACTIVE").length;
-  const skipDeactivation = currentActiveCount > 5 && matchedMemberIds.size < currentActiveCount * 0.5;
+  const matchedActiveCount = allMembers.filter(
+    (m) => m.status === "ACTIVE" && matchedMemberIds.has(m.id)
+  ).length;
+  const skipDeactivation = shouldSkipDeactivation(currentActiveCount, matchedActiveCount);
 
   if (skipDeactivation) {
     console.warn(
-      `[GUARD] Report matched only ${matchedMemberIds.size}/${currentActiveCount} active members. ` +
+      `[GUARD] Report matched only ${matchedActiveCount}/${currentActiveCount} active members. ` +
       `Skipping deactivation to prevent mass data loss. Report may be invalid.`
     );
   }
