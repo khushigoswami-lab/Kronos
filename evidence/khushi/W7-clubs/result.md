@@ -13,7 +13,7 @@
      5. Vivek Sarin (*Avs Projects*)
      *(Note: Jinal Shah is NOT in Silver Club, having 0 recorded lifetime sponsorships).*
    - **Slide 23 (Gold Club Members - 6+ sponsorships):** 2 members: Hardik Chandarana (*Rx Events*), Stavan Pandya (*Moneymine Professional Services Pvt Ltd*).
-   - **Slide 24 (Vilfredo Club Members - 8+ sponsorships):** 5 members: Arpi Maheshwari (*Aligndl*), Hegins Christian (*The Return Ticket Studios*), Dhrumil Shah (*Adink*), Dr. Vyomesh Shah (*Shreeji Dentail Clinic*), Nandesh Sampat (*Krishna Gifts*).
+   - **Slide 24 (Vilfredo Club Members - 8+ sponsorships):** 5 members: Arpi Maheshwari (*Aligndl*), Hegins Christian (*The Return Ticket Studios*), Dhrumil Shah (*Adink*), Vyomesh Shah (*Shreeji Dentail Clinic*), Nandesh Sampat (*Krishna Gifts*).
    - **Slide 25 (Double Diamond Club Members - 12+ sponsorships):** 2 members: Purvi Kotak (*Kotak Global Tradlinks Pvt Ltd*), Viral Shah (*Technodoc Solutions*).
    - **Slide 26 (Four Diamonds Club - 24+ sponsorships):** 1 member: Chirag Mehta (*Dev Smart Living Pvt Ltd*).
 2. **Quality & Layout:** Every qualifying member card renders an active member photograph, name, and business entity without overlap or styling degradation.

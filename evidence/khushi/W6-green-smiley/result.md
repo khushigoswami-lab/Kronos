@@ -8,7 +8,7 @@
    - **Slide 27 (6 members):**
      1. Mansi Gupta (*Mauvegrid Interiors.architecture*)
      2. Abhishek Mandhania (*Due Diligence India*)
-     3. Dr. Dhaiwat Shukla (*Rheumatology Wellness By Dr. Dhaiwat Shukla*)
+     3. Dhaiwat Shukla (*Rheumatology Wellness By Dr. Dhaiwat Shukla*)
      4. Prashant Jani (*Capital House*)
      5. Stavan Pandya (*Moneymine Professional Services Pvt Ltd*)
      6. Anuj Anjaria (*Motionworks*)
