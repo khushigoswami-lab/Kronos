@@ -53,10 +53,10 @@ function assertWarning(visible: boolean) {
 
 describe.each([false, true])("finished deck surfaces, warnings=%s", (visible) => {
   beforeEach(() => { mocks.warnings = visible ? [omission] : []; });
-  it("Generate panel displays warnings and retains Download ZIP", () => {
+  it("Generate panel displays warnings and retains Download", () => {
     render(<GenerateDeckPanel />);
     assertWarning(visible);
-    expect(screen.getByRole("link", { name: /Download ZIP/i })).toHaveAttribute("href", progress().downloadUrl);
+    expect(screen.getByRole("link", { name: "Download" })).toHaveAttribute("href", progress().downloadUrl);
   });
   it("header dialog stays open after generation with warnings and a download link", async () => {
     render(<PptDownloadHeaderButton />);

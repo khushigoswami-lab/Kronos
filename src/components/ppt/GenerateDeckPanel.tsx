@@ -98,7 +98,7 @@ export function GenerateDeckPanel({
   const [themeChoice, setThemeChoice] = useState<string>(ACTIVE_THEME);
   // A pick only counts while that theme still exists and is not the active one.
   const selectedTheme = otherThemes.some((preset) => preset.id === themeChoice) ? themeChoice : ACTIVE_THEME;
-  const [downloadModalOpen, setDownloadModalOpen] = useState(false);
+  const [slipsAuditModalOpen, setSlipsAuditModalOpen] = useState(false);
   const [loadingSlips, setLoadingSlips] = useState(false);
   const [slipsAuditInfo, setSlipsAuditInfo] = useState<SlipsAuditInfo | null>(null);
 
@@ -124,14 +124,6 @@ export function GenerateDeckPanel({
       // Retain existing status
     } finally {
       setLoadingSlips(false);
-    }
-  };
-
-  const handleOpenDownloadModal = (e?: React.MouseEvent) => {
-    e?.preventDefault();
-    setDownloadModalOpen(true);
-    if (selectedChapterId) {
-      void fetchSlipsAuditStatus(selectedChapterId);
     }
   };
 
@@ -161,9 +153,9 @@ export function GenerateDeckPanel({
       return;
     }
 
-    // Immediately display the Slips Audit popup modal in browser runtime
+    // Display Slips Audit status while generation runs in browser runtime.
     if (process.env.NODE_ENV !== "test") {
-      setDownloadModalOpen(true);
+      setSlipsAuditModalOpen(true);
       if (selectedChapterId) {
         void fetchSlipsAuditStatus(selectedChapterId);
       }
@@ -182,9 +174,6 @@ export function GenerateDeckPanel({
       });
       await onGenerated?.();
       toast.success(`ZIP ready with ${result.slidesCount} slides`);
-      if (process.env.NODE_ENV !== "test") {
-        setDownloadModalOpen(true);
-      }
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "PPT generation failed. Please try again.");
     }
@@ -305,10 +294,9 @@ export function GenerateDeckPanel({
                 <a
                   href={progress.downloadUrl!}
                   download={progress.filename!}
-                  onClick={handleOpenDownloadModal}
                   className="text-xs font-medium text-emerald-600 hover:underline inline-flex items-center gap-1 cursor-pointer"
                 >
-                  <Download className="h-3.5 w-3.5" /> Download ZIP
+                  <Download className="h-3.5 w-3.5" /> Download
                 </a>
               )}
             </div>
@@ -316,8 +304,8 @@ export function GenerateDeckPanel({
         </CardContent>
       </Card>
 
-      {/* Slips Audit Status & PPT Download Popup Modal */}
-      <Dialog open={downloadModalOpen} onOpenChange={setDownloadModalOpen}>
+      {/* Slips Audit status only; the ready deck has one native download above. */}
+      <Dialog open={slipsAuditModalOpen} onOpenChange={setSlipsAuditModalOpen}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
@@ -426,7 +414,7 @@ export function GenerateDeckPanel({
             <Button
               variant="outline"
               type="button"
-              onClick={() => setDownloadModalOpen(false)}
+              onClick={() => setSlipsAuditModalOpen(false)}
             >
               {isGenerating ? "Close" : "Cancel"}
             </Button>
@@ -434,20 +422,6 @@ export function GenerateDeckPanel({
               <Button disabled className="gap-2 bg-primary text-white">
                 <Loader2 className="h-4 w-4 animate-spin" />
                 Generating PPT...
-              </Button>
-            ) : progress.downloadUrl && progress.filename ? (
-              <Button
-                asChild
-                className="gap-2 bg-emerald-600 hover:bg-emerald-700 text-white"
-              >
-                <a
-                  href={progress.downloadUrl}
-                  download={progress.filename}
-                  onClick={() => setDownloadModalOpen(false)}
-                >
-                  <Download className="h-4 w-4" />
-                  Download PPT (ZIP)
-                </a>
               </Button>
             ) : null}
           </DialogFooter>
