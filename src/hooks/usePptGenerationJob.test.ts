@@ -74,7 +74,7 @@ afterEach(() => {
 });
 
 describe("usePptGenerationJob", () => {
-  it("submits with 202, polls without caching, and directly downloads READY once", async () => {
+  it("submits with 202 and polls without caching but never downloads READY automatically", async () => {
     const fetchMock = vi
       .spyOn(globalThis, "fetch")
       .mockResolvedValueOnce(jsonResponse(admission(), 202))
@@ -82,12 +82,9 @@ describe("usePptGenerationJob", () => {
       .mockResolvedValueOnce(jsonResponse(job("RUNNING", { phase: "packaging" })))
       .mockResolvedValueOnce(jsonResponse(job("READY")));
     const createObjectUrl = vi.spyOn(URL, "createObjectURL");
-    let clickedHref = "";
     const click = vi
       .spyOn(HTMLAnchorElement.prototype, "click")
-      .mockImplementation(function (this: HTMLAnchorElement) {
-        clickedHref = this.href;
-      });
+      .mockImplementation(() => {});
 
     const { result } = renderHook(() =>
       usePptGenerationJob({ pollDelaysMs: [0, 0, 0], random: () => 0.5 }),
@@ -109,8 +106,7 @@ describe("usePptGenerationJob", () => {
       downloadUrl: DOWNLOAD_URL,
       slidesCount: 12,
     });
-    expect(click).toHaveBeenCalledOnce();
-    expect(clickedHref).toBe(`http://localhost:3000${DOWNLOAD_URL}`);
+    expect(click).not.toHaveBeenCalled();
     expect(createObjectUrl).not.toHaveBeenCalled();
     expect(fetchMock).toHaveBeenCalledTimes(4);
     for (const [, init] of fetchMock.mock.calls.slice(1)) {
@@ -179,7 +175,7 @@ describe("usePptGenerationJob", () => {
     expect(localStorage.getItem("ppt:key")).toBeNull();
   });
 
-  it("pauses polling while the document is hidden", async () => {
+  it("pauses polling while hidden and never downloads automatically when visible again", async () => {
     let visibility: DocumentVisibilityState = "hidden";
     vi.spyOn(document, "visibilityState", "get").mockImplementation(() => visibility);
     const fetchMock = vi
@@ -204,7 +200,8 @@ describe("usePptGenerationJob", () => {
     await act(() => pending);
 
     expect(fetchMock).toHaveBeenCalledTimes(2);
-    expect(click).toHaveBeenCalledOnce();
+    expect(result.current.progress).toMatchObject({ phase: "done", downloadUrl: DOWNLOAD_URL });
+    expect(click).not.toHaveBeenCalled();
   });
 
   it("aborts an in-flight poll on unmount without requesting the artifact", async () => {
@@ -396,7 +393,7 @@ describe("usePptGenerationJob", () => {
       jobId: NEW_JOB_ID,
       downloadUrl: NEW_DOWNLOAD_URL,
     });
-    expect(click).toHaveBeenCalledOnce();
+    expect(click).not.toHaveBeenCalled();
   });
 
   it("resumes READY as a retained link but never auto-clicks it", async () => {

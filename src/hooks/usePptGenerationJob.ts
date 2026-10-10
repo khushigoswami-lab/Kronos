@@ -259,15 +259,6 @@ function isReady(job: PublicPptJob): job is ReadyPptJob {
   return job.status === "READY" && job.filename !== null && job.slidesCount !== null;
 }
 
-function startDownload(downloadUrl: string, filename: string): void {
-  const anchor = document.createElement("a");
-  anchor.href = sameOriginPath(downloadUrl);
-  anchor.download = filename;
-  document.body.appendChild(anchor);
-  anchor.click();
-  anchor.remove();
-}
-
 function abortableDelay(ms: number, signal: AbortSignal): Promise<void> {
   if (signal.aborted) return Promise.reject(signal.reason);
   return new Promise((resolve, reject) => {
@@ -432,12 +423,10 @@ export function usePptGenerationJob(options: UsePptGenerationJobOptions = {}) {
     storageKey: string,
     operation: number,
     signal: AbortSignal,
-    autoDownload: boolean,
   ): ReadyPptJob => {
     requireCurrent(operation, signal);
     if (isReady(job)) {
       setProgress(progressFromJob(job));
-      if (autoDownload) startDownload(job.downloadUrl, job.filename);
       return job;
     }
     removeStoredIfMatching(storageKey, job.jobId);
@@ -499,7 +488,7 @@ export function usePptGenerationJob(options: UsePptGenerationJobOptions = {}) {
         ? admission
         : await pollUntilTerminal(stored, input.storageKey, controller.signal, operation);
       requireCurrent(operation, controller.signal);
-      return finishTerminal(terminal, input.storageKey, operation, controller.signal, true);
+      return finishTerminal(terminal, input.storageKey, operation, controller.signal);
     } catch (error) {
       return handleError(error, operation, controller.signal);
     }
@@ -524,7 +513,7 @@ export function usePptGenerationJob(options: UsePptGenerationJobOptions = {}) {
       }
       const terminal = await pollUntilTerminal(stored, storageKey, controller.signal, operation);
       requireCurrent(operation, controller.signal);
-      return finishTerminal(terminal, storageKey, operation, controller.signal, false);
+      return finishTerminal(terminal, storageKey, operation, controller.signal);
     } catch (error) {
       requireCurrent(operation, controller.signal);
       if (error instanceof InvalidPptResponseError) removeStored(storageKey);
