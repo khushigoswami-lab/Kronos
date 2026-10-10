@@ -33,6 +33,8 @@ data keys:
         photo (str): absolute path to photo file (may be empty)
         photo_crop_x / photo_crop_y / photo_crop_zoom: optional
 """
+import re
+
 from pptx.util import Inches, Pt
 from pptx.enum.text import PP_ALIGN, MSO_AUTO_SIZE, MSO_ANCHOR
 from pptx.enum.shapes import MSO_SHAPE
@@ -84,6 +86,53 @@ _CIRCLE_ROW_GAP = 0.10
 _RECT_BODY = {"x": 0.66665, "y": 2.15, "w": 10.9, "h": 4.15}
 
 CHAMPIONS_MAX_PER_PAGE = 8
+
+
+def champion_page_layout_counts(slides_config):
+    """Share a grid only across one origin's same category/month heading.
+
+    The page planner already supplies balanced pages and an identical title
+    for every page of a category. Overflow origins retain their base identity;
+    another category, month, or champion slide keeps its own layout count.
+    """
+    groups = {}
+    group_pages = {}
+    page_groups = {}
+    for index, config in enumerate(slides_config):
+        if not isinstance(config, dict) or config.get('template') != 'champions_auto':
+            continue
+        data = config.get('data')
+        if not isinstance(data, dict):
+            continue
+        members = data.get('members') or []
+        title = data.get('title') or ''
+        # Leave invalid pages to the dispatcher's existing omission boundary;
+        # they must not enlarge or prevent another valid page's grid.
+        if (not isinstance(members, (list, tuple))
+                or len(members) > CHAMPIONS_MAX_PER_PAGE or not isinstance(title, str)):
+            continue
+        origin = config.get('_origin_id')
+        base_origin = re.sub(r'__\d+$', '', origin) if isinstance(origin, str) else None
+        key = (base_origin, title.strip())
+        page_groups[index] = key
+        groups[key] = max(groups.get(key, 0), len(members))
+        group_pages[key] = group_pages.get(key, 0) + 1
+    return {index: groups[key] for index, key in page_groups.items() if group_pages[key] > 1}
+
+
+def _register_grid_bounds(slide, groups):
+    """Keep the full grid envelope when a selected master transforms a prefix.
+
+    Bounds are binding metadata only: no empty pictures or extra PPTX shapes.
+    """
+    for name, boxes in groups.items():
+        emu = [tuple(Inches(value) for value in box) for box in boxes]
+        if not emu:
+            continue
+        left, top = min(b[0] for b in emu), min(b[1] for b in emu)
+        width = max(b[0] + b[2] for b in emu) - left
+        height = max(b[1] + b[3] for b in emu) - top
+        register_shapes(slide, name, (), source_bounds=(left, top, width, height))
 
 
 def _compose_subtitle(member):
@@ -232,9 +281,17 @@ def _circle_geometry(count):
     return cards, card_w
 
 
-def _build_grid(slide, members):
+def _build_grid(slide, members, *, layout_count=None):
     """Render 2-8 members (circle style) in the standard row pattern."""
-    cards, card_w = _circle_geometry(len(members))
+    cards, card_w = _circle_geometry(layout_count if layout_count is not None else len(members))
+    if layout_count is not None:
+        _register_grid_bounds(slide, {
+            'photos': [(photo_left, photo_top, size, size) for _, photo_left, photo_top, size in cards],
+            'names': [(left, top + size + _GRID_TEXT_GAP, card_w, _GRID_NAME_RESERVE)
+                      for left, _, top, size in cards],
+            'subtitles': [(left, top + size + _GRID_TEXT_GAP + _GRID_NAME_RESERVE,
+                           card_w, _GRID_DETAIL_RESERVE) for left, _, top, size in cards],
+        })
 
     for (card_left, photo_left, photo_top, photo_size), member in zip(cards, members):
         register_shape(slide, "photos", _add_rounded_photo(
@@ -293,7 +350,7 @@ def _rect_people(members):
     return people
 
 
-def _build_rect_cards(slide, members):
+def _build_rect_cards(slide, members, *, layout_count=None):
     """BASE_LAYOUT rect mode: hero for 1, otherwise the P1.1 grid engine (2-8 cards)."""
     from linked_layout import (
         _LT20_DETAIL_PT, _LT20_HERO_NAME_COLOR, _LT20_NAME_PT, _card_textbox,
@@ -303,7 +360,7 @@ def _build_rect_cards(slide, members):
     from pptx.dml.color import RGBColor
 
     people = _rect_people(members)
-    count = len(people)
+    count = layout_count if layout_count is not None else len(people)
     # The one-member hero is unchanged. Multi-card Option-A grids reserve
     # category/role then company even when either value is empty.
     fields = ([f for f in ('company', 'category') if any(p[f] for p in people)]
@@ -321,6 +378,14 @@ def _build_rect_cards(slide, members):
             'caption_sizes': [caption_sizes[field] for field in ['name', *fields]],
         }
     geometry = reference_card_geometry(count, fields, _RECT_BODY, style="lt20", **kwargs)
+    if layout_count is not None and count > 1:
+        groups = {'photos': [], 'names': [], 'subtitles': []}
+        for card in geometry['cards']:
+            groups['photos'].append(tuple(card['portrait']['bbox'][k] for k in ('x', 'y', 'w', 'h')))
+            for caption in card['text']:
+                key = 'names' if caption['field'] == 'name' else 'subtitles'
+                groups[key].append(tuple(caption['bbox'][k] for k in ('x', 'y', 'w', 'h')))
+        _register_grid_bounds(slide, groups)
 
     for card, person in zip(geometry["cards"], people):
         bbox = card["portrait"]["bbox"]
@@ -357,13 +422,16 @@ def _build_rect_cards(slide, members):
             register_shape(slide, "names" if is_name else "subtitles", shape)
 
 
-def build_champions_auto_slide(prs, data=None):
+def build_champions_auto_slide(prs, data=None, *, layout_count=None):
     """Champions of the Month — auto-switch by member count.
 
     data: {
         'title': str,                    # optional override
         'members': list[dict],           # one planned page: 0..8 members
     }
+    ``layout_count`` selects the largest page's existing grid for a category.
+    Omitted, it preserves the standalone page's existing geometry. A smaller
+    page fills the selected grid's first slots without centring a new row.
     """
     data = data or {}
     members = data.get('members') or []
@@ -372,6 +440,10 @@ def build_champions_auto_slide(prs, data=None):
         raise ValueError(
             f"champions_auto accepts at most {CHAMPIONS_MAX_PER_PAGE} members per page")
     count = len(members)
+    grid_count = count if layout_count is None else layout_count
+    if (isinstance(grid_count, bool) or not isinstance(grid_count, int)
+            or not count <= grid_count <= CHAMPIONS_MAX_PER_PAGE):
+        raise ValueError("champions_auto layout_count must be between member count and 8")
 
     slide = prs.slides.add_slide(prs.slide_layouts[11])
 
@@ -386,10 +458,10 @@ def build_champions_auto_slide(prs, data=None):
     if count == 0:
         _build_zero_members(slide)
     elif photo_rect_mode():
-        _build_rect_cards(slide, members)
-    elif count == 1:
+        _build_rect_cards(slide, members, layout_count=layout_count)
+    elif grid_count == 1:
         _build_single_member(slide, members[0])
     else:
-        _build_grid(slide, members)
+        _build_grid(slide, members, layout_count=layout_count)
 
     return slide

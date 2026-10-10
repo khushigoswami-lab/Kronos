@@ -1,0 +1,1434 @@
+{
+  "schemaVersion": 1,
+  "provenance": {
+    "planner": "buildChampionPagePlan",
+    "captureCommand": "node tests/unit/champion-planner-fixture.test.mjs --capture",
+    "hashEncoding": "sha256-utf8-lf",
+    "sources": {
+      "src/lib/ppt/champion-pages.mjs": "3bd171c18fd6c9b64b08b48eb330ad2124537cb04d6d34deedf1bc97af80dca6",
+      "src/lib/ppt/generators/distribute-evenly.mjs": "4b60176496eb426aafeaa28db96ec9e1d58ee93fe2e2f7a8b778d125f3cefbc0"
+    }
+  },
+  "cases": {
+    "palms-2": {
+      "input": {
+        "month": "2026-09",
+        "palmsGroups": [
+          {
+            "category": "Most Referrals",
+            "members": [
+              {
+                "name": "Champion 01",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 02",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              }
+            ]
+          }
+        ]
+      },
+      "plan": {
+        "source": "PALMS",
+        "capacity": 8,
+        "pages": [
+          {
+            "key": "slide_37_champions",
+            "category": "Most Referrals",
+            "categoryHeading": "Most Referrals — September 2026",
+            "month": "2026-09",
+            "monthLabel": "September 2026",
+            "pageIndex": 1,
+            "categoryPageIndex": 1,
+            "categoryPageCount": 1,
+            "members": [
+              {
+                "name": "Champion 01",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 02",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              }
+            ]
+          }
+        ],
+        "warnings": []
+      }
+    },
+    "palms-4": {
+      "input": {
+        "month": "2026-09",
+        "palmsGroups": [
+          {
+            "category": "Most Referrals",
+            "members": [
+              {
+                "name": "Champion 01",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 02",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 03",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 04",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              }
+            ]
+          }
+        ]
+      },
+      "plan": {
+        "source": "PALMS",
+        "capacity": 8,
+        "pages": [
+          {
+            "key": "slide_37_champions",
+            "category": "Most Referrals",
+            "categoryHeading": "Most Referrals — September 2026",
+            "month": "2026-09",
+            "monthLabel": "September 2026",
+            "pageIndex": 1,
+            "categoryPageIndex": 1,
+            "categoryPageCount": 1,
+            "members": [
+              {
+                "name": "Champion 01",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 02",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 03",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 04",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              }
+            ]
+          }
+        ],
+        "warnings": []
+      }
+    },
+    "palms-9": {
+      "input": {
+        "month": "2026-09",
+        "palmsGroups": [
+          {
+            "category": "Most Referrals",
+            "members": [
+              {
+                "name": "Champion 01",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 02",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 03",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 04",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 05",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 06",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 07",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 08",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 09",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              }
+            ]
+          }
+        ]
+      },
+      "plan": {
+        "source": "PALMS",
+        "capacity": 8,
+        "pages": [
+          {
+            "key": "slide_37_champions",
+            "category": "Most Referrals",
+            "categoryHeading": "Most Referrals — September 2026",
+            "month": "2026-09",
+            "monthLabel": "September 2026",
+            "pageIndex": 1,
+            "categoryPageIndex": 1,
+            "categoryPageCount": 2,
+            "members": [
+              {
+                "name": "Champion 01",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 02",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 03",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 04",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 05",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              }
+            ]
+          },
+          {
+            "key": "slide_37_champions__2",
+            "category": "Most Referrals",
+            "categoryHeading": "Most Referrals — September 2026",
+            "month": "2026-09",
+            "monthLabel": "September 2026",
+            "pageIndex": 2,
+            "categoryPageIndex": 2,
+            "categoryPageCount": 2,
+            "members": [
+              {
+                "name": "Champion 06",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 07",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 08",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 09",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              }
+            ]
+          }
+        ],
+        "warnings": []
+      }
+    },
+    "palms-13": {
+      "input": {
+        "month": "2026-09",
+        "palmsGroups": [
+          {
+            "category": "Most Referrals",
+            "members": [
+              {
+                "name": "Champion 01",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 02",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 03",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 04",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 05",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 06",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 07",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 08",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 09",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 10",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 11",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 12",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 13",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              }
+            ]
+          }
+        ]
+      },
+      "plan": {
+        "source": "PALMS",
+        "capacity": 8,
+        "pages": [
+          {
+            "key": "slide_37_champions",
+            "category": "Most Referrals",
+            "categoryHeading": "Most Referrals — September 2026",
+            "month": "2026-09",
+            "monthLabel": "September 2026",
+            "pageIndex": 1,
+            "categoryPageIndex": 1,
+            "categoryPageCount": 2,
+            "members": [
+              {
+                "name": "Champion 01",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 02",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 03",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 04",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 05",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 06",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 07",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              }
+            ]
+          },
+          {
+            "key": "slide_37_champions__2",
+            "category": "Most Referrals",
+            "categoryHeading": "Most Referrals — September 2026",
+            "month": "2026-09",
+            "monthLabel": "September 2026",
+            "pageIndex": 2,
+            "categoryPageIndex": 2,
+            "categoryPageCount": 2,
+            "members": [
+              {
+                "name": "Champion 08",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 09",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 10",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 11",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 12",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 13",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              }
+            ]
+          }
+        ],
+        "warnings": []
+      }
+    },
+    "palms-16": {
+      "input": {
+        "month": "2026-09",
+        "palmsGroups": [
+          {
+            "category": "Most Referrals",
+            "members": [
+              {
+                "name": "Champion 01",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 02",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 03",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 04",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 05",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 06",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 07",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 08",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 09",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 10",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 11",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 12",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 13",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 14",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 15",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 16",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              }
+            ]
+          }
+        ]
+      },
+      "plan": {
+        "source": "PALMS",
+        "capacity": 8,
+        "pages": [
+          {
+            "key": "slide_37_champions",
+            "category": "Most Referrals",
+            "categoryHeading": "Most Referrals — September 2026",
+            "month": "2026-09",
+            "monthLabel": "September 2026",
+            "pageIndex": 1,
+            "categoryPageIndex": 1,
+            "categoryPageCount": 2,
+            "members": [
+              {
+                "name": "Champion 01",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 02",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 03",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 04",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 05",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 06",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 07",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 08",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              }
+            ]
+          },
+          {
+            "key": "slide_37_champions__2",
+            "category": "Most Referrals",
+            "categoryHeading": "Most Referrals — September 2026",
+            "month": "2026-09",
+            "monthLabel": "September 2026",
+            "pageIndex": 2,
+            "categoryPageIndex": 2,
+            "categoryPageCount": 2,
+            "members": [
+              {
+                "name": "Champion 09",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 10",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 11",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 12",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 13",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 14",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 15",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 16",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              }
+            ]
+          }
+        ],
+        "warnings": []
+      }
+    },
+    "palms-17": {
+      "input": {
+        "month": "2026-09",
+        "palmsGroups": [
+          {
+            "category": "Most Referrals",
+            "members": [
+              {
+                "name": "Champion 01",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 02",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 03",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 04",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 05",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 06",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 07",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 08",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 09",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 10",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 11",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 12",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 13",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 14",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 15",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 16",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 17",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              }
+            ]
+          }
+        ]
+      },
+      "plan": {
+        "source": "PALMS",
+        "capacity": 8,
+        "pages": [
+          {
+            "key": "slide_37_champions",
+            "category": "Most Referrals",
+            "categoryHeading": "Most Referrals — September 2026",
+            "month": "2026-09",
+            "monthLabel": "September 2026",
+            "pageIndex": 1,
+            "categoryPageIndex": 1,
+            "categoryPageCount": 3,
+            "members": [
+              {
+                "name": "Champion 01",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 02",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 03",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 04",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 05",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 06",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              }
+            ]
+          },
+          {
+            "key": "slide_37_champions__2",
+            "category": "Most Referrals",
+            "categoryHeading": "Most Referrals — September 2026",
+            "month": "2026-09",
+            "monthLabel": "September 2026",
+            "pageIndex": 2,
+            "categoryPageIndex": 2,
+            "categoryPageCount": 3,
+            "members": [
+              {
+                "name": "Champion 07",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 08",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 09",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 10",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 11",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 12",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              }
+            ]
+          },
+          {
+            "key": "slide_37_champions__3",
+            "category": "Most Referrals",
+            "categoryHeading": "Most Referrals — September 2026",
+            "month": "2026-09",
+            "monthLabel": "September 2026",
+            "pageIndex": 3,
+            "categoryPageIndex": 3,
+            "categoryPageCount": 3,
+            "members": [
+              {
+                "name": "Champion 13",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 14",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 15",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 16",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 17",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              }
+            ]
+          }
+        ],
+        "warnings": []
+      }
+    },
+    "palms-25": {
+      "input": {
+        "month": "2026-09",
+        "palmsGroups": [
+          {
+            "category": "Most Referrals",
+            "members": [
+              {
+                "name": "Champion 01",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 02",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 03",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 04",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 05",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 06",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 07",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 08",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 09",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 10",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 11",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 12",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 13",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 14",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 15",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 16",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 17",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 18",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 19",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 20",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 21",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 22",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 23",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 24",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 25",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              }
+            ]
+          }
+        ]
+      },
+      "plan": {
+        "source": "PALMS",
+        "capacity": 8,
+        "pages": [
+          {
+            "key": "slide_37_champions",
+            "category": "Most Referrals",
+            "categoryHeading": "Most Referrals — September 2026",
+            "month": "2026-09",
+            "monthLabel": "September 2026",
+            "pageIndex": 1,
+            "categoryPageIndex": 1,
+            "categoryPageCount": 4,
+            "members": [
+              {
+                "name": "Champion 01",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 02",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 03",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 04",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 05",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 06",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 07",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              }
+            ]
+          },
+          {
+            "key": "slide_37_champions__2",
+            "category": "Most Referrals",
+            "categoryHeading": "Most Referrals — September 2026",
+            "month": "2026-09",
+            "monthLabel": "September 2026",
+            "pageIndex": 2,
+            "categoryPageIndex": 2,
+            "categoryPageCount": 4,
+            "members": [
+              {
+                "name": "Champion 08",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 09",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 10",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 11",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 12",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 13",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              }
+            ]
+          },
+          {
+            "key": "slide_37_champions__3",
+            "category": "Most Referrals",
+            "categoryHeading": "Most Referrals — September 2026",
+            "month": "2026-09",
+            "monthLabel": "September 2026",
+            "pageIndex": 3,
+            "categoryPageIndex": 3,
+            "categoryPageCount": 4,
+            "members": [
+              {
+                "name": "Champion 14",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 15",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 16",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 17",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 18",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 19",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              }
+            ]
+          },
+          {
+            "key": "slide_37_champions__4",
+            "category": "Most Referrals",
+            "categoryHeading": "Most Referrals — September 2026",
+            "month": "2026-09",
+            "monthLabel": "September 2026",
+            "pageIndex": 4,
+            "categoryPageIndex": 4,
+            "categoryPageCount": 4,
+            "members": [
+              {
+                "name": "Champion 20",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 21",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 22",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 23",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 24",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 25",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              }
+            ]
+          }
+        ],
+        "warnings": []
+      }
+    },
+    "designation-3-capacity-2": {
+      "input": {
+        "month": "2026-09",
+        "designationMembers": [
+          {
+            "name": "Champion 01",
+            "company": "Acorn Studio",
+            "category": "Design",
+            "value": 7
+          },
+          {
+            "name": "Champion 02",
+            "company": "Acorn Studio",
+            "category": "Design",
+            "value": 7
+          },
+          {
+            "name": "Champion 03",
+            "company": "Acorn Studio",
+            "category": "Design",
+            "value": 7
+          }
+        ],
+        "maxPerSlide": 2
+      },
+      "plan": {
+        "source": "DESIGNATION",
+        "capacity": 2,
+        "pages": [
+          {
+            "key": "slide_37_champions",
+            "category": "Champions of the Month",
+            "categoryHeading": "Champions of the Month — September 2026",
+            "month": "2026-09",
+            "monthLabel": "September 2026",
+            "pageIndex": 1,
+            "categoryPageIndex": 1,
+            "categoryPageCount": 2,
+            "members": [
+              {
+                "name": "Champion 01",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              },
+              {
+                "name": "Champion 02",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              }
+            ]
+          },
+          {
+            "key": "slide_37_champions__2",
+            "category": "Champions of the Month",
+            "categoryHeading": "Champions of the Month — September 2026",
+            "month": "2026-09",
+            "monthLabel": "September 2026",
+            "pageIndex": 2,
+            "categoryPageIndex": 2,
+            "categoryPageCount": 2,
+            "members": [
+              {
+                "name": "Champion 03",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "value": 7
+              }
+            ]
+          }
+        ],
+        "warnings": []
+      }
+    }
+  }
+}
