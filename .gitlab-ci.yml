@@ -167,7 +167,8 @@ ppt-service-pytest:
         - ".gitlab-ci.yml"
     - if: $CI_COMMIT_BRANCH == "next"
   before_script:
-    - apt-get update && apt-get install -y --no-install-recommends ffmpeg git
+    # Arial-compatible metrics for Renewals tests; matches the runtime Dockerfile.
+    - apt-get update && apt-get install -y --no-install-recommends ffmpeg git fonts-liberation
     - git fetch --unshallow || true
     - pip install --no-cache-dir pytest -r ppt-service/requirements.txt
   script:
