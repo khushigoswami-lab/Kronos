@@ -89,6 +89,7 @@ nul
 !public/starter-themes/*.png
 !ppt-service/static/assets/*.png
 !ppt-service/static/assets/icons/*.png
+!evidence/**/*.png
 
 # Python bytecode — catch every nested __pycache__/ dir, not just the top-level one
 **/__pycache__/

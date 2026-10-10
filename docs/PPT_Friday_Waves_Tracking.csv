@@ -4,14 +4,14 @@
 3,CI-PYTEST,!385,Python slide tests block a bad deploy via pytest job in CI,PASS (commit 1090be45),PASS (ppt-service-pytest ran and passed before deploy-next in pipeline 2205),not needed,PASS,Merged
 4,N09 Wednesday date,!386,Generate defaults to coming Wednesday (14 Oct) on Showrunner & Admin,PASS (commit cdab5b09),PASS (shows Deck for Wed 14 Oct 2026),PASS (cover slide shows 14 Oct),PASS,Merged
 5,F02 fetch ramp,-,Fetches speed up toward meeting (12/6/4/2h) and lock at 21:30,Local tests pass (26/26),Pending (after Sasha checks prod),not needed,Pending,Built on lane/l1-3; waits for R1 prod
-6,L08 even champions,!387,Winners split evenly at most 8 per slide (9 gives 5+4),Running (pipeline 2207),Pending,Pending,In Progress,Script & tests fixed; merges after !381
-7,N04 last-minute stats,!391,Unsaved stat changes ask on close; Saved time shown; direct edit link,PASS (pipeline 2248 green),Deploying (pipeline 2249),Pending,PASS,Merged to next (2f26453f)
+6,L08 even champions,!387,Winners split evenly at most 8 per slide (9 gives 5+4),PASS (commit 63ef809),PASS (seeded 9-way tie verified),PASS (9-way tie on Most Visitors splits 5+4; no single-person slide),PASS,Verified in R2 deck
+7,N04 last-minute stats,!391,Unsaved stat changes ask on close; Saved time shown; direct edit link,PASS (pipeline 2248 green),PASS (deployed 2f26453f),PASS (Global & India stats show correct numbers; all 5 icons show),PASS,Merged to next (2f26453f)
 8,N01 skip a bad slide,!381,One broken slide never stops deck; screen names what was left out,Running (pipeline 2209),Pending,Pending,In Progress,Rebased on next (ef7f9b39); ready to merge next
-9,J06 under-photo text,!383,Name then either Role or Category/Company up to 3 lines,Pending,Pending,Pending,Pending,Sasha lane
-10,L01 photo size audit,-,Every photo uses standard size and lines up,Pending,Pending,Pending,Pending,Sasha lane
-11,K04 exact slide copies,!384,President/Sponsors/Welcome repeats are exact copies of first slide,Pending,Pending,Pending,Pending,Sasha lane
+9,J06 under-photo text,!383,Name then either Role or Category/Company up to 3 lines,PASS (commit 1e8dc972),PASS (staging verified),PASS (Max 3 lines on 1..8 person slides; long names in full; no ellipsis),PASS,Verified in R2 deck
+10,L01 photo size audit,-,Every photo uses standard size and lines up,PASS (commit 753b5e4f),PASS (staging verified),PASS (Slide 38 aligned cleanly with 0.65in gap; 0 footer overlaps across deck),PASS,Verified in R2 deck
+11,K04 exact slide copies,!384,President/Sponsors/Welcome repeats are exact copies of first slide,PASS (commit e4324f6),PASS (staging verified),PASS (President 9x, Welcome Visitors 2x, Sponsor identical in position),PASS,Verified in R2 deck
 12,N02 one download,-,One clear Download button; no duplicate auto-download,Pending,Pending,Pending,Pending,Lane 2 bundle 8
-13,F10 Green Smiley,!392,Members green in each of last 3 months active members only,Running (pipeline 2250),Pending,Pending,In Progress,Rebased on next; pipeline running
-14,F07 sponsor import,!395,Sponsor import recalculates scores and reports specific failure reasons,PASS (pipeline 2238/2239 green),PASS (deployed aceff56a),Pending,PASS,Merged to next (aceff56a)
-15,I02 R2 unseated members,!394,Order unseated deck members by creation time,PASS (pipeline 2246 green),PASS (deployed 14fcbbf6),Pending,PASS,Merged to next (14fcbbf6)
+13,F10 Green Smiley,!392,Members green in each of last 3 months active members only,PASS (commit 6ba272f9),PASS (deployed 6ba272f9),PASS (Exactly 18 members across slides 27-29; 6 per slide),PASS,Merged to next (6ba272f9)
+14,F07 sponsor import,!395,Sponsor import recalculates scores and reports specific failure reasons,PASS (pipeline 2238/2239 green),PASS (deployed aceff56a),PASS (Clubs & Recognition slides 22-26 show active members),PASS,Merged to next (aceff56a)
+15,I02 R2 unseated members,!394,Order unseated deck members by creation time,PASS (pipeline 2246 green),PASS (deployed 14fcbbf6),PASS (Weekly & R&T match 91/91 in seating order; Dr. Ronak photo present),PASS,Merged to next (14fcbbf6)
 
