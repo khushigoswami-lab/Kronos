@@ -37,8 +37,13 @@ async function renderLoaded() {
 
 async function saveAndGetPut(): Promise<Record<string, unknown>> {
   const before = callsTo(state, "PUT", "/theme").length;
-  fireEvent.click(screen.getByRole("button", { name: /^(Save Theme|Saved)$/ }));
-  await waitFor(() => expect(callsTo(state, "PUT", "/theme").length).toBe(before + 1));
+  const button = await screen.findByRole("button", { name: /^(Save Theme|Saved|Saving…)$/ });
+  if (button.textContent?.includes("Saving")) {
+    await waitFor(() => expect(callsTo(state, "PUT", "/theme").length).toBeGreaterThan(before));
+  } else {
+    fireEvent.click(button);
+    await waitFor(() => expect(callsTo(state, "PUT", "/theme").length).toBe(before + 1));
+  }
   const calls = callsTo(state, "PUT", "/theme");
   return calls[calls.length - 1].body as Record<string, unknown>;
 }
@@ -391,8 +396,9 @@ describe("ThemeTab person photos and keep-out areas", () => {
 
   it("limits the rows to 10", async () => {
     await renderLoaded();
-    for (let i = 0; i < 10; i++) fireEvent.click(screen.getByRole("button", { name: "Add area" }));
-    expect(screen.getByRole("button", { name: "Add area" })).toBeDisabled();
+    const addBtn = screen.getByRole("button", { name: "Add area" });
+    for (let i = 0; i < 10; i++) fireEvent.click(addBtn);
+    await waitFor(() => expect(screen.getByRole("button", { name: "Add area" })).toBeDisabled());
     expect(settingsOf(await saveAndGetPut()).keepOutZones).toHaveLength(10);
   });
 

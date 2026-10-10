@@ -161,12 +161,17 @@ def test_transcode_receipt_and_derivative_use_writable_data_root_for_readonly_so
     assert queued["status"] == "QUEUED"
     assert os.path.realpath(queued["derived_path"]).startswith(os.path.realpath(data_root) + os.sep)
 
-    time.sleep(0.1)
-    receipt_response = client.get(
-        f"/transcode-video/{queued['jobId']}", query_string={"path": str(source)}
-    )
-    assert receipt_response.status_code == 200
-    ready = receipt_response.get_json()
+    ready = None
+    for _ in range(50):
+        receipt_response = client.get(
+            f"/transcode-video/{queued['jobId']}", query_string={"path": str(source)}
+        )
+        assert receipt_response.status_code == 200
+        ready = receipt_response.get_json()
+        if ready.get("status") in {"READY", "FAILED"}:
+            break
+        time.sleep(0.05)
+    assert ready is not None
     assert ready["status"] == "READY"
     assert source.read_bytes() == source_bytes
     assert os.path.exists(ready["derived_path"])

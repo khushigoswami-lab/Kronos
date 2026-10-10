@@ -186,11 +186,13 @@ describe("AdminVouchersPage scope selections", () => {
     });
 
     await user.click(screen.getByRole("button", { name: /edit rules/i }));
-    await user.click(screen.getByRole("tab", { name: /module & chapter/i }));
-    expect(screen.getByRole("checkbox", { name: "Traffic Lights" })).toBeChecked();
-    expect(screen.getByRole("checkbox", { name: "Presentation Suite" })).toBeChecked();
-    expect(screen.getByRole("checkbox", { name: "Kronos" })).toBeChecked();
-    expect(screen.getByRole("checkbox", { name: "Kronos Test" })).toBeChecked();
+    await user.click(await screen.findByRole("tab", { name: /module & chapter/i }));
+    await waitFor(() => {
+      expect(screen.getByRole("checkbox", { name: "Traffic Lights" })).toBeChecked();
+      expect(screen.getByRole("checkbox", { name: "Presentation Suite" })).toBeChecked();
+      expect(screen.getByRole("checkbox", { name: "Kronos" })).toBeChecked();
+      expect(screen.getByRole("checkbox", { name: "Kronos Test" })).toBeChecked();
+    });
   });
 
   it("keeps selected scopes available when the save request returns an error", async () => {

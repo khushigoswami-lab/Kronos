@@ -17,7 +17,7 @@ beforeAll(() => {
 beforeEach(() => { sessionStorage.clear(); navigation.push.mockClear(); });
 
 async function fillSignup(options: { includePassword?: boolean } = {}) {
-  const user = userEvent.setup();
+  const user = userEvent.setup({ delay: null });
   await user.click(screen.getByRole("combobox", { name: /member band/i }));
   await user.click(await screen.findByRole("option", { name: /71.80 members/i }));
   await user.click(screen.getByRole("button", { name: /continue/i }));
