@@ -15,9 +15,17 @@ def bound_shapes(slide, name):
     return get_bindings(slide).get(name, ())
 
 
-def register_shapes(slide, name, sequence):
+def register_shapes(slide, name, sequence, *, source_bounds=None):
     if not isinstance(name, str) or not re.fullmatch(r"[a-z0-9][a-z0-9_]{0,63}", name):
         raise ValueError("invalid shape binding name")
+    if source_bounds is not None:
+        if (len(source_bounds) != 4 or any(isinstance(v, bool) or not isinstance(v, (int, float))
+                                         or not math.isfinite(v) for v in source_bounds)
+                or source_bounds[2] <= 0 or source_bounds[3] <= 0):
+            raise ValueError("invalid source binding bounds")
+        bounds = dict(getattr(slide, '_linked_shape_binding_bounds', {}))
+        bounds[name] = tuple(source_bounds)
+        slide._linked_shape_binding_bounds = bounds
     shapes = tuple(sequence)
     if not shapes:
         return sequence
@@ -106,6 +114,8 @@ def _bound_layout_plans(slide, doc):
         left, top = min(s.left for s in shapes), min(s.top for s in shapes)
         width = max(s.left + s.width for s in shapes) - left
         height = max(s.top + s.height for s in shapes) - top
+        left, top, width, height = getattr(slide, '_linked_shape_binding_bounds', {}).get(
+            name, (left, top, width, height))
         if width <= 0 or height <= 0:
             raise ValueError("bound shape group has zero geometry")
         plans.append((shapes, slot, target, (left, top, width, height), preserve_native))

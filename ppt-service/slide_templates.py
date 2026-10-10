@@ -42,7 +42,7 @@ from templates_misc import (
 from templates_blank import build_blank_slide
 from templates_sponsors import build_sponsor_unit
 from templates_sponsor_card import build_sponsor_card_slide
-from templates_champions import build_champions_auto_slide
+from templates_champions import build_champions_auto_slide, champion_page_layout_counts
 
 TEMPLATE_MAP = {
     'welcome': build_welcome_slide,
@@ -200,7 +200,9 @@ def _build_full_presentation(slides_config, output_path=None, chapter_id=None,
     origin_keys = []
 
     prs._omitted_slides = []
-    for slide_cfg in slides_config:
+    slides_config = list(slides_config)
+    champion_layout_counts = champion_page_layout_counts(slides_config)
+    for config_index, slide_cfg in enumerate(slides_config):
         entry_start = len(prs.slides)
         relationship_ids = set(prs.part.rels) if isolate_slides else set()
         try:
@@ -339,6 +341,8 @@ def _build_full_presentation(slides_config, output_path=None, chapter_id=None,
                     pass
                 elif linked_weekly and not linked_bound:
                     builder_fn(prs, data, resolved_layout=resolved_doc, asset_lookup=asset_lookup)
+                elif template_name == 'champions_auto':
+                    builder_fn(prs, data, layout_count=champion_layout_counts.get(config_index))
                 else:
                     builder_fn(prs, data)
                 after = len(prs.slides)
