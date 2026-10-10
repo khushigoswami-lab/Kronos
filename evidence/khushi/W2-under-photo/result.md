@@ -1,12 +1,13 @@
 # W2: Under-Photo Text & Photo Size Audit
 
 - **Slide Numbers Checked:**
-  - 1-person: Slide 11 (`slide-011.png` - Visitor Host Lead), Slide 12 (`slide-012.png` - Leadership Team VP)
-  - 2-person: Slide 23 (`slide-023.png` - Gold Club)
-  - 4-person: Slide 46 (`slide-046.png` - Most Visitors Part 2)
-  - 5-person: Slide 10 (`slide-010.png` - Membership Committee Part 2)
-  - 8-person grid: Slide 16 (`slide-016.png` - Extended LT 7 cards)
-- **Associated PNG Exports:** `slide-010.png`, `slide-011.png`, `slide-012.png`, `slide-016.png`, `slide-023.png`, `slide-046.png`.
+  - 1-person: Slide 8 (`slide-008.png` - Leadership Team: Jigar Shah, Vice President)
+  - 2-person: Slide 10 (`slide-010.png` - Membership Committee: Hiren Panchal & Keyur Akbari)
+  - 3-person: Slide 3 (`slide-003.png` - Success Story: Diya Shah, Krunal Machchhar, Smit Shah)
+  - 4-person: Slide 46 (`slide-046.png` - Most Visitors Part 2: Prashant Patel, Purvi Kotak, Vyomesh Shah, Yashpal Chovatia)
+  - 5-person: Slide 14 (`slide-014.png` - Visitor Host team - Members: Myra Thakker, Pradeep Punjabi, Vivek Kachhadiya, Nirav Thakkar, Kavit Shah)
+  - 8-person grid: Slide 16 (`slide-016.png` - Extended LT: Dr. Riddhi Mehta, Tejas Shah, Prashant Patel, Binny Chauhan, Prashant Jani, Ruchita Patel, Kinnari Soni)
+- **Associated PNG Exports:** `slide-003.png`, `slide-008.png`, `slide-010.png`, `slide-014.png`, `slide-016.png`, `slide-046.png`.
 
 ### Verification Findings:
 1. **Under-Photo Text Format:** Strictly formatted as `Name` followed by `Role` or `Category`/`Company`.

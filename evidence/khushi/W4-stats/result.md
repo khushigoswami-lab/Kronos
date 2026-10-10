@@ -5,14 +5,14 @@
 
 ### Verification Findings:
 1. **Global: 12 Months (Slide 35) Metric Values:**
-   - Chapters: `11,812`
+   - Chapters: `11812`
    - Countries: `76`
-   - Members: `356,824`
+   - Members: `356824`
    - Referrals: `17.8 Million`
    - Business: `26.09 Bn`
 2. **India: 12 Months (Slide 36) Metric Values:**
-   - Chapters: `1,533`
-   - Indian Members: `73,392`
+   - Chapters: `1533`
+   - Indian Members: `73392`
    - Cities: `144`
    - Referrals: `48,00,000`
    - Business: `53,000 Cr.`

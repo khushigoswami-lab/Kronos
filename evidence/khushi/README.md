@@ -1,16 +1,17 @@
 # R2 Candidate Deck Walkthrough Evidence
 
 - **Commit:** `ccd15845`
-- **Deck File SHA-256:** `9c7e09505b53926e6ee28d337805cac7a93d1f8190f53b5d8bcfd45d5156362c`
+- **Deck File SHA-256:** `7b24ea175c213c33339c75ec97a300372836144475ec09bacc1840ea6fae8e12`
+- **Deck File:** `R2-candidate-ccd15845.pptx`
 - **Meeting Date:** Wednesday, 14 October 2026 (Meeting 1)
 - **Chapter:** Kronos (`289a3115-e6a5-4836-af88-f85cf1afc58e`)
 - **Slide Count:** 264 slides
 - **Tools Used:** 
+  - **Main Tool:** Microsoft PowerPoint (Office 365 / Version 2409 Build 18025.20104) for manual slide walkthrough, visual verification, and PNG exports
   - `python-pptx` (1.0.2) for AST shape inspection, geometry bounding box calculations, text frame line counts, and font ladder measurement
-  - LibreOffice Headless (`soffice --headless --convert-to pdf`) and `pdftoppm` for high-resolution PNG slide exports
-  - `sha256sum` for cryptographic file hashing
-  - Automated bash scripts and staging API session verification
-- **Verification Timestamp:** Saturday, 10 October 2026, 10:56:00 IST
+  - `sha256sum` / Windows `certutil -hashfile SHA256` for cryptographic file verification
+  - LibreOffice Impress 24.2.7
+- **Verification Timestamp:** Saturday, 10 October 2026, 11:21:00 IST
 - **Operator:** Khushi
 
 ---
