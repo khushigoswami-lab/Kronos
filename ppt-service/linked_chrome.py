@@ -211,6 +211,9 @@ def apply_selected_bound_layout(slide, doc, asset_lookup, *, template_key):
     # This also rejects optional role placement when a one-card role is absent.
     mode = validate_bound_layout(template_key, doc, source_bindings=bindings)
     validate_bound_layout_geometry(slide, doc)
+    if template_key == "renewal_columns" and getattr(slide, "_r6b_native_renewal_frames", False):
+        from templates_misc import native_renewal_columns_top
+        native_renewal_columns_top(slide, doc)
     source_shapes = tuple(slide.shapes)
     source_ids = {id(shape._element) for shape in source_shapes}
     bound_ids = {id(shape._element) for shapes in bindings.values() for shape in shapes}
@@ -242,3 +245,6 @@ def apply_selected_bound_layout(slide, doc, asset_lookup, *, template_key):
     for offset, node in enumerate(new_nodes):
         tree.insert(insertion + offset, node)
     apply_bound_layout(slide, doc, asset_lookup)
+    if template_key == "renewal_columns" and getattr(slide, "_r6b_native_renewal_frames", False):
+        from templates_misc import reflow_native_renewal_columns
+        reflow_native_renewal_columns(slide)

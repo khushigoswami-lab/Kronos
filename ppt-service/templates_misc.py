@@ -7,7 +7,7 @@ from pptx.util import Inches, Pt
 from pptx.dml.color import RGBColor
 from pptx.enum.text import PP_ALIGN, MSO_ANCHOR
 from pptx.enum.shapes import MSO_SHAPE
-from linked_bindings import register_shape, register_shapes, bind_new_shapes
+from linked_bindings import register_shape, register_shapes, bind_new_shapes, bound_shapes
 from templates_weekly import _fit_member_size, _member_width_in, _wrapped_line_count
 
 from theme import (
@@ -883,24 +883,99 @@ def build_member_stats_slide(prs, data=None):
     return slide
 
 
-def _renewal_chunk_size(names, width_in, height_in):
+def _renewal_chunk_size(names, width_in, height_in, *, max_pt=16, family="Arial", space_after=4):
     """Return the largest common size whose complete names chunk fits its frame."""
     available_width = max(0, width_in * 0.99)
     available_height_pt = max(0, height_in * 72)
-    for point_size in range(16, 0, -1):
+    from templates_weekly import _measure_family
+    family = _measure_family(family)
+    for point_size in range(max_pt, 0, -1):
         if not all(
-            _member_width_in(word, point_size, "Arial", True) <= available_width
-            for name in names for word in str(name).split(" ")
+            _member_width_in(word, point_size, family, True) <= available_width
+            for name in names for line in str(name).splitlines() for word in line.split(" ")
         ):
             continue
         rendered_height_pt = sum(
-            _wrapped_line_count(str(name), point_size, available_width, "Arial", True)
-            * point_size * 1.2 + 4
+            sum(_wrapped_line_count(line, point_size, available_width, family, True)
+                for line in str(name).splitlines()) * point_size * 1.2 + space_after
             for name in names
         )
         if rendered_height_pt <= available_height_pt:
             return point_size
     return 1
+
+
+def native_renewal_columns_top(slide, selected_layout=None):
+    """Preflight native body room using the heading positions that will apply."""
+    slots = {slot["name"]: slot for slot in (selected_layout or {}).get("slots", [])}
+    bottoms = []
+    for name in ("title", "subtitle"):
+        shapes = bound_shapes(slide, name)
+        slot = slots.get(name)
+        # Matching seeds preserve the builder's geometry in apply_bound_layout.
+        if shapes and slot and not all(
+            slot["bbox"][key] == (slot.get("nativeGeometrySeed") or {}).get(key)
+            for key in ("x", "y", "w", "h")
+        ):
+            bottoms.append(Inches(slot["bbox"]["y"]) + Inches(slot["bbox"]["h"]))
+        else:
+            bottoms.extend(shape.top + shape.height for shape in shapes)
+    top = max(Inches(2.15), max(bottoms) + Inches(0.15))
+    # The native names frame reserves 0.80in above and 0.30in below it.
+    # Reject even header-only panels: their empty names textbox still needs
+    # positive geometry. The caller can retain the untouched builder slide.
+    if Inches(6.40) - top <= Inches(1.10):
+        from linked_chrome import BoundPlacementUnavailable
+        raise BoundPlacementUnavailable("selected renewal headings leave no room for native columns")
+    return top
+
+
+def reflow_native_renewal_columns(slide):
+    """Keep populated BASE_LAYOUT panels coherent after saved slot placement.
+
+    Title/subtitle retain their selected positions. Native frames and their
+    public column bindings share one geometry, independent of stale LT20 slots.
+    """
+    if not getattr(slide, "_r6b_native_renewal_frames", False):
+        return
+    top = native_renewal_columns_top(slide)
+    columns = [number for number in (1, 2, 3) if bound_shapes(slide, f"col{number}_header")]
+    for number, frame in zip(columns, bound_shapes(slide, "renewal_native_frame")):
+        frame.top = top
+        frame.height = Inches(6.40) - top
+        (header,) = bound_shapes(slide, f"col{number}_header")
+        header.left = frame.left + Inches(0.20)
+        header.top = top + Inches(0.15)
+        header.width = frame.width - Inches(0.40)
+        header.height = Inches(0.55)
+        names = bound_shapes(slide, f"col{number}_names")
+        gap = Inches(0.10) + 1 if len(names) == 2 else 0
+        width = int((frame.width - Inches(0.60) - gap) / len(names))
+        for index, shape in enumerate(names):
+            shape.left = frame.left + Inches(0.30) + index * (width + gap)
+            shape.top = top + Inches(0.80)
+            shape.width = width
+            shape.height = frame.height - Inches(1.10)
+        for shape, max_pt, spacing in [(header, 18, 0), *[(shape, 16, 4) for shape in names]]:
+            tf = shape.text_frame
+            tf.word_wrap = True
+            family = tf.paragraphs[0].font.name or "Arial"
+            size = _renewal_chunk_size(
+                [paragraph.text for paragraph in tf.paragraphs],
+                (shape.width - tf.margin_left - tf.margin_right) / Inches(1),
+                (shape.height - tf.margin_top - tf.margin_bottom) / Inches(1),
+                max_pt=max_pt, family=family, space_after=spacing,
+            )
+            for paragraph in tf.paragraphs:
+                paragraph.font.name = family
+                paragraph.font.size = Pt(size)
+                # Percentage leading also scales the font's own line metrics in
+                # Impress/PowerPoint. Use the exact leading measured by fitting.
+                paragraph.line_spacing = Pt(size * 1.2)
+                paragraph.space_before = Pt(0)
+                paragraph.space_after = Pt(spacing)
+                for run in paragraph.runs:
+                    run.font.size = Pt(size)
 
 
 def _base_renewal_columns(slide, raw_columns):
@@ -936,8 +1011,8 @@ def _base_renewal_columns(slide, raw_columns):
         frame.line.color.rgb = RED
         frame.line.width = Pt(2)
         # Selected layout replacement removes only unbound source shapes.  This
-        # private binding keeps the builder-owned frame while the public
-        # colN_* bindings are still transformed into their saved slots.
+        # private binding keeps the builder-owned frame. Reflow below and after
+        # selected binding keeps the public colN_* content in the same frame.
         register_shape(slide, "renewal_native_frame", frame)
 
         header_box = slide.shapes.add_textbox(
@@ -985,6 +1060,8 @@ def _base_renewal_columns(slide, raw_columns):
                 paragraph.font.color.rgb = name_colour
                 paragraph.font.bold = True
                 paragraph.space_after = Pt(4)
+
+    reflow_native_renewal_columns(slide)
 
 
 def build_renewal_columns_slide(prs, data=None):

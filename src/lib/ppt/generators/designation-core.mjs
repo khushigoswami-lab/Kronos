@@ -47,6 +47,19 @@ export {
   SPONSOR_SEQUENCE_TEMPLATES,
 };
 
+// Correct only these legacy default headings. Stored role names still drive
+// member captions and role feedback; saved SlideDefinition titles apply later.
+const DEFAULT_ROLE_SLIDE_HEADINGS = new Map([
+  ["slide_15_visitor_host_members", {
+    roleName: "Visitor Host team - Members",
+    title: "Visitor Host Team - Members",
+  }],
+  ["slide_76_training_announcement", {
+    roleName: "Training announcement",
+    title: "Training Announcement",
+  }],
+]);
+
 /**
  * Build slide-data for a pre-grouped list of designation roles. Mutates the
  * `slides` dict in place and returns the list of role names that had at least
@@ -132,6 +145,10 @@ export function buildDesignationSlidesCore(slides, groups, deps) {
       // not suppress a designation winner.
       if (MULTI_MEMBER_TEMPLATES.has(templateKey)) {
         if (roleMembers.length === 0) continue;
+        const defaultHeading = DEFAULT_ROLE_SLIDE_HEADINGS.get(mapping.slideId);
+        const headingOverride = defaultHeading && role.name.trim() === defaultHeading.roleName
+          ? { title: defaultHeading.title }
+          : {};
         const capacity = templateKey === "champions_auto"
           ? clampChampionPageCapacity(role.maxPerSlide)
           : role.maxPerSlide;
@@ -149,12 +166,14 @@ export function buildDesignationSlidesCore(slides, groups, deps) {
             const slideKey = index === 0 ? mapping.slideId : `${mapping.slideId}__${index + 1}`;
             slides[slideKey] = {
               ...buildSlideData(templateKey, chunk, role.name, displayMode, role.fieldsUnderPhoto),
+              ...headingOverride,
               _template_key: templateKey,
             };
           });
         } else {
           slides[mapping.slideId] = {
             ...buildSlideData(templateKey, roleMembers, role.name, displayMode, role.fieldsUnderPhoto),
+            ...headingOverride,
             _template_key: templateKey,
           };
         }
