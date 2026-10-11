@@ -764,6 +764,10 @@ export async function generateSponsorPreview(
   const warnings: string[] = [];
   const errors: string[] = [];
 
+  if (!isHtmlContent(input.sponsorBuffer)) {
+    warnings.push("Excel sponsor reports may contain only a period's recruits. Lifetime sponsorship totals are preserved; only monthly sponsorships are imported.");
+  }
+
   let sponsorData: SponsorReportData | null = null;
   if (isHtmlContent(input.sponsorBuffer)) {
     const htmlContent = new TextDecoder().decode(input.sponsorBuffer);
@@ -878,9 +882,13 @@ export interface SponsorProcessorInput {
  */
 export async function processSponsorImport(
   input: SponsorProcessorInput
-): Promise<ImportResult> {
+): Promise<ImportResult & { warnings?: string[] }> {
   const errors: string[] = [];
   const warnings: string[] = [];
+  const hasLifetimeTotals = isHtmlContent(input.sponsorBuffer);
+  if (!hasLifetimeTotals) {
+    warnings.push("Excel sponsor reports may contain only a period's recruits. Lifetime sponsorship totals are preserved; only monthly sponsorships are imported.");
+  }
 
   let sponsorData: SponsorReportData | null = null;
   if (isHtmlContent(input.sponsorBuffer)) {
@@ -1082,11 +1090,16 @@ export async function processSponsorImport(
               source: ImportSource.MANUAL,
               importBatchId: importBatch.id,
               importedBy: input.userId,
-              rawRowData: month === input.reportMonth ? { lifetimeSponsorships: lifetimeCount } : {},
+              rawRowData: hasLifetimeTotals && month === input.reportMonth ? { lifetimeSponsorships: lifetimeCount } : {},
             },
           });
         }
       }
+    }
+
+    if (!hasLifetimeTotals) {
+      membersUpdated++;
+      continue;
     }
 
     const existing = await prisma.rawActivityData.findFirst({
@@ -1096,12 +1109,29 @@ export async function processSponsorImport(
 
     if (existing) {
       const currentRaw = (existing.rawRowData as Record<string, unknown>) || {};
-      await prisma.rawActivityData.update({
-        where: { id: existing.id },
-        data: {
-          rawRowData: { ...currentRaw, lifetimeSponsorships: lifetimeCount },
-        },
-      });
+      const retained = currentRaw.lifetimeSponsorships;
+      const retainedCount = typeof retained === "number" || (typeof retained === "string" && retained.trim() !== "")
+        ? Number(retained)
+        : null;
+      if (retained !== null && retained !== undefined &&
+          (retainedCount === null || !Number.isSafeInteger(retainedCount) || retainedCount < 0)) {
+        warnings.push(`Unexpected lifetime sponsorship data for ${sponsorName}; the stored data is preserved.`);
+      } else if (retainedCount !== null && retainedCount > lifetimeCount) {
+        warnings.push(`Lifetime sponsorship total preserved for ${sponsorName}: the report total is lower than the stored total.`);
+      } else {
+        const lifetimeUpdate = await prisma.rawActivityData.updateMany({
+          where: {
+            id: existing.id,
+            rawRowData: { equals: existing.rawRowData === null ? Prisma.AnyNull : existing.rawRowData },
+          },
+          data: {
+            rawRowData: { ...currentRaw, lifetimeSponsorships: lifetimeCount },
+          },
+        });
+        if (lifetimeUpdate.count === 0) {
+          warnings.push(`Lifetime sponsorship data changed during import for ${sponsorName}; the newer data is preserved.`);
+        }
+      }
     } else {
       await prisma.rawActivityData.create({
         data: {
@@ -1166,6 +1196,7 @@ export async function processSponsorImport(
     },
     scoresRecalculated,
     errors,
+    warnings,
   };
 }
 
