@@ -1,5 +1,7 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import { generateSponsorPreview, processSponsorImport } from "../processor";
+import * as XLSX from "xlsx";
+import { parseExcelBuffer } from "../excel-parser";
 
 const { mockRecalculate, mockPrisma } = vi.hoisted(() => ({
   mockRecalculate: vi.fn(),
@@ -38,6 +40,7 @@ describe("Sponsor import and preview processing (F07)", () => {
     mockPrisma.rawActivityData.findFirst.mockResolvedValue(null);
     mockPrisma.rawActivityData.create.mockResolvedValue({ id: "raw-1" });
     mockPrisma.rawActivityData.update.mockResolvedValue({ id: "raw-1" });
+    mockPrisma.rawActivityData.updateMany.mockResolvedValue({ count: 1 });
   });
 
   const validHtml = `
@@ -68,6 +71,58 @@ describe("Sponsor import and preview processing (F07)", () => {
       <tr><td></td><td></td><td></td><td>New Recruit</td><td>Region</td><td>Different Chapter</td><td>01/10/2026</td></tr>
     </table>
   `;
+
+  // Three dated recruit rows cannot establish the sponsor's all-time total.
+  // The October upload must not turn an existing lifetime 7 into October's 1.
+  function sponsorWorkbook() {
+    const book = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet([
+      ["Sponsor First Name", "Sponsor Last Name", "Membered First Name", "Membered Last Name", "Application Date", "Total Members Sponsored"],
+      ["Fixture", "Sponsor", "Test", "August", "01/08/2026", 7],
+      ["Fixture", "Sponsor", "Test", "September", "01/09/2026", 7],
+      ["Fixture", "Sponsor", "Test", "October", "01/10/2026", 7],
+    ]), "Sponsors");
+    return XLSX.write(book, { type: "array", bookType: "xlsx" }) as ArrayBuffer;
+  }
+
+  it("preserves lifetime 7 when an August/September/October workbook imports October's one sponsorship", async () => {
+    const buffer = sponsorWorkbook();
+    const parsed = parseExcelBuffer(buffer, { dateFilter: { from: reportMonth, to: reportMonth } });
+    expect(parsed.data?.type).toBe("SPONSOR");
+    if (parsed.data?.type !== "SPONSOR") throw new Error("Wrong fixture type");
+    expect(parsed.data.records).toHaveLength(1);
+    expect(parsed.data.aggregatedByMember[0].sponsorshipsInPeriod).toBe(1);
+    const row = { id: "raw-1", sponsorships: 0, rawRowData: { lifetimeSponsorships: 7, palmsBase: { present: 4 } } };
+    mockPrisma.rawActivityData.findFirst.mockImplementation(async () => structuredClone(row));
+    mockPrisma.rawActivityData.update.mockImplementation(async ({ data }) => Object.assign(row, data));
+    const result = await processSponsorImport({ chapterId, reportMonth, userId, sponsorBuffer: buffer });
+    expect(result.success).toBe(true);
+    expect(row.sponsorships).toBe(1);
+    expect(row.rawRowData).toEqual({ lifetimeSponsorships: 7, palmsBase: { present: 4 } });
+  });
+
+  it("does not invent lifetime totals when an Excel upload creates a missing monthly row", async () => {
+    await processSponsorImport({ chapterId, reportMonth, userId, sponsorBuffer: sponsorWorkbook() });
+    const created = mockPrisma.rawActivityData.create.mock.calls.map(([args]) => args.data);
+    expect(created.length).toBeGreaterThan(0);
+    expect(created.every((row) => !Object.hasOwn(row.rawRowData, "lifetimeSponsorships"))).toBe(true);
+    expect(created[0].sponsorships).toBe(1);
+  });
+
+  it("warns in the Excel preview that lifetime totals are preserved", async () => {
+    const preview = await generateSponsorPreview({ chapterId, reportMonth, sponsorBuffer: sponsorWorkbook() });
+    expect(preview.isValid).toBe(true);
+    expect(preview.validationWarnings.join(" ")).toMatch(/lifetime.*preserv/i);
+  });
+
+  it("does not lower an existing lifetime total from a smaller HTML total", async () => {
+    const row = { id: "raw-1", sponsorships: 0, rawRowData: { lifetimeSponsorships: 9 } };
+    mockPrisma.rawActivityData.findFirst.mockImplementation(async () => structuredClone(row));
+    mockPrisma.rawActivityData.update.mockImplementation(async ({ data }) => Object.assign(row, data));
+    const result = await processSponsorImport({ chapterId, reportMonth, userId, sponsorBuffer: new TextEncoder().encode(validHtml).buffer });
+    expect(result.success).toBe(true);
+    expect(row.rawRowData.lifetimeSponsorships).toBe(9);
+  });
 
   describe("generateSponsorPreview", () => {
     it("returns specific error for malformed sponsor report content", async () => {
