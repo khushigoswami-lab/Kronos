@@ -260,3 +260,111 @@ def test_full_generation_does_not_reapply_stored_timer_or_artwork_geometry(famil
     assert all(_gap(photo, slide.shapes[i]) >= 45720 for i in range(2))
     assert timer.left > 10000000 and timer.left + timer.width <= deck.slide_width
     assert doc == before
+
+
+# Each case would abort generation if the captured-frame matcher indexed or
+# converted malformed optional geometry before the unavailable-asset skip.
+_INVALID_OPTIONAL_BOXES = [pytest.param({}, id="empty")]
+for _key in ("x", "y", "w", "h"):
+    _INVALID_OPTIONAL_BOXES.append(pytest.param(
+        {k: v for k, v in _bbox(ACCENTS[0]).items() if k != _key},
+        id=f"missing-{_key}"))
+    for _label, _value in (("null", None), ("text", "invalid"),
+                           ("numeric-string", str(_bbox(ACCENTS[0])[_key])),
+                           ("bool", True), ("list", []), ("object", {}),
+                           ("nan", float("nan")), ("inf", float("inf")),
+                           ("negative-inf", float("-inf")), ("huge-int", 10**400),
+                           ("zero", 0), ("negative", -1)):
+        _INVALID_OPTIONAL_BOXES.append(pytest.param(
+            {**_bbox(ACCENTS[0]), _key: _value}, id=f"{_key}-{_label}"))
+_INVALID_OPTIONAL_BOXES.extend([
+    pytest.param(None, id="null-box"), pytest.param([], id="list-box"),
+    pytest.param("invalid", id="text-box"),
+])
+
+
+def _optional_image_deck(family, document, asset_paths, entrypoint):
+    """Use real chrome and generation; omit only the optional countdown movie."""
+    data = {"name": "Test Member", "company": "Test Company", "business_type": "Category",
+            "next_presenter": "Test Next", "photo": asset_paths["portrait"],
+            "photo_ring_color": "#FF9800", "photo_crop_x": .45, "photo_crop_y": .4,
+            "photo_crop_zoom": 1.2, "show_timer": False,
+            "referrals": "3", "one_to_ones": "2", "ceus": "1"}
+    if entrypoint == "selected":
+        prs = Presentation(THEME_PATH)
+        with theme_build_context(RECT_THEME):
+            assert weekly.render_selected_member_master(prs, family, data, document, asset_paths)
+        return prs
+    from slide_templates import build_full_presentation
+    return Presentation(build_full_presentation(
+        [{"template": family, "_origin_id": "member", "data": data}],
+        chapter_id="chapter", kronos_chapter_id="kronos", chapter_theme=RECT_THEME,
+        resolved_layouts={"member": document}, linked_layout_keys=["member"],
+        asset_lookup=asset_paths))
+
+
+def _slide_xml(deck):
+    return [slide._element.xml for slide in deck.slides]
+
+
+@pytest.mark.parametrize("family", ["weekly_presentation", "referrals_testimonials"])
+@pytest.mark.parametrize("entrypoint", ["selected", "full"])
+@pytest.mark.parametrize("bbox", _INVALID_OPTIONAL_BOXES)
+def test_unavailable_optional_image_geometry_is_skipped_without_changing_output(
+        family, entrypoint, bbox, assets):
+    clean = _document(family)
+    doc = copy.deepcopy(clean)
+    doc["elements"].append({"id": "obsolete-unavailable-image", "type": "image",
+                            "assetId": "absent", "bbox": bbox})
+    before = json.dumps(doc, separators=(",", ":")).encode()
+    data_assets = {k: Path(v).read_bytes() for k, v in assets.items()}
+    expected = _slide_xml(_optional_image_deck(family, clean, assets, entrypoint))
+    for _ in range(2):
+        actual = _optional_image_deck(family, doc, assets, entrypoint)
+        assert _slide_xml(actual) == expected
+        assert json.dumps(doc, separators=(",", ":")).encode() == before
+        assert {k: Path(v).read_bytes() for k, v in assets.items()} == data_assets
+
+
+@pytest.mark.parametrize("family", ["weekly_presentation", "referrals_testimonials"])
+@pytest.mark.parametrize("entrypoint", ["selected", "full"])
+@pytest.mark.parametrize("mode", ["unrelated-frame", "partial", "legacy"])
+def test_optional_image_does_not_change_unrelated_or_fallback_master(
+        family, entrypoint, mode, assets):
+    doc = _document(family)
+    if mode == "unrelated-frame":
+        next(s for s in doc["slots"] if s["name"] == "photo")["bbox"]["x"] = .7
+    elif mode == "partial":
+        doc["slots"] = [s for s in doc["slots"] if s["name"] != "timer"]
+    else:
+        doc = _weekly_master() if family == "weekly_presentation" else _rnt_master()
+        # Keep this a custom legacy master in both renders. An empty element
+        # list is a separate default-layout branch that suppresses the white
+        # background; adding any element intentionally leaves that branch.
+        doc["elements"] = [{"id": "unrelated", "type": "image", "assetId": "unrelated",
+                            "bbox": {"x": 12, "y": 0, "w": .5, "h": .5}}]
+    before = json.dumps(doc, separators=(",", ":")).encode()
+    if mode == "partial" and entrypoint == "selected":
+        with theme_build_context(RECT_THEME):
+            for _ in range(2):
+                prs = Presentation(THEME_PATH)
+                assert not weekly.render_selected_member_master(prs, family,
+                    {"photo_ring_color": "#FF9800"}, doc, assets)
+                assert len(prs.slides) == 0
+    else:
+        expected = _slide_xml(_optional_image_deck(family, doc, assets, entrypoint))
+    doc["elements"].append({"id": "obsolete-unavailable-image", "type": "image",
+                            "assetId": "absent", "bbox": {}})
+    optional_before = json.dumps(doc, separators=(",", ":")).encode()
+    for _ in range(2):
+        if mode == "partial" and entrypoint == "selected":
+            with theme_build_context(RECT_THEME):
+                prs = Presentation(THEME_PATH)
+                assert not weekly.render_selected_member_master(prs, family,
+                    {"photo_ring_color": "#FF9800"}, doc, assets)
+                assert len(prs.slides) == 0
+        else:
+            assert _slide_xml(_optional_image_deck(family, doc, assets, entrypoint)) == expected
+        assert json.dumps(doc, separators=(",", ":")).encode() == optional_before
+    doc["elements"].pop()
+    assert json.dumps(doc, separators=(",", ":")).encode() == before

@@ -60,10 +60,17 @@ def _member_ring_document(document, data):
         return document
 
     def matches(box, frame):
-        return isinstance(box, dict) and all(
-            abs(int(Inches(box[key])) - value) <= 1
-            for key, value in zip(("x", "y", "w", "h"), frame)
-        )
+        if not isinstance(box, dict):
+            return False
+        try:
+            return all(
+                type(box[key]) in (int, float)
+                and abs(int(Inches(box[key])) - value) <= 1
+                for key, value in zip(("x", "y", "w", "h"), frame)
+            )
+        except (KeyError, TypeError, ValueError, OverflowError):
+            # Optional unavailable images may have incomplete/non-finite boxes.
+            return False
 
     photo = _weekly_slot(document, "photo", "photo_grid")
     if photo is None or not matches(photo.get("bbox"), (1004925, 2009851, 2971800, 3638397)):
