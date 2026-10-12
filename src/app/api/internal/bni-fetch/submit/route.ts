@@ -25,7 +25,10 @@ import {
 } from "./aggregate";
 import { validateChapterName } from "@/lib/import/validator";
 import { resolveBniConnectChapterName } from "@/lib/bni-connect-chapter-name";
-import { readRetainedLifetimeSponsorships } from "@/lib/import/retained-lifetime-sponsorships";
+import {
+  parseRetainedLifetimeSponsorship,
+  readRetainedLifetimeSponsorships,
+} from "@/lib/import/retained-lifetime-sponsorships";
 import { assertRtLockAllowsImport } from "@/lib/bni-automation/rt-lock-guard";
 import { shouldSkipDeactivation } from "@/lib/import/roster-sync";
 
@@ -657,6 +660,18 @@ async function processSponsorHtml(
     };
   }
 
+  for (const aggregate of sponsorData.aggregatedByMember) {
+    if (parseRetainedLifetimeSponsorship({ lifetimeSponsorships: aggregate.totalSponsored }) === null) {
+      return {
+        success: false,
+        sponsorsProcessed: sponsorData.aggregatedByMember.length,
+        membersUpdated: 0,
+        unmatchedSponsors: [],
+        errors: ["The sponsor report contains an invalid lifetime sponsorship total."],
+      };
+    }
+  }
+
   const chapter = await tx.chapter.findUnique({
     where: { id: chapterId },
     select: {
@@ -817,13 +832,33 @@ async function processSponsorHtml(
       select: { id: true, rawRowData: true },
     });
     if (existing) {
-      const currentRaw = (existing.rawRowData as Record<string, unknown>) || {};
-      await tx.rawActivityData.update({
-        where: { id: existing.id },
-        data: {
-          rawRowData: { ...currentRaw, lifetimeSponsorships: lifetimeCount },
-        },
-      });
+      const currentRaw = existing.rawRowData !== null &&
+        typeof existing.rawRowData === "object" &&
+        !Array.isArray(existing.rawRowData)
+        ? existing.rawRowData as Record<string, unknown>
+        : null;
+      const hasStoredLifetime = currentRaw !== null &&
+        Object.prototype.hasOwnProperty.call(currentRaw, "lifetimeSponsorships");
+      const storedLifetime = parseRetainedLifetimeSponsorship(currentRaw);
+      const canAdvanceLifetime = existing.rawRowData === null || (
+        currentRaw !== null && (
+          !hasStoredLifetime ||
+          currentRaw.lifetimeSponsorships === null ||
+          (storedLifetime !== null && storedLifetime <= lifetimeCount)
+        )
+      );
+
+      if (canAdvanceLifetime) {
+        await tx.rawActivityData.updateMany({
+          where: {
+            id: existing.id,
+            rawRowData: { equals: existing.rawRowData === null ? Prisma.AnyNull : existing.rawRowData },
+          },
+          data: {
+            rawRowData: { ...(currentRaw ?? {}), lifetimeSponsorships: lifetimeCount },
+          },
+        });
+      }
     } else {
       await tx.rawActivityData.create({
         data: {

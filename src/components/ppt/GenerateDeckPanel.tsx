@@ -186,7 +186,7 @@ export function GenerateDeckPanel({
     <>
       <Card>
         <CardContent className="pt-4 pb-4">
-          <div className="flex flex-col sm:flex-row sm:items-end gap-3">
+          <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-end gap-3">
             <div className="flex-shrink-0 w-full sm:w-48">
               <Label htmlFor="generate-meeting-date" className="text-xs text-muted-foreground">
                 Meeting date
@@ -273,7 +273,7 @@ export function GenerateDeckPanel({
               Auto Generate PPT
             </Button>
 
-            <div className="flex-1 min-w-0 flex flex-col justify-end gap-1">
+            <div className="w-full flex-none min-w-0 flex flex-col justify-end gap-1">
               {progress.phaseLabel && progress.phase !== "error" && (
                 <p
                   className="text-xs text-muted-foreground"
