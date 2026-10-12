@@ -102,7 +102,7 @@ export function useCreateSlide(chapterId: string | null) {
       return res.json();
     },
     onSuccess: () => {
-      return queryClient.invalidateQueries({ queryKey: ["slide-definitions", chapterId] }, { throwOnError: true });
+      return queryClient.invalidateQueries({ queryKey: ["slide-definitions", chapterId] });
     },
   });
 }
@@ -124,8 +124,10 @@ export function useUpdateSlide(chapterId: string | null) {
     onSuccess: (_, variables) => {
       // Save batches section PUTs, then refreshes once after the final reorder.
       if (variables.deferInvalidation) return;
+      // Await refresh, but a GET failure cannot turn a successful PUT into
+      // a write failure (the toggle caller would roll back persisted state).
       return Promise.all([
-        queryClient.invalidateQueries({ queryKey: ["slide-definitions", chapterId] }, { throwOnError: true }),
+        queryClient.invalidateQueries({ queryKey: ["slide-definitions", chapterId] }),
         queryClient.invalidateQueries({ queryKey: [SLIDE_PREVIEW_QUERY_KEY, chapterId] }),
       ]);
     },
@@ -146,7 +148,7 @@ export function useDeleteSlide(chapterId: string | null) {
       return res.json();
     },
     onSuccess: () => {
-      return queryClient.invalidateQueries({ queryKey: ["slide-definitions", chapterId] }, { throwOnError: true });
+      return queryClient.invalidateQueries({ queryKey: ["slide-definitions", chapterId] });
     },
   });
 }
@@ -165,6 +167,8 @@ export function useReorderSlides(chapterId: string | null) {
     },
     onSuccess: () => {
       return Promise.all([
+        // Order Save clears its draft only after this authoritative refresh.
+        // Unlike ordinary mutations, refresh failure must reach that caller.
         queryClient.invalidateQueries({ queryKey: ["slide-definitions", chapterId] }, { throwOnError: true }),
         queryClient.invalidateQueries({ queryKey: [SLIDE_PREVIEW_QUERY_KEY, chapterId] }),
       ]);
@@ -183,7 +187,7 @@ export function useCloneSlide(chapterId: string | null) {
       return res.json();
     },
     onSuccess: () => {
-      return queryClient.invalidateQueries({ queryKey: ["slide-definitions", chapterId] }, { throwOnError: true });
+      return queryClient.invalidateQueries({ queryKey: ["slide-definitions", chapterId] });
     },
   });
 }

@@ -1034,7 +1034,11 @@ export default function SlideManagerPage() {
           })
         );
 
-      await Promise.all(updates);
+      // A failed PUT must not unlock the page while other started writes
+      // still run. Drain the batch, then report failure without reordering.
+      const results = await Promise.allSettled(updates);
+      const failure = results.find((result) => result.status === "rejected");
+      if (failure?.status === "rejected") throw failure.reason;
       await reorderSlides.mutateAsync(localSlides.map((s) => s.id));
 
       setHasUnsavedChanges(false);

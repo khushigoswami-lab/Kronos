@@ -1,13 +1,15 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DragEndEvent } from "@dnd-kit/core";
-import type { SlideDefinition } from "@/hooks/useSlideDefinitions";
+import { useSlideDefinitions, useUpdateSlide, type SlideDefinition } from "@/hooks/useSlideDefinitions";
 
 // Keep the page, sortable rows, handlers and query/mutation hooks real.
 // Only the transport and unrelated panels are replaced. Drive the same
 // drag-end callback DndContext receives; physical dragging belongs to Playwright.
 const harness = vi.hoisted(() => ({ dragEnd: undefined as ((event: DragEndEvent) => void) | undefined }));
+const feedback = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn() }));
+vi.mock("sonner", () => ({ toast: feedback }));
 vi.mock("@dnd-kit/core", async importOriginal => {
   const real = await importOriginal<typeof import("@dnd-kit/core")>();
   return { ...real, DndContext: (props: React.ComponentProps<typeof real.DndContext>) => {
@@ -40,6 +42,7 @@ let rows: SlideDefinition[];
 let hold: ReturnType<typeof deferred<void>> | undefined;
 let sectionHold: ReturnType<typeof deferred<void>> | undefined;
 let failRefetch: boolean;
+let failedPutId: string | undefined;
 let reads: number;
 let reorders: string[][];
 let client: QueryClient;
@@ -47,7 +50,8 @@ let client: QueryClient;
 beforeEach(() => {
   window.history.replaceState({}, "", "/kronos/slide-manager");
   rows = [slide("c1", "Closing", 1), slide("o1", "Opening", 2), slide("o2", "Opening", 3), slide("o3", "Opening", 4), slide("o4", "Opening", 5)];
-  reads = 0; reorders = []; hold = undefined; sectionHold = undefined; failRefetch = false;
+  reads = 0; reorders = []; hold = undefined; sectionHold = undefined; failRefetch = false; failedPutId = undefined;
+  feedback.error.mockClear(); feedback.success.mockClear();
   client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity }, mutations: { retry: false } } });
   vi.stubGlobal("fetch", async (input: string | URL | Request, init?: RequestInit) => {
     const url = String(input);
@@ -55,6 +59,7 @@ beforeEach(() => {
     if (init?.method === "PUT") {
       const body = JSON.parse(String(init.body));
       if (sectionHold && url.endsWith("/o1")) await sectionHold.promise;
+      if (failedPutId && url.endsWith(`/${failedPutId}`)) return { ok: false, json: async () => ({ error: "Section PUT failed" }) };
       if (url.endsWith("/reorder")) {
         reorders.push(body.orderedIds);
         rows = body.orderedIds.map((id: string, i: number) => ({ ...rows.find(s => s.id === id)!, displayOrder: i + 1 }));
@@ -160,12 +165,100 @@ describe("02A real page and query hooks", () => {
     await waitFor(() => expect(rows.find(s => s.id === "o2")!.section).toBe("Closing"));
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 50)); });
     expect(screen.getByRole("button", { name: /^Save Changes/ })).toBeDisabled();
+    expect(reorders).toHaveLength(0);
+    expect(reads).toBe(1);
+    expect(rows.find(s => s.id === "o1")!.section).toBe("Opening");
     drag("o4", "o3");
     expect(order()).toEqual(["o1", "o2", "c1", "o3", "o4"]);
     await act(async () => { sectionHold!.resolve(); });
     await waitFor(() => expect(screen.queryByRole("button", { name: /^Save Changes/ })).not.toBeInTheDocument());
     expect(rows.map(s => s.id)).toEqual(["o1", "o2", "c1", "o3", "o4"]);
     expect(reads).toBe(2);
+  });
+
+  it("drains an earlier held PUT after a later PUT fails before unlocking Save, Discard and drag", async () => {
+    await open();
+    drag("o1", "c1");
+    drag("o2", "c1");
+    sectionHold = deferred<void>();
+    failedPutId = "o2";
+    save();
+    // Wait for the actual later mutation to reject, rather than assuming a
+    // request delay. Its observer no longer supplies the page's pending state.
+    await waitFor(() => expect(client.getMutationCache().getAll().some(mutation =>
+      (mutation.state.variables as { slideId?: string })?.slideId === "o2" && mutation.state.status === "error"
+    )).toBe(true));
+    expect(screen.getByRole("button", { name: /^Save Changes/ })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Discard" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Discard" }));
+    save();
+    drag("o4", "o3");
+    expect(order()).toEqual(["o1", "o2", "c1", "o3", "o4"]);
+    expect(reorders).toHaveLength(0);
+    expect(screen.getByRole("status", { name: "Unsaved changes" })).toBeVisible();
+
+    await act(async () => { sectionHold!.resolve(); });
+    await waitFor(() => expect(screen.getByRole("button", { name: /^Save Changes/ })).toBeEnabled());
+    expect(screen.getByRole("button", { name: "Discard" })).toBeEnabled();
+    expect(order()).toEqual(["o1", "o2", "c1", "o3", "o4"]);
+    expect(screen.getByRole("status", { name: "Unsaved changes" })).toBeVisible();
+    expect(feedback.error).toHaveBeenCalledWith("Section PUT failed");
+    expect(reorders).toHaveLength(0);
+    expect(reads).toBe(1);
+    // The first PUT did persist: the multi-request operation is not atomic.
+    expect(rows.find(s => s.id === "o1")!.section).toBe("Closing");
+    expect(rows.find(s => s.id === "o2")!.section).toBe("Opening");
+  });
+
+  it("keeps a successfully persisted toggle disabled when its definitions refetch fails", async () => {
+    await open();
+    hold = deferred<void>();
+    failRefetch = true;
+    const toggle = within(document.getElementById("slide-o1")!).getByRole("switch");
+    fireEvent.click(toggle);
+    await waitFor(() => expect(reads).toBe(2));
+    expect(rows.find(s => s.id === "o1")!.isEnabled).toBe(false);
+    expect(toggle).not.toBeChecked();
+    expect(toggle).toBeDisabled();
+    await act(async () => { hold!.resolve(); });
+    await waitFor(() => expect(toggle).toBeEnabled());
+    expect(toggle).not.toBeChecked();
+    expect(rows.find(s => s.id === "o1")!.isEnabled).toBe(false);
+    expect(screen.queryByRole("status", { name: "Unsaved changes" })).not.toBeInTheDocument();
+  });
+
+  it("still rolls a toggle back when the actual PUT fails", async () => {
+    await open();
+    failedPutId = "o1";
+    const toggle = within(document.getElementById("slide-o1")!).getByRole("switch");
+    fireEvent.click(toggle);
+    await waitFor(() => expect(toggle).toBeChecked());
+    expect(rows.find(s => s.id === "o1")!.isEnabled).toBe(true);
+    expect(reads).toBe(1);
+  });
+
+  it("awaits an ordinary successful update's refresh without reporting GET failure as PUT failure", async () => {
+    const wrapper = ({ children }: { children: React.ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+    const query = renderHook(() => useSlideDefinitions("chapter"), { wrapper });
+    const update = renderHook(() => useUpdateSlide("chapter"), { wrapper });
+    await waitFor(() => expect(query.result.current.isSuccess).toBe(true));
+    hold = deferred<void>();
+    failRefetch = true;
+    let settled = false;
+    let writeError: unknown;
+    let writing!: Promise<void>;
+    act(() => {
+      writing = update.result.current.mutateAsync({ slideId: "o1", label: "Updated label" })
+        .then(() => { settled = true; }, error => { settled = true; writeError = error; });
+    });
+    await waitFor(() => expect(reads).toBe(2));
+    expect(rows.find(s => s.id === "o1")!.label).toBe("Updated label");
+    expect(settled).toBe(false);
+    await act(async () => { hold!.resolve(); await writing; });
+    expect(settled).toBe(true);
+    expect(writeError).toBeUndefined();
+    await waitFor(() => expect(update.result.current.isSuccess).toBe(true));
+    await waitFor(() => expect(query.result.current.isError).toBe(true));
   });
 
   it("uses the refreshed server order when discarding local edits", async () => {

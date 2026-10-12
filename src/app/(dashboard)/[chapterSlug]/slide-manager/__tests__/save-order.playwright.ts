@@ -11,7 +11,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
 const BASE = "https://staging.letsdoitsmartly.com";
-const CENTRAL_LEASE = "G:/Projects/GoGreen/tools/staging_lease.py";
+const CENTRAL_LEASE = "G:/Projects/GoGreen/artifacts/ppt-tuesday-20261013/tools/staging_lease.py";
 const chapterId = process.env.B1_STAGING_CHAPTER_ID ?? "";
 const chapterSlug = process.env.B1_STAGING_CHAPTER_SLUG ?? "";
 const expectedCommit = process.env.B1_STAGING_EXPECTED_COMMIT ?? "";
