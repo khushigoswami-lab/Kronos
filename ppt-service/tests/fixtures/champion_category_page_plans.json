@@ -5,7 +5,7 @@
     "captureCommand": "node tests/unit/champion-planner-fixture.test.mjs --capture",
     "hashEncoding": "sha256-utf8-lf",
     "sources": {
-      "src/lib/ppt/champion-pages.mjs": "3bd171c18fd6c9b64b08b48eb330ad2124537cb04d6d34deedf1bc97af80dca6",
+      "src/lib/ppt/champion-pages.mjs": "b25801c7cf8f96b2d5204dc05dee5ac0f75abf2def09fef8692f64577c724ede",
       "src/lib/ppt/generators/distribute-evenly.mjs": "4b60176496eb426aafeaa28db96ec9e1d58ee93fe2e2f7a8b778d125f3cefbc0"
     }
   },
@@ -40,6 +40,7 @@
           {
             "key": "slide_37_champions",
             "category": "Most Referrals",
+            "title": "Most Referrals - September 2026",
             "categoryHeading": "Most Referrals — September 2026",
             "month": "2026-09",
             "monthLabel": "September 2026",
@@ -107,6 +108,7 @@
           {
             "key": "slide_37_champions",
             "category": "Most Referrals",
+            "title": "Most Referrals - September 2026",
             "categoryHeading": "Most Referrals — September 2026",
             "month": "2026-09",
             "monthLabel": "September 2026",
@@ -216,6 +218,7 @@
           {
             "key": "slide_37_champions",
             "category": "Most Referrals",
+            "title": "Most Referrals - September 2026",
             "categoryHeading": "Most Referrals — September 2026",
             "month": "2026-09",
             "monthLabel": "September 2026",
@@ -258,6 +261,7 @@
           {
             "key": "slide_37_champions__2",
             "category": "Most Referrals",
+            "title": "Most Referrals - September 2026",
             "categoryHeading": "Most Referrals — September 2026",
             "month": "2026-09",
             "monthLabel": "September 2026",
@@ -391,6 +395,7 @@
           {
             "key": "slide_37_champions",
             "category": "Most Referrals",
+            "title": "Most Referrals - September 2026",
             "categoryHeading": "Most Referrals — September 2026",
             "month": "2026-09",
             "monthLabel": "September 2026",
@@ -445,6 +450,7 @@
           {
             "key": "slide_37_champions__2",
             "category": "Most Referrals",
+            "title": "Most Referrals - September 2026",
             "categoryHeading": "Most Referrals — September 2026",
             "month": "2026-09",
             "monthLabel": "September 2026",
@@ -608,6 +614,7 @@
           {
             "key": "slide_37_champions",
             "category": "Most Referrals",
+            "title": "Most Referrals - September 2026",
             "categoryHeading": "Most Referrals — September 2026",
             "month": "2026-09",
             "monthLabel": "September 2026",
@@ -668,6 +675,7 @@
           {
             "key": "slide_37_champions__2",
             "category": "Most Referrals",
+            "title": "Most Referrals - September 2026",
             "categoryHeading": "Most Referrals — September 2026",
             "month": "2026-09",
             "monthLabel": "September 2026",
@@ -849,6 +857,7 @@
           {
             "key": "slide_37_champions",
             "category": "Most Referrals",
+            "title": "Most Referrals - September 2026",
             "categoryHeading": "Most Referrals — September 2026",
             "month": "2026-09",
             "monthLabel": "September 2026",
@@ -897,6 +906,7 @@
           {
             "key": "slide_37_champions__2",
             "category": "Most Referrals",
+            "title": "Most Referrals - September 2026",
             "categoryHeading": "Most Referrals — September 2026",
             "month": "2026-09",
             "monthLabel": "September 2026",
@@ -945,6 +955,7 @@
           {
             "key": "slide_37_champions__3",
             "category": "Most Referrals",
+            "title": "Most Referrals - September 2026",
             "categoryHeading": "Most Referrals — September 2026",
             "month": "2026-09",
             "monthLabel": "September 2026",
@@ -1156,6 +1167,7 @@
           {
             "key": "slide_37_champions",
             "category": "Most Referrals",
+            "title": "Most Referrals - September 2026",
             "categoryHeading": "Most Referrals — September 2026",
             "month": "2026-09",
             "monthLabel": "September 2026",
@@ -1210,6 +1222,7 @@
           {
             "key": "slide_37_champions__2",
             "category": "Most Referrals",
+            "title": "Most Referrals - September 2026",
             "categoryHeading": "Most Referrals — September 2026",
             "month": "2026-09",
             "monthLabel": "September 2026",
@@ -1258,6 +1271,7 @@
           {
             "key": "slide_37_champions__3",
             "category": "Most Referrals",
+            "title": "Most Referrals - September 2026",
             "categoryHeading": "Most Referrals — September 2026",
             "month": "2026-09",
             "monthLabel": "September 2026",
@@ -1306,6 +1320,7 @@
           {
             "key": "slide_37_champions__4",
             "category": "Most Referrals",
+            "title": "Most Referrals - September 2026",
             "categoryHeading": "Most Referrals — September 2026",
             "month": "2026-09",
             "monthLabel": "September 2026",
@@ -1387,6 +1402,7 @@
           {
             "key": "slide_37_champions",
             "category": "Champions of the Month",
+            "title": "Champions of the Month - September 2026",
             "categoryHeading": "Champions of the Month — September 2026",
             "month": "2026-09",
             "monthLabel": "September 2026",
@@ -1411,6 +1427,7 @@
           {
             "key": "slide_37_champions__2",
             "category": "Champions of the Month",
+            "title": "Champions of the Month - September 2026",
             "categoryHeading": "Champions of the Month — September 2026",
             "month": "2026-09",
             "monthLabel": "September 2026",

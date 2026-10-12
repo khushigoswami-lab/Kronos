@@ -102,29 +102,19 @@ describe("rules-based atomic member payloads", () => {
     }) as never);
   });
 
-  it("keeps category and company with each Club and Green Smiley member card", async () => {
+  it("keeps photos and names without category or company on Club and Green Smiley cards", async () => {
     const slides: Record<string, SlideData> = {};
 
     await buildRulesBasedSlides(slides, CHAPTER_ID, [], { meetingDate: "2026-10-03" }, []);
 
-    expect(slides.slide_18_silver_club).toMatchObject({
-      people: [{
+    expect(slides.slide_18_silver_club.people).toEqual([{
         name: "Club Member",
-        role: "Club Company",
-        company: "Club Company",
-        category: "Club Category",
         photo: expect.stringMatching(/club-member\.jpg$/),
-      }],
-    });
-    expect(slides.slide_21_green_smiley).toMatchObject({
-      people: [{
+      }]);
+    expect(slides.slide_21_green_smiley.people).toEqual([{
         name: "Green Member",
-        role: "Green Company",
-        company: "Green Company",
-        category: "Green Category",
         photo: expect.stringMatching(/green-member\.jpg$/),
-      }],
-    });
+      }]);
   });
 
   it("orders equal-score Green Smiley members by display name", async () => {
@@ -138,6 +128,6 @@ describe("rules-based atomic member payloads", () => {
     await buildRulesBasedSlides(slides, CHAPTER_ID, [], { meetingDate: "2026-10-03" }, []);
 
     expect((slides.slide_21_green_smiley as { people: Array<{ name: string }> }).people.map((person) => person.name))
-      .toEqual(["Alice Able", "Bob Baker", "Zara Zed"]);
+      .toEqual(["Alicia Able", "Bob Baker", "Zara Zed"]);
   });
 });

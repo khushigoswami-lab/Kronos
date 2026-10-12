@@ -3,10 +3,10 @@ import { distributeEvenly } from "./generators/distribute-evenly.mjs";
 export const CHAMPION_PAGE_CAP_EXCEEDED = "CHAMPION_PAGE_CAP_EXCEEDED";
 
 export const CHAMPION_CATEGORY_ORDER = [
+  "Most TYFCB",
   "Most Referrals",
   "Most 1-2-1s",
   "Most Visitors",
-  "Most TYFCB",
 ];
 
 const MONTH_NAMES = [
@@ -151,7 +151,12 @@ export function buildChampionPagePlan({
       pages.push({
         key: pageIndex === 1 ? slideKey : `${slideKey}__${pageIndex}`,
         category: group.category,
-        categoryHeading: `${group.category}${monthLabel ? ` — ${monthLabel}` : ""}`,
+        title: group.category === "Most Visitors"
+          ? "For Adding Value To The Chapter"
+          : `${group.category}${monthLabel ? ` - ${monthLabel}` : ""}`,
+        categoryHeading: group.category === "Most Visitors"
+          ? "For Adding Value To The Chapter"
+          : `${group.category}${monthLabel ? ` — ${monthLabel}` : ""}`,
         month,
         monthLabel,
         pageIndex,

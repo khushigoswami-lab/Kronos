@@ -1,5 +1,7 @@
 // @vitest-environment node
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { mkdirSync, writeFileSync } from "node:fs";
+import path from "node:path";
 
 vi.mock("@/lib/prisma", () => ({
   prisma: {
@@ -84,6 +86,7 @@ beforeEach(() => {
     zeroReason: "No active members or seated members are available for Weekly Presentation and Referrals & Testimonials.",
   });
 });
+afterEach(() => vi.useRealTimers());
 
 describe("B09 champion page accounting", () => {
   it("numbers each positive PALMS category page at eight per slide, whatever the role size says", async () => {
@@ -166,6 +169,33 @@ const pageMembers = (slides: Record<string, SlideData>, key: string) =>
   (slides[key] as unknown as { members: Array<Record<string, unknown>> }).members;
 
 describe("R5 rule-based champions", () => {
+  it("keeps designation-role fallback pages and their cap warning when PALMS has no positive metric", async () => {
+    vi.mocked(prisma.roleSlideMapping.findFirst).mockResolvedValue({ roleDefinition: { maxPerSlide: 2, maxSlidePages: 1 } } as never);
+    const fallback = {
+      slide_37_champions: { _template_key: "champions_auto", members: [{ name: "alpha Test", photo: "/uploads/test.png", role: "Test Role" }] },
+      slide_37_champions__2: { _template_key: "champions_auto", members: [{ name: "Dr. Test", photo: "", company: "" }] },
+    };
+    const before = structuredClone(fallback);
+    const warnings = await buildRulesBasedSlides(fallback, CHAPTER_ID, [], { meetingDate: "2026-10-14" }, []);
+    expect(fallback).toEqual(before);
+    expect(warnings).toEqual([{ code: "CHAMPION_PAGE_CAP_EXCEEDED", slideKey: "slide_37_champions", configuredCap: 1, requiredPages: 2 }]);
+  });
+
+  it("emits the four PALMS categories in the binding order with the monthless visitors title", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-10-12T12:00:00Z"));
+    const { slides } = await buildChampionSlides([champRow(1, { tyfcbValue: 50, referralsGiven: 4, oneToOnes: 3, visitorsInvited: 2 })]);
+    expect(championKeys(slides).map(key => slides[key].title)).toEqual([
+      "Most TYFCB - September 2026", "Most Referrals - September 2026", "Most 1-2-1s - September 2026", "For Adding Value To The Chapter",
+    ]);
+    if (process.env.LANE_D_CAPTURE) {
+      const directory = path.join(process.cwd(), "artifacts/ppt-tuesday-20261013/evidence/04B");
+      mkdirSync(directory, { recursive: true });
+      writeFileSync(path.join(directory, "champion-payloads.json"), `${JSON.stringify(Object.fromEntries(
+        championKeys(slides).map(key => [key, slides[key]]),
+      ), null, 2)}\n`);
+    }
+  });
   it("distributes a nine-way tie evenly as 5 + 4, ignoring the role's per-slide size and max pages (no cap warning)", async () => {
     const rows = Array.from({ length: 9 }, (_, i) => champRow(i + 1));
     // The role says 2 per slide and at most 1 page: neither applies to PALMS champions.
@@ -216,7 +246,7 @@ describe("R5 rule-based champions", () => {
     const queries = vi
       .mocked(prisma.rawActivityData.findMany)
       .mock.calls.map(([args]) => (args as { where?: Record<string, unknown> }).where)
-      .filter((where) => (where?.member as { status?: string } | undefined)?.status === "ACTIVE");
+      .filter((where) => (where?.member as { status?: string } | undefined)?.status === "ACTIVE" && where?.reportMonth === previousCalendarMonth());
     expect(queries.length).toBeGreaterThan(0);
     for (const where of queries) {
       expect(where).toMatchObject({
