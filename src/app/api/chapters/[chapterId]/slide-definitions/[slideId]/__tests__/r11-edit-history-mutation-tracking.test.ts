@@ -226,7 +226,7 @@ describe("R11 M34 — designation single POST writes updatedBy", () => {
       if (sql.includes('FROM "ChapterDesignation"')) return Promise.resolve([]) as never;
       if (sql.includes('FROM "Chapter"')) return Promise.resolve([{ id: CHAPTER_ID }]) as never;
       if (sql.includes('FROM "User"')) return Promise.resolve([{ id: ACTOR_ID }]) as never;
-      if (sql.includes('FROM "Member"')) return Promise.resolve([{ id: memberId }]) as never;
+      if (sql.includes('FROM "Member"')) return Promise.resolve([{ id: memberId, status: "ACTIVE" }]) as never;
       if (sql.includes('FROM "RoleDefinition"')) return Promise.resolve([{ id: ROLE_ID, chapterId: CHAPTER_ID, name: "President", slug: "president", isActive: true }]) as never;
       throw new Error("Unexpected reconciliation fixture query");
     });

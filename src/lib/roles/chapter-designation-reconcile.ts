@@ -119,9 +119,11 @@ export function reconcileChapterDesignations(input: Readonly<{
   existing: readonly CurrentChapterDesignation[];
   desired: readonly DesiredChapterDesignation[];
   ownedMemberIds: readonly string[];
+  activeOwnedMemberIds: readonly string[];
   roles: readonly ReconcileRole[];
 }>): ChapterDesignationReconcilePlan {
   const ownedMembers = new Set(input.ownedMemberIds);
+  const activeOwnedMembers = new Set(input.activeOwnedMemberIds);
   const roles = new Map(input.roles.map((role) => [role.id, role]));
   const scopedExisting = input.existing.filter((row) => inScope(input.scope, row));
   const currentById = new Map<string, CurrentChapterDesignation>();
@@ -169,13 +171,15 @@ export function reconcileChapterDesignations(input: Readonly<{
     if (!role || role.chapterId !== input.scope.chapterId) {
       throw new ChapterDesignationReconcileError("Every assignment must reference an active role in the selected chapter.");
     }
+    if (!ownedMembers.has(existing.memberId)) {
+      throw new ChapterDesignationReconcileError("Every assignment member must belong to the selected chapter.");
+    }
     if (!role.isActive) {
       if (!sameAssignment(existing, desired)) {
         throw new ChapterDesignationReconcileError("Inactive role assignments are readonly; reactivate the role before changing holders.");
       }
-    }
-    if (role.isActive && !ownedMembers.has(desired.memberId)) {
-      throw new ChapterDesignationReconcileError("Every assignment member must belong to the selected chapter.");
+    } else if (!sameAssignment(existing, desired) && !activeOwnedMembers.has(existing.memberId)) {
+      throw new ChapterDesignationReconcileError("Inactive member assignments are readonly; reactivate the member before changing them.");
     }
   };
 
@@ -212,6 +216,9 @@ export function reconcileChapterDesignations(input: Readonly<{
     }
     if (!ownedMembers.has(desired.memberId)) {
       throw new ChapterDesignationReconcileError("Every assignment member must belong to the selected chapter.");
+    }
+    if (!activeOwnedMembers.has(desired.memberId)) {
+      throw new ChapterDesignationReconcileError("Every new assignment member must be active in the selected chapter.");
     }
     if (desiredCreateIdentities.has(identity)) {
       throw new ChapterDesignationReconcileError("A new assignment may appear only once for the same member, role, and title.");
@@ -452,19 +459,19 @@ async function lockRoles(
     FOR UPDATE`;
 }
 
-async function lockActiveOwnedMemberIds(
+type LockedOwnedMember = Readonly<{ id: string; status: "ACTIVE" | "INACTIVE" | "ON_LEAVE" }>;
+
+async function lockOwnedMembers(
   tx: ChapterDesignationTransaction,
   chapterId: string,
   memberIds: readonly string[],
-): Promise<string[]> {
+): Promise<LockedOwnedMember[]> {
   if (memberIds.length === 0) return [];
-  const rows = await tx.$queryRaw<{ id: string }[]>`
-    SELECT "id" FROM "Member"
+  return tx.$queryRaw<LockedOwnedMember[]>`
+    SELECT "id", "status" FROM "Member"
     WHERE "chapterId" = ${chapterId}
-      AND "status" = 'ACTIVE'::"MemberStatus"
       AND "id" IN (${Prisma.join([...memberIds])})
     FOR UPDATE`;
-  return rows.map((row) => row.id);
 }
 
 async function requireActiveActor(tx: ChapterDesignationTransaction, actorUserId: string): Promise<void> {
@@ -492,11 +499,18 @@ export async function applyChapterDesignationReconciliation(
   const existing = await lockScopedDesignations(tx, input.scope);
   const roleIds = [...new Set([...existing.map((row) => row.roleDefinitionId), ...input.desired.map((row) => row.roleDefinitionId)])];
   const memberIds = [...new Set(input.desired.map((row) => row.memberId))];
-  const [roles, ownedMemberIds] = await Promise.all([
+  const [roles, ownedMembers] = await Promise.all([
     lockRoles(tx, input.scope.chapterId, roleIds),
-    lockActiveOwnedMemberIds(tx, input.scope.chapterId, memberIds),
+    lockOwnedMembers(tx, input.scope.chapterId, memberIds),
   ]);
-  const plan = reconcileChapterDesignations({ scope: input.scope, existing, desired: input.desired, ownedMemberIds, roles });
+  const plan = reconcileChapterDesignations({
+    scope: input.scope,
+    existing,
+    desired: input.desired,
+    ownedMemberIds: ownedMembers.map((member) => member.id),
+    activeOwnedMemberIds: ownedMembers.filter((member) => member.status === "ACTIVE").map((member) => member.id),
+    roles,
+  });
   await applyChapterDesignationPlan(tx, plan, { actorUserId: input.actorUserId, requestId: input.requestId });
   return plan;
 }
