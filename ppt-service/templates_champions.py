@@ -281,9 +281,49 @@ def _circle_geometry(count):
     return cards, card_w
 
 
+def _centred_grid_slots(layout_count, member_count, slot_step):
+    """Map page members to a shared grid while centring each occupied row.
+
+    ``layout_count`` fixes photo dimensions, row Y positions, and the full-grid
+    envelope used by linked master transforms. A shorter two-row page uses
+    both of its existing rows as evenly as their capacities permit; each
+    occupied row is offset within its existing cells instead of inheriting the
+    left-most empty-grid prefix. Thus a four-person continuation of a 3+2
+    grid is 2+2, rather than 3+1.
+    """
+    _, row_capacities = lt20_grid_shape(layout_count)
+    total_capacity = sum(row_capacities)
+    if member_count > total_capacity:
+        raise ValueError("champions_auto layout grid cannot hold the page")
+
+    # A category continuation must retain the reference grid's two Y anchors.
+    # Spread incomplete pages across those anchors before positioning cards so
+    # a four-person page in a 3+2 grid has the approved 2+2 occupancy.
+    if len(row_capacities) == 2 and member_count < total_capacity:
+        first_row = min(row_capacities[0], (member_count + 1) // 2)
+        row_occupancies = [first_row, member_count - first_row]
+    else:
+        remaining = member_count
+        row_occupancies = []
+        for capacity in row_capacities:
+            occupied = min(remaining, capacity)
+            row_occupancies.append(occupied)
+            remaining -= occupied
+
+    first_slot = 0
+    slots = []
+    for capacity, occupied in zip(row_capacities, row_occupancies):
+        if occupied:
+            offset = (capacity - occupied) * slot_step / 2.0
+            slots.extend((first_slot + column, offset) for column in range(occupied))
+        first_slot += capacity
+    return slots
+
+
 def _build_grid(slide, members, *, layout_count=None):
     """Render 2-8 members (circle style) in the standard row pattern."""
-    cards, card_w = _circle_geometry(layout_count if layout_count is not None else len(members))
+    grid_count = layout_count if layout_count is not None else len(members)
+    cards, card_w = _circle_geometry(grid_count)
     if layout_count is not None:
         _register_grid_bounds(slide, {
             'photos': [(photo_left, photo_top, size, size) for _, photo_left, photo_top, size in cards],
@@ -293,7 +333,11 @@ def _build_grid(slide, members, *, layout_count=None):
                            card_w, _GRID_DETAIL_RESERVE) for left, _, top, size in cards],
         })
 
-    for (card_left, photo_left, photo_top, photo_size), member in zip(cards, members):
+    slots = _centred_grid_slots(grid_count, len(members), card_w + _GRID_CARD_GAP_X)
+    for (card_index, x_offset), member in zip(slots, members):
+        card_left, photo_left, photo_top, photo_size = cards[card_index]
+        card_left += x_offset
+        photo_left += x_offset
         register_shape(slide, "photos", _add_rounded_photo(
             slide, member.get('photo', '') or '',
             Inches(photo_left), Inches(photo_top),
@@ -356,7 +400,7 @@ def _build_rect_cards(slide, members, *, layout_count=None):
         _LT20_DETAIL_PT, _LT20_HERO_NAME_COLOR, _LT20_NAME_PT, _card_textbox,
         _caption_measure_family, _lt20_caption_plan, _lt20_caption_size, _lt20_caption_sizes, _lt20_caption_style,
     )
-    from reference_member_cards import lt20_card_width, reference_card_geometry
+    from reference_member_cards import LT20_COLUMN_GAP, lt20_card_width, reference_card_geometry
     from pptx.dml.color import RGBColor
 
     people = _rect_people(members)
@@ -387,7 +431,15 @@ def _build_rect_cards(slide, members, *, layout_count=None):
                 groups[key].append(tuple(caption['bbox'][k] for k in ('x', 'y', 'w', 'h')))
         _register_grid_bounds(slide, groups)
 
-    for card, person in zip(geometry["cards"], people):
+    slots = (_centred_grid_slots(count, len(people), card_width + LT20_COLUMN_GAP)
+             if count > 1 else [(0, 0.0)])
+    for (card_index, x_offset), person in zip(slots, people):
+        card = geometry["cards"][card_index]
+        if x_offset:
+            card["bbox"]["x"] += x_offset
+            card["portrait"]["bbox"]["x"] += x_offset
+            for caption in card["text"]:
+                caption["bbox"]["x"] += x_offset
         bbox = card["portrait"]["bbox"]
         register_shape(slide, "photos", _add_rounded_photo(
             slide, person.get('photo', '') or '',
@@ -431,7 +483,8 @@ def build_champions_auto_slide(prs, data=None, *, layout_count=None):
     }
     ``layout_count`` selects the largest page's existing grid for a category.
     Omitted, it preserves the standalone page's existing geometry. A smaller
-    page fills the selected grid's first slots without centring a new row.
+    page retains that grid's dimensions and row positions while centring its
+    incomplete occupied row.
     """
     data = data or {}
     members = data.get('members') or []
