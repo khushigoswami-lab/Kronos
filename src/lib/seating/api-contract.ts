@@ -6,7 +6,7 @@ export const resolvedOrderInclude = {
   assignments: {
     orderBy: { seatNumber: "asc" },
     include: {
-      member: { select: { id: true, firstName: true, lastName: true } },
+      member: { select: { id: true, firstName: true, lastName: true, status: true } },
       roleDefinition: { select: { id: true, name: true, slug: true } },
     },
   },

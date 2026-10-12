@@ -5,6 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { mapSeatingOrder, resolvedOrderInclude } from "@/lib/seating/api-contract";
 import { createDraftAssignments, replaceDraftAssignments, SeatingError } from "@/lib/seating/draft-store";
 import type { SeatAssignmentInput } from "@/lib/validations/seating";
+import { loadSeatingDeckImpact } from "@/lib/seating/deck-impact";
 
 type RouteParams = { params: Promise<{ chapterId: string }> };
 
@@ -25,7 +26,8 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
       prisma.seatingOrder.findFirst({ where: { chapterId, status: "DRAFT" }, orderBy: { createdAt: "desc" }, include: resolvedOrderInclude }),
       prisma.seatingOrder.findFirst({ where: { chapterId, status: "PUBLISHED" }, orderBy: { publishedAt: "desc" }, include: resolvedOrderInclude }),
     ]);
-    return NextResponse.json({ draft: draft ? mapSeatingOrder(draft) : null, published: published ? mapSeatingOrder(published) : null });
+    const deckImpact = await loadSeatingDeckImpact(chapterId, draft, published);
+    return NextResponse.json({ draft: draft ? mapSeatingOrder(draft) : null, published: published ? mapSeatingOrder(published) : null, deckImpact });
   } catch (error) {
     console.error("Error fetching seating orders:", error);
     return NextResponse.json({ error: "Internal server error" }, { status: 500 });
@@ -57,8 +59,8 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
         isVisitorAnchor: false,
       }));
     const data = existing
-      ? await replaceDraftAssignments({ chapterId, orderId: existing.id, expectedUpdatedAt: body.expectedUpdatedAt ?? "", assignments, monthLabel: source.monthLabel })
-      : await createDraftAssignments({ chapterId, assignments, monthLabel: source.monthLabel });
+      ? await replaceDraftAssignments({ chapterId, orderId: existing.id, expectedUpdatedAt: body.expectedUpdatedAt ?? "", assignments, monthLabel: source.monthLabel, sourcePublishedOrderId: source.id })
+      : await createDraftAssignments({ chapterId, assignments, monthLabel: source.monthLabel, sourcePublishedOrderId: source.id });
     return NextResponse.json({ data }, { status: existing ? 200 : 201 });
   } catch (error) {
     if (error instanceof SeatingError) return NextResponse.json({ error: error.message }, { status: error.status });

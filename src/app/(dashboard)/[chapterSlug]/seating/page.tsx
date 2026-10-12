@@ -17,6 +17,7 @@ import {
 
 import { useChapterContext } from "@/contexts/ChapterContext";
 import { SeatingChart } from "@/components/seating/SeatingChart";
+import { SeatingWarnings } from "@/components/seating/SeatingWarnings";
 import { SeatEditor } from "@/components/seating/SeatEditor";
 import { SidePanel } from "@/components/seating/SidePanel";
 import { ImportCsvDialog } from "@/components/seating/ImportCsvDialog";
@@ -45,6 +46,7 @@ import {
   useSeatingMembers,
   useSeatingRefreshRequired,
   useRefreshSeating,
+  useSeatingDeckImpact,
 } from "@/hooks/useSeating";
 import type { ResolvedAssignment, SeatingLayout, SeatingOrder } from "@/types/seating";
 import { applyAssign, applyClear, applyLockToggle, applyRoleLock, getSeatedMemberIds } from "@/lib/seating/seat-editor-logic";
@@ -150,6 +152,7 @@ export default function SeatingPage() {
     error: draftError,
   } = useCurrentDraft(chapterId ?? "");
   const { data: published } = useCurrentPublished(chapterId ?? "");
+  const { data: deckImpact } = useSeatingDeckImpact(chapterId ?? "");
   const { data: layoutDefaults, isLoading: layoutLoading, error: layoutError } = useLayoutDefaults(
     chapterId ?? ""
   );
@@ -535,6 +538,8 @@ export default function SeatingPage() {
   // -- No data at all -- show "Start new seating" CTA --
   if (!draft && !published) {
     return (
+      <>
+      <SeatingWarnings impact={deckImpact} viewingDraft={false} />
       <div
         style={{
           display: "flex",
@@ -586,6 +591,7 @@ export default function SeatingPage() {
           )}
         </Button>
       </div>
+      </>
     );
   }
 
@@ -614,6 +620,7 @@ export default function SeatingPage() {
           overflow: "hidden",
         }}
       >
+        <SeatingWarnings impact={deckImpact} viewingDraft={Boolean(draft) && !viewingPublished} />
         {/* -- Toolbar -- */}
         <header
           style={{

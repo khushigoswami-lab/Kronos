@@ -136,7 +136,7 @@ async function loadSeatingOrderMembers(
     },
   });
 
-  if (!seating || seating.assignments.length === 0) return null;
+  if (!seating || !hasMemberSeats(seating)) return null;
 
   // `where: { memberId: { not: null } }` in the query guarantees member is non-null here.
   return seating.assignments.map((a) => a.member as MemberForSlide);
@@ -148,7 +148,7 @@ async function loadSeatingOrderMembers(
  * the table is empty; unmatched or ambiguous rows return an explicit empty
  * roster so callers fail closed instead of guessing a member identity.
  */
-async function loadLegacySeatingMembers(
+export async function loadLegacySeatingMembers(
   chapterId: string
 ): Promise<MemberForSlide[] | null> {
   const seatingRows = await prisma.seatingArrangement.findMany({
@@ -262,6 +262,17 @@ export async function loadSeatingMemberCount(
   return (await loadMemberCardRosterPreflight(chapterId, request)).plannedCount;
 }
 
+/** Shared with Seating-page diagnostics; vacant positions do not select a deck source. */
+export function hasMemberSeats(order: { assignments: { memberId: string | null }[] }): boolean {
+  return order.assignments.some(a => a.memberId !== null);
+}
+
+/** Keep exactly the generator's existing status and chapter-active-set rule. */
+export function isIncludedSeatingMember(member: { id?: string; status?: string }, activeIds: ReadonlySet<string>): boolean {
+  return (!member.status || member.status === "ACTIVE")
+    && (!member.id || activeIds.size === 0 || activeIds.has(member.id));
+}
+
 /**
  * W5-A: Combine seating order with active chapter members.
  * 1. Seated active members in seat order.
@@ -284,18 +295,15 @@ export function mergeSeatingWithActive(
   }
 
   const seen = new Set<string>();
+  const activeIds = new Set(activeById.keys());
   const seatedActive: MemberForSlide[] = [];
 
   for (const m of seatingMembers) {
     // Inactive seated member is dropped
-    if (m.status && m.status !== "ACTIVE") {
+    if (!isIncludedSeatingMember(m, activeIds)) {
       continue;
     }
     if (m.id) {
-      if (activeById.size > 0 && !activeById.has(m.id)) {
-        // Not an active member of this chapter, drop
-        continue;
-      }
       if (!seen.has(m.id)) {
         seen.add(m.id);
         seatedActive.push(activeById.get(m.id) ?? m);
