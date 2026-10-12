@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { describeGeneration, readRunHistory, recordRun, type GenerationDescription } from "@/lib/ppt/generation-progress";
 import {
   parsePptJobAdmission,
   parsePptJobStatus,
@@ -27,6 +28,21 @@ export interface GenerateProgress {
   slidesCount: number;
   warnings: PptJobWarning[];
   error: string | null;
+  chapterId?: string;
+  createdAt?: string | null;
+  startedAt?: string | null;
+  completedAt?: string | null;
+  expiresAt?: string | null;
+  queuePosition?: number | null;
+  artifactSize?: number | null;
+  errorCode?: string;
+  diagnosticId?: string;
+  deduplicated?: boolean;
+  submittedAtMs?: number;
+  packagingAtMs?: number;
+  reconnecting?: boolean;
+  retryAtMs?: number;
+  generation?: GenerationDescription;
 }
 
 export interface SubmitPptGenerationJob {
@@ -76,7 +92,11 @@ const INITIAL_PROGRESS: GenerateProgress = {
   error: null,
 };
 
-class PublicPptError extends Error {}
+class PublicPptError extends Error {
+  constructor(message: string, readonly code?: string, readonly diagnosticId?: string, readonly retryAtMs?: number) {
+    super(message);
+  }
+}
 class InvalidPptResponseError extends Error {}
 
 function invalidResponse(): never {
@@ -210,25 +230,32 @@ function retryAfterMessage(response: Response): string {
 }
 
 function responseError(response: Response): PublicPptError {
-  if (response.status === 429) return new PublicPptError(retryAfterMessage(response));
-  if (response.status === 400) return new PublicPptError("PPT generation request was rejected.");
-  if (response.status === 401) return new PublicPptError("Your session has expired. Please sign in again.");
-  if (response.status === 403) return new PublicPptError("You do not have access to this PPT job.");
+  const code = `HTTP_${response.status}`;
+  if (response.status === 429) {
+    const value = response.headers.get("Retry-After")?.trim();
+    const delay = value && /^\d+$/.test(value) ? Number(value) * 1000 : value ? Date.parse(value) - Date.now() : 0;
+    return new PublicPptError(retryAfterMessage(response), code, undefined, Number.isFinite(delay) ? Date.now() + Math.max(0, delay) : undefined);
+  }
+  if (response.status === 400) return new PublicPptError("PPT generation request was rejected.", code);
+  if (response.status === 401) return new PublicPptError("Your session has expired. Please sign in again.", code);
+  if (response.status === 403) return new PublicPptError("You do not have access to this PPT job.", code);
   if (response.status === 404) {
     return new PublicPptError(
       "This PPT generation job is no longer available. Please generate it again.",
+      code,
     );
   }
   if (response.status === 410) {
     return new PublicPptError(
       "This PPT generation job has expired. Please generate it again.",
+      code,
     );
   }
-  if (response.status === 507) return new PublicPptError("PPT job storage is unavailable. Please try again later.");
+  if (response.status === 507) return new PublicPptError("PPT job storage is unavailable. Please try again later.", code);
   if ([502, 503, 504].includes(response.status)) {
-    return new PublicPptError("PPT service is temporarily unavailable. Please try again.");
+    return new PublicPptError("PPT service is temporarily unavailable. Please try again.", code);
   }
-  return new PublicPptError(`PPT service returned an unexpected response (HTTP ${response.status}).`);
+  return new PublicPptError(`PPT service returned an unexpected response (HTTP ${response.status}).`, code);
 }
 
 function visiblePhase(job: PublicPptJob): Pick<GenerateProgress, "phase" | "phaseLabel"> {
@@ -252,6 +279,17 @@ function progressFromJob(job: PublicPptJob): GenerateProgress {
     slidesCount: job.slidesCount ?? 0,
     warnings: job.warnings ?? [],
     error: null,
+    chapterId: job.chapterId,
+    createdAt: job.createdAt,
+    startedAt: job.startedAt,
+    completedAt: job.completedAt,
+    expiresAt: job.expiresAt,
+    queuePosition: job.queuePosition,
+    artifactSize: job.artifactSize,
+    errorCode: job.error?.code ?? (job.status === "EXPIRED" ? "EXPIRED" : undefined),
+    diagnosticId: job.error?.diagnosticId,
+    deduplicated: "deduplicated" in job ? Boolean(job.deduplicated) : undefined,
+    reconnecting: false,
   };
 }
 
@@ -315,6 +353,32 @@ export function usePptGenerationJob(options: UsePptGenerationJobOptions = {}) {
   const operationRef = useRef(0);
   const storageKeyRef = useRef<string | null>(null);
   const mountedRef = useRef(true);
+  const lastInputRef = useRef<SubmitPptGenerationJob | null>(null);
+
+  const describeProgress = useCallback((next: GenerateProgress, previousPercent = 0): GenerateProgress => ({
+    ...next,
+    generation: describeGeneration(next, Date.now(), next.chapterId ? readRunHistory(next.chapterId) : [], previousPercent),
+  }), []);
+
+  const updateFromJob = useCallback((job: PublicPptJob) => {
+    setProgress((previous) => {
+      const sameJob = previous.jobId === job.jobId || previous.jobId === null;
+      const next = { ...progressFromJob(job), submittedAtMs: previous.submittedAtMs,
+        deduplicated: "deduplicated" in job ? Boolean(job.deduplicated) : previous.deduplicated,
+        packagingAtMs: /packag|bundl|archiv|zip/i.test(job.phase) ? previous.packagingAtMs ?? Date.now() : previous.packagingAtMs };
+      return describeProgress(next, sameJob ? previous.generation?.percent ?? 0 : 0);
+    });
+  }, [describeProgress]);
+
+  const ticking = ["queued", "rendering", "packaging"].includes(progress.phase) ||
+    (progress.phase === "error" && (progress.generation?.retrySeconds ?? 0) > 0);
+  useEffect(() => {
+    if (!ticking) return;
+    const refresh = () => setProgress((previous) => describeProgress(previous, previous.generation?.percent ?? 0));
+    const timer = window.setInterval(refresh, 1000);
+    document.addEventListener("visibilitychange", refresh);
+    return () => { window.clearInterval(timer); document.removeEventListener("visibilitychange", refresh); };
+  }, [describeProgress, ticking]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -365,15 +429,19 @@ export function usePptGenerationJob(options: UsePptGenerationJobOptions = {}) {
     }
   }, []);
 
-  const setError = useCallback((message: string, operation: number) => {
+  const setError = useCallback((message: string, operation: number, error?: PublicPptError) => {
     if (!isCurrent(operation)) return;
-    setProgress((previous) => ({
+    setProgress((previous) => describeProgress({
       ...previous,
       phase: "error",
       phaseLabel: "Error",
       error: message,
+      errorCode: error?.code ?? previous.errorCode,
+      diagnosticId: error?.diagnosticId ?? previous.diagnosticId,
+      retryAtMs: error?.retryAtMs,
+      reconnecting: false,
     }));
-  }, [isCurrent]);
+  }, [describeProgress, isCurrent]);
 
   const pollUntilTerminal = useCallback(async (
     stored: StoredPptJob,
@@ -381,9 +449,27 @@ export function usePptGenerationJob(options: UsePptGenerationJobOptions = {}) {
     signal: AbortSignal,
     operation: number,
   ): Promise<PublicPptJob> => {
+    let consecutiveFailures = 0;
     for (let attempt = 0; ; attempt += 1) {
       await waitUntilVisible(signal);
-      const response = await fetch(stored.statusUrl, { cache: "no-store", signal });
+      let response: Response;
+      try {
+        response = await fetch(stored.statusUrl, { cache: "no-store", signal });
+        requireCurrent(operation, signal);
+        if ([502, 503, 504].includes(response.status)) throw responseError(response);
+      } catch (error) {
+        requireCurrent(operation, signal);
+        if (isAbort(error)) throw error;
+        if (++consecutiveFailures > 5) throw error;
+        setProgress((previous) => describeProgress({ ...previous, reconnecting: true }, previous.generation?.percent ?? 0));
+        // Failed polls need a longer backoff than admission's eager polls.
+        // With defaults the five waits span 23 s, allowing the approved 20 s
+        // offline check to recover even immediately after admission.
+        const index = Math.min(Math.max(attempt, consecutiveFailures + 2), Math.max(0, pollDelaysMs.length - 1));
+        const base = pollDelaysMs[index] ?? POLL_DELAYS_MS[POLL_DELAYS_MS.length - 1];
+        await abortableDelay(jitteredDelay(base, jitterRatio, random), signal);
+        continue;
+      }
       requireCurrent(operation, signal);
       if (response.status !== 200) {
         if (response.status === 404 || response.status === 410) {
@@ -407,7 +493,8 @@ export function usePptGenerationJob(options: UsePptGenerationJobOptions = {}) {
       ) {
         invalidResponse();
       }
-      setProgress(progressFromJob(job));
+      consecutiveFailures = 0;
+      updateFromJob(job);
       if (["READY", "FAILED", "EXPIRED"].includes(job.status)) {
         requireCurrent(operation, signal);
         return job;
@@ -416,7 +503,7 @@ export function usePptGenerationJob(options: UsePptGenerationJobOptions = {}) {
       const base = pollDelaysMs[index] ?? POLL_DELAYS_MS[POLL_DELAYS_MS.length - 1];
       await abortableDelay(jitteredDelay(base, jitterRatio, random), signal);
     }
-  }, [jitterRatio, pollDelaysMs, random, removeStoredIfMatching, requireCurrent]);
+  }, [describeProgress, jitterRatio, pollDelaysMs, random, removeStoredIfMatching, requireCurrent, updateFromJob]);
 
   const finishTerminal = useCallback((
     job: PublicPptJob,
@@ -426,15 +513,16 @@ export function usePptGenerationJob(options: UsePptGenerationJobOptions = {}) {
   ): ReadyPptJob => {
     requireCurrent(operation, signal);
     if (isReady(job)) {
-      setProgress(progressFromJob(job));
+      if (job.startedAt && job.completedAt) recordRun(job.chapterId, job.jobId, Date.parse(job.completedAt) - Date.parse(job.startedAt));
+      updateFromJob(job);
       return job;
     }
     removeStoredIfMatching(storageKey, job.jobId);
     const fallback = job.status === "EXPIRED"
       ? "This PPT generation job has expired. Please generate it again."
       : "PPT generation failed. Please try again.";
-    throw new PublicPptError(sanitizeMessage(job.error?.message, fallback));
-  }, [removeStoredIfMatching, requireCurrent]);
+    throw new PublicPptError(sanitizeMessage(job.error?.message, fallback), job.status === "EXPIRED" ? "EXPIRED" : job.error?.code, job.error?.diagnosticId);
+  }, [removeStoredIfMatching, requireCurrent, updateFromJob]);
 
   const handleError = useCallback((error: unknown, operation: number, signal: AbortSignal) => {
     requireCurrent(operation, signal);
@@ -444,14 +532,15 @@ export function usePptGenerationJob(options: UsePptGenerationJobOptions = {}) {
       : error instanceof InvalidPptResponseError || error instanceof TypeError
         ? "PPT service returned an invalid response. Please try again."
         : "Unable to reach the PPT service. Please try again.";
-    setError(message, operation);
-    throw new PublicPptError(message);
+    setError(message, operation, error instanceof PublicPptError ? error : undefined);
+    throw error instanceof PublicPptError ? error : new PublicPptError(message);
   }, [requireCurrent, setError]);
 
   const submit = useCallback(async (input: SubmitPptGenerationJob): Promise<ReadyPptJob> => {
+    lastInputRef.current = input;
     const { controller, operation } = beginOperation(input.storageKey);
     if (isCurrent(operation)) {
-      setProgress({ ...INITIAL_PROGRESS, phase: "queued", phaseLabel: "Queued" });
+      setProgress(describeProgress({ ...INITIAL_PROGRESS, phase: "queued", phaseLabel: "Queued", submittedAtMs: Date.now(), chapterId: input.chapterId }));
     }
     try {
       const response = await fetch(input.url, {
@@ -483,7 +572,7 @@ export function usePptGenerationJob(options: UsePptGenerationJobOptions = {}) {
       } catch {
         // Continue the admitted server job if storage is unavailable.
       }
-      if (isCurrent(operation)) setProgress(progressFromJob(admission));
+      if (isCurrent(operation)) updateFromJob(admission);
       const terminal = ["READY", "FAILED", "EXPIRED"].includes(admission.status)
         ? admission
         : await pollUntilTerminal(stored, input.storageKey, controller.signal, operation);
@@ -492,7 +581,12 @@ export function usePptGenerationJob(options: UsePptGenerationJobOptions = {}) {
     } catch (error) {
       return handleError(error, operation, controller.signal);
     }
-  }, [beginOperation, finishTerminal, handleError, isCurrent, pollUntilTerminal, requireCurrent]);
+  }, [beginOperation, describeProgress, finishTerminal, handleError, isCurrent, pollUntilTerminal, requireCurrent, updateFromJob]);
+
+  const retry = useCallback((): Promise<ReadyPptJob> => {
+    if (!lastInputRef.current) return Promise.reject(new PublicPptError("Pick your settings and generate the deck again."));
+    return submit(lastInputRef.current);
+  }, [submit]);
 
   const resume = useCallback(async (storageKey: string): Promise<ReadyPptJob | null> => {
     const { controller, operation } = beginOperation(storageKey);
@@ -527,10 +621,11 @@ export function usePptGenerationJob(options: UsePptGenerationJobOptions = {}) {
     operationRef.current += 1;
     if (storageKeyRef.current) removeStored(storageKeyRef.current);
     storageKeyRef.current = null;
+    lastInputRef.current = null;
     if (mountedRef.current) setProgress(INITIAL_PROGRESS);
   }, [removeStored]);
 
   const isGenerating = ["queued", "rendering", "packaging"].includes(progress.phase);
 
-  return { progress, submit, resume, reset, isGenerating };
+  return { progress, submit, resume, reset, retry, isGenerating };
 }

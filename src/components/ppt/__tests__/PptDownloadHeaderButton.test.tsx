@@ -1,6 +1,16 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, fireEvent, within, waitFor } from "@testing-library/react";
 import { PptDownloadHeaderButton } from "../PptDownloadHeaderButton";
+import type { ReactNode } from "react";
+
+vi.mock("@/components/ui/select", () => ({
+  Select: ({ children, value, onValueChange, disabled }: { children: ReactNode; value: string; onValueChange: (value: string) => void; disabled?: boolean }) =>
+    <select aria-label="Presentation Type" value={value} disabled={disabled} onChange={(event) => onValueChange(event.target.value)}>{children}</select>,
+  SelectTrigger: () => null,
+  SelectValue: () => null,
+  SelectContent: ({ children }: { children: ReactNode }) => <>{children}</>,
+  SelectItem: ({ value, children }: { value: string; children: ReactNode }) => <option value={value}>{children}</option>,
+}));
 
 const mockUseSession = vi.fn();
 const mockUseChapterContext = vi.fn();
@@ -19,6 +29,34 @@ vi.mock("@/hooks/usePptAutoGenerate", () => ({
 }));
 
 describe("PptDownloadHeaderButton", () => {
+  it("sends the selected deck type, handles rejection, and displays the safe header failure", async () => {
+    const actual = await vi.importActual<typeof import("@/hooks/usePptAutoGenerate")>("@/hooks/usePptAutoGenerate");
+    mockUsePptAutoGenerate.mockImplementation(actual.usePptAutoGenerate);
+    mockUseSession.mockReturnValue({ data: { user: { role: "LT_MEMBER", planKeys: ["ppt"], designations: ["president"] } } });
+    const fetchSpy = vi.mocked(fetch).mockImplementation(async (url) => url === "/api/ppt/auto-generate"
+      ? new Response(JSON.stringify({ error: "Traceback /private/file" }), { status: 507 })
+      : new Response(JSON.stringify({}), { status: 200 }));
+    render(<PptDownloadHeaderButton />);
+    fireEvent.click(screen.getByTitle("Download Chapter Meeting PPT"));
+    fireEvent.change(screen.getByRole("combobox", { name: "Presentation Type" }), { target: { value: "WELCOME" } });
+    fireEvent.click(screen.getByRole("button", { name: "Download Deck (ZIP)" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("The server is short of storage space.");
+    expect(screen.queryByText(/Traceback/)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Try Again" })).toBeEnabled();
+    const call = fetchSpy.mock.calls.find(([url]) => url === "/api/ppt/auto-generate")!;
+    expect(JSON.parse(String(call[1]?.body)).deckType).toBe("WELCOME");
+  });
+
+  it("shows the keep-open promise while generating and allows Close without canceling", async () => {
+    mockUseSession.mockReturnValue({ data: { user: { role: "LT_MEMBER", planKeys: ["ppt"], designations: ["president"] } } });
+    mockUsePptAutoGenerate.mockReturnValue({ generate: vi.fn(), isGenerating: true, progress: { phase: "rendering", phaseLabel: "Rendering" } });
+    render(<PptDownloadHeaderButton />);
+    fireEvent.click(screen.getByTitle("Download Chapter Meeting PPT"));
+    expect(screen.getByText("Keep this window open until the deck is ready.")).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "Close" }).every((button) => !button.hasAttribute("disabled"))).toBe(true);
+    await screen.findByText(/Report Month: Sep 2026/);
+    expect(screen.queryByRole("button", { name: "Cancel" })).not.toBeInTheDocument();
+  });
   beforeEach(() => {
     localStorage.clear();
     vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify({
@@ -67,12 +105,12 @@ describe("PptDownloadHeaderButton", () => {
 
     render(<PptDownloadHeaderButton />);
     fireEvent.click(screen.getByTitle("Download Chapter Meeting PPT"));
-    fireEvent.click(screen.getByRole("button", { name: /Download \.pptx/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Download Deck \(ZIP\)/i }));
 
     const dialog = screen.getByRole("dialog");
-    const link = await within(dialog).findByRole("link", { name: "Download ZIP" });
+    const link = await within(dialog).findByRole("link", { name: "Download Deck (ZIP)" });
     expect(autoClick).not.toHaveBeenCalled();
-    expect(within(dialog).getAllByRole("link", { name: "Download ZIP" })).toHaveLength(1);
+    expect(within(dialog).getAllByRole("link", { name: "Download Deck (ZIP)" })).toHaveLength(1);
     expect(dialog.querySelectorAll("a[download]")).toHaveLength(1);
     expect(link).toHaveAttribute("href", downloadUrl);
     expect(link).toHaveAttribute("download", "meeting.zip");

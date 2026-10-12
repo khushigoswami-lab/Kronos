@@ -7,7 +7,6 @@ import {
   AlertCircle,
   CheckCircle2,
   Clock,
-  Download,
   FileSpreadsheet,
   Loader2,
   Zap,
@@ -38,6 +37,7 @@ import { usePptAutoGenerate } from "@/hooks/usePptAutoGenerate";
 import { usePptSequences } from "@/hooks/usePptSequences";
 import { useThemePresets } from "@/hooks/useThemePresets";
 import { DeckWarnings } from "./DeckWarnings";
+import { PptGenerationProgress } from "./PptGenerationProgress";
 
 /** Select value for "no saved deck": generate from the current slide order. */
 const CURRENT_SLIDE_ORDER = "current";
@@ -82,7 +82,7 @@ export function GenerateDeckPanel({
     }
     return "";
   }, [meetingDate]);
-  const { progress, isGenerating, generate, resume, reset } = usePptAutoGenerate();
+  const { progress, isGenerating, generate, resume, reset, retry } = usePptAutoGenerate();
   const { sequences, defaultSequence } = usePptSequences(selectedChapterId);
   const [deckChoice, setDeckChoice] = useState<string | null>(null);
   // The user's pick wins while it is still a valid option; otherwise the
@@ -174,13 +174,18 @@ export function GenerateDeckPanel({
       });
       await onGenerated?.();
       toast.success(`ZIP ready with ${result.slidesCount} slides`);
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "PPT generation failed. Please try again.");
+    } catch {
+      toast.error("We couldn't finish your deck. See the message below.");
     }
   };
 
-  const showDownload =
-    progress.phase === "done" && progress.downloadUrl && progress.filename;
+  const handleRetry = async () => {
+    try {
+      await retry();
+      await onGenerated?.();
+      toast.success("Your deck is ready");
+    } catch { toast.error("We couldn't finish your deck. See the message below."); }
+  };
 
   return (
     <>
@@ -266,7 +271,7 @@ export function GenerateDeckPanel({
               className="gap-2 sm:w-auto"
             >
               {isGenerating ? (
-                <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+                <Loader2 className="h-4 w-4 motion-safe:animate-spin" aria-hidden />
               ) : (
                 <Zap className="h-4 w-4" aria-hidden />
               )}
@@ -274,31 +279,16 @@ export function GenerateDeckPanel({
             </Button>
 
             <div className="w-full flex-none min-w-0 flex flex-col justify-end gap-1">
-              {progress.phaseLabel && progress.phase !== "error" && (
+              {progress.phase === "done" && (
                 <p
-                  className="text-xs text-muted-foreground"
-                  role="status"
-                  aria-live="polite"
+                  className="text-sm text-muted-foreground"
                   data-testid="generate-status-line"
                 >
                   {progress.phaseLabel}
                 </p>
               )}
-              {progress.phase === "error" && progress.error && (
-                <p className="text-xs text-red-600" role="alert">
-                  {progress.error}
-                </p>
-              )}
-              <DeckWarnings warnings={progress.warnings} />
-              {showDownload && (
-                <a
-                  href={progress.downloadUrl!}
-                  download={progress.filename!}
-                  className="text-xs font-medium text-emerald-600 hover:underline inline-flex items-center gap-1 cursor-pointer"
-                >
-                  <Download className="h-3.5 w-3.5" /> Download
-                </a>
-              )}
+              <PptGenerationProgress progress={progress} onRetry={() => void handleRetry()} announce={!slipsAuditModalOpen} showDownload={!slipsAuditModalOpen}
+                warnings={<DeckWarnings warnings={progress.warnings} />} />
             </div>
           </div>
         </CardContent>
@@ -306,7 +296,7 @@ export function GenerateDeckPanel({
 
       {/* Slips Audit status only; the ready deck has one native download above. */}
       <Dialog open={slipsAuditModalOpen} onOpenChange={setSlipsAuditModalOpen}>
-        <DialogContent className="sm:max-w-md">
+        <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-md">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <FileSpreadsheet className="h-5 w-5 text-primary" />
@@ -325,16 +315,16 @@ export function GenerateDeckPanel({
                 </span>
                 {loadingSlips ? (
                   <Badge variant="outline" className="text-xs gap-1">
-                    <Loader2 className="h-3 w-3 animate-spin" />
+                    <Loader2 className="h-3 w-3 motion-safe:animate-spin" />
                     Checking...
                   </Badge>
                 ) : slipsAuditInfo?.completedAt ? (
-                  <Badge variant="outline" className="bg-emerald-500/10 text-emerald-600 border-emerald-500/20 text-xs gap-1">
+                  <Badge variant="outline" className="bg-status-success text-status-success-text border-status-success-border text-xs gap-1">
                     <CheckCircle2 className="h-3 w-3" />
                     Fetched
                   </Badge>
                 ) : (
-                  <Badge variant="outline" className="bg-amber-500/10 text-amber-600 border-amber-500/20 text-xs gap-1">
+                  <Badge variant="outline" className="bg-status-warning text-status-warning-text border-status-warning-border text-xs gap-1">
                     <AlertCircle className="h-3 w-3" />
                     Not Fetched
                   </Badge>
@@ -343,7 +333,7 @@ export function GenerateDeckPanel({
 
               {loadingSlips ? (
                 <div className="py-2 flex items-center justify-center text-xs text-muted-foreground gap-2">
-                  <Loader2 className="h-4 w-4 animate-spin text-primary" />
+                  <Loader2 className="h-4 w-4 motion-safe:animate-spin text-primary" />
                   <span>Loading Slips Audit timestamp...</span>
                 </div>
               ) : slipsAuditInfo?.completedAt ? (
@@ -379,35 +369,15 @@ export function GenerateDeckPanel({
                   <p>
                     No Slips Audit records have been fetched or imported for this chapter yet.
                   </p>
-                  <p className="text-xs text-amber-600">
+                  <p className="text-sm text-muted-foreground">
                     Weekly member slip statistics (referrals, 1-to-1s, TYFCB) may be empty or use fallback data.
                   </p>
                 </div>
               )}
             </div>
 
-            <DeckWarnings warnings={progress.warnings} />
-            {isGenerating && (
-              <div className="rounded-lg border border-primary/20 bg-primary/5 p-3 space-y-2">
-                <div className="flex items-center gap-2 text-xs font-medium text-primary">
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                  <span>{progress.phaseLabel || "Generating presentation deck..."}</span>
-                </div>
-                <div className="w-full bg-muted rounded-full h-1.5 overflow-hidden">
-                  <div
-                    className="bg-primary h-1.5 animate-pulse"
-                    style={{
-                      width:
-                        progress.phase === "rendering"
-                          ? "60%"
-                          : progress.phase === "packaging"
-                          ? "85%"
-                          : "40%",
-                    }}
-                  />
-                </div>
-              </div>
-            )}
+            <PptGenerationProgress progress={progress} onRetry={() => void handleRetry()}
+              warnings={<DeckWarnings warnings={progress.warnings} />} />
           </div>
 
           <DialogFooter className="flex flex-row items-center justify-end gap-2 sm:gap-2">
@@ -416,11 +386,11 @@ export function GenerateDeckPanel({
               type="button"
               onClick={() => setSlipsAuditModalOpen(false)}
             >
-              {isGenerating ? "Close" : "Cancel"}
+              Close
             </Button>
             {isGenerating ? (
-              <Button disabled className="gap-2 bg-primary text-white">
-                <Loader2 className="h-4 w-4 animate-spin" />
+              <Button disabled className="gap-2 bg-primary text-primary-foreground">
+                <Loader2 className="h-4 w-4 motion-safe:animate-spin" />
                 Generating PPT...
               </Button>
             ) : null}

@@ -36,6 +36,14 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks());
 
 describe("usePptAutoGenerate", () => {
+  it("sends a selected non-default deck type and keeps it for retry", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response(JSON.stringify(readyAdmission()), { status: 202 }));
+    const { result } = renderHook(() => usePptAutoGenerate());
+    await act(() => result.current.generate({ chapterId: "chapter-7", meetingDate: "2026-05-13", deckType: "WELCOME" }));
+    await act(() => result.current.retry());
+    expect(fetchSpy.mock.calls).toHaveLength(2);
+    for (const [, init] of fetchSpy.mock.calls) expect(JSON.parse(String(init?.body)).deckType).toBe("WELCOME");
+  });
   it("preserves the chapter-aware generate API, date format, and storage key", async () => {
     const fetchSpy = vi
       .spyOn(globalThis, "fetch")

@@ -17,6 +17,7 @@ import {
 } from "@/hooks/useShowrunner";
 import { usePptAutoGenerate } from "@/hooks/usePptAutoGenerate";
 import { DeckWarnings } from "@/components/ppt/DeckWarnings";
+import { PptGenerationProgress } from "@/components/ppt/PptGenerationProgress";
 
 const STATUS_META: Record<MeetingBuildStatus, { label: string; variant: "outline" | "green" | "orange" | "secondary" }> = {
   PLANNED: { label: "Planned", variant: "outline" },
@@ -36,7 +37,7 @@ export function MeetingBuildPanel({ chapterId }: { chapterId: string }) {
   const { data, isLoading, isError } = useMeetingBuilds(chapterId);
   const startBuild = useStartMeetingBuild(chapterId);
   const advanceBuild = useAdvanceMeetingBuild(chapterId);
-  const { progress, isGenerating, generate } = usePptAutoGenerate();
+  const { progress, isGenerating, generate, retry } = usePptAutoGenerate();
 
   const [meetingDate, setMeetingDate] = useState<string>("");
   const [lastGeneratedMeetingDate, setLastGeneratedMeetingDate] = useState<string | null>(null);
@@ -126,6 +127,8 @@ export function MeetingBuildPanel({ chapterId }: { chapterId: string }) {
         </div>
       </CardHeader>
       <CardContent className="space-y-4">
+        <PptGenerationProgress progress={progress} compact showDownload={false} canResume={false}
+          onRetry={() => { void retry().catch(() => toast.error("We couldn't finish your deck. See the message below.")); }} />
         {hasReviewDeck && <DeckWarnings warnings={progress.warnings} />}
         {canManage && (
           <div className="space-y-2 rounded-md border border-border/60 p-3">
@@ -141,7 +144,7 @@ export function MeetingBuildPanel({ chapterId }: { chapterId: string }) {
               />
               <Button onClick={handleStart} disabled={isBusy} className="gap-2">
                 {startBuild.isPending ? (
-                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                  <Loader2 className="h-4 w-4 motion-safe:animate-spin" aria-hidden="true" />
                 ) : (
                   <Play className="h-4 w-4" aria-hidden="true" />
                 )}
@@ -153,7 +156,7 @@ export function MeetingBuildPanel({ chapterId }: { chapterId: string }) {
 
         {isLoading && (
           <div className="flex items-center justify-center py-8">
-            <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" aria-hidden="true" />
+            <Loader2 className="h-6 w-6 motion-safe:animate-spin text-muted-foreground" aria-hidden="true" />
           </div>
         )}
         {isError && (
@@ -227,7 +230,7 @@ export function MeetingBuildPanel({ chapterId }: { chapterId: string }) {
                           disabled={isBusy}
                         >
                           {isGenerating ? (
-                            <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                            <Loader2 className="h-3.5 w-3.5 motion-safe:animate-spin" aria-hidden="true" />
                           ) : (
                             <Hammer className="h-3.5 w-3.5" aria-hidden="true" />
                           )}

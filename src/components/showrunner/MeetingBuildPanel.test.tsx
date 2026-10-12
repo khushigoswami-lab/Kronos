@@ -53,6 +53,14 @@ const startMutateAsync = vi.fn();
 const advanceMutateAsync = vi.fn();
 const generate = vi.fn();
 
+it("shows compact generation progress instead of only a spinner", () => {
+  vi.mocked(useMeetingBuilds).mockReturnValue({ data: { data: [], canManage: true }, isLoading: false, isError: false } as never);
+  vi.mocked(usePptAutoGenerate).mockReturnValue({ isGenerating: true, generate, progress: { phase: "rendering", phaseLabel: "Rendering" } } as never);
+  render(<MeetingBuildPanel chapterId="chapter-1" />);
+  expect(screen.getByText("Building Your Slides")).toBeInTheDocument();
+  expect(screen.getByRole("progressbar")).toBeInTheDocument();
+});
+
 function makeBuild(
   status: MeetingBuild["status"],
   overrides: Partial<MeetingBuild> = {},

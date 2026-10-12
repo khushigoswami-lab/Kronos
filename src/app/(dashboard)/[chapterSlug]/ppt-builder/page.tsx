@@ -38,6 +38,7 @@ import { useChapterContext } from "@/contexts/ChapterContext";
 import { useMembers } from "@/hooks/useMembers";
 import { usePptGenerationJob } from "@/hooks/usePptGenerationJob";
 import { DeckWarnings } from "@/components/ppt/DeckWarnings";
+import { PptGenerationProgress } from "@/components/ppt/PptGenerationProgress";
 import {
   clearPptBuilderJobPointer,
   createPptBuilderJobPointer,
@@ -156,20 +157,9 @@ export default function PPTBuilderPage() {
   const [saving, setSaving] = useState(false);
   const generating = pptJob.isGenerating;
 
-  // Surface the durable job phase and elapsed time under both generate buttons.
-  const [genStartMs, setGenStartMs] = useState<number | null>(null);
-  const [nowTick, setNowTick] = useState(0);
-  useEffect(() => {
-    if (!generating || genStartMs === null) return;
-    const id = setInterval(() => setNowTick(Date.now()), 500);
-    return () => clearInterval(id);
-  }, [generating, genStartMs]);
-  const genElapsedMs =
-    generating && genStartMs !== null ? Math.max(nowTick, Date.now()) - genStartMs : 0;
-
-  const genStatusLine = generating
-    ? `${pptJob.progress.phaseLabel || "Queued"} · ${formatElapsed(genElapsedMs)}`
-    : "";
+  // The hook's clock uses server timestamps, including after refresh or hiding the tab.
+  const generationElapsed = formatElapsed(pptJob.progress.generation?.elapsedMs ?? 0);
+  const retryGeneration = () => { void pptJob.retry().catch(() => toast.error("We couldn't finish your deck. See the message below.")); };
 
   const selectedSlideDef = meetingConfig.find((s) => s.id === selectedSlideId);
 
@@ -253,7 +243,6 @@ export default function PPTBuilderPage() {
       "auto",
     );
     persistPptBuilderJobPointer(pointer);
-    setGenStartMs(Date.now());
     try {
       const result = await pptJob.submit({
         url: "/api/ppt/auto-generate",
@@ -271,11 +260,9 @@ export default function PPTBuilderPage() {
         meetingDate,
       });
       toast.success(`ZIP ready with ${result.slidesCount} slides`);
-    } catch (e) {
+    } catch {
       clearPptBuilderJobPointer(selectedChapterId, pointer.storageKey);
-      toast.error("Error: " + (e instanceof Error ? e.message : "Auto-generation failed"));
-    } finally {
-      setGenStartMs(null);
+      toast.error("We couldn't finish your deck. See the message below.");
     }
   };
 
@@ -460,7 +447,6 @@ export default function PPTBuilderPage() {
       "manual",
     );
     persistPptBuilderJobPointer(pointer);
-    setGenStartMs(Date.now());
     try {
       const result = await pptJob.submit({
         url: "/api/ppt/generate-bundle",
@@ -470,11 +456,9 @@ export default function PPTBuilderPage() {
         meetingDate,
       });
       toast.success(`ZIP ready with ${result.slidesCount} slides`);
-    } catch (e) {
+    } catch {
       clearPptBuilderJobPointer(selectedChapterId, pointer.storageKey);
-      toast.error("Error: " + (e instanceof Error ? e.message : "Generation failed"));
-    } finally {
-      setGenStartMs(null);
+      toast.error("We couldn't finish your deck. See the message below.");
     }
   };
 
@@ -523,7 +507,7 @@ export default function PPTBuilderPage() {
           <Presentation className="h-6 w-6" /> PPT Builder
         </h1>
         <div className="flex items-center justify-center py-20">
-          <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
+          <Loader2 className="h-8 w-8 motion-safe:animate-spin text-muted-foreground" />
         </div>
       </div>
     );
@@ -586,9 +570,9 @@ export default function PPTBuilderPage() {
           <a
             href={pptJob.progress.downloadUrl}
             download={pptJob.progress.filename ?? undefined}
-            className="text-sm font-medium text-green-600 hover:underline flex items-center gap-1"
+            className="inline-flex min-h-[44px] items-center gap-2 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:min-h-0"
           >
-            <Download className="h-4 w-4" /> Download ZIP
+            <Download className="h-4 w-4" /> Download Deck (ZIP)
           </a>
         )}
       </div>
@@ -636,12 +620,11 @@ export default function PPTBuilderPage() {
                 </div>
                 <div className="flex flex-col gap-1">
                   <Button onClick={handleAutoGenerate} disabled={generating} size="lg">
-                    {generating ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <Zap className="h-4 w-4 mr-2" />}
+                    {generating ? <Loader2 className="h-4 w-4 mr-2 motion-safe:animate-spin" /> : <Zap className="h-4 w-4 mr-2" />}
                     {generating ? "Generating..." : "Auto Generate PPT"}
                   </Button>
-                  {generating && (
-                    <p className="text-xs text-muted-foreground tabular-nums">{genStatusLine}</p>
-                  )}
+                  <PptGenerationProgress progress={pptJob.progress} compact showDownload={false} onRetry={retryGeneration} />
+                  {generating && <p className="text-sm text-muted-foreground tabular-nums">Elapsed {generationElapsed}</p>}
                 </div>
               </div>
             </CardContent>
@@ -1110,7 +1093,7 @@ export default function PPTBuilderPage() {
             <div className="flex flex-wrap gap-3">
               <Button onClick={saveCards} disabled={saving}>
                 {saving ? (
-                  <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                  <Loader2 className="h-4 w-4 mr-2 motion-safe:animate-spin" />
                 ) : (
                   <Save className="h-4 w-4 mr-2" />
                 )}
@@ -1159,33 +1142,22 @@ export default function PPTBuilderPage() {
       )}
 
       {/* Sticky Bottom Bar */}
-      <div className="fixed bottom-0 left-0 right-0 lg:left-64 bg-white dark:bg-gray-900 border-t-2 border-bni-red px-6 py-3 flex items-center justify-center gap-4 z-40">
+      <div className="fixed bottom-0 left-0 right-0 lg:left-64 bg-card border-t-2 border-border px-3 sm:px-6 py-3 flex flex-wrap items-center justify-center gap-3 z-40 max-h-[45dvh] overflow-y-auto">
         <span className="text-sm text-muted-foreground">
           {totalCards} card{totalCards !== 1 ? "s" : ""} across {summary.length} slide
           {summary.length !== 1 ? "s" : ""}
         </span>
-        <div className="flex items-center gap-3">
+        <div className="flex min-w-0 flex-wrap items-center gap-3">
           <Button onClick={generatePPT} disabled={generating} size="lg">
             {generating ? (
-              <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+              <Loader2 className="h-4 w-4 mr-2 motion-safe:animate-spin" />
             ) : (
               <Download className="h-4 w-4 mr-2" />
             )}
             {generating ? "Generating..." : "Save & Generate PPT"}
           </Button>
-          {generating && (
-            <span className="text-xs text-muted-foreground tabular-nums">{genStatusLine}</span>
-          )}
+          <PptGenerationProgress progress={pptJob.progress} compact showDownload={false} onRetry={retryGeneration} announce={mode === "manual"} />
         </div>
-        {pptJob.progress.downloadUrl && (
-          <a
-            href={pptJob.progress.downloadUrl}
-            download={pptJob.progress.filename ?? undefined}
-            className="text-bni-red font-semibold text-sm hover:underline"
-          >
-            Download ZIP
-          </a>
-        )}
       </div>
     </div>
   );

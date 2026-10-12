@@ -4,6 +4,7 @@ import { useState, useMemo, useEffect } from "react";
 import { usePathname } from "next/navigation";
 import { Download, Loader2, Presentation, Clock, CheckCircle2, AlertCircle } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
+import { toast } from "sonner";
 import { defaultMeetingDate } from "@/lib/ppt/default-meeting-date";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -29,6 +30,7 @@ import { useChapterContext } from "@/contexts/ChapterContext";
 import { useSession } from "next-auth/react";
 import { usePptAutoGenerate } from "@/hooks/usePptAutoGenerate";
 import { DeckWarnings } from "./DeckWarnings";
+import { PptGenerationProgress } from "./PptGenerationProgress";
 import {
   PPT_DECK_TYPE_LABELS,
   PPT_DECK_TYPES,
@@ -71,7 +73,7 @@ export function PptDownloadHeaderButton() {
   const meetingDate = selectedMeetingDate ?? defaultDate;
   const [deckType, setDeckType] = useState<PptDeckType>("DEFAULT_MEETING_SEQUENCE");
 
-  const { generate, isGenerating, progress } = usePptAutoGenerate();
+  const { generate, retry, isGenerating, progress } = usePptAutoGenerate();
   const [slipsAuditInfo, setSlipsAuditInfo] = useState<SlipsAuditInfo | null>(null);
   const [loadingSlips, setLoadingSlips] = useState(false);
 
@@ -126,7 +128,20 @@ export function PptDownloadHeaderButton() {
 
   const handleDownload = async () => {
     if (!chapterId) return;
-    await generate({ meetingDate, chapterId });
+    try {
+      const result = await generate({ meetingDate, chapterId, deckType });
+      toast.success(`ZIP ready with ${result.slidesCount} slides`);
+    } catch {
+      // The progress card owns the safe, actionable error. Never expose raw server text.
+      toast.error("We couldn't finish your deck. See the message below.");
+    }
+  };
+
+  const handleRetry = async () => {
+    try {
+      const result = await retry();
+      toast.success(`ZIP ready with ${result.slidesCount} slides`);
+    } catch { toast.error("We couldn't finish your deck. See the message below."); }
   };
 
   return (
@@ -135,42 +150,44 @@ export function PptDownloadHeaderButton() {
         <Button
           size="sm"
           variant="outline"
-          className="gap-2 border-primary/30 text-primary hover:bg-primary/10 transition-colors"
+          className="gap-2 border-border text-foreground hover:bg-accent transition-colors"
           title="Download Chapter Meeting PPT"
         >
           <Download className="h-4 w-4" />
           <span className="hidden sm:inline">Download PPT</span>
         </Button>
       </DialogTrigger>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-md">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 text-lg">
             <Presentation className="h-5 w-5 text-primary" />
             Download Meeting Presentation
           </DialogTitle>
           <DialogDescription>
-            Generate and download the PowerPoint (.pptx) deck for this chapter meeting.
+            Generate and download the deck as a ZIP containing the PowerPoint presentation.
           </DialogDescription>
         </DialogHeader>
 
         <div className="space-y-4 py-2">
           <div className="space-y-1.5">
-            <Label className="text-xs font-semibold">
+            <Label className="text-sm font-semibold">
               Meeting Date
             </Label>
             <DatePicker
               value={meetingDate}
               onChange={(val) => setSelectedMeetingDate(val)}
+              disabled={isGenerating}
             />
           </div>
 
           <div className="space-y-1.5">
-            <Label htmlFor="ppt-deck-type" className="text-xs font-semibold">
+            <Label htmlFor="ppt-deck-type" className="text-sm font-semibold">
               Presentation Type
             </Label>
             <Select
               value={deckType}
               onValueChange={(val) => setDeckType(val as PptDeckType)}
+              disabled={isGenerating}
             >
               <SelectTrigger id="ppt-deck-type">
                 <SelectValue />
@@ -193,16 +210,16 @@ export function PptDownloadHeaderButton() {
               </span>
               {loadingSlips ? (
                 <Badge variant="outline" className="text-xs gap-1">
-                  <Loader2 className="h-3 w-3 animate-spin" />
+                  <Loader2 className="h-3 w-3 motion-safe:animate-spin" />
                   Checking...
                 </Badge>
               ) : slipsAuditInfo?.completedAt ? (
-                <Badge variant="outline" className="bg-emerald-500/10 text-emerald-600 border-emerald-500/20 text-xs gap-1">
+                <Badge variant="outline" className="bg-status-success text-status-success-text border-status-success-border text-sm gap-1">
                   <CheckCircle2 className="h-3 w-3" />
                   Fetched
                 </Badge>
               ) : (
-                <Badge variant="outline" className="bg-amber-500/10 text-amber-600 border-amber-500/20 text-xs gap-1">
+                <Badge variant="outline" className="bg-status-warning text-status-warning-text border-status-warning-border text-sm gap-1">
                   <AlertCircle className="h-3 w-3" />
                   Not Fetched
                 </Badge>
@@ -240,57 +257,37 @@ export function PptDownloadHeaderButton() {
                 </p>
               </div>
             ) : (
-              <p className="text-xs text-amber-600">
+              <p className="text-sm text-muted-foreground">
                 No Slips Audit records found for this chapter yet. Member slip stats will use defaults.
               </p>
             )}
           </div>
 
-          <DeckWarnings warnings={progress.warnings} />
-          {isGenerating && (
-            <div className="rounded-lg border border-primary/20 bg-primary/5 p-3 space-y-2">
-              <div className="flex items-center gap-2 text-xs font-medium text-primary">
-                <Loader2 className="h-4 w-4 animate-spin" />
-                <span>{progress.phaseLabel || "Generating PPT..."}</span>
-              </div>
-              <div className="w-full bg-muted rounded-full h-1.5 overflow-hidden">
-                <div
-                  className="bg-primary h-1.5 animate-pulse"
-                  style={{ width: progress.phase === "rendering" ? "60%" : progress.phase === "packaging" ? "85%" : "40%" }}
-                />
-              </div>
-            </div>
-          )}
+          <PptGenerationProgress progress={progress} canResume={false} onRetry={() => void handleRetry()}
+            warnings={<DeckWarnings warnings={progress.warnings} />} />
         </div>
 
         <DialogFooter className="flex justify-between sm:justify-between">
-          {progress.phase === "done" && progress.downloadUrl && (
-            <Button asChild variant="outline">
-              <a href={progress.downloadUrl} download={progress.filename ?? undefined}>
-                Download ZIP
-              </a>
-            </Button>
-          )}
           <Button
             type="button"
             variant="ghost"
             onClick={() => setOpen(false)}
-            disabled={isGenerating}
+            className="min-h-[44px] cursor-pointer sm:min-h-0"
           >
-            Cancel
+            Close
           </Button>
           <Button
             type="button"
             onClick={handleDownload}
             disabled={isGenerating || !meetingDate}
-            className="gap-2"
+            className="gap-2 min-h-[44px] cursor-pointer sm:min-h-0"
           >
             {isGenerating ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
+              <Loader2 className="h-4 w-4 motion-safe:animate-spin" />
             ) : (
               <Download className="h-4 w-4" />
             )}
-            Download .pptx
+            Download Deck (ZIP)
           </Button>
         </DialogFooter>
       </DialogContent>

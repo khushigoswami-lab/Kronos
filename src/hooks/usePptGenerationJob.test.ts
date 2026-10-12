@@ -74,6 +74,111 @@ afterEach(() => {
 });
 
 describe("usePptGenerationJob", () => {
+  it("keeps reconnecting through an early 20-second outage and then recovers", async () => {
+    vi.useFakeTimers();
+    const outageStart = Date.now();
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (url) => {
+      if (url === "/api/ppt/auto-generate") return jsonResponse(admission("RUNNING"), 202);
+      if (Date.now() - outageStart < 20000) throw new TypeError("Failed to fetch");
+      return jsonResponse(job("READY"));
+    });
+    const { result, unmount } = renderHook(() => usePptGenerationJob({ jitterRatio: 0 }));
+    let completed = false;
+    let rejected = false;
+    try {
+      act(() => { void result.current.submit({ url: "/api/ppt/auto-generate", body: {}, storageKey: "test" })
+        .then(() => { completed = true; }, () => { rejected = true; }); });
+      await act(async () => { await vi.advanceTimersByTimeAsync(20000); });
+      expect(rejected).toBe(false);
+      expect(result.current.progress.phase).not.toBe("error");
+      await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+      expect(completed).toBe(true);
+      expect(result.current.progress.phase).toBe("done");
+    } finally { unmount(); vi.useRealTimers(); }
+  });
+
+  it("resets transient failures after a successful running poll", async () => {
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(jsonResponse(admission(), 202));
+    for (let sequence = 0; sequence < 2; sequence++) {
+      for (let failure = 0; failure < 5; failure++) fetchMock.mockResolvedValueOnce(jsonResponse({}, 503));
+      fetchMock.mockResolvedValueOnce(jsonResponse(job(sequence === 0 ? "RUNNING" : "READY")));
+    }
+    const { result } = renderHook(() => usePptGenerationJob({ pollDelaysMs: [0], jitterRatio: 0 }));
+    await act(() => result.current.submit({ url: "/api/ppt/auto-generate", body: {}, storageKey: "test" }));
+    expect(fetchMock).toHaveBeenCalledTimes(13);
+    expect(result.current.progress.phase).toBe("done");
+  });
+
+  it("shows preparation immediately without changing the legacy Queued phase label", async () => {
+    let admit!: (value: Response) => void;
+    vi.spyOn(globalThis, "fetch").mockImplementationOnce(() => new Promise<Response>((resolve) => { admit = resolve; }));
+    const { result } = renderHook(() => usePptGenerationJob());
+    let pending!: ReturnType<typeof result.current.submit>;
+    act(() => { pending = result.current.submit({ url: "/api/ppt/auto-generate", body: {}, storageKey: "test" }); });
+    expect(result.current.progress.phaseLabel).toBe("Queued");
+    expect(result.current.progress.generation?.headline).toBe("Collecting Your Meeting Data");
+    await act(async () => { admit(jsonResponse(admission("READY"), 202)); await pending; });
+  });
+
+  it("copies server metadata and records a valid READY duration once including resume", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(jsonResponse(admission("READY"), 202)).mockResolvedValueOnce(jsonResponse(job("READY")));
+    const { result } = renderHook(() => usePptGenerationJob());
+    await act(() => result.current.submit({ url: "/api/ppt/auto-generate", body: {}, storageKey: "test", chapterId: CHAPTER_ID }));
+    expect(result.current.progress).toMatchObject({ createdAt: CREATED_AT, startedAt: CREATED_AT, completedAt: "2026-08-26T10:01:00Z",
+      artifactSize: 2048, expiresAt: "2026-08-27T10:01:00Z", deduplicated: false });
+    await act(() => result.current.resume("test"));
+    expect(JSON.parse(localStorage.getItem(`ppt-generation-history:v1:${CHAPTER_ID}`)!)).toEqual([{ jobId: JOB_ID, runMs: 60000 }]);
+  });
+
+  it.each(["network", 502, 503, 504])("recovers after two %s polling failures and resets the consecutive count", async (failure) => {
+    let succeed!: (value: Response) => void;
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(jsonResponse(admission(), 202));
+    for (let i = 0; i < 2; i++) {
+      if (failure === "network") fetchMock.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+      else fetchMock.mockResolvedValueOnce(jsonResponse({}, failure as number));
+    }
+    fetchMock.mockImplementationOnce(() => new Promise<Response>((resolve) => { succeed = resolve; }));
+    const { result } = renderHook(() => usePptGenerationJob({ pollDelaysMs: [0], jitterRatio: 0 }));
+    let pending!: ReturnType<typeof result.current.submit>;
+    act(() => { pending = result.current.submit({ url: "/api/ppt/auto-generate", body: {}, storageKey: "test" }); });
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(4));
+    expect(result.current.progress.generation?.headline).toBe("Reconnecting...");
+    expect(result.current.progress.error).toBeNull();
+    await act(async () => { succeed(jsonResponse(job("READY"))); await pending; });
+    expect(result.current.progress.phaseLabel).toBe("Ready");
+    expect(result.current.progress.reconnecting).toBe(false);
+  });
+
+  it("gives up after the sixth consecutive failed poll while retaining the server pointer", async () => {
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(jsonResponse(admission(), 202)).mockResolvedValue(jsonResponse({}, 503));
+    const { result } = renderHook(() => usePptGenerationJob({ pollDelaysMs: [0], jitterRatio: 0 }));
+    await act(async () => {
+      await expect(result.current.submit({ url: "/api/ppt/auto-generate", body: {}, storageKey: "test" })).rejects.toThrow(/temporarily unavailable/);
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(7);
+    expect(result.current.progress).toMatchObject({ phase: "error", errorCode: "HTTP_503" });
+    expect(localStorage.getItem("test")).not.toBeNull();
+  });
+
+  it("retry resubmits the failed input and accepts a new job", async () => {
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(jsonResponse({ error: "private" }, 507)).mockResolvedValueOnce(jsonResponse(newAdmission(), 202));
+    const { result } = renderHook(() => usePptGenerationJob());
+    const input = { url: "/api/ppt/auto-generate", body: { chapterId: CHAPTER_ID, deckType: "WELCOME" }, storageKey: "test" };
+    await act(async () => { await expect(result.current.submit(input)).rejects.toThrow(/storage/); });
+    await act(() => result.current.retry());
+    expect(fetchMock.mock.calls[1][1]?.body).toBe(JSON.stringify(input.body));
+    expect(result.current.progress.jobId).toBe(NEW_JOB_ID);
+  });
+
+  it("carries error codes and references and turns Retry-After into a deadline", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(jsonResponse({}, 429, { "Retry-After": "7" }));
+    const { result } = renderHook(() => usePptGenerationJob());
+    const before = Date.now();
+    await act(async () => { await expect(result.current.submit({ url: "/api/ppt/auto-generate", body: {}, storageKey: "test" })).rejects.toThrow(/queue/); });
+    expect(result.current.progress.errorCode).toBe("HTTP_429");
+    expect(result.current.progress.retryAtMs).toBeGreaterThanOrEqual(before + 7000);
+  });
+
   it("submits with 202 and polls without caching but never downloads READY automatically", async () => {
     const fetchMock = vi
       .spyOn(globalThis, "fetch")

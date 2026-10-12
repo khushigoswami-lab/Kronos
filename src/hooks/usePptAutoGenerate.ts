@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback } from "react";
+import type { PptDeckType } from "@/lib/ppt/deck-type";
 import {
   usePptGenerationJob,
   type UsePptGenerationJobOptions,
@@ -16,6 +17,7 @@ export interface PptAutoGenerateInput {
   meetingDate: string;
   weeklyMembers?: string[];
   chapterId: string;
+  deckType?: PptDeckType;
   /**
    * Saved deck to generate from. A string picks that deck, `null` means "current
    * slide order" (no saved deck), and omitting it lets the server apply the
@@ -61,6 +63,7 @@ export function usePptAutoGenerate(options: UsePptAutoGenerateOptions = {}) {
     submit,
     resume: resumeJob,
     reset,
+    retry,
   } = usePptGenerationJob(jobOptions);
 
   const generate = useCallback(
@@ -71,6 +74,7 @@ export function usePptAutoGenerate(options: UsePptAutoGenerateOptions = {}) {
           meetingDate: formatMeetingDate(input.meetingDate),
           weeklyMembers: input.weeklyMembers ?? [],
           chapterId: input.chapterId,
+          ...(input.deckType ? { deckType: input.deckType } : {}),
           ...(input.sequenceId !== undefined ? { sequenceId: input.sequenceId } : {}),
           ...(input.themePresetId ? { themePresetId: input.themePresetId } : {}),
         },
@@ -87,5 +91,5 @@ export function usePptAutoGenerate(options: UsePptAutoGenerateOptions = {}) {
     [resumeJob],
   );
 
-  return { progress, isGenerating, submit, reset, generate, resume };
+  return { progress, isGenerating, submit, reset, retry, generate, resume };
 }
