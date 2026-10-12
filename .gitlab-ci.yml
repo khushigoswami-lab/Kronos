@@ -162,7 +162,7 @@ ppt-service-pytest:
   rules:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
       changes:
-        - "ppt-service/**"
+        - "ppt-service/**/*"
         - "scripts/ci/check-deselect-growth.sh"
         - ".gitlab-ci.yml"
     - if: $CI_COMMIT_BRANCH == "next"
