@@ -12,6 +12,7 @@ vi.mock("../generators/birthdays.mjs", () => ({ generateBirthdaySlides: vi.fn() 
 
 import { prisma } from "@/lib/prisma";
 import { buildRulesBasedSlides } from "../generators/rules-based";
+import { applyGeneratedSlideDefinitionConfig } from "../build-chapter-generated-slides";
 import { buildDesignationSlidesCore } from "../generators/designation-core.mjs";
 import { buildSlideData, type DisplayMode, type MemberForSlide, type SlideData } from "../types";
 const designationDeps = {
@@ -86,12 +87,105 @@ function assertNamesOnly(slide: SlideData) {
 function capture(name: string, slides: Record<string, SlideData>) {
   // Optional local evidence: capture the actual generator output, not an expected fixture.
   if (!process.env.LANE_D_CAPTURE) return;
-  const directory = path.join(process.cwd(), "artifacts/ppt-tuesday-20261013/evidence/04A/payloads");
+  const directory = path.join(process.cwd(), "artifacts/ppt-tuesday-20261013/evidence/04A/repair/payloads");
   mkdirSync(directory, { recursive: true });
   writeFileSync(path.join(directory, `${name}.json`), `${JSON.stringify(slides, null, 2)}\n`);
 }
 
 describe("04A recognition cards", () => {
+  it.each(["clubs", "green"] as const)("%s orders renderer-normalized names and display-equivalent id ties", async source => {
+    const roster = [member("z", "Dr. Zoe"), member("z-tie", "Dr.Aaron"),
+      member("a-tie", " DR\tAARON "), member("b", "DrAaron"), member("ca", "CA.Aaron"),
+      member("dream", "Dream"), member("lower", "dr"), member("punct", "Dr,Aaron")];
+    clubs = source === "clubs" ? roster.map(person => ({ memberId: person.id, rawRowData: { lifetimeSponsorships: 4 }, member: person })) : [];
+    green = source === "green" ? roster.flatMap(person => streak(person)) : [];
+    const key = source === "clubs" ? TIERS[0][0] : GREEN;
+    const slides = await generate();
+    expect(people(slides[key]).map(p => p.photo)).toEqual([
+      upload("ca.png"), upload("lower.png"), upload("punct.png"), upload("a-tie.png"),
+      upload("b.png"), upload("z-tie.png"), upload("z.png"), upload("dream.png"),
+    ]);
+    capture(`${source}-repair-normalized`, { [key]: slides[key] });
+  });
+
+  it.each([...TIERS.map(([key]) => key), GREEN])("%s sorts normalized names before fallback pagination and keeps generated roster/captions through saved config", async key => {
+    const roster = [member("z", "Dr. Zoe"), member("z-tie", "Dr.Aaron"), member("a-tie", "DR\tAARON"),
+      member("off", "Aardvark", { status: "INACTIVE" })];
+    const role = { name: "Recognition", maxPerSlide: 2, displayMode: "ROLE_TITLE",
+      slideMappings: [{ slideId: key, templateKey: "multi_person" }] };
+    const slides: Record<string, SlideData> = {};
+    buildDesignationSlidesCore(slides, [{ role, members: roster }], designationDeps);
+    assignments = roster.map(person => ({ member: person, roleDefinition: role, slideKey: key }));
+    await generate(slides);
+    expect(people(slides[key]).map(p => p.photo)).toEqual([upload("a-tie.png"), upload("z-tie.png")]);
+    expect(people(slides[`${key}__2`]).map(p => p.photo)).toEqual([upload("z.png")]);
+    applyGeneratedSlideDefinitionConfig(slides, [{ slideKey: key, config: {
+      people: [{ name: "Inactive Saved", photo: "", company: "Saved Company", category: "Saved Category" }],
+      memberFields: { role: true, company: true, category: true }, roleDisplayMode: "COMPANY_INFO",
+      memberCardFacts: [{ assignment: "Saved Role", company: "Saved Company", category: "Saved Category" }],
+      company: "Saved Company", category: "Saved Category", subtitle: "Saved Subtitle", accent: "#123456",
+    } }]);
+    applyGeneratedSlideDefinitionConfig(slides, [{ slideKey: `${key}__2`, config: {
+      people: [{ name: "Inactive Overflow", photo: "" }], memberFields: { company: true },
+      memberCardFacts: [{ assignment: "Saved Role", category: "Saved Category", company: "Saved Company" }],
+    } }]);
+    const pages = Object.entries(slides).filter(([id]) => id === key || id.startsWith(`${key}__`));
+    expect(pages.map(([, slide]) => people(slide).length)).toEqual([2, 1]);
+    expect(pages.flatMap(([, slide]) => people(slide).map(p => p.photo))).toEqual([
+      upload("a-tie.png"), upload("z-tie.png"), upload("z.png"),
+    ]);
+    for (const [, slide] of pages) {
+      assertNamesOnly(slide);
+      expect(slide.memberFields).toEqual({ role: false, category: false, company: false });
+      expect(slide.roleDisplayMode).toBe("MEMBER_NAME");
+      expect(slide.accent).toBe("#123456");
+      expect(slide.company).toBeUndefined();
+      expect(slide.category).toBeUndefined();
+      expect(slide.subtitle).toBeUndefined();
+      expect(slide.memberCardFacts).toEqual(people(slide).map(() => ({ assignment: "", category: "", company: "" })));
+    }
+    capture(`${key}-repair-config-fallback`, Object.fromEntries(pages));
+  });
+
+  it.each([...TIERS, [GREEN, 0] as const])("%s keeps normal generated roster authoritative after saved config", async (key, min) => {
+    const roster = [member("z", "Zulu"), member("a", "alpha"), member("off", "Aardvark", { status: "INACTIVE" })];
+    if (key === GREEN) green = roster.flatMap(person => streak(person));
+    else clubs = roster.map(person => ({ memberId: person.id, rawRowData: { lifetimeSponsorships: min }, member: person }));
+    const slides = await generate();
+    const before = structuredClone(slides[key]);
+    applyGeneratedSlideDefinitionConfig(slides, [{ slideKey: key, config: {
+      people: [{ name: "Inactive Saved", photo: "", company: "Company" }],
+      memberFields: { role: true, category: true, company: true },
+      memberCardFacts: [{ assignment: "Role", category: "Category", company: "Company" }],
+      roleDisplayMode: "COMPANY_INFO", accent: "#123456",
+    } }]);
+    expect(slides[key]).toEqual({ ...before, accent: "#123456" });
+    capture(`${key}-repair-config-normal`, { [key]: slides[key] });
+  });
+
+  it.each([...TIERS.map(([key]) => key), GREEN])("%s cannot resurrect an empty generated group from saved people", async key => {
+    const slides = await generate();
+    applyGeneratedSlideDefinitionConfig(slides, [{ slideKey: key, config: {
+      people: [{ name: "Inactive Saved", photo: "" }], title: "Saved", accent: "#123456",
+    } }]);
+    expect(slides[key]).toBeUndefined();
+    expect(Object.keys(slides).filter(id => id.startsWith(`${key}__`))).toEqual([]);
+  });
+
+  it.each([...TIERS.map(([key]) => key), GREEN])("%s cannot restore inactive-only designation pages from saved config", async key => {
+    const roster = [member("off", "Inactive", { status: "INACTIVE" })];
+    const role = { name: "Recognition", maxPerSlide: 2,
+      slideMappings: [{ slideId: key, templateKey: "multi_person" }] };
+    const slides: Record<string, SlideData> = {};
+    buildDesignationSlidesCore(slides, [{ role, members: roster }], designationDeps);
+    assignments = roster.map(person => ({ member: person, roleDefinition: role, slideKey: key }));
+    await generate(slides);
+    const emptyGenerated = structuredClone(slides[key]);
+    applyGeneratedSlideDefinitionConfig(slides, [{ slideKey: key, config: { people: [{ name: "Inactive Saved" }] } }]);
+    expect(people(slides[key])).toEqual([]);
+    expect(slides[key]).toEqual(emptyGenerated);
+  });
+
   it.each(TIERS)("%s uses displayed-name A-Z rather than lifetime count, with ACTIVE members and photos", async (key, min) => {
     const roster = [member("z", "Zulu"), member("d", "Dr. Kathan"), member("a", "alpha"),
       member("off", "Aardvark", { status: "INACTIVE" }), member("leave", "Aardvark", { status: "ON_LEAVE" })];

@@ -19,11 +19,29 @@ import { normalizeApprovedWeeklyMedia } from "../approved-weekly-media";
 import { buildChampionPagePlan } from "../champion-pages.mjs";
 import { distributeEvenly } from "./distribute-evenly";
 
+// Comparison only: mirror the existing ppt-service/theme.py title_case name
+// pass. titleCaseName differs on commas, trailing dots and lower-case "dr",
+// so using it here would sort some names differently from the printed cards.
+function recognitionPrintedName(name: string): string {
+  const split = name.trim()
+    .replace(/\b(Dr|DR|dr|CA|CS|LVH|LT|VP|ST|BNI|IT|HR)\.([A-Za-z])/g, "$1. $2")
+    .replace(/\b(Dr\.?|DR\.?|dr\.?|CA\.?|CS\.?|LVH\.?|LT\.?|VP\.?|ST\.?|BNI\.?|IT\.?|HR\.?)(?=[A-Z][a-z])/g, "$1 ");
+  const upperPrefixes = new Set(["CA", "CS", "LVH", "LT", "VP", "ST", "BNI", "IT", "HR"]);
+  return split.split(/\s+/).filter(Boolean).map(word => {
+    const stripped = word.replace(/\.+$/, "");
+    if (upperPrefixes.has(stripped.toUpperCase())) {
+      return stripped.toUpperCase() + (word.endsWith(".") ? "." : "");
+    }
+    if (["Dr.", "DR.", "dr.", "Dr", "DR"].includes(word)) return "Dr.";
+    return word.charAt(0).toUpperCase() + word.slice(1).toLowerCase();
+  }).join(" ").replace(/(^|[(/\[]| - )([a-z])/g, (_, prefix: string, letter: string) => prefix + letter.toUpperCase());
+}
+
 function compareRecognitionMembers(
   left: { memberId: string; name: string },
   right: { memberId: string; name: string },
 ): number {
-  return left.name.localeCompare(right.name, "en", { sensitivity: "accent" }) ||
+  return recognitionPrintedName(left.name).localeCompare(recognitionPrintedName(right.name), "en", { sensitivity: "accent" }) ||
     left.memberId.localeCompare(right.memberId, "en");
 }
 
@@ -563,6 +581,7 @@ export async function buildRulesBasedSlides(
     for (const page of championPlan.pages) {
       slides[page.key] = {
         _template_key: "champions_auto",
+        _champion_source: "PALMS",
         title: page.title,
         members: page.members,
       };

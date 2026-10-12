@@ -2,6 +2,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { applyGeneratedSlideDefinitionConfig } from "../build-chapter-generated-slides";
+import { buildDesignationSlidesCore } from "../generators/designation-core.mjs";
+import { buildSlideData, type DisplayMode, type MemberForSlide } from "../types";
 
 vi.mock("@/lib/prisma", () => ({
   prisma: {
@@ -169,6 +172,46 @@ const pageMembers = (slides: Record<string, SlideData>, key: string) =>
   (slides[key] as unknown as { members: Array<Record<string, unknown>> }).members;
 
 describe("R5 rule-based champions", () => {
+  it("preserves real PALMS category/month titles on base and overflow pages through saved config", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-10-12T12:00:00Z"));
+    const { slides } = await buildChampionSlides(Array.from({ length: 9 }, (_, index) => champRow(index + 1,
+      { tyfcbValue: 50, referralsGiven: 4, oneToOnes: 3, visitorsInvited: 2 })));
+    applyGeneratedSlideDefinitionConfig(slides, [{ slideKey: "slide_37_champions", config: {
+      title: "Champions of the Month", accent: "#123456",
+    } }]);
+    applyGeneratedSlideDefinitionConfig(slides, [{ slideKey: "slide_37_champions__8", config: {
+      title: "Saved Overflow Title", _champion_source: "DESIGNATION",
+    } }]);
+    expect(championKeys(slides).map(key => slides[key].title)).toEqual([
+      "Most TYFCB - September 2026", "Most TYFCB - September 2026",
+      "Most Referrals - September 2026", "Most Referrals - September 2026",
+      "Most 1-2-1s - September 2026", "Most 1-2-1s - September 2026",
+      "For Adding Value To The Chapter", "For Adding Value To The Chapter",
+    ]);
+    expect(championKeys(slides).map(key => slides[key].accent)).toEqual(Array(8).fill("#123456"));
+    if (process.env.LANE_D_CAPTURE) {
+      const directory = path.join(process.cwd(), "artifacts/ppt-tuesday-20261013/evidence/04B/repair");
+      mkdirSync(directory, { recursive: true });
+      writeFileSync(path.join(directory, "champion-after-config.json"), JSON.stringify(slides, null, 2));
+    }
+  });
+
+  it("retains the saved-title contract for real assignment fallback pages", async () => {
+    const slides: Record<string, SlideData> = {};
+    buildDesignationSlidesCore(slides, [{ role: { name: "Assignment Title", maxPerSlide: 1,
+      slideMappings: [{ slideId: "slide_37_champions", templateKey: "champions_auto" }] },
+      members: [champRow(1).member, champRow(2).member] }], {
+      buildSlideData: (template: string, members: MemberForSlide[], role: string, mode: string, fields?: unknown) =>
+        buildSlideData(template, members, role, mode as DisplayMode, fields),
+      resolveUploadPath: (url: string | null | undefined) => url ?? "",
+      lookupCatalogTemplateKey: () => "champions_auto",
+    });
+    await buildRulesBasedSlides(slides, CHAPTER_ID, [], { meetingDate: "2026-10-14" }, []);
+    applyGeneratedSlideDefinitionConfig(slides, [{ slideKey: "slide_37_champions", config: { title: "Saved Assignment Title" } }]);
+    expect(championKeys(slides).map(key => slides[key].title)).toEqual(["Saved Assignment Title", "Saved Assignment Title"]);
+  });
+
   it("keeps designation-role fallback pages and their cap warning when PALMS has no positive metric", async () => {
     vi.mocked(prisma.roleSlideMapping.findFirst).mockResolvedValue({ roleDefinition: { maxPerSlide: 2, maxSlidePages: 1 } } as never);
     const fallback = {
@@ -189,7 +232,7 @@ describe("R5 rule-based champions", () => {
       "Most TYFCB - September 2026", "Most Referrals - September 2026", "Most 1-2-1s - September 2026", "For Adding Value To The Chapter",
     ]);
     if (process.env.LANE_D_CAPTURE) {
-      const directory = path.join(process.cwd(), "artifacts/ppt-tuesday-20261013/evidence/04B");
+      const directory = path.join(process.cwd(), "artifacts/ppt-tuesday-20261013/evidence/04B/repair");
       mkdirSync(directory, { recursive: true });
       writeFileSync(path.join(directory, "champion-payloads.json"), `${JSON.stringify(Object.fromEntries(
         championKeys(slides).map(key => [key, slides[key]]),

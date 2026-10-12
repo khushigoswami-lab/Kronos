@@ -2,6 +2,21 @@ import { describe, expect, it } from "vitest";
 import { applyGeneratedSlideDefinitionConfig } from "../build-chapter-generated-slides";
 
 describe("applyGeneratedSlideDefinitionConfig", () => {
+  it("retains unrelated champion and rules config, including generator-consumed keys outside designations", () => {
+    const slides: Record<string, Record<string, unknown>> = {
+      slide_37_champions: { title: "Assignment Title" },
+      slide_18_silver_club: { people: [{ name: "Fixture" }] },
+    };
+    const config = { sponsor_videos: { fixture: "/uploads/fixture.mp4" }, showTimer: false, title: "Saved Title" };
+    applyGeneratedSlideDefinitionConfig(slides, [
+      { slideKey: "slide_37_champions", config }, { slideKey: "slide_18_silver_club", config },
+      { slideKey: "unrelated_rules", config: { people: [{ name: "Saved Person" }], memberFields: { company: true } } },
+    ]);
+    expect(slides.slide_37_champions).toEqual({ showTimer: false, title: "Saved Title" });
+    expect(slides.slide_18_silver_club).toEqual({ people: [{ name: "Fixture" }], ...config });
+    expect(slides.unrelated_rules).toEqual({ people: [{ name: "Saved Person" }], memberFields: { company: true } });
+  });
+
   it("keeps authoritative designation members while applying safe saved config to every generated page", () => {
     const slides = {
       slide_03_success_story: { members: [{ name: "Chapter A member" }], title: "Generated" },
