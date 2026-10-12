@@ -8,7 +8,9 @@ vi.mock("@/lib/auth", () => ({ auth: async () => ({ user: { id: "admin", role: "
 vi.mock("@/lib/authorization/chapter-action", () => ({ authorizeChapterAction: async () => ({ ok: true }) }));
 import { GET, POST } from "../route";
 import { PUT } from "../[orderId]/route";
-import { resolvedOrderInclude } from "@/lib/seating/api-contract";
+import { resolvedOrderInclude, serializeAssignments } from "@/lib/seating/api-contract";
+import { applyAssign, applyClear } from "@/lib/seating/seat-editor-logic";
+import type { ResolvedAssignment } from "@/types/seating";
 
 let fixture: ReturnType<typeof createSeatingFixture>;
 const publishedId = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
@@ -51,6 +53,48 @@ function setPublished(rows = [assignment(1, M1)]) {
 }
 
 describe("06B inactive occupants", () => {
+  for (const type of ["PERSON_LOCKED", "ROLE_LOCKED"] as const) {
+    it.each(["clear", "replace unseated", "replace seated"])(`${type}: %s via actual editor helpers serializes an atomic removal accepted by PUT`, async action => {
+      fixture.state.roster[0].status = "INACTIVE";
+      fixture.state.assignments = [assignment(1, M1, { assignmentType: type, roleDefinitionId: type === "ROLE_LOCKED" ? ROLE : null })];
+      if (action === "replace seated") fixture.state.assignments.push(assignment(2, M2));
+      const editorRows: ResolvedAssignment[] = fixture.state.assignments.map(a => ({
+        seatNumber: a.seatNumber, assignmentType: a.assignmentType,
+        member: fixture.state.roster.find(m => m.id === a.memberId) ?? null,
+        role: a.roleDefinitionId ? { id: ROLE, name: "President", slug: "president" } : null, isVisitorAnchor: false,
+      }));
+      const changed = action === "clear" ? applyClear(editorRows, 1) : applyAssign(editorRows, 1, M2, [fixture.state.roster[1]]);
+      const rows = serializeAssignments(changed);
+      expect(rows).toEqual(action === "clear" ? [] : [assignment(1, M2)]);
+      expect((await put(rows)).status).toBe(200);
+      expect(fixture.state.assignments).toEqual(action === "clear" ? [] : [assignment(1, M2)]);
+    });
+  }
+  it.each(["PERSON_LOCKED", "ROLE_LOCKED"] as const)("still refuses a %s ACTIVE source when replacing an inactive target", type => {
+    const inactiveHolder = { id: M1, firstName: "Alice", lastName: "Alpha", status: "INACTIVE" };
+    const activeHolder = { id: M2, firstName: "Bob", lastName: "Beta", status: "ACTIVE" };
+    const rows: ResolvedAssignment[] = [
+      { seatNumber: 1, assignmentType: "PERSON_LOCKED", member: inactiveHolder, role: null, isVisitorAnchor: false },
+      { seatNumber: 2, assignmentType: type, member: activeHolder, role: type === "ROLE_LOCKED" ? { id: ROLE, name: "President", slug: "president" } : null, isVisitorAnchor: false },
+    ];
+    const before = structuredClone(rows);
+    expect(() => applyAssign(rows, 1, M2, [fixture.state.roster[1]])).toThrow(/seat 2.*locked/i);
+    expect(rows).toEqual(before);
+  });
+  it.each(["inactive", "unknown", "placeholder", "foreign"])("revalidates a stale replacement roster and rejects %s identities atomically", async change => {
+    fixture.state.roster[0].status = "INACTIVE";
+    fixture.state.assignments = [assignment(1, M1, { assignmentType: "PERSON_LOCKED" })];
+    const pool = [structuredClone(fixture.state.roster[1])];
+    if (change === "inactive") fixture.state.roster[1].status = "INACTIVE";
+    if (change === "unknown") fixture.state.roster = fixture.state.roster.filter(m => m.id !== M2);
+    if (change === "placeholder") Object.assign(fixture.state.roster[1], { firstName: "Visitor", lastName: "" });
+    if (change === "foreign") fixture.state.roster[1].chapterId = publishedId;
+    const before = structuredClone(fixture.state);
+    const inactiveHolder = { id: M1, firstName: "Alice", lastName: "Alpha", status: "INACTIVE" };
+    const rows: ResolvedAssignment[] = [{ seatNumber: 1, assignmentType: "PERSON_LOCKED", member: inactiveHolder, role: null, isVisitorAnchor: false }];
+    expect((await put(serializeAssignments(applyAssign(rows, 1, M2, pool)))).status).toBe(400);
+    expect(fixture.state).toEqual(before);
+  });
   it.each(["INACTIVE", "ON_LEAVE"])("saves an unchanged %s occupant with HTTP 200", async status => {
     fixture.state.roster[0].status = status;
     const response = await put();
@@ -71,13 +115,14 @@ describe("06B inactive occupants", () => {
     expect((await put(rows)).status).toBe(400);
     expect(fixture.state).toEqual(before);
   });
-  it.each(["move", "lock", "new", "foreign", "placeholder"])("rejects an inactive occupant change: %s", async change => {
+  it.each(["move", "lock", "new", "foreign", "placeholder", "unknown"])("rejects an inactive occupant change: %s", async change => {
     fixture.state.roster[0].status = "INACTIVE";
     let rows = fixture.state.assignments;
     if (change === "move") rows = [assignment(2, M1)];
     if (change === "lock") rows = [assignment(1, M1, { assignmentType: "PERSON_LOCKED" })];
     if (change === "new") { fixture.state.assignments = []; rows = [assignment(1, M1)]; }
     if (change === "foreign") fixture.state.roster[0].chapterId = publishedId;
+    if (change === "unknown") fixture.state.roster = fixture.state.roster.filter(m => m.id !== M1);
     if (change === "placeholder") fixture.state.roster[0].firstName = "Visitor";
     if (change === "placeholder") fixture.state.roster[0].lastName = "";
     const before = structuredClone(fixture.state);

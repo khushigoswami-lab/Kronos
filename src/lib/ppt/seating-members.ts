@@ -151,6 +151,13 @@ async function loadSeatingOrderMembers(
 export async function loadLegacySeatingMembers(
   chapterId: string
 ): Promise<MemberForSlide[] | null> {
+  return (await loadLegacySeatingSelection(chapterId))?.members ?? null;
+}
+
+/** Share legacy identity resolution with diagnostics without changing the roster contract. */
+export async function loadLegacySeatingSelection(
+  chapterId: string
+): Promise<{ members: MemberForSlide[]; unresolved: boolean } | null> {
   const seatingRows = await prisma.seatingArrangement.findMany({
     where: { chapterId },
     orderBy: { seat: "asc" },
@@ -185,14 +192,14 @@ export async function loadLegacySeatingMembers(
     // An uploaded legacy roster is identity-safe only when every row maps to
     // exactly one active member in this chapter. A partial roster would drop
     // members silently, so fail the entire legacy source closed instead.
-    if (!member?.id) return [];
+    if (!member?.id) return { members: [], unresolved: true };
     if (!matched.has(member.id)) {
       ordered.push(member);
       matched.add(member.id);
     }
   }
 
-  return ordered;
+  return { members: ordered, unresolved: false };
 }
 
 /**

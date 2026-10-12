@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { Lock, Unlock } from "lucide-react";
 import type { ResolvedAssignment } from "@/types/seating";
 import { isEditable, sortMembersByDisplayName } from "@/lib/seating/seat-editor-logic";
+import { isInactiveSeatHolder } from "@/lib/seating/member-status";
 
 type Member = { id: string; firstName: string; lastName: string };
 
@@ -90,6 +91,7 @@ export function SeatEditor({
     : assignment?.role?.name ?? "—";
 
   const hasAssignedMember = assignment?.member != null;
+  const removesInactive = isInactiveSeatHolder(assignment?.member ?? null);
 
   return (
     <div
@@ -287,8 +289,9 @@ export function SeatEditor({
         {/* ── Edit controls ── */}
         {editable && (
           <div style={{ borderTop: "1px solid var(--border)", paddingTop: "10px" }}>
+            {removesInactive && <p style={{ fontSize: "12px", margin: "0 0 10px" }}>Clear this seat or choose an ACTIVE replacement. The inactive occupant and any seat lock are removed together in one save. A replacement already seated elsewhere leaves that seat empty.</p>}
             {/* Explicit Lock / Unlock Member action */}
-            {(hasAssignedMember || isLocked) && onLockToggle && (
+            {(hasAssignedMember || isLocked) && !removesInactive && onLockToggle && (
               <div style={{ marginBottom: "10px" }}>
                 {isLocked ? (
                   <div>
@@ -370,8 +373,8 @@ export function SeatEditor({
               </div>
             )}
 
-            {/* Clear button (only when a member is assigned and NOT locked) */}
-            {hasAssignedMember && !isLocked && (
+            {/* Inactive occupants can be cleared together with their lock. */}
+            {hasAssignedMember && (!isLocked || removesInactive) && (
               <button
                 type="button"
                 disabled={busy}
@@ -398,7 +401,7 @@ export function SeatEditor({
             )}
 
             {/* ── Role-lock subsection ── */}
-            {roles.length > 0 && !isLocked && (
+            {roles.length > 0 && !isLocked && !removesInactive && (
               <div style={{ marginBottom: "10px" }}>
                 <label
                   htmlFor="seat-role-select"
@@ -492,7 +495,7 @@ export function SeatEditor({
             )}
 
             {/* Member picker section */}
-            {isLocked ? (
+            {isLocked && !removesInactive ? (
               <div
                 style={{
                   padding: "10px 12px",

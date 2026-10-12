@@ -4,6 +4,7 @@
  */
 
 import type { ResolvedAssignment } from "@/types/seating";
+import { isInactiveSeatHolder } from "./member-status";
 
 type MemberStub = { id: string; firstName: string; lastName: string };
 
@@ -29,7 +30,8 @@ function withMember(assignment: ResolvedAssignment, member: MemberStub | null): 
 /**
  * Assign `memberId` to `seatNumber`.
  * Upsert the target; move or swap an already seated member atomically.
- * Locked source and target positions require explicit unlocking first.
+ * Active locked positions require explicit unlocking first. An inactive target
+ * is removed with its lock in this same change, never swapped to another seat.
  */
 export function applyAssign(
   assignments: ResolvedAssignment[],
@@ -41,11 +43,12 @@ export function applyAssign(
   if (!member) throw new Error("This member is no longer available. Refresh the roster and try again.");
   const target = assignments.find((a) => a.seatNumber === seatNumber) ?? empty(seatNumber);
   const source = assignments.find((a) => a.member?.id === memberId && a.seatNumber !== seatNumber);
-  if (locked(target)) throw new Error(`Seat ${seatNumber} is locked. Unlock it before changing its member.`);
+  const removesInactive = isInactiveSeatHolder(target.member);
+  if (locked(target) && !removesInactive) throw new Error(`Seat ${seatNumber} is locked. Unlock it before changing its member.`);
   if (locked(source)) throw new Error(`Seat ${source!.seatNumber} is locked. Unlock it before moving this member.`);
   const next = assignments.map((a) => {
     if (a.seatNumber === seatNumber) return withMember(a, member);
-    if (a.seatNumber === source?.seatNumber) return withMember(a, target.member);
+    if (a.seatNumber === source?.seatNumber) return removesInactive ? empty(a.seatNumber) : withMember(a, target.member);
     return a;
   });
   if (!assignments.some((a) => a.seatNumber === seatNumber)) next.push(withMember(target, member));
@@ -55,7 +58,8 @@ export function applyAssign(
 /**
  * Clear the assignment at `seatNumber`.
  * Sets assignmentType to "EMPTY", nulls member and role, clears legacy flags.
- * If the seat is PERSON_LOCKED or ROLE_LOCKED, it cannot be cleared without unlocking first.
+ * Clearing an inactive holder removes its lock atomically; active locks still
+ * require explicit unlocking first.
  */
 export function applyClear(
   assignments: ResolvedAssignment[],
@@ -63,7 +67,7 @@ export function applyClear(
 ): ResolvedAssignment[] {
   const target = assignments.find((a) => a.seatNumber === seatNumber);
   if (!target) return assignments;
-  if (locked(target)) throw new Error(`Seat ${seatNumber} is locked. Unlock it before clearing the seat.`);
+  if (locked(target) && !isInactiveSeatHolder(target.member)) throw new Error(`Seat ${seatNumber} is locked. Unlock it before clearing the seat.`);
   return assignments.map((a) => a.seatNumber === seatNumber ? empty(seatNumber) : a);
 }
 

@@ -1,4 +1,4 @@
-import { hasMemberSeats, isIncludedSeatingMember, loadLegacySeatingMembers } from "@/lib/ppt/seating-members";
+import { hasMemberSeats, isIncludedSeatingMember, loadLegacySeatingSelection } from "@/lib/ppt/seating-members";
 import { prisma } from "@/lib/prisma";
 
 type ImpactOrder = {
@@ -18,6 +18,8 @@ export type SeatingDeckImpact = {
   droppedSeats: { seatNumber: number; memberId: string }[];
   unseatedActiveMemberIds: string[];
   draftDiffersFromPublished: boolean;
+  /** When true, the legacy source selects zero cards; seat identity counts are unknown. */
+  legacySourceUnresolved?: boolean;
 };
 
 function signature(order: ImpactOrder): string {
@@ -33,6 +35,7 @@ export async function loadSeatingDeckImpact(chapterId: string, draft: ImpactOrde
   const order = published && hasMemberSeats(published) ? published : draft && hasMemberSeats(draft) ? draft : null;
   const included = new Set<string>();
   const droppedSeats: SeatingDeckImpact["droppedSeats"] = [];
+  let legacySourceUnresolved = false;
   let source: SeatingDeckImpact["source"] = order === published && order ? "PUBLISHED" : "DRAFT";
   if (order) {
     for (const a of order.assignments) {
@@ -41,13 +44,16 @@ export async function loadSeatingDeckImpact(chapterId: string, draft: ImpactOrde
       else included.add(a.memberId);
     }
   } else {
-    const legacy = await loadLegacySeatingMembers(chapterId);
+    const legacy = await loadLegacySeatingSelection(chapterId);
     source = legacy !== null ? "LEGACY" : "ACTIVE_MEMBERS";
-    for (const member of legacy ?? []) if (member.id && isIncludedSeatingMember(member, activeIds)) included.add(member.id);
+    legacySourceUnresolved = legacy?.unresolved ?? false;
+    for (const member of legacy?.members ?? []) if (member.id && isIncludedSeatingMember(member, activeIds)) included.add(member.id);
   }
   return {
     source, orderId: order?.id ?? null, droppedSeats,
-    unseatedActiveMemberIds: active.filter(m => !included.has(m.id)).map(m => m.id).sort(),
+    // An unresolved name source cannot prove which ACTIVE identities have seats.
+    unseatedActiveMemberIds: legacySourceUnresolved ? [] : active.filter(m => !included.has(m.id)).map(m => m.id).sort(),
     draftDiffersFromPublished: source === "PUBLISHED" && Boolean(draft && published && signature(draft) !== signature(published)),
+    legacySourceUnresolved,
   };
 }
