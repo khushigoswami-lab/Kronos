@@ -79,7 +79,9 @@ async function run() {
         assert.equal(json.data.dataImported.sponsorsUpdated, 1);
         assert.equal(rows.length, 1);
         assert.equal(rows[0].sponsorships, 1);
-        assert.equal(rows[0].rawRowData.lifetimeSponsorships, 1);
+        // A period Excel workbook cannot prove a lifetime total.
+        assert.equal(Object.hasOwn(rows[0].rawRowData, "lifetimeSponsorships"), false);
+        assert.match(json.data.warnings.join(" "), /lifetime.*preserv/i);
       }
     }
     assert.equal(typeof globalThis.DOMMatrix, "undefined");

@@ -6,6 +6,8 @@ const { mockWithClaimedSubmission, mockTx, mockRecalculate } = vi.hoisted(() => 
   mockRecalculate: vi.fn().mockResolvedValue(undefined),
   mockTx: {
     chapter: { findUnique: vi.fn() },
+    member: { findMany: vi.fn() },
+    rawActivityData: { findFirst: vi.fn(), update: vi.fn(), updateMany: vi.fn(), create: vi.fn() },
     bniFetchHistory: { findFirst: vi.fn(), create: vi.fn() },
     // R&T lock guard: findEffectiveRtLock reads the chapter's completed lock jobs.
     bniFetchJob: { findMany: vi.fn() },
@@ -54,6 +56,100 @@ function buildRequest(body: Record<string, unknown>): NextRequest {
       ...body,
     }),
   });
+}
+
+type SponsorImportFixture = {
+  rawRowData: Record<string, unknown>;
+  sponsorships: number;
+};
+
+type SponsorImportSubmission = {
+  fixture: SponsorImportFixture;
+  status: number;
+  body: Record<string, unknown>;
+};
+
+function arrangeSponsorImport(
+  initialRawRowData: Record<string, unknown>,
+  beforeLifetimeCompare?: (fixture: SponsorImportFixture) => void,
+): SponsorImportFixture {
+  const fixture: SponsorImportFixture = {
+    rawRowData: structuredClone(initialRawRowData),
+    sponsorships: 7,
+  };
+  let lifetimeCompareStarted = false;
+
+  mockTx.member.findMany.mockResolvedValue([
+    { id: "member-1", firstName: "Fixture", lastName: "Sponsor" },
+  ]);
+  mockTx.rawActivityData.findFirst.mockImplementation(async ({ select }: { select: { rawRowData?: boolean } }) => {
+    if (select.rawRowData) {
+      return { id: "raw-1", rawRowData: structuredClone(fixture.rawRowData) };
+    }
+    return { id: "raw-1" };
+  });
+  mockTx.rawActivityData.update.mockImplementation(async ({ data }: { data: SponsorImportFixture }) => {
+    if (data.rawRowData !== undefined) fixture.rawRowData = structuredClone(data.rawRowData);
+    if (data.sponsorships !== undefined) fixture.sponsorships = data.sponsorships;
+    return { id: "raw-1" };
+  });
+  mockTx.rawActivityData.updateMany.mockImplementation(async ({ where, data }: {
+    where: { rawRowData?: { equals: Record<string, unknown> } };
+    data: Partial<SponsorImportFixture>;
+  }) => {
+    if (!where.rawRowData) {
+      if (data.sponsorships !== undefined) fixture.sponsorships = data.sponsorships;
+      return { count: 1 };
+    }
+
+    if (!lifetimeCompareStarted) {
+      lifetimeCompareStarted = true;
+      beforeLifetimeCompare?.(fixture);
+    }
+    if (JSON.stringify(fixture.rawRowData) !== JSON.stringify(where.rawRowData.equals)) {
+      return { count: 0 };
+    }
+    fixture.rawRowData = structuredClone(data.rawRowData!);
+    return { count: 1 };
+  });
+
+  return fixture;
+}
+
+async function submitSponsorImport(
+  initialRawRowData: Record<string, unknown>,
+  totalSponsored: unknown = 4,
+  beforeLifetimeCompare?: (fixture: SponsorImportFixture) => void,
+): Promise<SponsorImportSubmission> {
+  const fixture = arrangeSponsorImport(initialRawRowData, beforeLifetimeCompare);
+  const { parseHtmlSponsorReport } = await import("@/lib/import/html-parser");
+  (parseHtmlSponsorReport as ReturnType<typeof vi.fn>).mockReturnValue({
+    success: true,
+    data: {
+      type: "SPONSOR",
+      metadata: { chapterName: "Kronos" },
+      aggregatedByMember: [{ sponsorName: "Fixture Sponsor", totalSponsored }],
+      records: [{ sponsorName: "Fixture Sponsor", applicationDate: "01/07/2026" }],
+      totalRows: 1,
+    },
+  });
+  mockWithClaimedSubmission.mockImplementationOnce(async (_input: unknown, apply: (context: unknown) => Promise<unknown>) => ({
+    chapterId: "chapter-1",
+    replayed: false,
+    result: await apply({
+      tx: mockTx,
+      job: {
+        id: JOB_ID,
+        chapterId: "chapter-1",
+        reportTypes: ["SPONSOR"],
+        reportMonth: "2026-07",
+        triggeredBy: "BNI_WORKER",
+      },
+    }),
+  }));
+
+  const response = await POST(buildRequest({ reportType: "SPONSOR" }));
+  return { fixture, status: response.status, body: await response.json() };
 }
 
 // Live Kronos: Asia/Kolkata, WEDNESDAY, offset -1, "21:30".
@@ -156,6 +252,134 @@ describe("POST /api/internal/bni-fetch/submit — claimed report receipt boundar
     const response = await POST(buildRequest({ reportType: "SPONSOR" }));
     expect(response.status).toBe(200);
     expect(mockRecalculate).toHaveBeenCalledWith("chapter-1");
+  });
+});
+
+describe("POST /api/internal/bni-fetch/submit sponsor lifetime policy", () => {
+  it("advances a lower valid lifetime total from 3 to the authoritative total 4 and retains sibling raw JSON", async () => {
+    const submission = await submitSponsorImport({
+      lifetimeSponsorships: 3,
+      palmsBase: { referralsGiven: 4 },
+      integrationMarker: "keep-me",
+    });
+    expect(submission.status).toBe(200);
+    expect(submission.body).toMatchObject({ success: true });
+
+    expect(submission.fixture).toEqual({
+      sponsorships: 1,
+      rawRowData: {
+        lifetimeSponsorships: 4,
+        palmsBase: { referralsGiven: 4 },
+        integrationMarker: "keep-me",
+      },
+    });
+  });
+
+  it("replaces a null lifetime total with 4 and retains sibling raw JSON", async () => {
+    const submission = await submitSponsorImport({
+      lifetimeSponsorships: null,
+      palmsBase: { referralsGiven: 4 },
+      integrationMarker: "keep-me",
+    });
+    expect(submission.status).toBe(200);
+    expect(submission.body).toMatchObject({ success: true });
+
+    expect(submission.fixture).toEqual({
+      sponsorships: 1,
+      rawRowData: {
+        lifetimeSponsorships: 4,
+        palmsBase: { referralsGiven: 4 },
+        integrationMarker: "keep-me",
+      },
+    });
+  });
+
+  it("preserves a higher stored lifetime total while still applying the report's monthly score", async () => {
+    const submission = await submitSponsorImport({
+      lifetimeSponsorships: 9,
+      palmsBase: { referralsGiven: 4 },
+      integrationMarker: "keep-me",
+    });
+    expect(submission.status).toBe(200);
+    expect(submission.body).toMatchObject({ success: true });
+
+    expect(submission.fixture).toEqual({
+      sponsorships: 1,
+      rawRowData: {
+        lifetimeSponsorships: 9,
+        palmsBase: { referralsGiven: 4 },
+        integrationMarker: "keep-me",
+      },
+    });
+  });
+
+  it("preserves an invalid stored lifetime value while still applying the report's monthly score", async () => {
+    const submission = await submitSponsorImport({
+      lifetimeSponsorships: "unknown",
+      palmsBase: { referralsGiven: 4 },
+      integrationMarker: "keep-me",
+    });
+    expect(submission.status).toBe(200);
+    expect(submission.body).toMatchObject({ success: true });
+
+    expect(submission.fixture).toEqual({
+      sponsorships: 1,
+      rawRowData: {
+        lifetimeSponsorships: "unknown",
+        palmsBase: { referralsGiven: 4 },
+        integrationMarker: "keep-me",
+      },
+    });
+  });
+
+  it("[mocked CAS adapter] preserves a concurrent raw-JSON lifetime change when the compare-and-set write drifts", async () => {
+    const submission = await submitSponsorImport(
+      { lifetimeSponsorships: 3, palmsBase: { referralsGiven: 4 }, integrationMarker: "before" },
+      4,
+      (current) => {
+        current.rawRowData = {
+          lifetimeSponsorships: 9,
+          palmsBase: { referralsGiven: 5 },
+          integrationMarker: "written-concurrently",
+        };
+      },
+    );
+    expect(submission.status).toBe(200);
+    expect(submission.body).toMatchObject({ success: true });
+
+    expect(submission.fixture).toEqual({
+      sponsorships: 1,
+      rawRowData: {
+        lifetimeSponsorships: 9,
+        palmsBase: { referralsGiven: 5 },
+        integrationMarker: "written-concurrently",
+      },
+    });
+  });
+
+  it.each([
+    ["negative", -1],
+    ["fractional", 4.5],
+    ["NaN", Number.NaN],
+    ["infinite", Number.POSITIVE_INFINITY],
+    ["string", "4"],
+  ])("rejects a %s aggregate before it changes any imported sponsorship data", async (_label, totalSponsored) => {
+    const submission = await submitSponsorImport({
+      lifetimeSponsorships: 3,
+      palmsBase: { referralsGiven: 4 },
+      integrationMarker: "keep-me",
+    }, totalSponsored);
+
+    expect(submission.status).toBe(200);
+    expect(submission.body).toMatchObject({ success: false });
+    expect(submission.fixture).toEqual({
+      sponsorships: 7,
+      rawRowData: {
+        lifetimeSponsorships: 3,
+        palmsBase: { referralsGiven: 4 },
+        integrationMarker: "keep-me",
+      },
+    });
   });
 });
 

@@ -48,12 +48,38 @@ def _card_boxes(slide):
                 s.text.replace("\v", "\n") in {"Design", "Acorn Studio", "Acorn Studio\nDesign"}))]
 
 
-def _assert_card_prefixes(deck, counts):
-    first = _card_boxes(deck.slides[0])
-    boxes_per_card = len(first) // counts[0]
-    assert boxes_per_card >= 2
-    for slide, count in zip(deck.slides, counts):
-        assert _card_boxes(slide) == first[:count * boxes_per_card]
+def _photo_rows(boxes):
+    """Return photo rows in reading order from a saved deck page."""
+    by_top = {}
+    for box in boxes:
+        by_top.setdefault(box[1], []).append(box)
+    return [sorted(row) for _, row in sorted(by_top.items())]
+
+
+def _row_centre(row):
+    left = row[0][0]
+    right = row[-1][0] + row[-1][2]
+    return (left + right) / 2
+
+
+def _assert_shared_grid_is_centred(pages):
+    """Category pages retain the full grid's sizes and row Y coordinates.
+
+    The final occupied row may have fewer cards, but it must still share the
+    full grid's horizontal axis.  A renderer that simply zips members to the
+    complete grid's first slots leaves that row visibly left-aligned.
+    """
+    reference_rows = _photo_rows(pages[0])
+    reference_tops = [row[0][1] for row in reference_rows]
+    reference_sizes = {box[2:] for box in pages[0]}
+    reference_axis = _row_centre(reference_rows[0])
+    for page in pages:
+        rows = _photo_rows(page)
+        assert [row[0][1] for row in rows] == reference_tops
+        assert {box[2:] for box in page} == reference_sizes
+        # python-pptx serializes rect-grid fractional inches to integer EMUs;
+        # the measured round-trip drift is at most four EMUs (0.000004 in).
+        assert all(abs(_row_centre(row) - reference_axis) <= 4 for row in rows)
 
 
 def _saved_deck(configs, tmp_path, chapter_theme, **kwargs):
@@ -63,8 +89,61 @@ def _saved_deck(configs, tmp_path, chapter_theme, **kwargs):
     return Presentation(deck_path)
 
 
+def _manual_category_pages(page_counts, photo):
+    """One category split into the exact remainder cases under review."""
+    member_number = 1
+    configs = []
+    for page_number, count in enumerate(page_counts, start=1):
+        members = []
+        for _ in range(count):
+            members.append({
+                "name": f"Champion {member_number:02d}",
+                "company": "Acorn Studio",
+                "category": "Design",
+                "photo": str(photo),
+            })
+            member_number += 1
+        configs.append({
+            "template": "champions_auto",
+            "_origin_id": f"manual_champions__{page_number}",
+            "data": {"title": "Most Referrals - October 2026", "members": members},
+        })
+    return configs
+
+
+@pytest.mark.parametrize("chapter_theme", [None, RECT_THEME], ids=["circle", "rect"])
+@pytest.mark.parametrize(("page_counts", "row_counts"), [
+    # A four-person continuation of the 3+2 category grid occupies both
+    # existing rows as 2+2.  It must not look like three cards above one.
+    ([5, 4], [[3, 2], [2, 2]]),
+    ([6, 5], [[3, 3], [3, 2]]),
+    ([8, 7], [[4, 4], [4, 3]]),
+])
+def test_category_remainders_centre_rows_without_changing_shared_grid(
+    tmp_path, chapter_theme, page_counts, row_counts,
+):
+    """The 5+4, 6+5, and 8+7 regression cases keep one shared grid size."""
+    photo = tmp_path / "fictional-champion.png"
+    Image.new("RGB", (90, 100), "#317A80").save(photo)
+    configs = _manual_category_pages(page_counts, photo)
+    deck = _saved_deck(configs, tmp_path, chapter_theme)
+    pages = [_photo_boxes(slide) for slide in deck.slides]
+
+    assert [len(page) for page in pages] == page_counts
+    assert [[len(row) for row in _photo_rows(page)] for page in pages] == row_counts
+    _assert_shared_grid_is_centred(pages)
+
+    names = [shape.text for slide in deck.slides for shape in slide.shapes
+             if shape.has_text_frame and shape.text.startswith("Champion ")]
+    assert names == [f"Champion {number:02d}" for number in range(1, sum(page_counts) + 1)]
+    name_sizes = [shape.text_frame.paragraphs[0].font.size.pt
+                  for slide in deck.slides for shape in slide.shapes
+                  if shape.has_text_frame and shape.text.startswith("Champion ")]
+    assert len(set(name_sizes)) == 1
+
+
 @pytest.mark.parametrize("chapter_theme", [None, RECT_THEME, ROUND_THEME], ids=["round", "rect", "theme-round"])
-def test_nine_way_tie_keeps_five_person_photo_boxes_and_first_four_slots(tmp_path, chapter_theme):
+def test_nine_way_tie_keeps_five_person_photo_boxes_and_centres_four_person_remainder(tmp_path, chapter_theme):
     photo = tmp_path / "fictional-champion.png"
     Image.new("RGB", (90, 100), "#317A80").save(photo)
     configs = _planned_configs(9, photo)
@@ -74,8 +153,8 @@ def test_nine_way_tie_keeps_five_person_photo_boxes_and_first_four_slots(tmp_pat
     assert [len(page) for page in pages] == [5, 4]
     print("saved PPTX photo boxes (EMU):", pages)
     assert len({box[2:] for page in pages for box in page}) == 1, pages
-    assert pages[1] == pages[0][:4], pages
-    _assert_card_prefixes(deck, [5, 4])
+    assert [len(row) for page in pages for row in _photo_rows(page)] == [3, 2, 2, 2]
+    _assert_shared_grid_is_centred(pages)
     for cfg, slide in zip(configs, deck.slides):
         text = [s.text for s in slide.shapes if s.has_text_frame]
         assert cfg["data"]["title"] in text
@@ -86,7 +165,7 @@ def test_nine_way_tie_keeps_five_person_photo_boxes_and_first_four_slots(tmp_pat
 
 @pytest.mark.parametrize("chapter_theme", [None, RECT_THEME, ROUND_THEME], ids=["round", "rect", "theme-round"])
 @pytest.mark.parametrize("count,want_counts", [(13, [7, 6]), (16, [8, 8]), (17, [6, 6, 5]), (25, [7, 6, 6, 6])])
-def test_balanced_category_pages_keep_largest_page_slots(count, want_counts, chapter_theme, tmp_path):
+def test_balanced_category_pages_keep_largest_page_grid_centred(count, want_counts, chapter_theme, tmp_path):
     photo = tmp_path / "fictional.png"
     Image.new("RGB", (90, 100), "#317A80").save(photo)
     configs = _planned_configs(count, photo)
@@ -95,9 +174,7 @@ def test_balanced_category_pages_keep_largest_page_slots(count, want_counts, cha
     pages = [_photo_boxes(slide) for slide in deck.slides]
     assert [len(page) for page in pages] == want_counts
     assert len({box[2:] for page in pages for box in page}) == 1
-    for page in pages:
-        assert page == pages[0][:len(page)]
-    _assert_card_prefixes(deck, want_counts)
+    _assert_shared_grid_is_centred(pages)
     names = [s.text for slide in deck.slides for s in slide.shapes
              if s.has_text_frame and s.text.startswith("Champion ")]
     assert names == [f"Champion {i:02d}" for i in range(1, count + 1)]
@@ -119,7 +196,7 @@ def test_other_category_month_and_origin_keep_their_independent_four_person_grid
     standalone = _saved_deck([copy.deepcopy(other[0])], tmp_path, chapter_theme)
     expected = _photo_boxes(standalone.slides[0])
     deck = _saved_deck(configs + other, tmp_path, chapter_theme)
-    assert _photo_boxes(deck.slides[1]) == _photo_boxes(deck.slides[0])[:4]
+    _assert_shared_grid_is_centred([_photo_boxes(deck.slides[0]), _photo_boxes(deck.slides[1])])
     assert all(_photo_boxes(slide) == expected for slide in list(deck.slides)[2:])
 
 
@@ -144,12 +221,11 @@ def test_selected_bound_champion_photo_group_keeps_category_geometry(tmp_path, c
     pages = [_photo_boxes(slide) for slide in deck.slides]
     assert [len(page) for page in pages] == [len(cfg["data"]["members"]) for cfg in configs]
     assert len({box[2:] for page in pages for box in page}) == 1
-    assert all(page == pages[0][:len(page)] for page in pages)
-    _assert_card_prefixes(deck, [len(page) for page in pages])
+    _assert_shared_grid_is_centred(pages)
 
 
 @pytest.mark.parametrize("chapter_theme", [None, RECT_THEME], ids=["round", "rect"])
-def test_direct_one_person_remainder_uses_first_slot_of_two_person_grid(tmp_path, chapter_theme):
+def test_direct_one_person_remainder_centres_inside_the_two_person_grid(tmp_path, chapter_theme):
     photo = tmp_path / "fictional.png"
     Image.new("RGB", (90, 100), "#317A80").save(photo)
     members = _planned_configs(2, photo)[0]["data"]["members"]
@@ -160,7 +236,9 @@ def test_direct_one_person_remainder_uses_first_slot_of_two_person_grid(tmp_path
     path = tmp_path / "remainder.pptx"
     prs.save(path)
     deck = Presentation(path)
-    assert _photo_boxes(deck.slides[1]) == _photo_boxes(deck.slides[0])[:1]
+    pages = [_photo_boxes(slide) for slide in deck.slides]
+    assert [len(page) for page in pages] == [2, 1]
+    _assert_shared_grid_is_centred(pages)
 
 
 @pytest.mark.parametrize("layout_count", [True, 1, 9, 2.5, "5"])
@@ -193,8 +271,7 @@ def test_full_generation_preserves_balanced_category_geometry_and_origin_keys(tm
     pages = [_photo_boxes(slide) for slide in deck.slides]
     assert [len(page) for page in pages] == want_counts
     assert len({box[2:] for page in pages for box in page}) == 1
-    assert all(page == pages[0][:len(page)] for page in pages)
-    _assert_card_prefixes(deck, want_counts)
+    _assert_shared_grid_is_centred(pages)
 
 
 @pytest.mark.parametrize("bad_data", [
