@@ -1,23 +1,14 @@
 import { SLIDE_SECTIONS } from "@/lib/ppt-slides";
 
 /**
- * Map of canonical section -> rank for O(1) lookup. Used to detect orphan
- * sections (rank === undefined) and to drive ordering.
- */
-const sectionRank = new Map<string, number>(
-  SLIDE_SECTIONS.map((s, i) => [s, i]),
-);
-
-/**
  * R9 / M29 — "section-block enforcement" pure flattener.
  *
  * Given a list of slides that may have arbitrary section interleaving,
  * return a NEW array where:
- *   1. All slides in canonical-section i appear contiguously before
- *      canonical-section i+1.
+ *   1. Section blocks follow configuredSections, defaulting to SLIDE_SECTIONS.
  *   2. Within each section, slides keep their input displayOrder ordering.
- *   3. Orphan sections (slides whose `section` is NOT in SLIDE_SECTIONS)
- *      appear AFTER all canonical sections, sorted alphabetically by
+ *   3. Orphan sections (slides outside the effective section flow)
+ *      appear AFTER all configured sections, sorted alphabetically by
  *      section name. Within an orphan section the input displayOrder order
  *      is preserved.
  *
@@ -30,9 +21,11 @@ const sectionRank = new Map<string, number>(
  */
 export function flattenIntoSectionBlocks<
   T extends { id: string; section: string; displayOrder: number },
->(slides: T[]): T[] {
+>(slides: T[], configuredSections?: readonly string[]): T[] {
+  const effectiveSections = configuredSections?.length ? configuredSections : SLIDE_SECTIONS;
+  const sectionRank = new Set(effectiveSections);
   // Group slides by section. Map iteration order is insertion order — we
-  // don't rely on that for canonical sections (we walk SLIDE_SECTIONS
+  // don't rely on that for configured sections (we walk effectiveSections
   // explicitly), but we sort orphans alphabetically below for determinism.
   const groups = new Map<string, T[]>();
   for (const slide of slides) {
@@ -49,9 +42,9 @@ export function flattenIntoSectionBlocks<
 
   const out: T[] = [];
 
-  // Canonical sections first, in canonical order. Empty sections are
+  // Configured sections first, in chapter order. Empty sections are
   // simply skipped — they take up no space in the flattened output.
-  for (const sec of SLIDE_SECTIONS) {
+  for (const sec of effectiveSections) {
     const arr = groups.get(sec);
     if (arr && arr.length > 0) out.push(...arr);
   }

@@ -69,8 +69,10 @@ describe("R8 M28 — slide-manager page adopts UnsavedChangesBar", () => {
     expect(PAGE_SRC).toMatch(/toast\.error\(/);
   });
 
-  it("resets localSlides to null after a successful save", () => {
-    expect(PAGE_SRC).toMatch(/setLocalSlides\(null\);[\s\S]*toast\.success/);
+  it("awaits the final reorder/refetch before clearing the saved local order", () => {
+    const body = PAGE_SRC.match(/handleSave\s*=\s*useCallback\(\s*async[\s\S]*?\}\s*,\s*\[/)![0];
+    expect(body).toMatch(/await reorderSlides\.mutateAsync[\s\S]*setLocalSlides\(null\)/);
+    expect(PAGE_SRC).not.toMatch(/if\s*\(!localSlides && serverSlides\)\s*\{\s*setLocalSlides/);
   });
 
   it("runs per-slide updateSlide before reorderSlides in handleSave", () => {
