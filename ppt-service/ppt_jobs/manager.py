@@ -245,7 +245,8 @@ class PptJobManager:
             return Submission(record, deduplicated=False)
 
     def get(self, job_id: str) -> JobRecord:
-        return self._effective_record(self.store.load(job_id))
+        # Status polls and downloads need only job.json; request.json is never read here.
+        return self._effective_record(self.store.load_metadata(job_id))
 
     def queue_position(self, job_id: str) -> int | None:
         """Return the one-based durable FIFO position for a queued job."""

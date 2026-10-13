@@ -225,7 +225,7 @@ function responseError(response: Response): PublicPptError {
     );
   }
   if (response.status === 507) return new PublicPptError("PPT job storage is unavailable. Please try again later.");
-  if ([502, 503, 504].includes(response.status)) {
+  if ([502, 503, 504, 522, 523, 524].includes(response.status)) {
     return new PublicPptError("PPT service is temporarily unavailable. Please try again.");
   }
   return new PublicPptError(`PPT service returned an unexpected response (HTTP ${response.status}).`);

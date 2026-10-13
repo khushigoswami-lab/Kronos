@@ -303,7 +303,10 @@ describe("internal PPT job client", () => {
 
     await expect(getPptJob(JOB_ID)).resolves.toEqual(readyStatus());
     expect(requestedUrl).toBe(`http://ppt-service:5051/jobs/${JOB_ID}`);
-    expect(requestedInit).toEqual({ cache: "no-store" });
+    expect(requestedInit).toEqual({
+      cache: "no-store",
+      signal: expect.any(AbortSignal),
+    });
   });
 
   it("rejects malformed successful JSON instead of trusting its shape", async () => {

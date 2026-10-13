@@ -124,11 +124,11 @@ class FakeClock:
         self.now += timedelta(seconds=seconds)
 
 
-def make_request(fingerprint):
+def make_request(fingerprint, download_filename="meeting.zip"):
     return JobRequest(
         fingerprint=fingerprint,
         chapter_id="chapter-1",
-        download_filename="meeting.zip",
+        download_filename=download_filename,
         payload={"job_id": fingerprint[0]},
         attachments=[],
     )
@@ -172,6 +172,67 @@ def test_identical_concurrent_submissions_render_once(tmp_path):
         assert sum(item.deduplicated for item in submissions) == 4
         store.wait_for_terminal([submissions[0].record.job_id])
         assert render.call_count == 1
+    finally:
+        manager.stop()
+
+
+def test_resubmit_after_client_timeout_returns_same_job_without_second_render(tmp_path):
+    """A browser retry after its submit timed out (AbortSignal) must not render twice.
+
+    The Next.js route can abandon its POST /jobs after 60 s while this service still
+    accepts the job. The retry carries the same fingerprint but a different
+    per-call, timestamped download filename (the filename is not part of the
+    fingerprint), so it must attach to the existing job both while it is still
+    running and after it is READY.
+    """
+    render = BlockingRenderProbe()
+    manager, store = make_manager(tmp_path, render)
+    try:
+        first = manager.submit(
+            make_request("a" * 64, "BNI_Kronos_Meeting_2026-10-13_11-19-51.zip")
+        )
+        assert render.started.wait(timeout=3)
+        job_id = first.record.job_id
+
+        # The caller's fetch aborted here: nothing server side is told, the job goes on.
+        retry_while_running = manager.submit(
+            make_request("a" * 64, "BNI_Kronos_Meeting_2026-10-13_11-21-25.zip")
+        )
+        assert retry_while_running.deduplicated is True
+        assert retry_while_running.record.job_id == job_id
+
+        render.release.set()
+        store.wait_for_terminal([job_id])
+        retry_when_ready = manager.submit(
+            make_request("a" * 64, "BNI_Kronos_Meeting_2026-10-13_11-23-02.zip")
+        )
+
+        assert retry_when_ready.deduplicated is True
+        assert retry_when_ready.record.job_id == job_id
+        assert retry_when_ready.record.status is JobStatus.READY
+        assert render.call_count == 1
+        assert render.started_job_ids == ["a"]
+        assert len([path for path in (tmp_path / "jobs").iterdir() if path.is_dir()]) == 1
+    finally:
+        render.release.set()
+        manager.stop()
+
+
+def test_status_get_uses_job_metadata_and_reflects_persisted_state(tmp_path):
+    """get() answers from job.json: it survives an unreadable request.json."""
+    render = RenderProbe()
+    manager, store = make_manager(tmp_path, render)
+    try:
+        submission = manager.submit(make_request("a" * 64))
+        store.wait_for_terminal([submission.record.job_id])
+        (tmp_path / "jobs" / submission.record.job_id / "request.json").write_text(
+            "{not json", encoding="utf-8"
+        )
+
+        record = manager.get(submission.record.job_id)
+
+        assert record.status is JobStatus.READY
+        assert record.fingerprint == "a" * 64
     finally:
         manager.stop()
 

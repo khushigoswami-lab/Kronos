@@ -19,7 +19,7 @@ import {
   isInterleaveOnlySlide,
 } from "@/lib/ppt/slide-asset-check";
 import { authorizePptChapterAction } from "@/lib/ppt/jobs/authorization";
-import { PptJobHttpError, submitPptJob } from "@/lib/ppt/jobs/client";
+import { PptJobHttpError, PptJobTimeoutError, submitPptJob } from "@/lib/ppt/jobs/client";
 import { createPptJobFingerprint } from "@/lib/ppt/jobs/fingerprint";
 import { addPublicPptJobUrls, type PptJobWarning } from "@/lib/ppt/jobs/types";
 import { collectSkipSafeAttachments } from "@/lib/ppt/jobs/attachments";
@@ -66,6 +66,10 @@ function errorResponse(
 }
 
 function jobSubmissionErrorResponse(error: unknown): NextResponse {
+  if (error instanceof PptJobTimeoutError) {
+    // The job may still have been accepted; an identical retry attaches to it by fingerprint.
+    return errorResponse("PPT service timed out", 504);
+  }
   if (error instanceof PptJobHttpError) {
     if (error.status === 400) {
       return errorResponse("PPT job request was rejected", 400);

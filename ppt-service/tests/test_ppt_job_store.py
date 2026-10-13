@@ -305,6 +305,47 @@ def test_listing_and_deduplication_isolate_corrupt_job_files(tmp_path):
     assert store.find_reusable_by_fingerprint("b" * 64).job_id == good.job_id
 
 
+def test_listing_is_metadata_only_but_agrees_with_full_load(tmp_path):
+    """list_records()/load_metadata() return exactly what the full load() validates."""
+    store = JobStore(tmp_path)
+    first, _ = store.create_or_get(request("a" * 64))
+    second, _ = store.create_or_get(request("b" * 64))
+    second.status = JobStatus.RUNNING
+    store.save(second)
+
+    listed = store.list_records()
+
+    assert [record.job_id for record in listed] == sorted([first.job_id, second.job_id])
+    for record in listed:
+        assert record == store.load(record.job_id)
+        assert record == store.load_metadata(record.job_id)
+
+
+def test_listing_survives_unreadable_request_json_but_load_does_not(tmp_path):
+    """Corrupt request evidence is caught where it matters: by load() and save()."""
+    store = JobStore(tmp_path)
+    record, _ = store.create_or_get(request())
+    (tmp_path / record.job_id / "request.json").write_text("{not json", encoding="utf-8")
+
+    assert [item.job_id for item in store.list_records()] == [record.job_id]
+    with pytest.raises(ValueError):
+        store.load(record.job_id)
+    with pytest.raises(ValueError):
+        store.save(record)
+
+
+def test_listing_skips_job_folder_missing_request_json(tmp_path):
+    """A job.json without its immutable request is still an incomplete folder."""
+    store = JobStore(tmp_path)
+    record, _ = store.create_or_get(request())
+    (tmp_path / record.job_id / "request.json").unlink()
+
+    assert store.list_records() == []
+    assert store.find_reusable_by_fingerprint(record.fingerprint) is None
+    with pytest.raises(FileNotFoundError):
+        store.load_metadata(record.job_id)
+
+
 def test_create_or_get_serializes_concurrent_same_fingerprint_submissions(tmp_path):
     """Concurrent equal requests observe one shared UUID under the store lock."""
     store = JobStore(tmp_path)

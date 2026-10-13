@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
 import type {
@@ -84,7 +84,7 @@ vi.mock("@/lib/ppt/clone-title-helper", () => ({
 }));
 
 import { POST } from "../route";
-import { PptJobHttpError } from "@/lib/ppt/jobs/client";
+import { PptJobHttpError, PptJobTimeoutError } from "@/lib/ppt/jobs/client";
 
 function chapterAdminSession(chapterId: string) {
   return {
@@ -414,5 +414,62 @@ describe("POST /api/ppt/auto-generate layout linkage", () => {
         slide_01_welcome: { ...selectedDocument, templateKey: "title_only" },
       },
     });
+  });
+});
+
+describe("POST /api/ppt/auto-generate submit timeout and retry safety", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.prisma.pptSequence.findFirst.mockResolvedValue(null);
+    mocks.prisma.bniFetchJob.findMany.mockResolvedValue([]);
+    mocks.auth.mockResolvedValue(chapterAdminSession(CHAPTER_ID));
+    mocks.authorizePptChapterAction.mockResolvedValue({ ok: true, chapterId: CHAPTER_ID });
+    mocks.prisma.chapter.findUnique.mockResolvedValue(chapter());
+    mocks.prisma.slideDefinition.findMany.mockResolvedValue(definitions());
+    mocks.prisma.masterLayout.findMany.mockResolvedValue([]);
+    mocks.prisma.layoutAsset.findMany.mockResolvedValue([]);
+    mocks.prisma.chapterTheme.findUnique.mockResolvedValue(null);
+    mocks.buildChapterGeneratedSlides.mockResolvedValue({
+      slides: { slide_01_welcome: { title: "Welcome" } },
+      warnings: [],
+    });
+    mocks.applySlideStyleOverrides.mockImplementation(() => undefined);
+    mocks.prepareExternalPptxPayload.mockReturnValue({});
+    mocks.resolveAssetPathsDeep.mockImplementation((value) => value);
+    mocks.collectExternalAttachments.mockResolvedValue([]);
+    mocks.submitPptJob.mockResolvedValue(queuedSubmission());
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("answers a ppt-service submit timeout with a non-leaking 504 the UI maps to the retry message", async () => {
+    mocks.submitPptJob.mockRejectedValue(new PptJobTimeoutError());
+
+    const response = await POST(validRequest());
+
+    expect(response.status).toBe(504);
+    expect(await response.json()).toEqual({ error: "PPT service timed out" });
+  });
+
+  it("keeps the same fingerprint when a user retries after a timeout, even though the timestamped filename changes", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-10-13T05:49:51.000Z"));
+    mocks.submitPptJob.mockRejectedValueOnce(new PptJobTimeoutError());
+    const timedOut = await POST(validRequest());
+
+    vi.setSystemTime(new Date("2026-10-13T05:51:31.000Z"));
+    const retried = await POST(validRequest());
+
+    expect(timedOut.status).toBe(504);
+    expect(retried.status).toBe(202);
+    const first = mocks.submitPptJob.mock.calls[0][0];
+    const retry = mocks.submitPptJob.mock.calls[1][0];
+    // The per-call, second-resolution filename differs ...
+    expect(first.downloadFilename).not.toBe(retry.downloadFilename);
+    // ... but it is not an input to the fingerprint, which ppt-service dedupes on.
+    expect(retry.fingerprint).toMatch(/^[a-f0-9]{64}$/);
+    expect(retry.fingerprint).toBe(first.fingerprint);
   });
 });

@@ -7,6 +7,22 @@ import {
 } from "./types";
 import { canonicalPayloadJson } from "./fingerprint";
 
+/**
+ * Upper bound for the submit and status calls to ppt-service. Cloudflare cuts the
+ * browser at ~100 s (HTTP 524), so a hung ppt-service must fail here first, as a
+ * clean 504 the UI can explain. The download proxy streams large ZIPs and is
+ * deliberately not bounded by this.
+ */
+export const PPT_JOB_REQUEST_TIMEOUT_MS = 60_000;
+
+/** ppt-service did not answer a submit or status call within the timeout. */
+export class PptJobTimeoutError extends Error {
+  constructor() {
+    super("PPT service did not respond in time");
+    this.name = "PptJobTimeoutError";
+  }
+}
+
 export class PptJobHttpError extends Error {
   readonly status: number;
   readonly retryAfter: number | null;
@@ -23,6 +39,26 @@ function serviceUrl(): string {
   const configured = process.env.PPT_SERVICE_URL?.trim();
   if (!configured) throw new Error("PPT_SERVICE_URL is not configured");
   return configured.replace(/\/+$/, "");
+}
+
+function isTimeoutAbort(error: unknown): boolean {
+  return (
+    error !== null &&
+    typeof error === "object" &&
+    (error as { name?: unknown }).name === "TimeoutError"
+  );
+}
+
+async function fetchWithTimeout(url: string, init: RequestInit): Promise<Response> {
+  try {
+    return await fetch(url, {
+      ...init,
+      signal: AbortSignal.timeout(PPT_JOB_REQUEST_TIMEOUT_MS),
+    });
+  } catch (error) {
+    if (isTimeoutAbort(error)) throw new PptJobTimeoutError();
+    throw error;
+  }
 }
 
 function retryAfterSeconds(response: Response): number | null {
@@ -114,7 +150,7 @@ function serializeRequest(request: PptJobRequest): string {
 export async function submitPptJob(
   request: PptJobRequest,
 ): Promise<PptJobAdmission> {
-  const response = await fetch(`${serviceUrl()}/jobs`, {
+  const response = await fetchWithTimeout(`${serviceUrl()}/jobs`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: serializeRequest(request),
@@ -125,7 +161,7 @@ export async function submitPptJob(
 }
 
 export async function getPptJob(jobId: string): Promise<PptJobStatus> {
-  const response = await fetch(`${serviceUrl()}/jobs/${encodeURIComponent(jobId)}`, {
+  const response = await fetchWithTimeout(`${serviceUrl()}/jobs/${encodeURIComponent(jobId)}`, {
     cache: "no-store",
   });
   if (!response.ok) return throwHttpError(response);
