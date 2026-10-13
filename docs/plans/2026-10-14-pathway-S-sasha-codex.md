@@ -31,12 +31,12 @@ For: the owner's Codex orchestrator chat. Read `docs/plans/2026-10-14-shared-rul
 | Tue night | S0.1 (owner) | | | | | |
 | Wed after meeting – 13:00 | **S1.1**, S1.3 | S2.1 step 1 | (wait) | (wait) | (wait) | (wait) |
 | Wed 13:00 – 18:00 | S1.3, S1.2 | S2.1, S2.2 | S3.1 | S4.3, S4.4 | S5.1 | (wait) |
-| Wed 18:00 – 22:00 | S1.4 | S2.3, S2.4 | S3.2 | S4.1 | S5.2, S5.3 | S6.1 |
+| Wed 18:00 – 22:00 | S1.6, S1.4 | S2.3, S2.4 | S3.2 | S4.1 | S5.2, S5.3 | S6.1 |
 | Thu 09:00 – 14:00 | S1.5 | S2.5, S2.6 | S3.3, S3.4 | S4.2, S4.5 | S5.4, S5.5 | S6.2, S6.3 |
 | Thu 14:00 – 22:00 | buffer | S2.7, buffer | buffer | buffer | buffer | S6.4, S6.5 |
 | **FRIDAY** | | S7.1 | S7.4 | S7.2 | | S7.3 |
 
-**S1.1 and S1.3 come first**, because both pathways need them. If a lane falls behind, cut in this order: S3.4, S3.3, S6.3, S2.7, S4.5. Never cut S1.1, S1.3, S2.1, S2.2, S4.1.
+**S1.1 and S1.3 come first**, because both pathways need them. S1.6 (hotfix route) follows S1.1. If a lane falls behind, cut in this order: S3.4, S3.3, S6.3, S2.7, S4.5. Never cut S1.1, S1.3, S2.1, S2.2, S4.1.
 
 ---
 
@@ -55,6 +55,7 @@ For: the owner's Codex orchestrator chat. Read `docs/plans/2026-10-14-shared-rul
   - SC1: production health shows `1a5dd045`.
   - SC2: one production deck generates without 524.
   - SC3: no other change reaches production.
+- **Outcome 13 Oct ~17:35:** the owner pushed `main` to `1a5dd045`. Production pipeline 2334 stopped in `build`: "app:1a5dd045 does not exist in the registry. build-next on the next branch must have built this exact commit before it reaches main". Nothing was deployed. Production stays healthy on `ec3e9d07`. `main` = `1a5dd045` is an ancestor of `next` (`12bdf618`), so the next normal release fast-forwards cleanly. **Owner decision:** production stays on `ec3e9d07`. The 524 fix ships with the next normal release after Thursday. S1.6 adds a proper hotfix route.
 
 ---
 
@@ -74,6 +75,28 @@ For: the owner's Codex orchestrator chat. Read `docs/plans/2026-10-14-shared-rul
   - SC4: 3 consecutive `next` pipelines without a timeout failure.
 - **Auto proof:** pipeline links for SC1–SC4. **Manual proof:** owner looks at the pipeline list once (screenshot).
 - **Size:** S (2–3 h). Touches `.gitlab-ci.yml`: the coordinator Claude session reviews before merge.
+
+### S1.6 Hotfix route to production that does not go through `next`
+- **Why:** on 13 Oct a one-commit production fix (`1a5dd045`, on top of production `ec3e9d07`) could not be released. The `main` build only re-tags images that `build-next` built for the exact SHA. A fix merged into `next` arrives inside a merge commit, so its own SHA is never built.
+- **What:**
+  - Pipelines on `hotfix/*` branches run the normal checks plus a `build-hotfix` job. It builds and pushes `app`, `ppt-service` and `worker` images tagged with the branch head SHA, exactly as `build-next` does. There is no deploy job on hotfix branches.
+  - Pushing that SHA to `main` then passes the existing "image must exist" check unchanged. The check stays: it is what stops unbuilt code reaching production.
+  - Document the hotfix route in `docs/DEPLOYMENT.md`:
+    1. Branch from `main`.
+    2. MR pipeline green.
+    3. The hotfix pipeline builds the images.
+    4. Prove on staging (merge the same branch into `next` in a window).
+    5. Owner pushes the hotfix SHA to `main`.
+    6. Merge `main` back into `next` if needed.
+- **Success criteria:**
+  - SC1: a test branch `hotfix/ci-route-test` (docs-only change on top of `main`) produces the three images tagged with its SHA in the registry.
+  - SC2: no deploy job runs on `hotfix/*`.
+  - SC3: `next` and `main` pipelines behave exactly as before (two runs each).
+  - SC4: `DEPLOYMENT.md` describes the route in numbered steps.
+  - SC5: the test branch is **not** pushed to `main` (proof stops at the images).
+- **Auto proof:** pipeline links and registry tag listing. **Manual proof:** owner reads the `DEPLOYMENT.md` steps.
+- **Size:** S–M (2–3 h). Touches `.gitlab-ci.yml`: the coordinator Claude session reviews before merge. **After S1.1.**
+- **Then (owner, not Codex):** release the 524 fix (`1a5dd045`, or a rebased hotfix SHA) through this route, or with the next normal release, whichever comes first.
 
 ### S1.2 Flaky tests (takes over Khushi's Draft !402)
 - **What:** fix or stabilise the four flaky suites from !402 and the load timeouts above. Prove with 20 runs. Close !402 or finish it.
