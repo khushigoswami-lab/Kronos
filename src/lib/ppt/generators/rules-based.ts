@@ -17,6 +17,7 @@ import { generateBirthdaySlides } from "./birthdays.mjs";
 import { getCurrentPeriodMonth } from "@/lib/utils/current-period";
 import { normalizeApprovedWeeklyMedia } from "../approved-weekly-media";
 import { buildChampionPagePlan } from "../champion-pages.mjs";
+import { formatMembershipTenure } from "@/lib/membership-tenure/formatter";
 import { distributeEvenly } from "./distribute-evenly";
 
 // Comparison only: mirror the existing ppt-service/theme.py title_case name
@@ -227,6 +228,7 @@ export async function buildRulesBasedSlides(
         show_timer: true,
         next_presenter: nextMemberName,
         photo_ring_color: ringColor,
+        membership_tenure_text: formatMembershipTenure(member.bniTotalMonths),
         audio_file: audioTrack?.filePath ?? null,
       });
     }
@@ -336,6 +338,7 @@ export async function buildRulesBasedSlides(
         one_to_ones: slips ? String(slips.oneToOnes) : "\u2014",
         ceus: slips ? String(slips.ceus) : "\u2014",
         photo_ring_color: ringColor,
+        membership_tenure_text: formatMembershipTenure(member.bniTotalMonths),
       });
     }
     // ── C19: Fastest Finger First interleave into R&T cards ──

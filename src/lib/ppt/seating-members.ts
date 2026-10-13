@@ -10,6 +10,7 @@ const SEATING_MEMBER_SELECT = {
   status: true,
   createdAt: true,
   waitingForBni: true,
+  bniTotalMonths: true,
   profile: {
     select: {
       memberPhotoUrl: true,

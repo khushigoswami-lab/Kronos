@@ -95,7 +95,7 @@ describe("buildChapterGeneratedSlides", () => {
 
   it("generates Weekly and R&T with seated active members first, then creation time and ID order", async () => {
     const active = { ...member, chapterId, status: "ACTIVE" };
-    const seated = { ...active, id: "seat-1", createdAt: new Date("2026-10-08T00:00:00Z") };
+    const seated = { ...active, id: "seat-1", bniTotalMonths: 65, createdAt: new Date("2026-10-08T00:00:00Z") };
     // Database order, ID order, and creation order deliberately disagree.
     const rows = [
       { ...active, id: "uuid-a", createdAt: new Date("2026-10-05T00:00:00Z") },
@@ -129,5 +129,10 @@ describe("buildChapterGeneratedSlides", () => {
       weekly: expectedIds,
       referralsAndTestimonials: expectedIds,
     });
+    for (const key of ["slide_46_weekly_presentation", "slide_66_referrals_testimonials"]) {
+      const cards = result.slides[key]._cards as Array<{ member_id: string; membership_tenure_text: string }>;
+      expect(cards[0]).toMatchObject({ member_id: "seat-1", membership_tenure_text: "5 Years In BNI" });
+      expect(cards[1].membership_tenure_text).toBe("");
+    }
   });
 });

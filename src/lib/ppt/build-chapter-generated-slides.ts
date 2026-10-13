@@ -16,6 +16,7 @@ const MEMBER_SELECT = {
   lastName: true,
   company: true,
   category: true,
+  bniTotalMonths: true,
   profile: {
     select: {
       memberPhotoUrl: true,
