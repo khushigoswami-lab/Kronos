@@ -43,6 +43,7 @@ vi.mock("@/lib/prisma", () => ({
       deleteMany: vi.fn(),
     },
     member: { findMany: vi.fn() },
+    seatingArrangement: { findMany: vi.fn() },
     seatingLayoutDefaults: { findUnique: vi.fn() },
     $queryRaw: vi.fn(),
     $transaction: vi.fn(),
@@ -147,14 +148,17 @@ const mockPublishedOrder = {
 
 beforeEach(() => {
   vi.resetAllMocks();
+  vi.mocked(prisma.seatingArrangement.findMany).mockResolvedValue([]);
   vi.mocked(prisma.seatingOrder.findFirst).mockResolvedValue(null);
   vi.mocked(prisma.seatingLayoutDefaults.findUnique).mockResolvedValue(null);
   vi.mocked(prisma.member.findMany).mockResolvedValue([
-    { id: MEMBER_ID, firstName: "Alice", lastName: "Smith", email: "alice@example.com" },
+    { id: MEMBER_ID, firstName: "Alice", lastName: "Smith", status: "ACTIVE", email: "alice@example.com" },
   ] as never);
   vi.mocked(prisma.$queryRaw).mockResolvedValue([{ id: CHAPTER_ID }]);
   vi.mocked(prisma.$transaction).mockImplementation(async (callback: unknown) =>
     (callback as (tx: typeof prisma) => Promise<unknown>)(prisma) as never);
+  vi.mocked(prisma.seatingOrder.findUnique).mockImplementation(({ where }) =>
+    Promise.resolve(where.id === mockPublishedOrder.id ? mockPublishedOrder : mockDraftOrder) as never);
   vi.mocked(prisma.seatingOrder.create).mockImplementation((args) => Promise.resolve({
     ...mockDraftOrder,
     monthLabel: args.data.monthLabel ?? null,

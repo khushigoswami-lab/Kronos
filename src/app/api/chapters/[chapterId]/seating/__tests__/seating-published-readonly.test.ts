@@ -204,7 +204,7 @@ describe("PUBLISHED orders are read-only across every seating mutation endpoint"
   it("POST /seating/import-csv defaults to a read-only preview when only a published order exists", async () => {
     vi.mocked(prisma.seatingOrder.findFirst).mockResolvedValue(null);
     vi.mocked(prisma.member.findMany).mockResolvedValue([
-      { id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc", firstName: "Alice", lastName: "Smith", email: "alice@example.com" },
+      { id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc", firstName: "Alice", lastName: "Smith", status: "ACTIVE", email: "alice@example.com" },
     ] as never);
     vi.mocked(prisma.seatingLayoutDefaults.findUnique).mockResolvedValue(null);
 
@@ -236,7 +236,7 @@ describe("PUBLISHED orders are read-only across every seating mutation endpoint"
 
   it("guarded import apply creates a draft without writing the existing published order", async () => {
     const memberId = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
-    const member = { id: memberId, firstName: "Alice", lastName: "Smith", email: "alice@example.com" };
+    const member = { id: memberId, firstName: "Alice", lastName: "Smith", status: "ACTIVE", email: "alice@example.com" };
     const beforePublished = structuredClone(publishedOrderRow);
     vi.mocked(prisma.seatingOrder.findFirst).mockResolvedValue(null);
     vi.mocked(prisma.member.findMany).mockResolvedValue([member] as never);

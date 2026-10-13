@@ -4,7 +4,8 @@ import { SeatCell } from "../SeatCell";
 import { AtAGlance } from "../AtAGlance";
 import type { ResolvedAssignment } from "@/types/seating";
 
-const assignment: ResolvedAssignment = { seatNumber: 7, assignmentType: "FREE", member: { id: "a", firstName: "Alice", lastName: "Zed" }, role: null, isVisitorAnchor: true };
+const member = { id: "a", firstName: "Alice", lastName: "Zed", status: "ACTIVE" };
+const assignment: ResolvedAssignment = { seatNumber: 7, assignmentType: "FREE", member, role: null, isVisitorAnchor: true };
 describe("member only seating display", () => {
   it("displays a member as an ordinary seat despite a legacy visitor flag", () => {
     render(<SeatCell assignment={assignment} />);

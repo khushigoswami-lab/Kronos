@@ -152,7 +152,7 @@ beforeEach(() => {
   vi.mocked(prisma.seatingOrder.findFirst).mockResolvedValue(null);
   vi.mocked(prisma.seatingLayoutDefaults.findUnique).mockResolvedValue(null);
   vi.mocked(prisma.member.findMany).mockResolvedValue([
-    { id: MEMBER_ID, firstName: "Alice", lastName: "Smith", email: "alice@example.com" },
+    { id: MEMBER_ID, status: "ACTIVE", firstName: "Alice", lastName: "Smith", email: "alice@example.com" },
   ] as never);
   vi.mocked(prisma.$queryRaw).mockResolvedValue([{ id: CHAPTER_ID }]);
   vi.mocked(prisma.$transaction).mockImplementation(async (callback: unknown) =>
@@ -358,6 +358,7 @@ describe("POST /api/chapters/:chapterId/seating?from=<orderId>", () => {
     const fixture = createSeatingFixture();
     fixture.state.roster.push({ id: MEMBER_ID, chapterId: CHAPTER_ID, status: "ACTIVE",
       firstName: "Alice", lastName: "Smith", email: "alice@example.com" });
+    fixture.state.publishedOrders.push({ ...fixture.state.order!, id: ORDER_ID_1, chapterId: CHAPTER_ID, status: "PUBLISHED", monthLabel: "June 2026", assignments: [{ seatNumber: 1, assignmentType: "PERSON_LOCKED", memberId: MEMBER_ID, roleDefinitionId: null, isVisitorAnchor: false }] });
     vi.mocked(prisma.seatingOrder.findFirst).mockResolvedValue({ id: fixture.state.order!.id } as never);
     vi.mocked(prisma.seatingOrder.findUnique).mockResolvedValue(mockPublishedWithAssignments as never);
     vi.mocked(prisma.$transaction).mockImplementation(async (callback: unknown) =>

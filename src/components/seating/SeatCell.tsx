@@ -2,6 +2,7 @@
 
 import { Star, Lock } from "lucide-react";
 import type { ResolvedAssignment } from "@/types/seating";
+import { isInactiveSeatHolder } from "@/lib/seating/member-status";
 
 export type SeatCellProps = {
   assignment: ResolvedAssignment;
@@ -64,6 +65,7 @@ export function SeatCell({
   onLockToggle,
 }: SeatCellProps) {
   const name = resolveName(assignment);
+  const inactive = isInactiveSeatHolder(assignment.member);
   const tag = resolveTag(assignment);
   const variant = resolveVariant(assignment);
   const isLocked =
@@ -80,7 +82,8 @@ export function SeatCell({
       data-selected={isSelected || undefined}
       onClick={handleClick}
       role="button"
-      aria-label={`Seat ${padded}: ${name}${tag ? ` (${tag})` : ""}`}
+      aria-label={`Seat ${padded}: ${name}${tag ? ` (${tag})` : ""}${inactive ? ", inactive - replace" : ""}`}
+      title={inactive ? `${name}: inactive - replace` : name}
       tabIndex={0}
       onKeyDown={(e) => {
         if (e.key === "Enter" || e.key === " ") handleClick();
@@ -148,16 +151,17 @@ export function SeatCell({
             variant === "empty"
               ? "var(--font-mono, 'Geist Mono', monospace)"
               : "var(--font-display, 'Fraunces', serif)",
-          whiteSpace: "nowrap",
-          overflow: "hidden",
-          textOverflow: "ellipsis",
+          display: "flex",
+          flexDirection: "column",
+          minWidth: 0,
           flex: 1,
           textAlign: "center",
           paddingRight: isLocked || tag ? "18px" : "2px",
           lineHeight: 1,
         } as React.CSSProperties}
       >
-        {name}
+        <span style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{name}</span>
+        {inactive && <span style={{ fontSize: "8px", lineHeight: "10px", fontFamily: "var(--font-mono, monospace)", color: "var(--foreground)", fontWeight: 600, whiteSpace: "nowrap", letterSpacing: "-0.04em" }}>inactive - replace</span>}
       </span>
 
       {/* Lock symbol badge for locked seats */}

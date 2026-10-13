@@ -4,6 +4,7 @@ import { useQuery, useMutation, useQueryClient, type QueryClient } from "@tansta
 import { serializeAssignments } from "@/lib/seating/api-contract";
 import { sortMembersByDisplayName } from "@/lib/seating/seat-editor-logic";
 import { isSeatingMember } from "@/lib/seating/member-eligibility";
+import type { SeatingDeckImpact } from "@/lib/seating/deck-impact";
 import type {
   SeatingOrder,
   SeatingLayoutDefaults,
@@ -102,7 +103,7 @@ export async function runSeatingMutation<T>(queryClient: QueryClient, chapterId:
 
 async function fetchSeating(
   chapterId: string
-): Promise<{ draft: SeatingOrder | null; published: SeatingOrder | null }> {
+): Promise<{ draft: SeatingOrder | null; published: SeatingOrder | null; deckImpact?: SeatingDeckImpact }> {
   const response = await fetch(`/api/chapters/${chapterId}/seating`);
   if (!response.ok) {
     const error = await response.json().catch(() => ({}));
@@ -249,6 +250,13 @@ export function useCurrentPublished(chapterId: string) {
     queryFn: () => fetchSeating(chapterId),
     enabled: !!chapterId,
     select: (data) => data.published,
+  });
+}
+
+export function useSeatingDeckImpact(chapterId: string) {
+  return useQuery({
+    queryKey: seatingKeys.all(chapterId), queryFn: () => fetchSeating(chapterId),
+    enabled: !!chapterId, select: data => data.deckImpact,
   });
 }
 

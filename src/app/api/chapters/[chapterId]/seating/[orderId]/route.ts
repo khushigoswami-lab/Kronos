@@ -4,7 +4,7 @@ import { authorizeChapterAction } from "@/lib/authorization/chapter-action";
 import { prisma } from "@/lib/prisma";
 import { seatingOrderUpdateSchema } from "@/lib/validations/seating";
 import { ZodError } from "zod";
-import { mapSeatingOrder } from "@/lib/seating/api-contract";
+import { mapSeatingOrder, resolvedOrderInclude } from "@/lib/seating/api-contract";
 import { replaceDraftAssignments, SeatingError } from "@/lib/seating/draft-store";
 import { z } from "zod";
 
@@ -30,19 +30,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
 
     const order = await prisma.seatingOrder.findUnique({
       where: { id: orderId, chapterId },
-      include: {
-        assignments: {
-          orderBy: { seatNumber: "asc" },
-          include: {
-            member: {
-              select: { id: true, firstName: true, lastName: true },
-            },
-            roleDefinition: {
-              select: { id: true, name: true, slug: true },
-            },
-          },
-        },
-      },
+      include: resolvedOrderInclude,
     });
 
     if (!order) {

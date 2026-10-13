@@ -42,6 +42,7 @@ export function createSeatingFixture() {
       publishedAt: null, publishedBy: null, createdAt: new Date(VERSION), updatedAt: new Date(VERSION),
     } as OrderRow | null,
     assignments: [assignment(1, M1)],
+    publishedOrders: [] as Array<OrderRow & { assignments: Assignment[] }>,
     roster: [
       { id: M1, chapterId: CHAPTER, status: "ACTIVE", firstName: "Alice", lastName: "Alpha", email: "alice@example.com" },
       { id: M2, chapterId: CHAPTER, status: "ACTIVE", firstName: "Bob", lastName: "Beta", email: "bob@example.com" },
@@ -70,7 +71,14 @@ export function createSeatingFixture() {
   const client = {
     $queryRaw: async () => [{ id: CHAPTER }],
     seatingOrder: {
-      findUnique: async ({ where }: Query) => state.order?.id === where.id ? resolvedOrder() : null,
+      findUnique: async ({ where }: Query) => {
+        if (state.order && matches(state.order, where)) return resolvedOrder();
+        const published = state.publishedOrders.find(order => matches(order, where));
+        return published ? { ...published, assignments: published.assignments.map(a => ({ ...a,
+          member: state.roster.find(m => m.id === a.memberId) ?? null,
+          roleDefinition: state.roles.find(r => r.id === a.roleDefinitionId) ?? null,
+        })) } : null;
+      },
       updateMany: async ({ where, data }: Query & { data: Partial<OrderRow> }) => {
         if (!state.order || !matches(state.order, where)) return { count: 0 };
         state.order = { ...state.order, ...data };

@@ -1,6 +1,7 @@
 "use client";
 
 import type { ResolvedAssignment, SeatingLayout } from "@/types/seating";
+import { isActiveSeatHolder } from "@/lib/seating/member-status";
 
 type AtAGlanceProps = {
   assignments: ResolvedAssignment[];
@@ -44,7 +45,8 @@ function StatRow({ label, value, valueColor }: StatRowProps) {
 }
 
 export function AtAGlance({ assignments, layout }: AtAGlanceProps) {
-  const seated = assignments.filter((a) => a.member !== null).length;
+  const seated = assignments.filter((a) => isActiveSeatHolder(a.member)).length;
+  const occupied = assignments.filter((a) => a.member !== null).length;
 
   const ltHead = assignments.filter(
     (a) => a.member !== null && a.seatNumber <= layout.ltSeats,
@@ -57,7 +59,7 @@ export function AtAGlance({ assignments, layout }: AtAGlanceProps) {
   ).length;
 
   const capacity = layout.ltSeats + 2 * (layout.innerPerSide + layout.middlePerSide + layout.outerPerSide);
-  const empty = Math.max(0, capacity - seated);
+  const empty = Math.max(0, capacity - occupied);
 
   return (
     <div className="panel-section">
