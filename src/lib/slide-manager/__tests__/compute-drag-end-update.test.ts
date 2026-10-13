@@ -47,9 +47,7 @@ describe("computeDragEndUpdate — no-ops", () => {
 
 describe("computeDragEndUpdate — same-section reorder", () => {
   test("forward drag in same section (a2 -> a4 slot)", () => {
-    // [a1, a2, a3, a4, a5] : drag a2 onto a4. Per Stage 1's spec, dropping
-    // onto T places the dragged slide BEFORE T (T shifts forward). So a2
-    // lands immediately before a4: [a1, a3, a2, a4, a5].
+    // Same-section sorting lands at the target's original index.
     const slides = [
       mk("a1", 1, "A"),
       mk("a2", 2, "A"),
@@ -59,9 +57,16 @@ describe("computeDragEndUpdate — same-section reorder", () => {
     ];
     const next = computeDragEndUpdate(slides, "a2", "a4");
     expect(next).not.toBeNull();
-    expect(next!.map((s) => s.id)).toEqual(["a1", "a3", "a2", "a4", "a5"]);
+    expect(next!.map((s) => s.id)).toEqual(["a1", "a3", "a4", "a2", "a5"]);
     // displayOrder must be renumbered 1..N.
     expect(next!.map((s) => s.displayOrder)).toEqual([1, 2, 3, 4, 5]);
+  });
+
+  test("one down swaps adjacent slides", () => {
+    const slides = [mk("a1", 1, "A"), mk("a2", 2, "A"), mk("a3", 3, "A")];
+    const next = computeDragEndUpdate(slides, "a1", "a2");
+    expect(next!.map((s) => s.id)).toEqual(["a2", "a1", "a3"]);
+    expect(slides.map((s) => s.id)).toEqual(["a1", "a2", "a3"]);
   });
 
   test("backward drag in same section (a4 -> a2 slot)", () => {

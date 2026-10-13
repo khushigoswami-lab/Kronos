@@ -102,7 +102,7 @@ export function useCreateSlide(chapterId: string | null) {
       return res.json();
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["slide-definitions", chapterId] });
+      return queryClient.invalidateQueries({ queryKey: ["slide-definitions", chapterId] });
     },
   });
 }
@@ -110,7 +110,9 @@ export function useCreateSlide(chapterId: string | null) {
 export function useUpdateSlide(chapterId: string | null) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async ({ slideId, ...data }: { slideId: string; label?: string; isEnabled?: boolean; section?: string; templateKey?: string; config?: Record<string, unknown>; masterLayoutId?: string | null }) => {
+    mutationFn: async ({ slideId, deferInvalidation: _deferInvalidation, ...data }: { slideId: string; deferInvalidation?: boolean; label?: string; isEnabled?: boolean; section?: string; templateKey?: string; config?: Record<string, unknown>; masterLayoutId?: string | null }) => {
+      // This is a client batching option, never part of the API payload.
+      void _deferInvalidation;
       const res = await fetch(`/api/chapters/${chapterId}/slide-definitions/${slideId}`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
@@ -119,9 +121,15 @@ export function useUpdateSlide(chapterId: string | null) {
       if (!res.ok) { const body = await res.json(); throw new Error(body.error || 'Failed to update slide'); }
       return res.json();
     },
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["slide-definitions", chapterId] });
-      queryClient.invalidateQueries({ queryKey: [SLIDE_PREVIEW_QUERY_KEY, chapterId] });
+    onSuccess: (_, variables) => {
+      // Save batches section PUTs, then refreshes once after the final reorder.
+      if (variables.deferInvalidation) return;
+      // Await refresh, but a GET failure cannot turn a successful PUT into
+      // a write failure (the toggle caller would roll back persisted state).
+      return Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["slide-definitions", chapterId] }),
+        queryClient.invalidateQueries({ queryKey: [SLIDE_PREVIEW_QUERY_KEY, chapterId] }),
+      ]);
     },
   });
 }
@@ -140,7 +148,7 @@ export function useDeleteSlide(chapterId: string | null) {
       return res.json();
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["slide-definitions", chapterId] });
+      return queryClient.invalidateQueries({ queryKey: ["slide-definitions", chapterId] });
     },
   });
 }
@@ -158,7 +166,12 @@ export function useReorderSlides(chapterId: string | null) {
       return res.json();
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["slide-definitions", chapterId] });
+      return Promise.all([
+        // Order Save clears its draft only after this authoritative refresh.
+        // Unlike ordinary mutations, refresh failure must reach that caller.
+        queryClient.invalidateQueries({ queryKey: ["slide-definitions", chapterId] }, { throwOnError: true }),
+        queryClient.invalidateQueries({ queryKey: [SLIDE_PREVIEW_QUERY_KEY, chapterId] }),
+      ]);
     },
   });
 }
@@ -174,7 +187,7 @@ export function useCloneSlide(chapterId: string | null) {
       return res.json();
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["slide-definitions", chapterId] });
+      return queryClient.invalidateQueries({ queryKey: ["slide-definitions", chapterId] });
     },
   });
 }

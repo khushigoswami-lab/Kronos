@@ -788,13 +788,16 @@ export default function SlideManagerPage() {
   const { data: session } = useSession();
   const isSuperAdmin = session?.user?.role === "SUPER_ADMIN";
   const queryClient = useQueryClient();
-  const { data, isLoading } = useSlideDefinitions(selectedChapterId, false, true);
+  const { data, isLoading, isError: definitionsRefreshFailed } = useSlideDefinitions(selectedChapterId, false, true);
   const { data: health } = useSlideHealth(selectedChapterId);
   const updateSlide = useUpdateSlide(selectedChapterId);
   const reorderSlides = useReorderSlides(selectedChapterId);
   const createSlide = useCreateSlide(selectedChapterId);
   const deleteSlide = useDeleteSlide(selectedChapterId);
   const cloneSlide = useCloneSlide(selectedChapterId);
+  const [isSavingOrder, setIsSavingOrder] = useState(false);
+  const isPending = isSavingOrder || updateSlide.isPending || reorderSlides.isPending || deleteSlide.isPending;
+  const isSaving = isSavingOrder || updateSlide.isPending || reorderSlides.isPending;
 
   const healthBySlide = useMemo(
     () => new Map((health?.rows ?? []).map((r) => [r.slideId, r])),
@@ -880,7 +883,8 @@ export default function SlideManagerPage() {
   });
 
   // Use local state for drag-and-drop (save on explicit action)
-  const slides = localSlides ?? data?.data ?? [];
+  const serverSlides = data?.data;
+  const slides = localSlides ?? serverSlides ?? [];
   const sections = data?.sections ?? [];
   const numbering = data?.numbering ?? {};
   // R12-architecture: numbering is captured from the last /generate-full
@@ -890,24 +894,6 @@ export default function SlideManagerPage() {
   // position, not a guess.
   const numberingGeneratedAt = data?.numberingGeneratedAt ?? null;
   const numberingSlidesCount = data?.numberingSlidesCount ?? null;
-
-  // Sync from server when data changes and no local edits
-  const serverSlides = data?.data;
-  if (serverSlides && !localSlides && !hasUnsavedChanges) {
-    // Will be used on next render via slides variable
-  }
-
-  // Initialize local state from server
-  const initLocalState = useCallback(() => {
-    if (serverSlides) {
-      setLocalSlides([...serverSlides]);
-    }
-  }, [serverSlides]);
-
-  // If we don't have local state yet and server data arrived, initialize
-  if (!localSlides && serverSlides) {
-    setLocalSlides([...serverSlides]);
-  }
 
   // Filtered and grouped slides
   const filteredSlides = useMemo(() => {
@@ -959,41 +945,43 @@ export default function SlideManagerPage() {
 
   // R9 / M29 — drag-end + move-to-section handlers come from the testable
   // builders in @/lib/slide-manager/section-block-handlers. Both builders
-  // re-flatten into canonical section blocks and re-emit displayOrder so
+  // re-flatten into the chapter's section blocks and re-emit displayOrder so
   // the local preview stays section-clean. Wrapping in useMemo gives a
   // stable identity per render-cycle (deps tracked via getSlides closure).
   const sectionBlockDragEnd = useMemo(
     () =>
       buildHandleSectionBlockDragEnd<SlideDefinition>({
-        getSlides: () => localSlides,
+        getSlides: () => localSlides ?? serverSlides ?? null,
+        configuredSections: allSections,
         setSlides: (next) => setLocalSlides(next),
         setHasUnsavedChanges: (dirty) => setHasUnsavedChanges(dirty),
         toastSuccess: (msg) => toast.success(msg),
       }),
-    [localSlides],
+    [localSlides, serverSlides, allSections],
   );
 
   const handleDragEnd = useCallback(
     (event: DragEndEvent) => {
       const { active, over } = event;
-      if (!over) return;
+      if (!over || isPending) return;
       sectionBlockDragEnd({
         activeId: String(active.id),
         overId: String(over.id),
       });
     },
-    [sectionBlockDragEnd],
+    [sectionBlockDragEnd, isPending],
   );
 
   const handleMoveSlide = useMemo(
     () =>
       buildHandleMoveSlide<SlideDefinition>({
-        getSlides: () => localSlides,
+        getSlides: () => isPending ? null : localSlides ?? serverSlides ?? null,
+        configuredSections: allSections,
         setSlides: (next) => setLocalSlides(next),
         setHasUnsavedChanges: (dirty) => setHasUnsavedChanges(dirty),
         toastSuccess: (msg) => toast.success(msg),
       }),
-    [localSlides],
+    [localSlides, serverSlides, allSections, isPending],
   );
 
   // Post-deploy fix #5: toggling enable/disable used to mutate local state
@@ -1003,7 +991,7 @@ export default function SlideManagerPage() {
   // rollback on failure. Implementation in `./slideToggleHandler.ts` so the
   // logic is testable in isolation.
   const handleToggle = buildSlideToggleHandler({
-    slides: localSlides,
+    slides: localSlides ?? serverSlides ?? null,
     setSlides: setLocalSlides,
     updateSlideAsync: (args) => updateSlide.mutateAsync(args),
   });
@@ -1020,7 +1008,10 @@ export default function SlideManagerPage() {
   };
 
   const handleSave = useCallback(async () => {
-    if (!localSlides) return;
+    if (!localSlides || isPending) return;
+    // A mutation observer follows only its most recent PUT. Keep the entire
+    // multi-request save pending through all earlier PUTs and the refetch.
+    setIsSavingOrder(true);
 
     try {
       // Update per-slide section/isEnabled BEFORE the bulk reorder. The
@@ -1039,24 +1030,31 @@ export default function SlideManagerPage() {
             slideId: s.id,
             isEnabled: s.isEnabled,
             section: s.section,
+            deferInvalidation: true,
           })
         );
 
-      await Promise.all(updates);
+      // A failed PUT must not unlock the page while other started writes
+      // still run. Drain the batch, then report failure without reordering.
+      const results = await Promise.allSettled(updates);
+      const failure = results.find((result) => result.status === "rejected");
+      if (failure?.status === "rejected") throw failure.reason;
       await reorderSlides.mutateAsync(localSlides.map((s) => s.id));
 
       setHasUnsavedChanges(false);
-      // Drop the local snapshot so the next render picks up the authoritative
-      // server state from the invalidation refetch.
+      // mutateAsync awaits onSuccess's final refetch. Only now is the cache
+      // authoritative enough to replace the local order.
       setLocalSlides(null);
       toast.success("Slide changes saved");
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to save slide changes");
+    } finally {
+      setIsSavingOrder(false);
     }
-  }, [localSlides, data, updateSlide, reorderSlides]);
+  }, [localSlides, data, updateSlide, reorderSlides, isPending]);
 
   const handleDiscard = () => {
-    initLocalState();
+    setLocalSlides(null);
     setHasUnsavedChanges(false);
   };
 
@@ -1139,11 +1137,8 @@ export default function SlideManagerPage() {
     }
   };
 
-  const isPending = updateSlide.isPending || reorderSlides.isPending || deleteSlide.isPending;
-  const isSaving = updateSlide.isPending || reorderSlides.isPending;
-
   const changeCount = useMemo(
-    () => countSlideChanges(data?.data ?? [], localSlides ?? []),
+    () => localSlides ? countSlideChanges(data?.data ?? [], localSlides) : 0,
     [data, localSlides],
   );
 
@@ -1169,6 +1164,12 @@ export default function SlideManagerPage() {
         canSave={true}
         onSave={handleSave}
       />
+
+      {definitionsRefreshFailed && updateSlide.isSuccess && !updateSlide.variables?.deferInvalidation && (
+        <div role="alert" className="rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm">
+          Change saved, but refresh failed. Your change is kept. Reload to refresh the slide list.
+        </div>
+      )}
 
       {/* Header */}
       <div className="flex items-start justify-between">
@@ -1413,7 +1414,7 @@ export default function SlideManagerPage() {
         open={!!contentSlide}
         onOpenChange={(open) => !open && setContentSlide(null)}
         onSaved={(update) =>
-          setLocalSlides((prev) => applySlideUpdate(prev, update))
+          setLocalSlides((prev) => applySlideUpdate(prev ?? serverSlides ?? null, update))
         }
       />
 
@@ -1547,7 +1548,7 @@ export default function SlideManagerPage() {
                               {
                                 onSuccess: () => {
                                   setLocalSlides((prev) =>
-                                    applySlideUpdate(prev, { id: slideId, masterLayoutId: layout.id }),
+                                    applySlideUpdate(prev ?? serverSlides ?? null, { id: slideId, masterLayoutId: layout.id }),
                                   );
                                   toast.success(`Assigned "${layout.name}" to ${layoutPickerSlide.label}`);
                                   setLayoutPickerSlide(null);
@@ -1577,7 +1578,7 @@ export default function SlideManagerPage() {
                           {
                             onSuccess: () => {
                               setLocalSlides((prev) =>
-                                applySlideUpdate(prev, { id: slideId, masterLayoutId: null }),
+                                applySlideUpdate(prev ?? serverSlides ?? null, { id: slideId, masterLayoutId: null }),
                               );
                               toast.success("Cleared layout override (using chapter default)");
                               setLayoutPickerSlide(null);

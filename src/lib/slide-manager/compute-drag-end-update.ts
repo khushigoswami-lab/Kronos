@@ -11,8 +11,8 @@ const SECTION_PREFIX = "section:";
  *
  * Pure function so it can be unit-tested without React or @dnd-kit's runtime.
  * Handles both branches of the existing handleDragEnd:
- *   - overId is a slide id  -> reorder before that slide (cross-section drags
- *     also override the dragged slide's section to the target's section).
+ *   - overId is a slide id -> same-section moves land at the target index;
+ *     cross-section moves land before the target and adopt its section.
  *   - overId starts with `section:` -> append the dragged slide at the end of
  *     that section (and update its section).
  *
@@ -54,7 +54,9 @@ export function computeDragEndUpdate<T extends DragSlide>(
 
   const without = slides.slice();
   const [moved] = without.splice(oldIndex, 1);
-  const insertAt = overIndex > oldIndex ? overIndex - 1 : overIndex;
+  const insertAt = movedSection === targetSection
+    ? overIndex
+    : overIndex > oldIndex ? overIndex - 1 : overIndex;
   without.splice(insertAt, 0, { ...moved, section: targetSection });
 
   return renumber(without);

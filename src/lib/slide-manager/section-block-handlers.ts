@@ -10,9 +10,9 @@ import { flattenIntoSectionBlocks } from "./section-flatten";
  * arguments and returns a closure the page can call directly.
  *
  * The contract both share: AFTER any local-state mutation, re-flatten the
- * resulting array into canonical section blocks and re-emit
+ * resulting array into configured section blocks and re-emit
  * displayOrder = i + 1 across the whole deck. This guarantees the local
- * preview never shows interleaved sections, matching the canonical
+ * preview never shows interleaved sections, matching the configured
  * iteration order in groupedSlides.
  */
 export interface SectionBlockSlide {
@@ -22,6 +22,7 @@ export interface SectionBlockSlide {
 }
 
 interface BuildDragEndDeps<T extends SectionBlockSlide> {
+  configuredSections?: readonly string[];
   getSlides: () => T[] | null;
   setSlides: (next: T[]) => void;
   setHasUnsavedChanges: (dirty: boolean) => void;
@@ -54,7 +55,7 @@ export function buildHandleSectionBlockDragEnd<T extends SectionBlockSlide>(
     const reordered = computeDragEndUpdate(slides, activeId, overId);
     if (!reordered) return;
 
-    const reflatten = flattenIntoSectionBlocks(reordered);
+    const reflatten = flattenIntoSectionBlocks(reordered, deps.configuredSections);
     const withNewOrder = reflatten.map((s, i) => ({
       ...s,
       displayOrder: i + 1,
@@ -74,6 +75,7 @@ export function buildHandleSectionBlockDragEnd<T extends SectionBlockSlide>(
 }
 
 interface BuildMoveSlideDeps<T extends SectionBlockSlide> {
+  configuredSections?: readonly string[];
   getSlides: () => T[] | null;
   setSlides: (next: T[]) => void;
   setHasUnsavedChanges: (dirty: boolean) => void;
@@ -109,7 +111,7 @@ export function buildHandleMoveSlide<T extends SectionBlockSlide>(
         ? { ...s, section: targetSection, displayOrder: maxDisplayOrder + 1 }
         : s,
     );
-    const reflatten = flattenIntoSectionBlocks(updated);
+    const reflatten = flattenIntoSectionBlocks(updated, deps.configuredSections);
     const withNewOrder = reflatten.map((s, i) => ({
       ...s,
       displayOrder: i + 1,

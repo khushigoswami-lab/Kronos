@@ -69,21 +69,14 @@ describe("R8 M28 — slide-manager page adopts UnsavedChangesBar", () => {
     expect(PAGE_SRC).toMatch(/toast\.error\(/);
   });
 
-  it("resets localSlides to null after a successful save", () => {
-    expect(PAGE_SRC).toMatch(/setLocalSlides\(null\);[\s\S]*toast\.success/);
+  it("awaits the final reorder/refetch before clearing the saved local order", () => {
+    const body = PAGE_SRC.match(/handleSave\s*=\s*useCallback\(\s*async[\s\S]*?\}\s*,\s*\[/)![0];
+    expect(body).toMatch(/await reorderSlides\.mutateAsync[\s\S]*setLocalSlides\(null\)/);
+    expect(PAGE_SRC).not.toMatch(/if\s*\(!localSlides && serverSlides\)\s*\{\s*setLocalSlides/);
   });
 
-  it("runs per-slide updateSlide before reorderSlides in handleSave", () => {
-    // Capture the body of handleSave and assert ordering by source position.
-    const bodyMatch = PAGE_SRC.match(/handleSave\s*=\s*useCallback\(\s*async[\s\S]*?\}\s*,\s*\[/);
-    expect(bodyMatch).not.toBeNull();
-    const body = bodyMatch![0];
-    const promiseAllIdx = body.indexOf("Promise.all(updates)");
-    const reorderIdx = body.indexOf("reorderSlides.mutateAsync");
-    expect(promiseAllIdx).toBeGreaterThan(-1);
-    expect(reorderIdx).toBeGreaterThan(-1);
-    expect(promiseAllIdx).toBeLessThan(reorderIdx);
-  });
+  // Section PUT/reorder ordering and failure draining are exercised through
+  // the actual page and query hooks in save-refetch.test.tsx.
 
   it("renders an inline Discard button only when hasUnsavedChanges is true", () => {
     expect(PAGE_SRC).toMatch(

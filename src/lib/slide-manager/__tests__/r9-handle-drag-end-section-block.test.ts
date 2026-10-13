@@ -43,7 +43,7 @@ function deck(): TestSlide[] {
   ];
 }
 
-function setup(initial: TestSlide[]) {
+function setup(initial: TestSlide[], configuredSections?: string[]) {
   let slides = initial;
   const setSlides = vi.fn((next: TestSlide[]) => {
     slides = next;
@@ -55,6 +55,7 @@ function setup(initial: TestSlide[]) {
     setSlides,
     setHasUnsavedChanges,
     toastSuccess,
+    configuredSections,
   });
   return {
     handler,
@@ -119,8 +120,28 @@ describe("R9 buildHandleSectionBlockDragEnd — no toast on same-section reorder
     ];
     const { handler, toastSuccess, setHasUnsavedChanges } = setup(initial);
     handler({ activeId: "o1", overId: "o3" });
+    expect(initial.map((s) => s.id)).toEqual(["o1", "o2", "o3"]);
     expect(setHasUnsavedChanges).toHaveBeenCalledWith(true);
     expect(toastSuccess).not.toHaveBeenCalled();
+  });
+});
+
+describe("chapter section flow and forward drops", () => {
+  it("one down lands after its target and preserves configured section flow", () => {
+    const { handler, getSlides } = setup([
+      mk("c1", "Closing", 1), mk("o1", "Opening", 2), mk("o2", "Opening", 3),
+    ], ["Closing", "Opening"]);
+    handler({ activeId: "o1", overId: "o2" });
+    expect(getSlides().map(s => s.id)).toEqual(["c1", "o2", "o1"]);
+    expect(getSlides().map(s => s.displayOrder)).toEqual([1, 2, 3]);
+  });
+
+  it("two down lands at the target's original index", () => {
+    const { handler, getSlides } = setup([
+      mk("o1", "Opening", 1), mk("o2", "Opening", 2), mk("o3", "Opening", 3),
+    ]);
+    handler({ activeId: "o1", overId: "o3" });
+    expect(getSlides().map(s => s.id)).toEqual(["o2", "o3", "o1"]);
   });
 });
 
