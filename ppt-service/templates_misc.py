@@ -80,6 +80,63 @@ def _visitor_name_font_pt(name):
 VISITORS_PER_SLIDE = 4
 
 
+def _visitor_text_metrics(text_frame, point_size, width_in, bold):
+    """Measure the text that DrawingML actually stores, without editing values.
+
+    TextFrame turns LF into paragraphs and VT into a:br; paragraph.text exposes
+    a:br as VT, including empty/trailing lines. Do not use str.split(): it also
+    removes NBSP, narrow NBSP and figure space, which cannot break a word.
+    Unicode space separators can wrap except those three glue characters.
+    Joiners suppress adjacent break opportunities. Other punctuation/unknown
+    discretionary breaks are conservatively kept together.
+    """
+    spaces = ' \t\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2008\u2009\u200a\u205f\u3000\u200b'
+    joiners = '\u2060\ufeff'
+    # Font-independent tab advance is bounded by DrawingML's default 1-inch
+    # stop. A tab is a wrap opportunity, never a deleted character.
+    space_em = {'\u1680': 1, '\u2000': .5, '\u2001': 1, '\u2002': .5,
+                '\u2003': 1, '\u2004': 1/3, '\u2005': .25, '\u2006': 1/6,
+                '\u2007': 1139/2048, '\u2008': 569/2048, '\u2009': .2,
+                '\u200a': .1, '\u202f': .2, '\u205f': 2/9, '\u3000': 1}
+
+    def measure(value):
+        return sum(1.0 if char == '\t' else
+                   space_em[char] * point_size / 72 if char in space_em else
+                   _member_width_in(char, point_size, 'Arial', bold)
+                   for char in value)
+
+    lines, widest = 0, 0.0
+    for paragraph in text_frame.paragraphs:
+        # OOXML escapes XML-ineligible input controls. They are one encoded
+        # character, not seven visible glyphs. Decode only the measurement copy.
+        stored = re.sub(r'_x([0-9A-Fa-f]{4})_',
+                        lambda match: chr(int(match[1], 16)), paragraph.text)
+        for line in re.split('[\r\v\f\x1c-\x1e\u0085\u2028\u2029]', stored):
+            # Split only at a legal opportunity, retaining the actual spaces.
+            tokens, start = [], 0
+            for index, char in enumerate(line):
+                if (char in spaces and
+                        (index == 0 or line[index - 1] not in joiners) and
+                        (index + 1 == len(line) or line[index + 1] not in joiners)):
+                    if start < index:
+                        tokens.append(line[start:index])
+                    tokens.append(char)
+                    start = index + 1
+            if start < len(line):
+                tokens.append(line[start:])
+            current, count = 0.0, 1
+            for token in tokens:
+                advance = measure(token)
+                widest = max(widest, advance)
+                if current and current + advance > width_in:
+                    count += 1
+                    current = advance
+                else:
+                    current += advance
+            lines += count
+    return lines, widest
+
+
 def _build_single_visitor_slide(prs, title, chunk, chunk_offset):
     """Render four columns with fixed geometry and fit every value without truncation.
 
@@ -123,10 +180,8 @@ def _build_single_visitor_slide(prs, title, chunk, chunk_offset):
             width_in = (table.columns[col_idx].width - cell.margin_left - cell.margin_right) / 914400
             height_in = (table.rows[row_idx].height - cell.margin_top - cell.margin_bottom) / 914400
             while text and font_pt > 0.01:
-                lines = sum(_wrapped_line_count(line, font_pt, width_in, 'Arial', row_idx == 0)
-                            for line in text.split('\n'))
-                widest_word = max((_member_width_in(word, font_pt, 'Arial', row_idx == 0)
-                                   for word in text.split()), default=0)
+                lines, widest_word = _visitor_text_metrics(
+                    cell.text_frame, font_pt, width_in, row_idx == 0)
                 if widest_word <= width_in and lines * font_pt * 1.2 / 72 <= height_in:
                     break
                 font_pt *= 0.9
