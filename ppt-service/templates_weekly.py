@@ -19,8 +19,9 @@ from theme import (
     fit_font_size,
 )
 from member_intro_media import prepare_intro_media, prepare_intro_poster
+from templates_member_tenure import draw_membership_tenure
 from master_layout import _hex_to_rgb, _render_text, apply_photo_shape, render_chrome
-from linked_bindings import bind_new_shapes, register_shape
+from linked_bindings import bind_new_shapes, register_shape, bound_shapes
 from theme_runtime import (
     apply_timer_shape, countdown_style, current_chapter_theme, timer_shape,
 )
@@ -28,6 +29,16 @@ from theme_runtime import (
 log = logging.getLogger(__name__)
 
 _INTRO_CACHE_DIR = os.path.join(ASSETS_DIR, 'intro-media')
+
+
+def _draw_member_tenure(prs, slide, data, template_key):
+    """Use the actual countdown after all source member shapes are created."""
+    timers = bound_shapes(slide, "timer")
+    return draw_membership_tenure(
+        slide, data, template_key=template_key,
+        timer_shape=timers[0] if timers else None,
+        slide_width=prs.slide_width, slide_height=prs.slide_height,
+    )
 
 
 def _status_ring_pt():
@@ -850,6 +861,7 @@ def render_selected_member_master(prs, template_key, data, document, asset_looku
             audio_file=data.get("audio_file"),
         )
         bind_new_shapes(slide, "timer", timer_start)
+        _draw_member_tenure(prs, slide, data, template_key)
     return True
 
 
@@ -940,10 +952,13 @@ def _render_linked_weekly_slide(prs, data, document, asset_lookup):
     # visible through _add_rounded_photo.
 
     if data.get("show_timer") or data.get("showTimer"):
+        timer_start = len(slide.shapes)
         _add_countdown_badge(
             slide, timer, Inches(11.95), Inches(6.9), Inches(0.65), Inches(0.55),
             audio_mode="silent", audio_file=data.get("audio_file"),
         )
+        bind_new_shapes(slide, "timer", timer_start)
+        _draw_member_tenure(prs, slide, data, "weekly_presentation")
     return slide
 
 
@@ -1501,6 +1516,9 @@ def build_weekly_presentation_slide(prs, data=None, resolved_layout=None, asset_
                                  audio_mode='silent', audio_file=audio_file)
             bind_new_shapes(slide, "timer", timer_start)
 
+    if has_video:
+        slide._membership_tenure_backdrops = (red_bar._element,)
+    _draw_member_tenure(prs, slide, data, "weekly_presentation")
     return slide
 
 
@@ -1998,4 +2016,7 @@ def build_referrals_testimonials_slide(prs, data=None):
                 _add_countdown_badge(slide, timer, timer_left, timer_top, timer_w, timer_h, audio_mode='silent')
                 bind_new_shapes(slide, "timer", timer_start)
 
+    if has_video:
+        slide._membership_tenure_backdrops = (red_bar._element,)
+    _draw_member_tenure(prs, slide, data, "referrals_testimonials")
     return slide
