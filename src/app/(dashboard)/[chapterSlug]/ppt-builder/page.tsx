@@ -595,6 +595,11 @@ export default function PPTBuilderPage() {
 
       {/* Mode Toggle */}
       {pptJob.progress.downloadUrl && <DeckWarnings warnings={pptJob.progress.warnings} />}
+      {pptJob.progress.phase === "error" && pptJob.progress.error && (
+        <p role="alert" className="rounded-lg border border-status-error-border bg-status-error p-3 text-sm text-status-error-text break-words">
+          {pptJob.progress.error}
+        </p>
+      )}
       <div className="flex gap-2">
         <button
           onClick={() => setMode("auto")}
@@ -640,7 +645,7 @@ export default function PPTBuilderPage() {
                     {generating ? "Generating..." : "Auto Generate PPT"}
                   </Button>
                   {generating && (
-                    <p className="text-xs text-muted-foreground tabular-nums">{genStatusLine}</p>
+                    <p role="status" className="text-xs text-muted-foreground tabular-nums">{genStatusLine}</p>
                   )}
                 </div>
               </div>
@@ -1174,7 +1179,7 @@ export default function PPTBuilderPage() {
             {generating ? "Generating..." : "Save & Generate PPT"}
           </Button>
           {generating && (
-            <span className="text-xs text-muted-foreground tabular-nums">{genStatusLine}</span>
+            <span role="status" className="text-xs text-muted-foreground tabular-nums">{genStatusLine}</span>
           )}
         </div>
         {pptJob.progress.downloadUrl && (

@@ -72,6 +72,8 @@ export function PptDownloadHeaderButton() {
   const [deckType, setDeckType] = useState<PptDeckType>("DEFAULT_MEETING_SEQUENCE");
 
   const { generate, isGenerating, progress } = usePptAutoGenerate();
+  const [downloadError, setDownloadError] = useState<string | null>(null);
+  const visibleError = progress.error || downloadError;
   const [slipsAuditInfo, setSlipsAuditInfo] = useState<SlipsAuditInfo | null>(null);
   const [loadingSlips, setLoadingSlips] = useState(false);
 
@@ -126,7 +128,14 @@ export function PptDownloadHeaderButton() {
 
   const handleDownload = async () => {
     if (!chapterId) return;
-    await generate({ meetingDate, chapterId });
+    setDownloadError(null);
+    try {
+      await generate({ meetingDate, chapterId });
+    } catch {
+      // The hook provides the public service reason. Never show arbitrary
+      // exception text from an unexpected client failure.
+      setDownloadError("Unable to generate the presentation. Please try again.");
+    }
   };
 
   return (
@@ -247,17 +256,16 @@ export function PptDownloadHeaderButton() {
           </div>
 
           <DeckWarnings warnings={progress.warnings} />
+          {visibleError && (
+            <div role="alert" className="rounded-lg border border-status-error-border bg-status-error p-3 text-sm text-status-error-text break-words">
+              {visibleError}
+            </div>
+          )}
           {isGenerating && (
-            <div className="rounded-lg border border-primary/20 bg-primary/5 p-3 space-y-2">
-              <div className="flex items-center gap-2 text-xs font-medium text-primary">
-                <Loader2 className="h-4 w-4 animate-spin" />
+            <div role="status" aria-live="polite" className="rounded-lg border bg-card p-3">
+              <div className="flex items-center gap-2 text-sm font-medium text-foreground">
+                <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden />
                 <span>{progress.phaseLabel || "Generating PPT..."}</span>
-              </div>
-              <div className="w-full bg-muted rounded-full h-1.5 overflow-hidden">
-                <div
-                  className="bg-primary h-1.5 animate-pulse"
-                  style={{ width: progress.phase === "rendering" ? "60%" : progress.phase === "packaging" ? "85%" : "40%" }}
-                />
               </div>
             </div>
           )}
@@ -277,7 +285,7 @@ export function PptDownloadHeaderButton() {
             onClick={() => setOpen(false)}
             disabled={isGenerating}
           >
-            Cancel
+            Close
           </Button>
           <Button
             type="button"
@@ -290,7 +298,7 @@ export function PptDownloadHeaderButton() {
             ) : (
               <Download className="h-4 w-4" />
             )}
-            Download .pptx
+            {visibleError ? "Try Again" : "Download .pptx"}
           </Button>
         </DialogFooter>
       </DialogContent>

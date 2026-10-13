@@ -285,7 +285,7 @@ export function GenerateDeckPanel({
                 </p>
               )}
               {progress.phase === "error" && progress.error && (
-                <p className="text-xs text-red-600" role="alert">
+                <p className="text-sm text-status-error-text" role="alert">
                   {progress.error}
                 </p>
               )}
@@ -387,24 +387,16 @@ export function GenerateDeckPanel({
             </div>
 
             <DeckWarnings warnings={progress.warnings} />
+            {progress.phase === "error" && progress.error && (
+              <div role="alert" className="rounded-lg border border-status-error-border bg-status-error p-3 text-sm text-status-error-text break-words">
+                {progress.error}
+              </div>
+            )}
             {isGenerating && (
-              <div className="rounded-lg border border-primary/20 bg-primary/5 p-3 space-y-2">
-                <div className="flex items-center gap-2 text-xs font-medium text-primary">
-                  <Loader2 className="h-4 w-4 animate-spin" />
+              <div role="status" aria-live="polite" className="rounded-lg border bg-card p-3">
+                <div className="flex items-center gap-2 text-sm font-medium text-foreground">
+                  <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden />
                   <span>{progress.phaseLabel || "Generating presentation deck..."}</span>
-                </div>
-                <div className="w-full bg-muted rounded-full h-1.5 overflow-hidden">
-                  <div
-                    className="bg-primary h-1.5 animate-pulse"
-                    style={{
-                      width:
-                        progress.phase === "rendering"
-                          ? "60%"
-                          : progress.phase === "packaging"
-                          ? "85%"
-                          : "40%",
-                    }}
-                  />
                 </div>
               </div>
             )}
@@ -416,8 +408,13 @@ export function GenerateDeckPanel({
               type="button"
               onClick={() => setSlipsAuditModalOpen(false)}
             >
-              {isGenerating ? "Close" : "Cancel"}
+              Close
             </Button>
+            {progress.phase === "error" && (
+              <Button type="button" onClick={handleGenerate} disabled={isGenerating} className="min-h-[44px] sm:min-h-0">
+                Try Again
+              </Button>
+            )}
             {isGenerating ? (
               <Button disabled className="gap-2 bg-primary text-white">
                 <Loader2 className="h-4 w-4 animate-spin" />

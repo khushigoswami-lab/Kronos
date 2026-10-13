@@ -189,16 +189,18 @@ function parseStoredJob(value: string): StoredPptJob {
   };
 }
 
-function sanitizeMessage(value: unknown, fallback: string): string {
-  if (typeof value !== "string") return fallback;
-  const cleaned = value
-    .replace(/<[^>]*>/g, "")
-    .replace(/[\u0000-\u001f\u007f]/g, " ")
-    .replace(/\s+/g, " ")
-    .trim()
-    .slice(0, 200);
-  return cleaned || fallback;
-}
+// Keep the service's public failure reasons without forwarding diagnostic text.
+const PUBLIC_FAILURE_MESSAGES: Readonly<Record<string, string>> = {
+  ASSET_VALIDATION_FAILED: "Presentation assets are unavailable.",
+  ARTIFACT_TOO_LARGE: "Generated presentation bundle exceeds the storage limit.",
+  STORAGE_PRESSURE: "Presentation generation failed because storage is unavailable.",
+  BUNDLE_VALIDATION_FAILED: "Presentation bundle could not be created.",
+  RENDER_FAILED: "Presentation generation failed.",
+  PACKAGE_FAILED: "Presentation generation failed.",
+  ARTIFACT_INVALID: "Generated presentation artifact is unavailable.",
+  INTERRUPTED_TWICE: "Presentation generation was interrupted twice.",
+  WORKER_DISPATCH_FAILED: "Presentation generation could not start.",
+};
 
 function retryAfterMessage(response: Response): string {
   const retryAfter = response.headers.get("Retry-After")?.trim();
@@ -433,7 +435,10 @@ export function usePptGenerationJob(options: UsePptGenerationJobOptions = {}) {
     const fallback = job.status === "EXPIRED"
       ? "This PPT generation job has expired. Please generate it again."
       : "PPT generation failed. Please try again.";
-    throw new PublicPptError(sanitizeMessage(job.error?.message, fallback));
+    const publicReason = job.status === "FAILED" && job.error
+      ? Object.hasOwn(PUBLIC_FAILURE_MESSAGES, job.error.code) && PUBLIC_FAILURE_MESSAGES[job.error.code]
+      : null;
+    throw new PublicPptError(publicReason ? `${publicReason} Please try again.` : fallback);
   }, [removeStoredIfMatching, requireCurrent]);
 
   const handleError = useCallback((error: unknown, operation: number, signal: AbortSignal) => {
@@ -441,7 +446,7 @@ export function usePptGenerationJob(options: UsePptGenerationJobOptions = {}) {
     if (isAbort(error)) throw error;
     const message = error instanceof PublicPptError
       ? error.message
-      : error instanceof InvalidPptResponseError || error instanceof TypeError
+      : error instanceof InvalidPptResponseError
         ? "PPT service returned an invalid response. Please try again."
         : "Unable to reach the PPT service. Please try again.";
     setError(message, operation);

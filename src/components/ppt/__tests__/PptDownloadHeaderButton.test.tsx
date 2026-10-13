@@ -36,6 +36,64 @@ describe("PptDownloadHeaderButton", () => {
 
   afterEach(() => vi.restoreAllMocks());
 
+  it.each(["queued", "rendering", "packaging"])("shows indeterminate %s work without invented percentages", (phase) => {
+    mockUseSession.mockReturnValue({ data: { user: { role: "SUPER_ADMIN", planKeys: ["ppt"] } } });
+    mockUsePptAutoGenerate.mockReturnValue({
+      generate: vi.fn(), isGenerating: true, progress: { phase, phaseLabel: phase },
+    });
+    render(<PptDownloadHeaderButton />);
+    fireEvent.click(screen.getByTitle("Download Chapter Meeting PPT"));
+    const dialog = screen.getByRole("dialog");
+    const status = within(dialog).getByRole("status");
+    expect(status).toHaveTextContent(phase);
+    expect(dialog.querySelector('[style*="%"]')).toBeNull();
+    expect(dialog.textContent).not.toMatch(/\d+\s*%|time (?:left|remaining)|about \d/i);
+    expect(within(dialog).queryByRole("progressbar")).not.toBeInTheDocument();
+  });
+
+  it.each(["network", "queue", "terminal"])("shows a safe %s error and lets the user retry then close", async (failure) => {
+    const actual = await vi.importActual<typeof import("@/hooks/usePptAutoGenerate")>("@/hooks/usePptAutoGenerate");
+    mockUsePptAutoGenerate.mockImplementation(actual.usePptAutoGenerate);
+    mockUseSession.mockReturnValue({ data: { user: { role: "SUPER_ADMIN", planKeys: ["ppt"] } } });
+    const jobId = "11111111-1111-4111-8111-111111111111";
+    const ready = {
+      jobId, chapterId: "chapter-1", status: "READY", phase: "ready", queuePosition: null,
+      slidesCount: 1, slideKeys: ["one"], filename: "meeting.zip", artifactSize: 1024,
+      etag: '"ready"', createdAt: "2026-10-10T04:00:00Z", startedAt: "2026-10-10T04:00:01Z",
+      completedAt: "2026-10-10T04:00:02Z", expiresAt: "2026-10-11T04:00:02Z",
+      error: null, deduplicated: false, statusUrl: `/api/ppt/jobs/${jobId}?chapterId=chapter-1`,
+      downloadUrl: `/api/ppt/jobs/${jobId}/download?chapterId=chapter-1`,
+    };
+    let submissions = 0;
+    vi.mocked(fetch).mockImplementation(async (url) => {
+      if (url !== "/api/ppt/auto-generate") return new Response("{}", { status: 200 });
+      submissions++;
+      if (submissions === 1) {
+        if (failure === "network") throw new TypeError("Failed to fetch private backend detail");
+        if (failure === "queue") return new Response("private backend detail", { status: 429, headers: { "Retry-After": "7" } });
+        return new Response(JSON.stringify({
+          ...ready, status: "FAILED", phase: "failed", slidesCount: null, slideKeys: [],
+          filename: null, artifactSize: null, etag: null, expiresAt: null,
+          error: { code: "ASSET_VALIDATION_FAILED", message: "private backend detail /srv/assets secret=test-only", diagnosticId: "22222222-2222-4222-8222-222222222222" },
+        }), { status: 202 });
+      }
+      return new Response(JSON.stringify(ready), { status: 202 });
+    });
+    render(<PptDownloadHeaderButton />);
+    fireEvent.click(screen.getByTitle("Download Chapter Meeting PPT"));
+    fireEvent.click(screen.getByRole("button", { name: /Download \.pptx/i }));
+    const dialog = screen.getByRole("dialog");
+    const alert = await within(dialog).findByRole("alert");
+    expect(alert).toHaveTextContent(failure === "queue" ? "Try again in 7 seconds" : failure === "network" ? "Unable to reach" : "Presentation assets are unavailable");
+    expect(alert).not.toHaveTextContent(/private backend|\/srv\/|secret=/);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Try Again" }));
+    expect(await within(dialog).findByRole("link", { name: "Download ZIP" })).toHaveAttribute("download", "meeting.zip");
+    expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument();
+    expect(dialog.querySelectorAll("a[download]")).toHaveLength(1);
+    fireEvent.click(within(dialog).getAllByRole("button", { name: "Close" }).at(-1)!);
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+
   it("keeps the completed dialog open with warnings and one explicit native Download ZIP link", async () => {
     const actual = await vi.importActual<typeof import("@/hooks/usePptAutoGenerate")>("@/hooks/usePptAutoGenerate");
     mockUsePptAutoGenerate.mockImplementation(actual.usePptAutoGenerate);
