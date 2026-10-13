@@ -157,7 +157,7 @@ describe("F10 complete calendar history and active membership", () => {
       ...grey,
     ];
     const { people, counts } = await generateAndCount();
-    expect(people.map((person) => person.name)).toEqual(["Bella Fixture", "Alex Fixture"]);
+    expect(people.map((person) => person.name)).toEqual(["Alex Fixture", "Bella Fixture"]);
     expect(counts.greenSmiley).toBe(2);
     expect(counts.fiveConsecutiveGreen).toBe(0);
     expect(console.warn).not.toHaveBeenCalled();
@@ -255,7 +255,7 @@ describe("F10 complete calendar history and active membership", () => {
     expect(console.warn).toHaveBeenCalledExactlyOnceWith("[ppt] green smiley skipped: no scores for 2025-12");
   });
 
-  it("preserves max-score, display-name and member-id ordering and atomic card fields", async () => {
+  it("orders by the displayed name then member id, independent of score, with name-only cards", async () => {
     scoreRows = [
       ...history(member("z-same", "ZNative", "ACTIVE", "Same"), PRIOR_THREE),
       ...history(member("bob", "Bob"), PRIOR_THREE),
@@ -265,15 +265,15 @@ describe("F10 complete calendar history and active membership", () => {
     ];
     const { slides, people, counts } = await generateAndCount();
     expect(people.map((person) => person.name)).toEqual([
-      "ZHighest Fixture", "Zoe Fixture", "Bob Fixture", "ANative Fixture", "ZNative Fixture",
+      "Alpha Fixture", "Bob Fixture", "Same Fixture", "Same Fixture", "ZHighest Fixture",
     ]);
     expect(counts.greenSmiley).toBe(5);
     expect(slides.slide_21_green_smiley.people).toEqual([
-      { name: "ZHighest Fixture", role: "highest Company", company: "highest Company", category: "Fictional Category", photo: "" },
-      { name: "Zoe Fixture", role: "alpha Company", company: "alpha Company", category: "Fictional Category", photo: "" },
-      { name: "Bob Fixture", role: "bob Company", company: "bob Company", category: "Fictional Category", photo: "" },
-      { name: "ANative Fixture", role: "a-same Company", company: "a-same Company", category: "Fictional Category", photo: "" },
-      { name: "ZNative Fixture", role: "z-same Company", company: "z-same Company", category: "Fictional Category", photo: "" },
+      { name: "Alpha Fixture", photo: "" },
+      { name: "Bob Fixture", photo: "" },
+      { name: "Same Fixture", photo: "" },
+      { name: "Same Fixture", photo: "" },
+      { name: "ZHighest Fixture", photo: "" },
     ]);
   });
 

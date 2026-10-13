@@ -85,6 +85,15 @@ const ROLE_MANAGED_KEYS = new Set([
 
 const GENERATOR_CONSUMED_CONFIG_KEYS = new Set(["sponsor_videos"]);
 
+const RECOGNITION_KEYS = new Set([
+  "slide_18_silver_club", "slide_18b_gold_club", "slide_19_vilfredo_club",
+  "slide_20_double_diamond_club", "slide_20a_triple_diamond_club",
+  "slide_20b_four_diamonds_club", "slide_21_green_smiley",
+]);
+const RECOGNITION_MANAGED_KEYS = new Set([
+  ...ROLE_MANAGED_KEYS, "memberFields", "memberCardFacts", "roleDisplayMode",
+]);
+
 type GeneratedSlideDefinition = {
   slideKey: string;
   config: unknown;
@@ -106,13 +115,20 @@ export function applyGeneratedSlideDefinitionConfig(
     if (Object.keys(configObject).length === 0) continue;
 
     const spec = SLIDE_SPEC_MAP.get(definition.slideKey);
+    const baseKey = definition.slideKey.replace(/__\d+$/, "");
+    const recognition = RECOGNITION_KEYS.has(baseKey);
+    // An absent recognition group must stay absent, even with saved people.
+    if (recognition && !slides[definition.slideKey]) continue;
     let effectiveConfig: Record<string, unknown> = configObject;
-    if (spec?.type === "DESIGNATION") {
+    if (recognition || spec?.type === "DESIGNATION" || baseKey === "slide_37_champions") {
       const generated = slides[definition.slideKey] ?? {};
       effectiveConfig = {};
       for (const [key, value] of Object.entries(configObject)) {
-        if (GENERATOR_CONSUMED_CONFIG_KEYS.has(key)) continue;
-        if (ROLE_MANAGED_KEYS.has(key) && key in generated) continue;
+        if (spec?.type === "DESIGNATION" && GENERATOR_CONSUMED_CONFIG_KEYS.has(key)) continue;
+        if (recognition && RECOGNITION_MANAGED_KEYS.has(key)) continue;
+        if (spec?.type === "DESIGNATION" && ROLE_MANAGED_KEYS.has(key) && key in generated) continue;
+        if (baseKey === "slide_37_champions" &&
+          (key === "_champion_source" || (key === "title" && generated._champion_source === "PALMS"))) continue;
         effectiveConfig[key] = value;
       }
     }

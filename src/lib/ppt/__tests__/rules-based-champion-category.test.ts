@@ -85,10 +85,10 @@ describe("champions category leaf", () => {
   it("never prints a full BNI path for any champion category", async () => {
     const pages = await champions();
     expect(pages.map((page) => page.title)).toEqual([
+      "Most TYFCB - September 2026",
       "Most Referrals - September 2026",
       "Most 1-2-1s - September 2026",
-      "Most Visitors - September 2026",
-      "Most TYFCB - September 2026",
+      "For Adding Value To The Chapter",
     ]);
     for (const page of pages) {
       for (const winner of page.members) {
@@ -100,7 +100,7 @@ describe("champions category leaf", () => {
 
   it("uses the leaf for a member with no profile (Most Visitors)", async () => {
     const pages = await champions();
-    const visitors = pages.find((page) => page.title.startsWith("Most Visitors"))!;
+    const visitors = pages.find((page) => page.title === "For Adding Value To The Chapter")!;
     expect(visitors.members).toHaveLength(1);
     expect(visitors.members[0]).toMatchObject({
       name: "Doc Champion",

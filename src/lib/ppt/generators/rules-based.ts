@@ -17,6 +17,97 @@ import { generateBirthdaySlides } from "./birthdays.mjs";
 import { getCurrentPeriodMonth } from "@/lib/utils/current-period";
 import { normalizeApprovedWeeklyMedia } from "../approved-weekly-media";
 import { buildChampionPagePlan } from "../champion-pages.mjs";
+import { distributeEvenly } from "./distribute-evenly";
+
+// Comparison only: mirror the existing ppt-service/theme.py title_case name
+// pass. titleCaseName differs on commas, trailing dots and lower-case "dr",
+// so using it here would sort some names differently from the printed cards.
+function recognitionPrintedName(name: string): string {
+  // Explicit Python str.isspace()/re \s contract, including NEL and the four
+  // information separators. JS \s/trim misses those and adds U+FEFF, which
+  // Python keeps inside a word. Keep this pass aligned with theme.title_case;
+  // the generated payload name (including fullName's existing trim) is input.
+  const pythonWhitespace = /[\u0009-\u000d\u001c-\u0020\u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+/;
+  const split = name
+    .replace(/\b(Dr|DR|dr|CA|CS|LVH|LT|VP|ST|BNI|IT|HR)\.([A-Za-z])/g, "$1. $2")
+    .replace(/\b(Dr\.?|DR\.?|dr\.?|CA\.?|CS\.?|LVH\.?|LT\.?|VP\.?|ST\.?|BNI\.?|IT\.?|HR\.?)(?=[A-Z][a-z])/g, "$1 ");
+  const upperPrefixes = new Set(["CA", "CS", "LVH", "LT", "VP", "ST", "BNI", "IT", "HR"]);
+  return split.split(pythonWhitespace).filter(Boolean).map(word => {
+    const stripped = word.replace(/\.+$/, "");
+    if (upperPrefixes.has(stripped.toUpperCase())) {
+      return stripped.toUpperCase() + (word.endsWith(".") ? "." : "");
+    }
+    if (["Dr.", "DR.", "dr.", "Dr", "DR"].includes(word)) return "Dr.";
+    return word.charAt(0).toUpperCase() + word.slice(1).toLowerCase();
+  }).join(" ").replace(/(^|[(/\[]| - )([a-z])/g, (_, prefix: string, letter: string) => prefix + letter.toUpperCase());
+}
+
+function compareRecognitionMembers(
+  left: { memberId: string; name: string },
+  right: { memberId: string; name: string },
+): number {
+  return recognitionPrintedName(left.name).localeCompare(recognitionPrintedName(right.name), "en", { sensitivity: "accent" }) ||
+    left.memberId.localeCompare(right.memberId, "en");
+}
+
+function clearRecognitionPages(slides: Record<string, SlideData>, slideKey: string): void {
+  for (const key of Object.keys(slides)) {
+    if (key === slideKey || (key.startsWith(`${slideKey}__`) && /^\d+$/.test(key.slice(slideKey.length + 2)))) {
+      delete slides[key];
+    }
+  }
+}
+
+// Designation pages were built before the rules pass. Reload this recognition
+// role's ACTIVE members so sorting occurs across the whole group before pages
+// are split, and inactive holders cannot survive in a fallback page.
+async function rebuildRecognitionFallback(
+  slides: Record<string, SlideData>, chapterId: string, slideKey: string,
+): Promise<void> {
+  const existing = slides[slideKey];
+  if (!existing) return;
+  const assignments = await prisma.chapterDesignation.findMany({
+    where: {
+      chapterId, member: { status: "ACTIVE" },
+      roleDefinition: { slideMappings: { some: { chapterId, slideId: slideKey } } },
+    },
+    select: {
+      roleDefinition: { select: { maxPerSlide: true } },
+      member: { select: {
+        id: true, firstName: true, lastName: true,
+        profile: { select: {
+          memberPhotoUrl: true, photoCropX: true, photoCropY: true, photoCropZoom: true,
+          displayFirstName: true, displayLastName: true,
+        } },
+      } },
+    },
+    orderBy: [{ order: "asc" }, { id: "asc" }],
+  });
+  clearRecognitionPages(slides, slideKey);
+  const people = assignments.map(({ member }) => ({
+    memberId: member.id, name: fullName(member).trim(),
+    photo: resolvePhotoPath(member.profile?.memberPhotoUrl),
+    photo_crop_x: member.profile?.photoCropX ?? null,
+    photo_crop_y: member.profile?.photoCropY ?? null,
+    photo_crop_zoom: member.profile?.photoCropZoom ?? null,
+  })).sort(compareRecognitionMembers);
+  const configuredSize = assignments[0]?.roleDefinition.maxPerSlide;
+  const capacity = typeof configuredSize === "number" && Number.isSafeInteger(configuredSize) && configuredSize > 0
+    ? configuredSize : 8;
+  let offset = 0;
+  distributeEvenly(people.length, capacity).forEach((size, index) => {
+    const page = people.slice(offset, offset + size).map(({ name, photo, photo_crop_x, photo_crop_y, photo_crop_zoom }) =>
+      ({ name, photo, photo_crop_x, photo_crop_y, photo_crop_zoom }));
+    offset += size;
+    slides[index === 0 ? slideKey : `${slideKey}__${index + 1}`] = {
+      ...existing, _template_key: "multi_person", roleDisplayMode: "MEMBER_NAME",
+      memberFields: { role: false, category: false, company: false },
+      people: page,
+      // Saved atomic card masters consume these facts separately from people.
+      memberCardFacts: page.map(() => ({ assignment: "", category: "", company: "" })),
+    };
+  });
+}
 
 // Line-2 label for rules-based slides: returns the company name. Falls back
 // to the resolved category when company is blank so cards still have a
@@ -414,7 +505,7 @@ export async function buildRulesBasedSlides(
 
   // ── Champions of the Month — 4 auto-generated PALMS-based category slides ──
   // Source: previous calendar month PALMS, ACTIVE members only.
-  // Categories: Most Referrals, Most 1-2-1s, Most Visitors, Most TYFCB.
+  // Categories: Most TYFCB, Most Referrals, Most 1-2-1s, Most Visitors.
   // Skip a category if the top value is 0. Ties: every tied winner is kept and
   // shown as a card; a category fills slides of up to 8 (hero, 2, 3, 4, 3+2,
   // 3+3, 4+3, 4+4) and starts a new slide only past 8. These champions are
@@ -452,10 +543,10 @@ export async function buildRulesBasedSlides(
     label: string;
     value: (r: (typeof champRows)[number]) => number;
   }> = [
+    { label: "Most TYFCB", value: (r) => Number(r.tyfcbValue) },
     { label: "Most Referrals", value: (r) => r.referralsGiven },
     { label: "Most 1-2-1s", value: (r) => r.oneToOnes },
     { label: "Most Visitors", value: (r) => r.visitorsInvited },
-    { label: "Most TYFCB", value: (r) => Number(r.tyfcbValue) },
   ];
 
   const championMapping = await prisma.roleSlideMapping.findFirst({
@@ -495,7 +586,8 @@ export async function buildRulesBasedSlides(
     for (const page of championPlan.pages) {
       slides[page.key] = {
         _template_key: "champions_auto",
-        title: `${page.category}${page.monthLabel ? ` - ${page.monthLabel}` : ""}`,
+        _champion_source: "PALMS",
+        title: page.title,
         members: page.members,
       };
     }
@@ -544,15 +636,16 @@ export async function buildRulesBasedSlides(
   }
 
   // ── Green Smiley Members — GREEN in 3 consecutive months EXCLUDING current month ──
-  await buildConsecutiveGreenSlide(slides, chapterId, latestMonth.month, {
+  const greenGenerated = await buildConsecutiveGreenSlide(slides, chapterId, latestMonth.month, {
     slideKey: "slide_21_green_smiley",
     requiredMonths: 3,
   });
+  if (!greenGenerated) await rebuildRecognitionFallback(slides, chapterId, "slide_21_green_smiley");
 
   // ── Club Tiers (Silver/Gold/Vilfredo/Diamond) from lifetime sponsor data ──
   // Read lifetimeSponsorships from rawRowData of the latest RawActivityData per member
   const latestRawData = await prisma.rawActivityData.findMany({
-    where: { chapterId, reportMonth: latestMonth.month, reportType: "MONTHLY", ...importedAtFilter },
+    where: { chapterId, reportMonth: latestMonth.month, reportType: "MONTHLY", member: { status: "ACTIVE" }, ...importedAtFilter },
     select: {
       memberId: true,
       rawRowData: true,
@@ -568,9 +661,6 @@ export async function buildRulesBasedSlides(
   type ClubMember = {
     memberId: string;
     name: string;
-    subtitle: string;
-    company: string;
-    category: string;
     count: number;
     photo: string;
   };
@@ -585,14 +675,7 @@ export async function buildRulesBasedSlides(
 
     memberLifetimeCounts.push({
       memberId: row.memberId,
-      name: `${row.member.firstName} ${row.member.lastName}`,
-      subtitle: companyLine(row.member),
-      company: (row.member.profile?.companyName || row.member.company || "").trim(),
-      category: resolveCategorySubtitle({
-        presentingCategory: row.member.profile?.presentingCategory,
-        bniCategory: row.member.profile?.bniCategory,
-        memberCategory: row.member.category,
-      }),
+      name: fullName(row.member).trim(),
       count: lifetime,
       photo: resolvePhotoPath(row.member.profile?.memberPhotoUrl),
     });
@@ -610,11 +693,13 @@ export async function buildRulesBasedSlides(
   }
 
   // Emit one slide per populated tier, keyed by the Python-side slide ID.
-  // Empty tiers are skipped; Gold has no Python slide config and is skipped
-  // with a one-time warning so its members are not silently lost.
+  // Empty tiers keep only their ACTIVE designation fallback, when present.
   for (const tier of CLUB_TIERS) {
     const tierMembersList = tierMembers.get(tier.key);
-    if (!tierMembersList || tierMembersList.length === 0) continue;
+    if (!tierMembersList || tierMembersList.length === 0) {
+      if (tier.slideKey) await rebuildRecognitionFallback(slides, chapterId, tier.slideKey);
+      continue;
+    }
     if (!tier.slideKey) {
       console.warn(
         `[ppt/rules-based] ${tierMembersList.length} member(s) qualify for "${tier.label}" ` +
@@ -622,15 +707,13 @@ export async function buildRulesBasedSlides(
       );
       continue;
     }
+    clearRecognitionPages(slides, tier.slideKey);
     slides[tier.slideKey] = {
       title: tier.renderTitle,
       people: tierMembersList
-        .sort((a, b) => b.count - a.count)
+        .sort(compareRecognitionMembers)
         .map((member) => ({
           name: member.name,
-          role: member.subtitle,
-          company: member.company,
-          category: member.category,
           photo: member.photo,
         })),
     };
@@ -644,7 +727,7 @@ async function buildConsecutiveGreenSlide(
   chapterId: string,
   currentMonth: string,
   opts: { slideKey: string; requiredMonths: number }
-): Promise<void> {
+): Promise<boolean> {
   const expectedMonths = previousCalendarMonths(currentMonth, opts.requiredMonths);
   const previousMonths = await prisma.monthlyScore.findMany({
     where: { chapterId, month: { in: expectedMonths } },
@@ -656,7 +739,7 @@ async function buildConsecutiveGreenSlide(
   const missingMonths = expectedMonths.filter((month) => !availableMonths.has(month));
   if (missingMonths.length > 0) {
     console.warn(`[ppt] green smiley skipped: no scores for ${missingMonths.join(", ")}`);
-    return;
+    return false;
   }
 
   const greenRows = await prisma.monthlyScore.findMany({
@@ -686,28 +769,20 @@ async function buildConsecutiveGreenSlide(
     })),
     opts.requiredMonths
   );
-  if (qualifying.length === 0) return;
+  if (qualifying.length === 0) return false;
 
-  // Green scores are the primary ranking.  A profile display name provides a
-  // deterministic secondary key so equal scorers stay on the same pages in
-  // the same order across generations.
-  qualifying.sort((left, right) =>
-    right.maxScore - left.maxScore ||
-    fullName(left.member).localeCompare(fullName(right.member), "en", { sensitivity: "base" }) ||
-    left.memberId.localeCompare(right.memberId, "en", { sensitivity: "base" }),
-  );
+  // Alphabetize the whole group by exactly the name printed on its card.
+  qualifying.sort((left, right) => compareRecognitionMembers(
+    { memberId: left.memberId, name: fullName(left.member).trim() },
+    { memberId: right.memberId, name: fullName(right.member).trim() },
+  ));
 
+  clearRecognitionPages(slides, opts.slideKey);
   slides[opts.slideKey] = {
     people: qualifying.map((q) => ({
-      name: `${q.member.firstName} ${q.member.lastName}`,
-      role: companyLine(q.member),
-      company: (q.member.profile?.companyName || q.member.company || "").trim(),
-      category: resolveCategorySubtitle({
-        presentingCategory: q.member.profile?.presentingCategory,
-        bniCategory: q.member.profile?.bniCategory,
-        memberCategory: q.member.category,
-      }),
+      name: fullName(q.member).trim(),
       photo: resolvePhotoPath(q.member.profile?.memberPhotoUrl),
     })),
   };
+  return true;
 }

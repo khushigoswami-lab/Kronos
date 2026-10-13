@@ -308,9 +308,9 @@ describe("buildRulesBasedSlides — R14 cutoff filter", () => {
       );
 
     expect(slides.slide_20_double_diamond_club.title).toBe("Double Diamond Club Members");
-    expect(names("slide_20_double_diamond_club")).toEqual(["Member 17", "Member 12"]);
+    expect(names("slide_20_double_diamond_club")).toEqual(["Member 12", "Member 17"]);
     expect(slides.slide_20a_triple_diamond_club.title).toBe("Triple Diamond Club");
-    expect(names("slide_20a_triple_diamond_club")).toEqual(["Member 23", "Member 18"]);
+    expect(names("slide_20a_triple_diamond_club")).toEqual(["Member 18", "Member 23"]);
     expect(slides.slide_20b_four_diamonds_club.title).toBe("Four Diamonds Club");
     expect(names("slide_20b_four_diamonds_club")).toEqual(["Member 24"]);
 
