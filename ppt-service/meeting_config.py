@@ -1051,7 +1051,7 @@ MEETING_SLIDES = [
         "fields": [
             {"key": "title", "label": "Title", "type": "text", "default": "Welcome Visitors"},
             {"key": "visitors", "label": "Visitors", "type": "visitor_list", "count": 10,
-             "visitor_fields": ["visitor_name", "invited_by"]},
+             "visitor_fields": ["visitor_name", "company_name", "category", "invited_by"]},
         ],
     },
 
@@ -1411,7 +1411,7 @@ MEETING_SLIDES = [
         "fields": [
             {"key": "title", "label": "Title", "type": "text", "default": "Welcome Visitors"},
             {"key": "visitors", "label": "Visitors", "type": "visitor_list", "count": 10,
-             "visitor_fields": ["visitor_name", "invited_by"]},
+             "visitor_fields": ["visitor_name", "company_name", "category", "invited_by"]},
         ],
     },
 

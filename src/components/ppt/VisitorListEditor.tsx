@@ -1,12 +1,15 @@
 "use client";
 
-import { useState } from "react";
+import { useId } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import { Plus, Trash2 } from "lucide-react";
 
-interface Visitor {
+export interface Visitor {
   visitor_name: string;
+  company_name?: string;
+  category?: string;
   invited_by: string;
 }
 
@@ -14,82 +17,67 @@ interface VisitorListEditorProps {
   visitors: Visitor[];
   onChange: (visitors: Visitor[]) => void;
   allNames: string[];
+  disabled?: boolean;
 }
 
-export function VisitorListEditor({
-  visitors,
-  onChange,
-  allNames,
-}: VisitorListEditorProps) {
-  const addVisitor = () => {
-    onChange([...visitors, { visitor_name: "", invited_by: "" }]);
-  };
+const visitorFields = [
+  { key: "visitor_name", label: "Name", placeholder: "Visitor name" },
+  { key: "company_name", label: "Company Name", placeholder: "Company name" },
+  { key: "category", label: "Category", placeholder: "Category" },
+  { key: "invited_by", label: "Invited By", placeholder: "Invited by" },
+] as const;
 
+export function VisitorListEditor({ visitors, onChange, allNames, disabled = false }: VisitorListEditorProps) {
+  const editorId = useId();
+  const addVisitor = () => {
+    onChange([...visitors, { visitor_name: "", company_name: "", category: "", invited_by: "" }]);
+  };
   const removeVisitor = (index: number) => {
     onChange(visitors.filter((_, i) => i !== index));
   };
-
-  const updateVisitor = (index: number, key: string, value: string) => {
-    onChange(
-      visitors.map((v, i) => (i === index ? { ...v, [key]: value } : v))
-    );
+  const updateVisitor = (index: number, key: keyof Visitor, value: string) => {
+    onChange(visitors.map((visitor, i) => i === index ? { ...visitor, [key]: value } : visitor));
   };
 
   return (
-    <div className="space-y-2">
-      {visitors.length > 0 && (
-        <div className="flex gap-2 px-2 text-[10px] text-gray-400 uppercase tracking-wider">
-          <span className="w-4">#</span>
-          <span className="flex-1">Visitor Name</span>
-          <span className="flex-1">Invited By</span>
-          <span className="w-14"></span>
-        </div>
-      )}
+    <div className="space-y-3">
       {visitors.map((visitor, i) => (
-        <div
-          key={i}
-          className="flex items-center gap-2 p-2 bg-gray-50 dark:bg-gray-800/30 rounded-md"
-        >
-          <span className="text-[10px] text-gray-400 w-4 text-center flex-shrink-0">
-            {i + 1}
-          </span>
-          <Input
-            className="h-8 text-xs flex-1"
-            placeholder="Visitor name"
-            value={visitor.visitor_name || ""}
-            onChange={(e) => updateVisitor(i, "visitor_name", e.target.value)}
-          />
-          <Input
-            className="h-8 text-xs flex-1"
-            placeholder="Invited by"
-            value={visitor.invited_by || ""}
-            onChange={(e) => updateVisitor(i, "invited_by", e.target.value)}
-            list={`invited-by-${i}`}
-          />
-          <datalist id={`invited-by-${i}`}>
-            {allNames.map((name) => (
-              <option key={name} value={name} />
-            ))}
-          </datalist>
-          <Button
-            variant="ghost"
-            size="sm"
-            className="h-8 px-1.5 text-gray-400 hover:text-red-500 flex-shrink-0"
-            onClick={() => removeVisitor(i)}
-          >
-            <Trash2 className="h-3 w-3" />
+        <div key={i} className="flex items-start gap-2 rounded-md bg-muted/40 p-3">
+          <div className="grid min-w-0 flex-1 grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            {visitorFields.map(({ key, label, placeholder }) => {
+              const inputId = `${editorId}-${i}-${key}`;
+              return (
+                <div key={key} className="min-w-0 space-y-1">
+                  <Label htmlFor={inputId} className="text-xs text-muted-foreground">{label}</Label>
+                  <Input
+                    id={inputId}
+                    aria-label={`${label} for visitor ${i + 1}`}
+                    className="h-11 min-w-0"
+                    placeholder={placeholder}
+                    value={visitor[key] || ""}
+                    disabled={disabled}
+                    onChange={(e) => updateVisitor(i, key, e.target.value)}
+                    list={key === "invited_by" ? `${editorId}-hosts` : undefined}
+                  />
+                </div>
+              );
+            })}
+          </div>
+          <Button type="button" variant="ghost" size="icon" className="mt-5 h-11 w-11 shrink-0 text-muted-foreground hover:text-destructive"
+            aria-label={`Remove visitor ${i + 1}`} disabled={disabled} onClick={() => removeVisitor(i)}>
+            <Trash2 className="h-4 w-4" />
           </Button>
         </div>
       ))}
-      <button
-        onClick={addVisitor}
-        className="w-full py-1.5 border border-dashed border-gray-300 dark:border-gray-600 text-gray-500 rounded-md hover:border-gray-400 dark:hover:border-gray-500 transition-colors text-xs"
-      >
-        <Plus className="h-3 w-3 inline mr-1" />
+      <datalist id={`${editorId}-hosts`}>
+        {allNames.map((name) => <option key={name} value={name} />)}
+      </datalist>
+      <Button type="button" variant="outline" className="h-11 w-full border-dashed" disabled={disabled} onClick={addVisitor}>
+        <Plus className="h-4 w-4" />
         Add Visitor
-      </button>
-      <p className="text-[10px] text-gray-400">
-        {visitors.length} visitor{visitors.length !== 1 ? "s" : ""} added.
+      </Button>
+      <p className="text-xs text-muted-foreground">
+        {visitors.length} visitor{visitors.length !== 1 ? "s" : ""} added. Up to 4 visitors per slide.
       </p>
     </div>
   );

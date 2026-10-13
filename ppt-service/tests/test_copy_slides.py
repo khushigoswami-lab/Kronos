@@ -135,14 +135,14 @@ def test_synthetic_pre_post_decks_have_zero_content_font_geometry_or_photo_diff(
     (tmp_path / 'deck-equivalence-receipt.json').write_text(json.dumps(receipt, indent=2), encoding='utf-8')
 
 
-@pytest.mark.parametrize('n', [0, 6, 7, 13])
+@pytest.mark.parametrize('n', [0, 1, 4, 5, 6, 7, 10, 13])
 def test_visitor_physical_pages_and_positions(n, tmp_path):
     root, second, third = 'slide_51_welcome_visitors', 'slide_69_welcome_visitors_2', 'slide_copy_abcdef123456'
     visitors = [{'visitor_name': f'Fixture Visitor {i}', 'invited_by': 'Synthetic Host'} for i in range(n)]
     payload = {'slides': {root: {'visitors': visitors}}, 'enabled': {root: True, second: True, third: True},
                'slide_order': [second, root, third], 'slide_copies': [{'id': second, 'copy_of': root}, {'id': third, 'copy_of': root}]}
     result = fg.generate_full_deck(payload, str(tmp_path / f'visitors-{n}.pptx'))
-    count = max(1, math.ceil(n / 6))
+    count = max(1, math.ceil(n / 4))
     assert result.slides_count == 3 * count
     assert result.slide_keys == [second] * count + [root] * count + [third] * count
 

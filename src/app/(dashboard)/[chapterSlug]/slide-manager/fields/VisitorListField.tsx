@@ -59,7 +59,8 @@ export function VisitorListField({
         <VisitorListEditor
           visitors={visitors}
           allNames={allNames}
-          onChange={(updated) => onChange(updated as VisitorItem[])}
+          disabled={disabled}
+          onChange={onChange}
         />
       </div>
       {error && <p className="text-xs text-destructive">{error}</p>}
