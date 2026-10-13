@@ -1,4 +1,6 @@
 """Miscellaneous slide templates."""
+import json
+import logging
 import os
 import re
 from datetime import datetime
@@ -78,6 +80,25 @@ def _visitor_name_font_pt(name):
 
 # Tuesday 04D: four full visitor records per page, no serial-number column.
 VISITORS_PER_SLIDE = 4
+
+log = logging.getLogger(__name__)
+
+# Real line pitch of a visitor cell in PowerPoint. Measured natively on
+# 2026-10-13 (COM TextRange.BoundHeight, Arial, 120% line spacing, 5.6-20 pt):
+# the first line takes 1.308 x pt and every further line 1.44 x pt, i.e. the
+# paragraph's line_spacing times a 1.2 em natural Arial line. The font file's
+# hhea metrics (1854 + 434 + 67 over 2048 = 1.1499 em) understate that by
+# about 4 percent, and the bare 1.2 em used before understated it by 17 percent. Fit
+# with the conservative uniform pitch (n lines x 1.44 x pt >= the native
+# 1.308 + (n - 1) x 1.44) so a fitted cell never grows its fixed row.
+_ARIAL_LINE_EM = 1.2
+_VISITOR_LINE_SPACING = 1.2
+_VISITOR_LINE_PITCH_EM = _ARIAL_LINE_EM * _VISITOR_LINE_SPACING
+_VISITOR_BASE_FONT_PT = 20.0
+# DrawingML rejects a run size below 1 pt (sz < 100); never ask python-pptx
+# for less. Text that still cannot fit at the floor is not truncated: the
+# builder raises, and the generator omits the slide with a logged warning.
+_VISITOR_MIN_FONT_PT = 1.0
 
 
 def _visitor_text_metrics(text_frame, point_size, width_in, bold):
@@ -175,23 +196,31 @@ def _build_single_visitor_slide(prs, title, chunk, chunk_offset):
             cell.text_frame.word_wrap = True
             # Start at the readable 20pt base and shrink only when measured
             # text cannot fit. The old name ladder assumed a 5-inch column;
-            # fit every new column against its actual width and fixed height.
-            font_pt = 20
+            # fit every new column against its actual width and fixed height,
+            # using the real line pitch (line_spacing x Arial natural height).
+            font_pt = _VISITOR_BASE_FONT_PT
             width_in = (table.columns[col_idx].width - cell.margin_left - cell.margin_right) / 914400
             height_in = (table.rows[row_idx].height - cell.margin_top - cell.margin_bottom) / 914400
-            while text and font_pt > 0.01:
+            while text:
                 lines, widest_word = _visitor_text_metrics(
                     cell.text_frame, font_pt, width_in, row_idx == 0)
-                if widest_word <= width_in and lines * font_pt * 1.2 / 72 <= height_in:
+                if (widest_word <= width_in and
+                        lines * font_pt * _VISITOR_LINE_PITCH_EM / 72 <= height_in):
                     break
-                font_pt *= 0.9
+                if font_pt <= _VISITOR_MIN_FONT_PT:
+                    log.warning(
+                        'visitor_text_cannot_fit row=%d column=%d characters=%d '
+                        'lines=%d min_font_pt=%.1f',
+                        row_idx, col_idx, len(text), lines, _VISITOR_MIN_FONT_PT)
+                    raise ValueError('visitor text cannot fit its cell at the minimum font size')
+                font_pt = max(_VISITOR_MIN_FONT_PT, font_pt * 0.9)
             for paragraph in cell.text_frame.paragraphs:
                 paragraph.font.name = 'Arial'
                 paragraph.font.size = Pt(font_pt)
                 paragraph.font.bold = row_idx == 0
                 paragraph.font.color.rgb = WHITE if row_idx == 0 else BLACK
                 paragraph.alignment = PP_ALIGN.CENTER
-                paragraph.line_spacing = 1.2
+                paragraph.line_spacing = _VISITOR_LINE_SPACING
                 paragraph.space_before = paragraph.space_after = Pt(0)
             if row_idx == 0 or row_idx % 2 == 0:
                 cell.fill.solid()
@@ -211,10 +240,15 @@ def build_visitor_welcome_slide(prs, data=None):
     visitors = data.get('visitors', [])
     # PPT Builder stores list fields as JSON strings inside _cards. Slide
     # Manager stores native arrays; both forms must reach the same renderer.
+    # An empty/whitespace/"null"/invalid string or None means no visitors.
     if isinstance(visitors, str):
-        import json
-        visitors = json.loads(visitors)
-    visitors = [v for v in visitors if v.get('visitor_name')]
+        try:
+            visitors = json.loads(visitors)
+        except (json.JSONDecodeError, TypeError):
+            visitors = []
+    if not isinstance(visitors, list):
+        visitors = []
+    visitors = [v for v in visitors if isinstance(v, dict) and v.get('visitor_name')]
     if not visitors:
         return _build_single_visitor_slide(prs, title, [], 0)
     last_slide = None
