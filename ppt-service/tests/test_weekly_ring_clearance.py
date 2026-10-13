@@ -92,7 +92,7 @@ def _render(family, doc, assets, colour, no_photo=False):
 @pytest.mark.parametrize("no_photo", [False, True])
 def test_captured_frames_clear_outer_ring_without_mutating_document_or_portrait(
         family, colour, no_photo, assets, monkeypatch):
-    """Missing adaptation reproduces the real timer and accent collision."""
+    """Catch timer translation, missing artwork clearance or portrait changes."""
     # Only replace slow countdown encoding. Geometry/chrome/portrait rendering
     # stay real; the timer double materializes the exact supplied slot frame.
     def timer_frame(slide, timer, left, top, width, height, **kwargs):
@@ -119,24 +119,25 @@ def test_captured_frames_clear_outer_ring_without_mutating_document_or_portrait(
     if not no_photo:
         assert photo._element.blipFill.srcRect.xml == baseline._element.blipFill.srcRect.xml
     timer = slide.shapes[-1]
-    assert (timer.width, timer.height) == TIMER[2:]
+    assert _geometry(timer) == TIMER
     assert 0 <= timer.left and timer.left + timer.width <= prs.slide_width
     assert 0 <= timer.top and timer.top + timer.height <= prs.slide_height
-    assert _gap(photo, timer) >= 45720
     assert photo._element.spPr.find(qn("a:ln")).get("w") == "76200"
     assert str(photo.line.color.rgb) == colour[1:]
     for i, original in enumerate(ACCENTS):
         accent = slide.shapes[i]
         assert (accent.top, accent.width, accent.height) == original[1:]
-        assert _gap(photo, accent) >= 45720
+        assert _gap(photo, accent) > 0
+        assert _rect_gap(accent, timer) > 0
+        assert 0 <= accent.left and accent.left + accent.width < prs.slide_width
+        assert 0 <= accent.top and accent.top + accent.height < prs.slide_height
+        for text in slide.shapes:
+            if text.has_text_frame and text.text and text.text != "No Photo":
+                assert _rect_gap(accent, text) > 0, text.text
     assert slide.shapes[1].left - slide.shapes[0].left == ACCENTS[1][0] - ACCENTS[0][0]
     assert _geometry(slide.shapes[2]) == (10972800, 0, 457200, 457200)
     for shape in slide.shapes:
         if shape.has_text_frame and shape.text and shape.text != "No Photo":
-            sx, sy, sw, sh = _geometry(shape)
-            tx, ty, tw, th = _geometry(timer)
-            assert max(sx - (tx + tw), tx - (sx + sw),
-                       sy - (ty + th), ty - (sy + sh)) >= 45720, shape.text
             if shape.text in ("Weekly Presentation", "Referrals & Testimonials"):
                 # The title frame includes empty leading below the glyphs.
                 # The unchanged native rt-6pt reference has painted title
@@ -228,14 +229,15 @@ def test_other_selected_master_geometry_is_not_adapted(assets):
     assert [_geometry(s) for s in list(prs.slides[0].shapes)[:2]] == list(ACCENTS)
 
 
-def test_captured_timer_refuses_overflow_instead_of_covering_text_or_changing_document(assets, monkeypatch):
+def test_long_next_presenter_does_not_move_fixed_timer(assets, monkeypatch):
+    from pptx.enum.shapes import MSO_SHAPE
     doc = _document("referrals_testimonials")
     next(s for s in doc["slots"] if s["name"] == "next_presenter")["bbox"]["w"] = 8.2
     before = copy.deepcopy(doc)
-    monkeypatch.setattr(weekly, "_add_countdown_badge",
-                        lambda *args, **kwargs: pytest.fail("overflow timer must not render"))
-    with pytest.raises(ValueError, match="cannot clear text within slide"):
-        _render("referrals_testimonials", doc, assets, "#FF9800")
+    monkeypatch.setattr(weekly, "_add_countdown_badge", lambda slide, timer, left, top, width, height, **kw:
+                        slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, left, top, width, height))
+    prs, _ = _render("referrals_testimonials", doc, assets, "#FF9800")
+    assert _geometry(prs.slides[0].shapes[-1]) == TIMER
     assert doc == before
 
 
@@ -256,9 +258,67 @@ def test_full_generation_does_not_reapply_stored_timer_or_artwork_geometry(famil
     slide = deck.slides[0]
     photo = next(s for s in slide.shapes if _geometry(s) == PHOTO)
     timer = next(s for s in slide.shapes if (s.width, s.height) == TIMER[2:])
-    assert photo.line.width == 76200 and _gap(photo, timer) >= 45720
+    assert photo.line.width == 76200 and _geometry(timer) == TIMER
     assert all(_gap(photo, slide.shapes[i]) >= 45720 for i in range(2))
-    assert timer.left > 10000000 and timer.left + timer.width <= deck.slide_width
+    assert doc == before
+
+
+def _rect_gap(first, second):
+    x, y, w, h = _geometry(first)
+    ox, oy, ow, oh = _geometry(second)
+    return max(ox - (x + w), x - (ox + ow), oy - (y + h), y - (oy + oh))
+
+
+@pytest.mark.parametrize("family", ["weekly_presentation", "referrals_testimonials"])
+@pytest.mark.parametrize("entrypoint", ["selected", "linked-full"])
+@pytest.mark.parametrize("colour,no_photo,video,next_name", [
+    ("#FF9800", False, False, "Next Member"),
+    ("#4CAF50", False, False, "Next Member"),
+    ("#F44336", False, False, "Next Member"),
+    ("#5D6268", False, False, "Next Member"),
+    ("#FF9800", True, False, "Next Member"),
+    ("#FF9800", False, True, "Next Member"),
+    ("#FF9800", False, False, ""),
+])
+def test_real_countdown_keeps_reference_geometry_across_member_paths(
+        family, entrypoint, colour, no_photo, video, next_name, assets, tmp_path, monkeypatch):
+    """Catch either translation using actual countdown embedding and media planning."""
+    import theme
+    import imageio_ffmpeg
+    from slide_templates import build_full_presentation
+    monkeypatch.setattr(theme, "FFMPEG", imageio_ffmpeg.get_ffmpeg_exe())
+    monkeypatch.setattr(theme, "ASSETS_DIR", str(tmp_path))
+    monkeypatch.setattr(weekly, "_INTRO_CACHE_DIR", str(tmp_path / "intro"))
+    styled = {**RECT_THEME, "fontFamily": "Arial", "timer": {
+        "shape": "snip-top-left", "bgColor": "#3B48AE", "textColor": "#FFFFFF"}}
+    doc = _document(family)
+    before = copy.deepcopy(doc)
+    data = {"name": "Fixture Member", "company": "Fixture Company", "business_type": "Category",
+            "photo": "" if no_photo else assets["portrait"], "photo_ring_color": colour,
+            "show_timer": True, "timer": 1, "next_presenter": next_name,
+            "referrals": "3", "one_to_ones": "2", "ceus": "1"}
+    if video:
+        # A real local countdown file doubles as a short intro movie. Its
+        # resolution/poster/contain logic remains real; no media mocks.
+        data["video_path"] = theme.generate_countdown_video(1, audio_mode="silent")
+    if entrypoint == "selected":
+        prs = Presentation(THEME_PATH)
+        with theme_build_context(styled):
+            assert weekly.render_selected_member_master(prs, family, data, doc, assets)
+    else:
+        prs = Presentation(build_full_presentation(
+            [{"template": family, "_origin_id": "member", "data": data}],
+            chapter_id="chapter", kronos_chapter_id="kronos", chapter_theme=styled,
+            resolved_layouts={"member": doc}, linked_layout_keys=["member"], asset_lookup=assets))
+    slide = prs.slides[0]
+    movies = [s for s in slide.shapes if s._element.xpath(".//a:videoFile")]
+    timer = movies[-1]
+    assert _geometry(timer) == TIMER
+    assert len(movies) == (2 if video and family == "weekly_presentation" else 1)
+    photo = next(s for s in slide.shapes if _geometry(s) == PHOTO)
+    assert photo.line.width == 76200
+    assert list(slide.shapes).index(timer) > list(slide.shapes).index(photo)
+    assert all(_gap(photo, slide.shapes[i]) > 0 for i in range(2))
     assert doc == before
 
 

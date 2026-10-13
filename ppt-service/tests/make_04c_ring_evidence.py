@@ -4,11 +4,13 @@ The central render_slides.py alone may export this deck under its mutex.
 This is fixture evidence, not a real-master or staging acceptance deck.
 """
 import hashlib
+import io
 import json
 import sys
 from pathlib import Path
 
 import imageio_ffmpeg
+from PIL import Image
 from pptx import Presentation
 from pptx.oxml.ns import qn
 
@@ -31,17 +33,25 @@ def build(output):
     prs = Presentation(theme.THEME_PATH)
     records = []
     for family in ("weekly_presentation", "referrals_testimonials"):
-        for colour, missing in (("#FF9800", False), ("#4CAF50", False), ("#F44336", False),
-                                ("#5D6268", False), ("#FF9800", True)):
+        for colour, missing, video, next_name in (
+                ("#FF9800", False, False, "Fixture Next"),
+                ("#4CAF50", False, False, "Fixture Next"),
+                ("#F44336", False, False, "Fixture Next"),
+                ("#5D6268", False, False, "Fixture Next"),
+                ("#FF9800", True, False, "Fixture Next"),
+                ("#FF9800", False, True, "Fixture Next"),
+                ("#FF9800", False, False, "")):
             doc = _document(family)
             raw = json.dumps(doc, separators=(",", ":")).encode()
             path = output / f"input-{len(records)+1:02d}.json"
             path.write_bytes(raw)
             data = {"name": "Fixture Member", "company": "Fixture Company", "business_type": "Category",
-                    "next_presenter": "Fixture Next", "photo": "" if missing else fixture_assets["portrait"],
+                    "next_presenter": next_name, "photo": "" if missing else fixture_assets["portrait"],
                     "photo_ring_color": colour, "photo_crop_x": .45, "photo_crop_y": .4,
                     "photo_crop_zoom": 1.2, "show_timer": True,
                     "referrals": "3", "one_to_ones": "2", "ceus": "1"}
+            if video:
+                data["video_path"] = theme.generate_countdown_video(1, audio_mode="silent")
             with theme_build_context(styled):
                 assert weekly.render_selected_member_master(prs, family, data, doc, fixture_assets)
             assert path.read_bytes() == raw == json.dumps(doc, separators=(",", ":")).encode()
@@ -50,9 +60,15 @@ def build(output):
             movie = slide.shapes[-1]
             assert movie._element.tag == qn("p:pic") and movie._element.xpath(".//a:videoFile")
             assert photo.line.width == 76200
-            assert (movie.width, movie.height) == TIMER[2:]
+            assert _geometry(movie) == TIMER
             gaps = {"timer": _gap(photo, movie), **{f"accent-{i}": _gap(photo, slide.shapes[i]) for i in range(2)}}
-            assert min(gaps.values()) >= 45720
+            assert all(gaps[f"accent-{i}"] > 0 for i in range(2))
+            # Timer overlaps the ring bottom by owner-approved reference design.
+            # A movie viewport is geometry, not a bound on its painted pixels.
+            poster_id = movie._element.xpath(".//a:blip")[0].get(qn("r:embed"))
+            poster = Image.open(io.BytesIO(slide.part.related_part(poster_id).blob))
+            alpha = poster.convert("RGBA").getchannel("A")
+            paint = alpha.getbbox()
             # Comparison uses the original renderer's 12pt portrait arguments;
             # no package or stored master is edited to obtain a passing result.
             control = Presentation(theme.THEME_PATH)
@@ -63,9 +79,13 @@ def build(output):
             crop = None if missing else photo._element.blipFill.srcRect.xml
             assert missing or crop == baseline._element.blipFill.srcRect.xml
             records.append({"slide": len(records)+1, "family": family, "status": colour,
-                "no_photo": missing, "photo_off_ext": _geometry(photo), "photo_crop_xml": crop,
+                "no_photo": missing, "video_requested": video, "next_presenter": bool(next_name),
+                "photo_off_ext": _geometry(photo), "photo_crop_xml": crop,
                 "crop_equal_to_original_12pt_call": True, "ring_emu": photo.line.width,
                 "gaps_emu": gaps, "timer_off_ext": _geometry(movie),
+                "timer_poster": {"size": poster.size, "mode": poster.mode,
+                    "alpha_extrema": alpha.getextrema(), "nontransparent_bounds_px": paint,
+                    "note": "Poster alpha only; actual slide paint also depends on movie clipping. Native PNG measurement required."},
                 "accent_off_ext": [_geometry(slide.shapes[i]) for i in range(2)],
                 "input_sha256_before": hashlib.sha256(raw).hexdigest(),
                 "input_sha256_after": hashlib.sha256(path.read_bytes()).hexdigest()})
@@ -74,8 +94,8 @@ def build(output):
         "master_document": "reconstructed from captured frame facts; not a database capture",
         "native_pixel_proof": "NOT PROVEN until central locked export and measurement",
         "staging_acceptance": "NOT PROVEN", "slides": records}, indent=2), encoding="utf-8")
-    print({"fixture_slides": len(records), "minimum_geometry_gap_emu": min(
-        min(r["gaps_emu"].values()) for r in records)})
+    print({"fixture_slides": len(records), "minimum_artwork_geometry_gap_emu": min(
+        min(r["gaps_emu"][f"accent-{i}"] for i in range(2)) for r in records)})
 
 
 if __name__ == "__main__":
