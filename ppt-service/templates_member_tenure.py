@@ -16,8 +16,9 @@ def draw_membership_tenure(slide, data, *, template_key, timer_shape,
 
     H supplies exact ``1YearInBNI`` / ``5YearsInBNI`` strings. Unknown and
     under-one-year values are empty upstream; invalid strings draw nothing.
-    All existing frames (including entire video viewports) are conservative
-    obstacles. No claim about native video paint is inferred from these boxes.
+    Content frames (including entire video viewports) are conservative
+    obstacles. Full-slide backgrounds and plain rectangular timer backdrops
+    are behind the label, not content obstacles. No native paint is inferred.
     A nonempty valid label with no space raises before adding any shape.
     """
     if (template_key not in ("weekly_presentation", "referrals_testimonials")
@@ -42,6 +43,20 @@ def draw_membership_tenure(slide, data, *, template_key, timer_shape,
     top = max(int(timer_shape.top) + gap, bottom - int(Inches(.30)))
     intervals = [(left, right)] if left < right and top < bottom else []
     for shape in existing:
+        # Layout backgrounds intentionally sit behind all foreground content.
+        # A full-slide picture is also a background; never ignore a media
+        # viewport or a foreground textbox just because its frame is large.
+        plain = not shape.has_text_frame or not shape.text
+        if plain and shape.shape_type != 16 and (
+                shape.left <= 0 and shape.top <= 0
+                and shape.left + shape.width >= slide_width
+                and shape.top + shape.height >= slide_height):
+            continue
+        # Legacy builders identify their own decorative footer explicitly.
+        # Never infer that an arbitrary overlapping content box is a backdrop.
+        if any(shape._element is element for element in
+               getattr(slide, "_membership_tenure_backdrops", ())):
+            continue
         # Outward picture outlines need their full width, not an inward half.
         line = shape._element.find(".//{http://schemas.openxmlformats.org/drawingml/2006/main}ln")
         stroke = int(line.get("w", "0")) if line is not None else 0
