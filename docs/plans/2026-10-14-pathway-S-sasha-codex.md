@@ -32,7 +32,7 @@ For: the owner's Codex orchestrator chat. Read `docs/plans/2026-10-14-shared-rul
 | Wed after meeting – 13:00 | **S1.1**, S1.3 | S2.1 step 1 | (wait) | (wait) | (wait) | (wait) |
 | Wed 13:00 – 18:00 | S1.3, S1.2 | S2.1, S2.2 | S3.1 | S4.3, S4.4 | S5.1 | (wait) |
 | Wed 18:00 – 22:00 | S1.4 | S2.3, S2.4 | S3.2 | S4.1 | S5.2, S5.3 | S6.1 |
-| Thu 09:00 – 14:00 | S1.5 | S2.5, S2.6 | S3.3, S3.4 | S4.2, S4.5 | S5.4 | S6.2, S6.3 |
+| Thu 09:00 – 14:00 | S1.5 | S2.5, S2.6 | S3.3, S3.4 | S4.2, S4.5 | S5.4, S5.5 | S6.2, S6.3 |
 | Thu 14:00 – 22:00 | buffer | S2.7, buffer | buffer | buffer | buffer | S6.4, S6.5 |
 | **FRIDAY** | | S7.1 | S7.4 | S7.2 | | S7.3 |
 
@@ -305,6 +305,26 @@ For: the owner's Codex orchestrator chat. Read `docs/plans/2026-10-14-shared-rul
   - admin analytics counts all rows (O01).
 - **Success criteria:** SC1: a PASS or defect line per item with a screenshot.
 - **Size:** S–M (3 h).
+
+### S5.5 Super Admin never lands on a dead chapter
+- **Facts (13 Oct):** after login the app sends Super Admin to `/traffic-lights`, which fills in the last chapter used. On staging that is `test-kronos` (merged into Kronos and retired), so the page shows "Unable to load this chapter / Chapter not found" with only a Retry button.
+- **Owner decision:**
+  1. After login, Super Admin lands on the **last chapter they used, if it is still active**.
+  2. Otherwise they land on the **first active chapter by name (A→Z)**.
+  3. Never an error page after login.
+- **Also:**
+  - Old retired chapter links (`/test-kronos/…`, `/kronos1/…`) redirect to the same page in the chapter they were merged into (Kronos). This matches H09: merged, never hard-deleted.
+  - The "Chapter not found" page offers "Go to <first active chapter>" and "Choose a chapter", not only Retry.
+  - Chapter Admin and LT users are unchanged: they always land in their own chapter.
+- **Success criteria:**
+  - SC1: a Super Admin whose last chapter is `test-kronos` logs in on staging and lands on Kronos Traffic Lights.
+  - SC2: a Super Admin whose last chapter is active lands on that chapter.
+  - SC3: `/test-kronos/traffic-lights` and `/kronos1/members` redirect to the Kronos pages.
+  - SC4: an unknown slug shows the new error page with both buttons.
+  - SC5: a Chapter Admin of Kronos still lands on Kronos.
+  - SC6: tests for the landing rule (last active, retired, none active).
+- **Auto proof:** Playwright on staging for SC1–SC5 with screenshots. **Manual proof:** the owner logs in as Super Admin on staging.
+- **Size:** S–M (2–4 h). Touches login and routing: the coordinator Claude session reviews before merge.
 
 ---
 
