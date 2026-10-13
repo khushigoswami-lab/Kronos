@@ -64,6 +64,13 @@ type ReadyPptJob = PublicPptJob & {
 
 const POLL_DELAYS_MS = [1000, 1500, 2000, 3000, 5000] as const;
 
+// A dropped connection or a gateway hiccup while a job is already running says
+// nothing about the job itself. Keep polling through up to this many failed
+// polls in a row (about a minute at the steady 5 s cadence) before reporting
+// the service as unreachable. Any good response resets the count.
+const MAX_CONSECUTIVE_POLL_FAILURES = 12;
+const TRANSIENT_POLL_STATUSES: readonly number[] = [502, 503, 504];
+
 const INITIAL_PROGRESS: GenerateProgress = {
   phase: "idle",
   phaseLabel: "",
@@ -383,10 +390,38 @@ export function usePptGenerationJob(options: UsePptGenerationJobOptions = {}) {
     signal: AbortSignal,
     operation: number,
   ): Promise<PublicPptJob> => {
+    const delayFor = (attempt: number) => {
+      const index = Math.min(attempt, Math.max(0, pollDelaysMs.length - 1));
+      const base = pollDelaysMs[index] ?? POLL_DELAYS_MS[POLL_DELAYS_MS.length - 1];
+      return jitteredDelay(base, jitterRatio, random);
+    };
+    let consecutiveFailures = 0;
+    // Returns normally while the failure is still within budget.
+    const tolerateBlip = async (attempt: number, failure: unknown) => {
+      consecutiveFailures += 1;
+      if (consecutiveFailures > MAX_CONSECUTIVE_POLL_FAILURES) throw failure;
+      setProgress((previous) => (
+        isCurrent(operation) ? { ...previous, phaseLabel: "Reconnecting" } : previous
+      ));
+      await abortableDelay(delayFor(attempt), signal);
+    };
     for (let attempt = 0; ; attempt += 1) {
       await waitUntilVisible(signal);
-      const response = await fetch(stored.statusUrl, { cache: "no-store", signal });
+      let response: Response;
+      try {
+        response = await fetch(stored.statusUrl, { cache: "no-store", signal });
+      } catch (error) {
+        if (isAbort(error)) throw error;
+        requireCurrent(operation, signal);
+        await tolerateBlip(attempt, error);
+        continue;
+      }
       requireCurrent(operation, signal);
+      if (TRANSIENT_POLL_STATUSES.includes(response.status)) {
+        await tolerateBlip(attempt, responseError(response));
+        continue;
+      }
+      consecutiveFailures = 0;
       if (response.status !== 200) {
         if (response.status === 404 || response.status === 410) {
           removeStoredIfMatching(storageKey, stored.jobId);
@@ -414,11 +449,9 @@ export function usePptGenerationJob(options: UsePptGenerationJobOptions = {}) {
         requireCurrent(operation, signal);
         return job;
       }
-      const index = Math.min(attempt, Math.max(0, pollDelaysMs.length - 1));
-      const base = pollDelaysMs[index] ?? POLL_DELAYS_MS[POLL_DELAYS_MS.length - 1];
-      await abortableDelay(jitteredDelay(base, jitterRatio, random), signal);
+      await abortableDelay(delayFor(attempt), signal);
     }
-  }, [jitterRatio, pollDelaysMs, random, removeStoredIfMatching, requireCurrent]);
+  }, [isCurrent, jitterRatio, pollDelaysMs, random, removeStoredIfMatching, requireCurrent]);
 
   const finishTerminal = useCallback((
     job: PublicPptJob,

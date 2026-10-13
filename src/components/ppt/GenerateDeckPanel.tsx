@@ -38,6 +38,7 @@ import { usePptAutoGenerate } from "@/hooks/usePptAutoGenerate";
 import { usePptSequences } from "@/hooks/usePptSequences";
 import { useThemePresets } from "@/hooks/useThemePresets";
 import { DeckWarnings } from "./DeckWarnings";
+import { GenerationElapsed } from "./GenerationElapsed";
 
 /** Select value for "no saved deck": generate from the current slide order. */
 const CURRENT_SLIDE_ORDER = "current";
@@ -400,6 +401,7 @@ export function GenerateDeckPanel({
                 </div>
               </div>
             )}
+            {isGenerating && <GenerationElapsed />}
           </div>
 
           <DialogFooter className="flex flex-row items-center justify-end gap-2 sm:gap-2">

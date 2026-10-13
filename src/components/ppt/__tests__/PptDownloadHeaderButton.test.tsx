@@ -1,5 +1,6 @@
+import { createContext, useContext, type ReactNode } from "react";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, fireEvent, within, waitFor } from "@testing-library/react";
+import { render, screen, fireEvent, within, waitFor, act } from "@testing-library/react";
 import { PptDownloadHeaderButton } from "../PptDownloadHeaderButton";
 
 const mockUseSession = vi.fn();
@@ -16,6 +17,32 @@ vi.mock("@/contexts/ChapterContext", () => ({
 
 vi.mock("@/hooks/usePptAutoGenerate", () => ({
   usePptAutoGenerate: () => mockUsePptAutoGenerate(),
+}));
+
+// Radix Select needs pointer APIs jsdom lacks; a context-backed stub keeps the
+// dialog's value/onValueChange wiring observable.
+const SelectContext = createContext<{ value?: string; onValueChange?: (value: string) => void }>({});
+vi.mock("@/components/ui/select", () => ({
+  Select: ({ value, onValueChange, children }: {
+    value?: string; onValueChange?: (value: string) => void; children: ReactNode;
+  }) => (
+    <SelectContext.Provider value={{ value, onValueChange }}>
+      <div data-testid="deck-type-select" data-value={value}>{children}</div>
+    </SelectContext.Provider>
+  ),
+  SelectTrigger: ({ children, ...props }: { children: ReactNode; id?: string }) => (
+    <button type="button" {...props}>{children}</button>
+  ),
+  SelectValue: () => null,
+  SelectContent: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+  SelectItem: ({ value, children }: { value: string; children: ReactNode }) => {
+    const ctx = useContext(SelectContext);
+    return (
+      <button type="button" role="option" aria-selected={ctx.value === value} onClick={() => ctx.onValueChange?.(value)}>
+        {children}
+      </button>
+    );
+  },
 }));
 
 describe("PptDownloadHeaderButton", () => {
@@ -81,7 +108,7 @@ describe("PptDownloadHeaderButton", () => {
     });
     render(<PptDownloadHeaderButton />);
     fireEvent.click(screen.getByTitle("Download Chapter Meeting PPT"));
-    fireEvent.click(screen.getByRole("button", { name: /Download \.pptx/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Download Deck \(ZIP\)/i }));
     const dialog = screen.getByRole("dialog");
     const alert = await within(dialog).findByRole("alert");
     expect(alert).toHaveTextContent(failure === "queue" ? "Try again in 7 seconds" : failure === "network" ? "Unable to reach" : "Presentation assets are unavailable");
@@ -92,6 +119,76 @@ describe("PptDownloadHeaderButton", () => {
     expect(dialog.querySelectorAll("a[download]")).toHaveLength(1);
     fireEvent.click(within(dialog).getAllByRole("button", { name: "Close" }).at(-1)!);
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+
+  it("shows the real stage and a running elapsed time, never a percentage", () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
+    try {
+      mockUseSession.mockReturnValue({ data: { user: { role: "SUPER_ADMIN", planKeys: ["ppt"] } } });
+      mockUsePptAutoGenerate.mockReturnValue({
+        generate: vi.fn(), isGenerating: true, progress: { phase: "rendering", phaseLabel: "Rendering" },
+      });
+      render(<PptDownloadHeaderButton />);
+      fireEvent.click(screen.getByTitle("Download Chapter Meeting PPT"));
+      const dialog = screen.getByRole("dialog");
+      expect(within(dialog).getByRole("status")).toHaveTextContent("Rendering");
+      expect(dialog).toHaveTextContent("Elapsed 0:00");
+      act(() => {
+        vi.advanceTimersByTime(65_000);
+      });
+      expect(dialog).toHaveTextContent("Elapsed 1:05");
+      expect(dialog.textContent).not.toMatch(/\d+\s*%/);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("labels the download as a ZIP and never promises a .pptx file", () => {
+    mockUseSession.mockReturnValue({ data: { user: { role: "SUPER_ADMIN", planKeys: ["ppt"] } } });
+    render(<PptDownloadHeaderButton />);
+    fireEvent.click(screen.getByTitle("Download Chapter Meeting PPT"));
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).getByRole("button", { name: "Download Deck (ZIP)" })).toBeInTheDocument();
+    expect(dialog.textContent).not.toMatch(/\.pptx/i);
+  });
+
+  it("sends the Presentation Type with the generate request, including the default", async () => {
+    const generate = vi.fn().mockResolvedValue({});
+    mockUseSession.mockReturnValue({ data: { user: { role: "SUPER_ADMIN", planKeys: ["ppt"] } } });
+    mockUsePptAutoGenerate.mockReturnValue({
+      generate, isGenerating: false, progress: { phase: "idle", phaseLabel: "" },
+    });
+    render(<PptDownloadHeaderButton />);
+    fireEvent.click(screen.getByTitle("Download Chapter Meeting PPT"));
+    fireEvent.click(screen.getByRole("button", { name: "Download Deck (ZIP)" }));
+    await waitFor(() => expect(generate).toHaveBeenCalledTimes(1));
+    expect(generate).toHaveBeenLastCalledWith(
+      expect.objectContaining({ chapterId: "chapter-1", deckType: "DEFAULT_MEETING_SEQUENCE" }),
+    );
+
+    fireEvent.click(screen.getByRole("option", { name: "Welcome PPT" }));
+    fireEvent.click(screen.getByRole("button", { name: "Download Deck (ZIP)" }));
+    await waitFor(() => expect(generate).toHaveBeenCalledTimes(2));
+    expect(generate).toHaveBeenLastCalledWith(
+      expect.objectContaining({ chapterId: "chapter-1", deckType: "WELCOME" }),
+    );
+  });
+
+  it("puts the chosen Presentation Type in the network request body", async () => {
+    const actual = await vi.importActual<typeof import("@/hooks/usePptAutoGenerate")>("@/hooks/usePptAutoGenerate");
+    mockUsePptAutoGenerate.mockImplementation(actual.usePptAutoGenerate);
+    mockUseSession.mockReturnValue({ data: { user: { role: "SUPER_ADMIN", planKeys: ["ppt"] } } });
+    vi.mocked(fetch).mockImplementation(async (url) => {
+      if (url === "/api/ppt/auto-generate") return new Response("{}", { status: 429 });
+      return new Response("{}", { status: 200 });
+    });
+    render(<PptDownloadHeaderButton />);
+    fireEvent.click(screen.getByTitle("Download Chapter Meeting PPT"));
+    fireEvent.click(screen.getByRole("option", { name: "Intro PPT" }));
+    fireEvent.click(screen.getByRole("button", { name: "Download Deck (ZIP)" }));
+    await within(screen.getByRole("dialog")).findByRole("alert");
+    const post = vi.mocked(fetch).mock.calls.find(([url]) => url === "/api/ppt/auto-generate");
+    expect(JSON.parse(String(post?.[1]?.body))).toMatchObject({ chapterId: "chapter-1", deckType: "INTRO" });
   });
 
   it("keeps the completed dialog open with warnings and one explicit native Download ZIP link", async () => {
@@ -125,7 +222,7 @@ describe("PptDownloadHeaderButton", () => {
 
     render(<PptDownloadHeaderButton />);
     fireEvent.click(screen.getByTitle("Download Chapter Meeting PPT"));
-    fireEvent.click(screen.getByRole("button", { name: /Download \.pptx/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Download Deck \(ZIP\)/i }));
 
     const dialog = screen.getByRole("dialog");
     const link = await within(dialog).findByRole("link", { name: "Download ZIP" });

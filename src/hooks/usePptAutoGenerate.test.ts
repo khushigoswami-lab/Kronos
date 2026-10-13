@@ -157,4 +157,23 @@ describe("usePptAutoGenerate", () => {
       "55555555-5555-4555-8555-555555555555",
     );
   });
+  it("sends the chosen Presentation Type as deckType and omits it when none is given", async () => {
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation(async () => new Response(JSON.stringify(readyAdmission()), {
+        status: 202,
+        headers: { "Content-Type": "application/json" },
+      }));
+    const { result } = renderHook(() => usePptAutoGenerate());
+
+    await act(() =>
+      result.current.generate({ meetingDate: "2026-05-13", chapterId: "chapter-7", deckType: "WELCOME" }),
+    );
+    expect(JSON.parse(String(fetchSpy.mock.calls[0][1]?.body)).deckType).toBe("WELCOME");
+
+    await act(() =>
+      result.current.generate({ meetingDate: "2026-05-13", chapterId: "chapter-7" }),
+    );
+    expect(JSON.parse(String(fetchSpy.mock.calls[1][1]?.body))).not.toHaveProperty("deckType");
+  });
 });
