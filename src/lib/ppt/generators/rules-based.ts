@@ -23,11 +23,16 @@ import { distributeEvenly } from "./distribute-evenly";
 // pass. titleCaseName differs on commas, trailing dots and lower-case "dr",
 // so using it here would sort some names differently from the printed cards.
 function recognitionPrintedName(name: string): string {
-  const split = name.trim()
+  // Explicit Python str.isspace()/re \s contract, including NEL and the four
+  // information separators. JS \s/trim misses those and adds U+FEFF, which
+  // Python keeps inside a word. Keep this pass aligned with theme.title_case;
+  // the generated payload name (including fullName's existing trim) is input.
+  const pythonWhitespace = /[\u0009-\u000d\u001c-\u0020\u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+/;
+  const split = name
     .replace(/\b(Dr|DR|dr|CA|CS|LVH|LT|VP|ST|BNI|IT|HR)\.([A-Za-z])/g, "$1. $2")
     .replace(/\b(Dr\.?|DR\.?|dr\.?|CA\.?|CS\.?|LVH\.?|LT\.?|VP\.?|ST\.?|BNI\.?|IT\.?|HR\.?)(?=[A-Z][a-z])/g, "$1 ");
   const upperPrefixes = new Set(["CA", "CS", "LVH", "LT", "VP", "ST", "BNI", "IT", "HR"]);
-  return split.split(/\s+/).filter(Boolean).map(word => {
+  return split.split(pythonWhitespace).filter(Boolean).map(word => {
     const stripped = word.replace(/\.+$/, "");
     if (upperPrefixes.has(stripped.toUpperCase())) {
       return stripped.toUpperCase() + (word.endsWith(".") ? "." : "");

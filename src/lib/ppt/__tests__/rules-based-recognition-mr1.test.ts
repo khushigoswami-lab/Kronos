@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import path from "node:path";
 import { mkdirSync, writeFileSync } from "node:fs";
+import printedNames from "../../../../ppt-service/tests/fixtures/recognition_printed_names.json";
 
 vi.mock("@/lib/prisma", () => ({ prisma: {
   chapter: { findUnique: vi.fn() }, member: { findMany: vi.fn() },
@@ -87,12 +88,59 @@ function assertNamesOnly(slide: SlideData) {
 function capture(name: string, slides: Record<string, SlideData>) {
   // Optional local evidence: capture the actual generator output, not an expected fixture.
   if (!process.env.LANE_D_CAPTURE) return;
-  const directory = path.join(process.cwd(), "artifacts/ppt-tuesday-20261013/evidence/04A/repair/payloads");
+  const directory = path.join(process.cwd(), "artifacts/ppt-tuesday-20261013/daytime/D/payloads");
   mkdirSync(directory, { recursive: true });
   writeFileSync(path.join(directory, `${name}.json`), `${JSON.stringify(slides, null, 2)}\n`);
 }
 
 describe("04A recognition cards", () => {
+  it.each(["clubs", "green"] as const)("%s uses every shared control/prefix fixture as an ID tie against the printed name", async source => {
+    for (const fixture of printedNames.normalization) {
+      const roster = [member("z-tie", fixture.printed, { lastName: "" }),
+        member("a-tie", fixture.raw, { lastName: "" })];
+      clubs = source === "clubs" ? roster.map(person => ({ memberId: person.id, rawRowData: { lifetimeSponsorships: 4 }, member: person })) : [];
+      green = source === "green" ? roster.flatMap(person => streak(person)) : [];
+      const key = source === "clubs" ? TIERS[0][0] : GREEN;
+      const slides = await generate();
+      expect.soft(people(slides[key]).map(person => person.photo), fixture.id)
+        .toEqual([upload("a-tie.png"), upload("z-tie.png")]);
+    }
+  });
+
+  it.each([...TIERS, [GREEN, 0] as const])("%s shares Python control-whitespace and BOM ordering for native/profile names", async (key, min) => {
+    for (const group of printedNames.groups) {
+      const roster = group.members.map(row => member(row.id, row.profileName ? "Native" : row.name,
+        row.profileName ? { profile: { displayFirstName: row.name, memberPhotoUrl: `/uploads/${row.id}.png` } } : {}));
+      roster.push(member("off", "Aardvark", { status: "INACTIVE" }));
+      clubs = key === GREEN ? [] : roster.map(person => ({ memberId: person.id, rawRowData: { lifetimeSponsorships: min }, member: person }));
+      green = key === GREEN ? roster.flatMap((person, index) => streak(person, 100 - index)) : [];
+      const slides = await generate();
+      expect.soft(people(slides[key]).map(person => person.photo), group.id)
+        .toEqual(group.expectedIds.map(id => upload(`${id}.png`)));
+      assertNamesOnly(slides[key]);
+      capture(`${key}-${group.id}-normal`, { [key]: slides[key] });
+    }
+  });
+
+  it.each([...TIERS.map(([key]) => key), GREEN])("%s puts control-equivalent id ties across the designation page boundary", async key => {
+    for (const group of printedNames.groups) {
+      const roster = group.members.map(row => member(row.id, row.profileName ? "Native" : row.name,
+        row.profileName ? { profile: { displayFirstName: row.name, memberPhotoUrl: `/uploads/${row.id}.png` } } : {}));
+      roster.push(member("off", "Aardvark", { status: "INACTIVE" }));
+      const role = { name: "Recognition Fixture", maxPerSlide: 2, displayMode: "ROLE_TITLE",
+        slideMappings: [{ slideId: key, templateKey: "multi_person" }] };
+      const slides: Record<string, SlideData> = {};
+      buildDesignationSlidesCore(slides, [{ role, members: roster }], designationDeps);
+      assignments = roster.map(person => ({ member: person, roleDefinition: role, slideKey: key }));
+      await generate(slides);
+      const pages = Object.entries(slides).filter(([id]) => id === key || id.startsWith(`${key}__`));
+      expect.soft(pages.map(([, slide]) => people(slide).map(person => person.photo)), group.id)
+        .toEqual(group.expectedPages.map(page => page.map(id => upload(`${id}.png`))));
+      for (const [, slide] of pages) assertNamesOnly(slide);
+      capture(`${key}-${group.id}-fallback`, Object.fromEntries(pages));
+    }
+  });
+
   it.each(["clubs", "green"] as const)("%s orders renderer-normalized names and display-equivalent id ties", async source => {
     const roster = [member("z", "Dr. Zoe"), member("z-tie", "Dr.Aaron"),
       member("a-tie", " DR\tAARON "), member("b", "DrAaron"), member("ca", "CA.Aaron"),

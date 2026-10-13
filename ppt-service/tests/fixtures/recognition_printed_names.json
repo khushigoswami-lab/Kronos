@@ -1,0 +1,596 @@
+{
+  "contract": "Python theme.title_case whitespace: U+0009..000D, U+001C..0020, U+0085, U+00A0, U+1680, U+2000..200A, U+2028..2029, U+202F, U+205F, U+3000. U+FEFF is not whitespace. Match the payload name; existing fullName/profile trim remains unchanged.",
+  "normalization": [
+    {
+      "id": "U0085-DR",
+      "raw": "DRZOE Fixture",
+      "printed": "Dr. Zoe Fixture"
+    },
+    {
+      "id": "U0085-Dr",
+      "raw": "DrZOE Fixture",
+      "printed": "Dr. Zoe Fixture"
+    },
+    {
+      "id": "U0085-dr",
+      "raw": "drZOE Fixture",
+      "printed": "Dr Zoe Fixture"
+    },
+    {
+      "id": "U0085-CA",
+      "raw": "CAZOE Fixture",
+      "printed": "CA Zoe Fixture"
+    },
+    {
+      "id": "U0085-CS",
+      "raw": "CSZOE Fixture",
+      "printed": "CS Zoe Fixture"
+    },
+    {
+      "id": "U0085-LVH",
+      "raw": "LVHZOE Fixture",
+      "printed": "LVH Zoe Fixture"
+    },
+    {
+      "id": "U0085-LT",
+      "raw": "LTZOE Fixture",
+      "printed": "LT Zoe Fixture"
+    },
+    {
+      "id": "U0085-VP",
+      "raw": "VPZOE Fixture",
+      "printed": "VP Zoe Fixture"
+    },
+    {
+      "id": "U0085-ST",
+      "raw": "STZOE Fixture",
+      "printed": "ST Zoe Fixture"
+    },
+    {
+      "id": "U0085-BNI",
+      "raw": "BNIZOE Fixture",
+      "printed": "BNI Zoe Fixture"
+    },
+    {
+      "id": "U0085-IT",
+      "raw": "ITZOE Fixture",
+      "printed": "IT Zoe Fixture"
+    },
+    {
+      "id": "U0085-HR",
+      "raw": "HRZOE Fixture",
+      "printed": "HR Zoe Fixture"
+    },
+    {
+      "id": "U001C-DR",
+      "raw": "\u001cDR\u001cZOE\u001c Fixture\u001c",
+      "printed": "Dr. Zoe Fixture"
+    },
+    {
+      "id": "U001C-Dr",
+      "raw": "\u001cDr\u001cZOE\u001c Fixture\u001c",
+      "printed": "Dr. Zoe Fixture"
+    },
+    {
+      "id": "U001C-dr",
+      "raw": "\u001cdr\u001cZOE\u001c Fixture\u001c",
+      "printed": "Dr Zoe Fixture"
+    },
+    {
+      "id": "U001C-CA",
+      "raw": "\u001cCA\u001cZOE\u001c Fixture\u001c",
+      "printed": "CA Zoe Fixture"
+    },
+    {
+      "id": "U001C-CS",
+      "raw": "\u001cCS\u001cZOE\u001c Fixture\u001c",
+      "printed": "CS Zoe Fixture"
+    },
+    {
+      "id": "U001C-LVH",
+      "raw": "\u001cLVH\u001cZOE\u001c Fixture\u001c",
+      "printed": "LVH Zoe Fixture"
+    },
+    {
+      "id": "U001C-LT",
+      "raw": "\u001cLT\u001cZOE\u001c Fixture\u001c",
+      "printed": "LT Zoe Fixture"
+    },
+    {
+      "id": "U001C-VP",
+      "raw": "\u001cVP\u001cZOE\u001c Fixture\u001c",
+      "printed": "VP Zoe Fixture"
+    },
+    {
+      "id": "U001C-ST",
+      "raw": "\u001cST\u001cZOE\u001c Fixture\u001c",
+      "printed": "ST Zoe Fixture"
+    },
+    {
+      "id": "U001C-BNI",
+      "raw": "\u001cBNI\u001cZOE\u001c Fixture\u001c",
+      "printed": "BNI Zoe Fixture"
+    },
+    {
+      "id": "U001C-IT",
+      "raw": "\u001cIT\u001cZOE\u001c Fixture\u001c",
+      "printed": "IT Zoe Fixture"
+    },
+    {
+      "id": "U001C-HR",
+      "raw": "\u001cHR\u001cZOE\u001c Fixture\u001c",
+      "printed": "HR Zoe Fixture"
+    },
+    {
+      "id": "U001D-DR",
+      "raw": "\u001dDR\u001dZOE\u001d Fixture\u001d",
+      "printed": "Dr. Zoe Fixture"
+    },
+    {
+      "id": "U001D-Dr",
+      "raw": "\u001dDr\u001dZOE\u001d Fixture\u001d",
+      "printed": "Dr. Zoe Fixture"
+    },
+    {
+      "id": "U001D-dr",
+      "raw": "\u001ddr\u001dZOE\u001d Fixture\u001d",
+      "printed": "Dr Zoe Fixture"
+    },
+    {
+      "id": "U001D-CA",
+      "raw": "\u001dCA\u001dZOE\u001d Fixture\u001d",
+      "printed": "CA Zoe Fixture"
+    },
+    {
+      "id": "U001D-CS",
+      "raw": "\u001dCS\u001dZOE\u001d Fixture\u001d",
+      "printed": "CS Zoe Fixture"
+    },
+    {
+      "id": "U001D-LVH",
+      "raw": "\u001dLVH\u001dZOE\u001d Fixture\u001d",
+      "printed": "LVH Zoe Fixture"
+    },
+    {
+      "id": "U001D-LT",
+      "raw": "\u001dLT\u001dZOE\u001d Fixture\u001d",
+      "printed": "LT Zoe Fixture"
+    },
+    {
+      "id": "U001D-VP",
+      "raw": "\u001dVP\u001dZOE\u001d Fixture\u001d",
+      "printed": "VP Zoe Fixture"
+    },
+    {
+      "id": "U001D-ST",
+      "raw": "\u001dST\u001dZOE\u001d Fixture\u001d",
+      "printed": "ST Zoe Fixture"
+    },
+    {
+      "id": "U001D-BNI",
+      "raw": "\u001dBNI\u001dZOE\u001d Fixture\u001d",
+      "printed": "BNI Zoe Fixture"
+    },
+    {
+      "id": "U001D-IT",
+      "raw": "\u001dIT\u001dZOE\u001d Fixture\u001d",
+      "printed": "IT Zoe Fixture"
+    },
+    {
+      "id": "U001D-HR",
+      "raw": "\u001dHR\u001dZOE\u001d Fixture\u001d",
+      "printed": "HR Zoe Fixture"
+    },
+    {
+      "id": "U001E-DR",
+      "raw": "\u001eDR\u001eZOE\u001e Fixture\u001e",
+      "printed": "Dr. Zoe Fixture"
+    },
+    {
+      "id": "U001E-Dr",
+      "raw": "\u001eDr\u001eZOE\u001e Fixture\u001e",
+      "printed": "Dr. Zoe Fixture"
+    },
+    {
+      "id": "U001E-dr",
+      "raw": "\u001edr\u001eZOE\u001e Fixture\u001e",
+      "printed": "Dr Zoe Fixture"
+    },
+    {
+      "id": "U001E-CA",
+      "raw": "\u001eCA\u001eZOE\u001e Fixture\u001e",
+      "printed": "CA Zoe Fixture"
+    },
+    {
+      "id": "U001E-CS",
+      "raw": "\u001eCS\u001eZOE\u001e Fixture\u001e",
+      "printed": "CS Zoe Fixture"
+    },
+    {
+      "id": "U001E-LVH",
+      "raw": "\u001eLVH\u001eZOE\u001e Fixture\u001e",
+      "printed": "LVH Zoe Fixture"
+    },
+    {
+      "id": "U001E-LT",
+      "raw": "\u001eLT\u001eZOE\u001e Fixture\u001e",
+      "printed": "LT Zoe Fixture"
+    },
+    {
+      "id": "U001E-VP",
+      "raw": "\u001eVP\u001eZOE\u001e Fixture\u001e",
+      "printed": "VP Zoe Fixture"
+    },
+    {
+      "id": "U001E-ST",
+      "raw": "\u001eST\u001eZOE\u001e Fixture\u001e",
+      "printed": "ST Zoe Fixture"
+    },
+    {
+      "id": "U001E-BNI",
+      "raw": "\u001eBNI\u001eZOE\u001e Fixture\u001e",
+      "printed": "BNI Zoe Fixture"
+    },
+    {
+      "id": "U001E-IT",
+      "raw": "\u001eIT\u001eZOE\u001e Fixture\u001e",
+      "printed": "IT Zoe Fixture"
+    },
+    {
+      "id": "U001E-HR",
+      "raw": "\u001eHR\u001eZOE\u001e Fixture\u001e",
+      "printed": "HR Zoe Fixture"
+    },
+    {
+      "id": "U001F-DR",
+      "raw": "\u001fDR\u001fZOE\u001f Fixture\u001f",
+      "printed": "Dr. Zoe Fixture"
+    },
+    {
+      "id": "U001F-Dr",
+      "raw": "\u001fDr\u001fZOE\u001f Fixture\u001f",
+      "printed": "Dr. Zoe Fixture"
+    },
+    {
+      "id": "U001F-dr",
+      "raw": "\u001fdr\u001fZOE\u001f Fixture\u001f",
+      "printed": "Dr Zoe Fixture"
+    },
+    {
+      "id": "U001F-CA",
+      "raw": "\u001fCA\u001fZOE\u001f Fixture\u001f",
+      "printed": "CA Zoe Fixture"
+    },
+    {
+      "id": "U001F-CS",
+      "raw": "\u001fCS\u001fZOE\u001f Fixture\u001f",
+      "printed": "CS Zoe Fixture"
+    },
+    {
+      "id": "U001F-LVH",
+      "raw": "\u001fLVH\u001fZOE\u001f Fixture\u001f",
+      "printed": "LVH Zoe Fixture"
+    },
+    {
+      "id": "U001F-LT",
+      "raw": "\u001fLT\u001fZOE\u001f Fixture\u001f",
+      "printed": "LT Zoe Fixture"
+    },
+    {
+      "id": "U001F-VP",
+      "raw": "\u001fVP\u001fZOE\u001f Fixture\u001f",
+      "printed": "VP Zoe Fixture"
+    },
+    {
+      "id": "U001F-ST",
+      "raw": "\u001fST\u001fZOE\u001f Fixture\u001f",
+      "printed": "ST Zoe Fixture"
+    },
+    {
+      "id": "U001F-BNI",
+      "raw": "\u001fBNI\u001fZOE\u001f Fixture\u001f",
+      "printed": "BNI Zoe Fixture"
+    },
+    {
+      "id": "U001F-IT",
+      "raw": "\u001fIT\u001fZOE\u001f Fixture\u001f",
+      "printed": "IT Zoe Fixture"
+    },
+    {
+      "id": "U001F-HR",
+      "raw": "\u001fHR\u001fZOE\u001f Fixture\u001f",
+      "printed": "HR Zoe Fixture"
+    },
+    {
+      "id": "prefix-0",
+      "raw": "Dr.Aaron Fixture",
+      "printed": "Dr. Aaron Fixture"
+    },
+    {
+      "id": "prefix-1",
+      "raw": "DrAaron Fixture",
+      "printed": "Dr. Aaron Fixture"
+    },
+    {
+      "id": "prefix-2",
+      "raw": "DR.AARON Fixture",
+      "printed": "Dr. Aaron Fixture"
+    },
+    {
+      "id": "prefix-3",
+      "raw": "CA.Aaron Fixture",
+      "printed": "CA. Aaron Fixture"
+    },
+    {
+      "id": "prefix-4",
+      "raw": "CSAaron Fixture",
+      "printed": "CS Aaron Fixture"
+    },
+    {
+      "id": "prefix-5",
+      "raw": "Dream Fixture",
+      "printed": "Dream Fixture"
+    },
+    {
+      "id": "prefix-6",
+      "raw": "DRAMA Fixture",
+      "printed": "Drama Fixture"
+    },
+    {
+      "id": "prefix-7",
+      "raw": "dr Fixture",
+      "printed": "Dr Fixture"
+    },
+    {
+      "id": "prefix-8",
+      "raw": "DR﻿Aaron Fixture",
+      "printed": "Dr﻿aaron Fixture"
+    }
+  ],
+  "groups": [
+    {
+      "id": "U0085",
+      "members": [
+        {
+          "id": "z",
+          "name": "DRZOE",
+          "printed": "Dr. Zoe Fixture"
+        },
+        {
+          "id": "z-tie",
+          "name": "Dr.Aaron",
+          "printed": "Dr. Aaron Fixture"
+        },
+        {
+          "id": "a-tie",
+          "name": "DRAARON",
+          "printed": "Dr. Aaron Fixture",
+          "profileName": true
+        },
+        {
+          "id": "b-tie",
+          "name": "DrAaron",
+          "printed": "Dr. Aaron Fixture"
+        }
+      ],
+      "expectedIds": [
+        "a-tie",
+        "b-tie",
+        "z-tie",
+        "z"
+      ],
+      "expectedPages": [
+        [
+          "a-tie",
+          "b-tie"
+        ],
+        [
+          "z-tie",
+          "z"
+        ]
+      ]
+    },
+    {
+      "id": "U001C",
+      "members": [
+        {
+          "id": "z",
+          "name": "DR\u001cZOE",
+          "printed": "Dr. Zoe Fixture"
+        },
+        {
+          "id": "z-tie",
+          "name": "Dr.Aaron",
+          "printed": "Dr. Aaron Fixture"
+        },
+        {
+          "id": "a-tie",
+          "name": "\u001cDR\u001cAARON\u001c",
+          "printed": "Dr. Aaron Fixture",
+          "profileName": true
+        },
+        {
+          "id": "b-tie",
+          "name": "Dr\u001cAaron",
+          "printed": "Dr. Aaron Fixture"
+        }
+      ],
+      "expectedIds": [
+        "a-tie",
+        "b-tie",
+        "z-tie",
+        "z"
+      ],
+      "expectedPages": [
+        [
+          "a-tie",
+          "b-tie"
+        ],
+        [
+          "z-tie",
+          "z"
+        ]
+      ]
+    },
+    {
+      "id": "U001D",
+      "members": [
+        {
+          "id": "z",
+          "name": "DR\u001dZOE",
+          "printed": "Dr. Zoe Fixture"
+        },
+        {
+          "id": "z-tie",
+          "name": "Dr.Aaron",
+          "printed": "Dr. Aaron Fixture"
+        },
+        {
+          "id": "a-tie",
+          "name": "\u001dDR\u001dAARON\u001d",
+          "printed": "Dr. Aaron Fixture",
+          "profileName": true
+        },
+        {
+          "id": "b-tie",
+          "name": "Dr\u001dAaron",
+          "printed": "Dr. Aaron Fixture"
+        }
+      ],
+      "expectedIds": [
+        "a-tie",
+        "b-tie",
+        "z-tie",
+        "z"
+      ],
+      "expectedPages": [
+        [
+          "a-tie",
+          "b-tie"
+        ],
+        [
+          "z-tie",
+          "z"
+        ]
+      ]
+    },
+    {
+      "id": "U001E",
+      "members": [
+        {
+          "id": "z",
+          "name": "DR\u001eZOE",
+          "printed": "Dr. Zoe Fixture"
+        },
+        {
+          "id": "z-tie",
+          "name": "Dr.Aaron",
+          "printed": "Dr. Aaron Fixture"
+        },
+        {
+          "id": "a-tie",
+          "name": "\u001eDR\u001eAARON\u001e",
+          "printed": "Dr. Aaron Fixture",
+          "profileName": true
+        },
+        {
+          "id": "b-tie",
+          "name": "Dr\u001eAaron",
+          "printed": "Dr. Aaron Fixture"
+        }
+      ],
+      "expectedIds": [
+        "a-tie",
+        "b-tie",
+        "z-tie",
+        "z"
+      ],
+      "expectedPages": [
+        [
+          "a-tie",
+          "b-tie"
+        ],
+        [
+          "z-tie",
+          "z"
+        ]
+      ]
+    },
+    {
+      "id": "U001F",
+      "members": [
+        {
+          "id": "z",
+          "name": "DR\u001fZOE",
+          "printed": "Dr. Zoe Fixture"
+        },
+        {
+          "id": "z-tie",
+          "name": "Dr.Aaron",
+          "printed": "Dr. Aaron Fixture"
+        },
+        {
+          "id": "a-tie",
+          "name": "\u001fDR\u001fAARON\u001f",
+          "printed": "Dr. Aaron Fixture",
+          "profileName": true
+        },
+        {
+          "id": "b-tie",
+          "name": "Dr\u001fAaron",
+          "printed": "Dr. Aaron Fixture"
+        }
+      ],
+      "expectedIds": [
+        "a-tie",
+        "b-tie",
+        "z-tie",
+        "z"
+      ],
+      "expectedPages": [
+        [
+          "a-tie",
+          "b-tie"
+        ],
+        [
+          "z-tie",
+          "z"
+        ]
+      ]
+    },
+    {
+      "id": "BOM-is-not-a-separator",
+      "members": [
+        {
+          "id": "bom",
+          "name": "DR﻿Aaron",
+          "printed": "Dr﻿aaron Fixture"
+        },
+        {
+          "id": "zoe",
+          "name": "Dr. Zoe",
+          "printed": "Dr. Zoe Fixture"
+        },
+        {
+          "id": "aaron",
+          "name": "Dr.Aaron",
+          "printed": "Dr. Aaron Fixture"
+        }
+      ],
+      "expectedIds": [
+        "aaron",
+        "zoe",
+        "bom"
+      ],
+      "expectedPages": [
+        [
+          "aaron",
+          "zoe"
+        ],
+        [
+          "bom"
+        ]
+      ]
+    }
+  ]
+}
