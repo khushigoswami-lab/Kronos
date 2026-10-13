@@ -41,12 +41,12 @@ def _has_lt20_status_ring(data):
 
 
 def _member_ring_document(document, data):
-    """Adapt the captured LT20 accents/timer in a private render-only copy.
+    """Adapt the captured LT20 accents in a private render-only copy.
 
     PowerPoint draws picture outlines outward despite ``algn=in``. The
     supplied production frame cannot move. Only its two captured orange
-    accent images and bottom timer may move; other master geometry is kept.
-    0.06in leaves pixel-rounding room above the owner's 0.05in minimum.
+    accent images may move; the timer stays fixed; other master geometry is kept.
+    The existing 0.06in artwork gap leaves room for pixel rounding.
     No stored document or asset is written by this function.
     """
     if not _has_lt20_status_ring(data):
@@ -90,32 +90,7 @@ def _member_ring_document(document, data):
         shift = max(0, clear_right - min(int(Inches(e["bbox"]["x"])) for e in accents))
         for element in accents:
             element["bbox"]["x"] += shift / 914400
-    timer = _weekly_slot(rendered, "timer", "body")
-    if timer is not None and matches(timer.get("bbox"), (1004925, 5648248, 880567, 1209751)):
-        # This timer already reaches the slide bottom; translating right keeps
-        # its full extent on-slide and clears the outward bottom-right corner.
-        timer["bbox"]["x"] = (clear_right + .25) / 914400
     return rendered
-
-
-def _member_timer_clear_text(slide, bbox):
-    """Finish the captured timer translation after text fitting/widening."""
-    if any(abs(int(Inches(bbox[key])) - value) > 1
-           for key, value in zip(("y", "w", "h"), (5648248, 880567, 1209751))):
-        return bbox
-    result = dict(bbox)
-    left, top, width, height = (int(Inches(bbox[k])) for k in ("x", "y", "w", "h"))
-    gap = int(Inches(.06)) + 1
-    # Use the real generated frames, including Weekly's widened no-media text.
-    for text in sorted((s for s in slide.shapes if s.has_text_frame and s.text
-                        and s.text != "No Photo"), key=lambda s: s.left):
-        if (text.top < top + height + gap and text.top + text.height > top - gap
-                and text.left < left + width + gap and text.left + text.width > left - gap):
-            left = int(text.left + text.width) + gap
-    if left + width > int(SLIDE_W):
-        raise ValueError("captured member timer cannot clear text within slide")
-    result["x"] = (left + .25) / 914400
-    return result
 
 
 def _merge_slide_timing(slide, incoming):
@@ -763,7 +738,6 @@ def render_selected_member_master(prs, template_key, data, document, asset_looku
     slots = _selected_member_master_slots(template_key, document)
     if slots is None:
         return False
-    source_document = document
     document = _member_ring_document(document, data)
     slots = _selected_member_master_slots(template_key, document)
     is_fff = template_key == "referrals_testimonials" and data.get("__unit") == "fff"
@@ -868,8 +842,6 @@ def render_selected_member_master(prs, template_key, data, document, asset_looku
     if (data.get("show_timer") or data.get("showTimer")) and not is_fff:
         timer = int(data.get("timer", 30 if template_key == "weekly_presentation" else 15))
         timer_box = slots["timer"]["bbox"]
-        if document is not source_document:
-            timer_box = _member_timer_clear_text(slide, timer_box)
         timer_start = len(slide.shapes)
         _add_countdown_badge(
             slide, timer, Inches(timer_box["x"]), Inches(timer_box["y"]),
