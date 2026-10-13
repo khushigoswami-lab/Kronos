@@ -31,13 +31,91 @@ _INTRO_CACHE_DIR = os.path.join(ASSETS_DIR, 'intro-media')
 
 
 def _status_ring_pt():
-    """LT20 status rings are 12pt inside; every legacy renderer stays at 6pt."""
-    return 12 if photo_rect_mode() else 6
+    """Weekly/R&T status outlines are 6pt in every rendering path."""
+    return 6
 
 
 def _has_lt20_status_ring(data):
     """A zero-width LT20 master border is neutral-only, never a status override."""
     return photo_rect_mode() and bool(data.get("photo_ring_color"))
+
+
+def _member_ring_document(document, data):
+    """Adapt the captured LT20 accents/timer in a private render-only copy.
+
+    PowerPoint draws picture outlines outward despite ``algn=in``. The
+    supplied production frame cannot move. Only its two captured orange
+    accent images and bottom timer may move; other master geometry is kept.
+    0.06in leaves pixel-rounding room above the owner's 0.05in minimum.
+    No stored document or asset is written by this function.
+    """
+    if not _has_lt20_status_ring(data):
+        return document
+    colour = data["photo_ring_color"].lstrip("#")
+    try:
+        if len(colour) != 6:
+            return document
+        int(colour, 16)
+    except ValueError:
+        return document
+
+    def matches(box, frame):
+        if not isinstance(box, dict):
+            return False
+        try:
+            return all(
+                type(box[key]) in (int, float)
+                and abs(int(Inches(box[key])) - value) <= 1
+                for key, value in zip(("x", "y", "w", "h"), frame)
+            )
+        except (KeyError, TypeError, ValueError, OverflowError):
+            # Optional unavailable images may have incomplete/non-finite boxes.
+            return False
+
+    photo = _weekly_slot(document, "photo", "photo_grid")
+    if photo is None or not matches(photo.get("bbox"), (1004925, 2009851, 2971800, 3638397)):
+        return document
+    rendered = copy.deepcopy(document)
+    box = photo["bbox"]
+    clear_right = (int(Inches(box["x"])) + int(Inches(box["w"]))
+                   + int(Pt(_status_ring_pt())) + int(Inches(.06)) + 1)
+    # Move both parts together, preserving their relative positions and sizes.
+    accents = [element for element in rendered.get("elements", [])
+               if element.get("type") == "image" and any(
+                   matches(element.get("bbox"), frame) for frame in (
+                       (3857853, 2252167, 435254, 572414),
+                       (4095597, 1909267, 197510, 259689),
+                   ))]
+    if accents:
+        shift = max(0, clear_right - min(int(Inches(e["bbox"]["x"])) for e in accents))
+        for element in accents:
+            element["bbox"]["x"] += shift / 914400
+    timer = _weekly_slot(rendered, "timer", "body")
+    if timer is not None and matches(timer.get("bbox"), (1004925, 5648248, 880567, 1209751)):
+        # This timer already reaches the slide bottom; translating right keeps
+        # its full extent on-slide and clears the outward bottom-right corner.
+        timer["bbox"]["x"] = (clear_right + .25) / 914400
+    return rendered
+
+
+def _member_timer_clear_text(slide, bbox):
+    """Finish the captured timer translation after text fitting/widening."""
+    if any(abs(int(Inches(bbox[key])) - value) > 1
+           for key, value in zip(("y", "w", "h"), (5648248, 880567, 1209751))):
+        return bbox
+    result = dict(bbox)
+    left, top, width, height = (int(Inches(bbox[k])) for k in ("x", "y", "w", "h"))
+    gap = int(Inches(.06)) + 1
+    # Use the real generated frames, including Weekly's widened no-media text.
+    for text in sorted((s for s in slide.shapes if s.has_text_frame and s.text
+                        and s.text != "No Photo"), key=lambda s: s.left):
+        if (text.top < top + height + gap and text.top + text.height > top - gap
+                and text.left < left + width + gap and text.left + text.width > left - gap):
+            left = int(text.left + text.width) + gap
+    if left + width > int(SLIDE_W):
+        raise ValueError("captured member timer cannot clear text within slide")
+    result["x"] = (left + .25) / 914400
+    return result
 
 
 def _merge_slide_timing(slide, incoming):
@@ -685,6 +763,9 @@ def render_selected_member_master(prs, template_key, data, document, asset_looku
     slots = _selected_member_master_slots(template_key, document)
     if slots is None:
         return False
+    source_document = document
+    document = _member_ring_document(document, data)
+    slots = _selected_member_master_slots(template_key, document)
     is_fff = template_key == "referrals_testimonials" and data.get("__unit") == "fff"
     # Approved profile media belongs only on Weekly Presentation cards.  R&T
     # may expose a similarly named layout slot, but its scorecard must remain
@@ -787,6 +868,8 @@ def render_selected_member_master(prs, template_key, data, document, asset_looku
     if (data.get("show_timer") or data.get("showTimer")) and not is_fff:
         timer = int(data.get("timer", 30 if template_key == "weekly_presentation" else 15))
         timer_box = slots["timer"]["bbox"]
+        if document is not source_document:
+            timer_box = _member_timer_clear_text(slide, timer_box)
         timer_start = len(slide.shapes)
         _add_countdown_badge(
             slide, timer, Inches(timer_box["x"]), Inches(timer_box["y"]),
@@ -825,6 +908,7 @@ def _add_slot_movie(slide, path, bbox, poster_path):
 
 def _render_linked_weekly_slide(prs, data, document, asset_lookup):
     """Render weekly member content against the same resolved doc as export."""
+    document = _member_ring_document(document, data)
     slide = prs.slides.add_slide(prs.slide_layouts[11])
     render_chrome(slide, document, asset_lookup)
     slots = {

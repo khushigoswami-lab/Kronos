@@ -76,13 +76,13 @@ def _ring_data(colour):
 
 @pytest.mark.parametrize("template_key", ["weekly_presentation", "referrals_testimonials"])
 @pytest.mark.parametrize("colour", ["#4CAF50", "#FF9800", "#F44336", "#5D6268"])
-def test_lt20_member_status_ring_is_12pt_inside_even_when_master_has_zero_border(template_key, colour):
+def test_lt20_member_status_ring_is_6pt_even_when_master_has_zero_border(template_key, colour):
     """A zero neutral frame must not erase a BASE_LAYOUT status border."""
     prs = _presentation()
     with theme_build_context(RECT_THEME):
         assert render_selected_member_master(prs, template_key, _ring_data(colour), _member_master(template_key))
     line = _photo_line(prs.slides[0])
-    assert line.get("w") == str(12 * EMU_PER_PT)
+    assert line.get("w") == str(6 * EMU_PER_PT)
     assert line.get("algn") == "in"
     assert line.find("a:solidFill/a:srgbClr", NS).get("val") == colour[1:]
 
