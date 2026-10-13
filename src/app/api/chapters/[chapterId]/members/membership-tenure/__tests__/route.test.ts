@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest, NextResponse } from "next/server";
-const mocks = vi.hoisted(() => ({ auth: vi.fn(), authorize: vi.fn(), run: vi.fn() }));
+const mocks = vi.hoisted(() => ({ auth: vi.fn(), authorize: vi.fn(), run: vi.fn(), user: vi.fn(), chapter: vi.fn(), grant: vi.fn() }));
 vi.mock("@/lib/auth", () => ({ auth: mocks.auth }));
-vi.mock("@/lib/prisma", () => ({ prisma: {} }));
+vi.mock("@/lib/prisma", () => ({ prisma: { user: { findUnique: mocks.user }, chapter: { findUnique: mocks.chapter }, userChapterAccess: { findUnique: mocks.grant } } }));
 vi.mock("@/lib/authorization/chapter-action", () => ({ authorizeChapterAction: mocks.authorize }));
 vi.mock("@/lib/membership-tenure/import", async original => ({
   ...await original<typeof import("@/lib/membership-tenure/import")>(), importMembershipTenure: mocks.run,
@@ -18,7 +18,10 @@ describe("membership tenure admin route", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.auth.mockResolvedValue({ user: { id: "admin" } });
-    mocks.authorize.mockResolvedValue({ ok: true, actor: { role: "CHAPTER_ADMIN" } });
+    mocks.authorize.mockResolvedValue({ ok: true, actor: { userId: "admin", role: "CHAPTER_ADMIN" } });
+    mocks.user.mockResolvedValue({ id: "admin", role: "CHAPTER_ADMIN", chapterId: "chapter-a", status: "ACTIVE", activationPending: false, memberId: null, allowedPages: [], updatedAt: new Date("2026-10-01Z") });
+    mocks.chapter.mockResolvedValue({ id: "chapter-a", status: "ACTIVE", settings: {}, updatedAt: new Date("2026-10-01Z") });
+    mocks.grant.mockResolvedValue({ updatedAt: new Date("2026-10-01Z") });
     mocks.run.mockResolvedValue({ manifest: [], appliedCount: 0 });
   });
   it.each([401, 403, 404])("preserves live authorization denial %s and never imports", async status => {
@@ -33,7 +36,27 @@ describe("membership tenure admin route", () => {
     expect(mocks.run).not.toHaveBeenCalled();
   });
   it.each(["CHAPTER_ADMIN", "SUPER_ADMIN"])("allows %s dryRun", async role => {
-    mocks.authorize.mockResolvedValue({ ok: true, actor: { role } });
+    mocks.authorize.mockResolvedValue({ ok: true, actor: { userId: "admin", role } });
+    expect((await POST(request({ mode: "dryRun", rows }), context)).status).toBe(200);
+  });
+  it.each(["dryRun", "apply"])("denies supporting-grant foreign primary admin for %s using actual live helper", async mode => {
+    const real = await vi.importActual<typeof import("@/lib/authorization/chapter-action")>("@/lib/authorization/chapter-action");
+    mocks.authorize.mockImplementation(real.authorizeChapterAction);
+    mocks.auth.mockResolvedValue({ user: { id: "admin", role: "SUPER_ADMIN", chapterId: "chapter-a" } });
+    mocks.user.mockResolvedValue({ id: "admin", role: "CHAPTER_ADMIN", chapterId: "chapter-b", status: "ACTIVE", activationPending: false, memberId: null, allowedPages: [], updatedAt: new Date("2026-10-01Z") });
+    expect((await POST(request({ mode, rows, ...(mode === "apply" ? { reviewedManifest: [] } : {}) }), context)).status).toBe(403);
+    expect(mocks.run).not.toHaveBeenCalled();
+  });
+  it.each(["dryRun", "apply"])("keeps live super admin scope with foreign session chapter for %s", async mode => {
+    const real = await vi.importActual<typeof import("@/lib/authorization/chapter-action")>("@/lib/authorization/chapter-action");
+    mocks.authorize.mockImplementation(real.authorizeChapterAction);
+    mocks.user.mockResolvedValue({ id: "admin", role: "SUPER_ADMIN", chapterId: "chapter-b", status: "ACTIVE", activationPending: false, memberId: null, allowedPages: [], updatedAt: new Date("2026-10-01Z") });
+    expect((await POST(request({ mode, rows, ...(mode === "apply" ? { reviewedManifest: [] } : {}) }), context)).status).toBe(200);
+  });
+  it("uses the current primary chapter when stale session claims another chapter", async () => {
+    const real = await vi.importActual<typeof import("@/lib/authorization/chapter-action")>("@/lib/authorization/chapter-action");
+    mocks.authorize.mockImplementation(real.authorizeChapterAction);
+    mocks.auth.mockResolvedValue({ user: { id: "admin", role: "LT_MEMBER", chapterId: "chapter-b" } });
     expect((await POST(request({ mode: "dryRun", rows }), context)).status).toBe(200);
   });
   it("refuses apply without reviewed manifest or extra mapping rules", async () => {

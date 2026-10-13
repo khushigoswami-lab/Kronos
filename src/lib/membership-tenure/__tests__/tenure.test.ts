@@ -26,10 +26,26 @@ describe("exact active chapter import plan", () => {
   const member = { id: "m1", chapterId: "a", status: "ACTIVE", firstName: " Test ", lastName: "Member", bniTotalMonths: 12, updatedAt: new Date("2026-10-01Z") };
   const row = { firstName: "Test", lastName: " Member ", cumulativeLength: "2 years (1 month)", sourceLine: 8 };
   it("preserves case, uses outer trim only and retains originals", () => {
-    const manifest = planMembershipTenureImport("a", [row, { ...row, firstName: "test" }, { ...row, cumulativeLength: "wrong" }], [member]);
+    const manifest = planMembershipTenureImport("a", [row, { ...row, firstName: "test" }, { ...row, firstName: "Test Bad", cumulativeLength: "wrong" }], [member]);
     expect(manifest.map(r => r.status)).toEqual(["matched", "unmatched", "refused"]);
     expect(manifest[0]).toMatchObject({ sourceLine: 8, memberId: "m1", previousBniTotalMonths: 12, importedMonths: 25 });
     expect(manifest[2].importedMonths).toBeNull();
+  });
+  it.each(["malformed", "2147483648 months"])("skips every exact duplicate target while retaining refusal reason: %s", bad => {
+    const result = planMembershipTenureImport("a", [row, { ...row, cumulativeLength: bad, sourceLine: 9 }], [member]);
+    expect(result.map(r => r.status)).toEqual(["duplicate", "duplicate"]);
+    expect(result[0].reason).toContain("all skipped");
+    expect(result[1].reason).toContain(bad === "malformed" ? "Malformed cumulative length" : "Cumulative length exceeds PostgreSQL Int range");
+    expect(result[1].reason).toContain("all skipped");
+    expect(result[1].importedMonths).toBeNull();
+    expect(result[1].sourceLine).toBe(9);
+    expect(result[1].memberId).toBe("m1");
+  });
+  it("retains each refusal when every duplicate duration is invalid", () => {
+    const result = planMembershipTenureImport("a", [{ ...row, cumulativeLength: "malformed" }, { ...row, cumulativeLength: "2147483648 months" }], [member]);
+    expect(result.map(r => r.status)).toEqual(["duplicate", "duplicate"]);
+    expect(result[0].reason).toContain("Malformed cumulative length");
+    expect(result[1].reason).toContain("Cumulative length exceeds PostgreSQL Int range");
   });
   it("never matches an inactive or other-chapter member", () => {
     expect(planMembershipTenureImport("a", [row], [{ ...member, status: "DROPPED" }, { ...member, id: "foreign", chapterId: "b" }])[0].status).toBe("unmatched");

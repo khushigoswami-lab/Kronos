@@ -61,12 +61,12 @@ export function planMembershipTenureImport(
   });
   const counts = new Map<string, number>();
   for (const row of manifest) {
-    if (row.status === "matched" && row.memberId) counts.set(row.memberId, (counts.get(row.memberId) ?? 0) + 1);
+    if (row.memberId) counts.set(row.memberId, (counts.get(row.memberId) ?? 0) + 1);
   }
   for (const row of manifest) {
-    if (row.status === "matched" && row.memberId && counts.get(row.memberId)! > 1) {
+    if (row.memberId && counts.get(row.memberId)! > 1) {
       row.status = "duplicate";
-      row.reason = "Multiple source rows target the same member; all skipped";
+      row.reason = [row.reason, "Multiple source rows target the same member; all skipped"].filter(Boolean).join("; ");
     }
   }
   return manifest;

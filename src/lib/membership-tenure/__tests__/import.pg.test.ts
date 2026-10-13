@@ -126,6 +126,60 @@ describe.skipIf(!url)("real PostgreSQL tenure import", () => {
     }
   });
 
+  it.each(["dryRun", "apply"])("denies foreign primary admin despite real supporting grant in %s", async mode => {
+    await db.userChapterAccess.upsert({ where: { userId_chapterId: { userId: "h-other-admin", chapterId } },
+      create: { userId: "h-other-admin", chapterId }, update: {} });
+    const duplicateRows = [rows[0]];
+    const dry = await importMembershipTenure(db, chapterId, { mode: "dryRun", rows: duplicateRows });
+    const before = await db.member.findMany({ orderBy: { id: "asc" }, select: { id: true, bniTotalMonths: true, updatedAt: true } });
+    const request = () => new NextRequest("http://localhost/api/chapters/h-tenure-chapter/members/membership-tenure", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ mode, rows: duplicateRows, ...(mode === "apply" ? { reviewedManifest: dry.manifest } : {}) }),
+    });
+    try {
+      mocks.auth.mockResolvedValue({ user: { id: "h-other-admin", role: "SUPER_ADMIN", chapterId } });
+      expect((await POST(request(), { params: Promise.resolve({ chapterId }) })).status).toBe(403);
+      expect(await db.member.findMany({ orderBy: { id: "asc" }, select: { id: true, bniTotalMonths: true, updatedAt: true } })).toEqual(before);
+      mocks.auth.mockResolvedValue({ user: { id: "h-super", role: "LT_MEMBER", chapterId: otherId } });
+      expect((await POST(request(), { params: Promise.resolve({ chapterId }) })).status).toBe(200);
+    } finally {
+      await db.userChapterAccess.delete({ where: { userId_chapterId: { userId: "h-other-admin", chapterId } } });
+      // Restore tenure through the same normal importer, retaining truthful audit timestamp differences.
+      if (mode === "apply") {
+        const restoreRows = [{ ...rows[0], cumulativeLength: `${before.find(m => m.id === "h-alpha")!.bniTotalMonths!} months` }];
+        mocks.auth.mockResolvedValue({ user: { id: "h-admin" } });
+        const req = (body: unknown) => new NextRequest("http://localhost/api/chapters/h-tenure-chapter/members/membership-tenure", {
+          method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+        });
+        const context = { params: Promise.resolve({ chapterId }) };
+        const restoreDry = await POST(req({ mode: "dryRun", rows: restoreRows }), context);
+        expect(restoreDry.status).toBe(200);
+        const manifest = (await restoreDry.json()).manifest;
+        expect((await POST(req({ mode: "apply", rows: restoreRows, reviewedManifest: manifest }), context)).status).toBe(200);
+        expect((await db.member.findUniqueOrThrow({ where: { id: "h-alpha" } })).bniTotalMonths).toBe(before.find(m => m.id === "h-alpha")!.bniTotalMonths);
+      }
+    }
+  });
+
+  it.each(["malformed", "2147483648 months"])("HTTP apply skips both unique target rows with invalid duplicate duration %s", async bad => {
+    mocks.auth.mockResolvedValue({ user: { id: "h-admin" } });
+    const duplicateRows = [{ ...rows[0], cumulativeLength: "2 years" }, { ...rows[0], cumulativeLength: bad, sourceLine: 9 }];
+    const request = (body: unknown) => new NextRequest("http://localhost/api/chapters/h-tenure-chapter/members/membership-tenure", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+    });
+    const context = { params: Promise.resolve({ chapterId }) };
+    const before = await db.member.findMany({ orderBy: { id: "asc" }, select: { id: true, bniTotalMonths: true, updatedAt: true } });
+    const dryResponse = await POST(request({ mode: "dryRun", rows: duplicateRows }), context);
+    expect(dryResponse.status).toBe(200);
+    const dry = await dryResponse.json();
+    expect(dry.manifest.map((r: { status: string }) => r.status)).toEqual(["duplicate", "duplicate"]);
+    expect(dry.manifest[1].reason).toContain(bad === "malformed" ? "Malformed cumulative length" : "Cumulative length exceeds PostgreSQL Int range");
+    const applyResponse = await POST(request({ mode: "apply", rows: duplicateRows, reviewedManifest: dry.manifest }), context);
+    expect(applyResponse.status).toBe(200);
+    expect(await applyResponse.json()).toMatchObject({ appliedCount: 0, undo: [] });
+    expect(await db.member.findMany({ orderBy: { id: "asc" }, select: { id: true, bniTotalMonths: true, updatedAt: true } })).toEqual(before);
+  });
+
   it("production-schema Prisma 5.22 client reads and writes with the new column present", async () => {
     const require = createRequire(import.meta.url);
     const Old = require(resolve("artifacts/ppt-tuesday-20261013/daytime/H/scratch/node_modules/old-client")).PrismaClient;

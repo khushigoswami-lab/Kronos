@@ -12,6 +12,17 @@ export async function POST(request: NextRequest, context: { params: Promise<{ ch
     if (access.actor.role !== "CHAPTER_ADMIN" && access.actor.role !== "SUPER_ADMIN") {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
+    if (access.actor.role === "CHAPTER_ADMIN") {
+      // The shared live helper permits supporting grants. This import is primary-chapter only.
+      const currentUser = await prisma.user.findUnique({
+        where: { id: access.actor.userId },
+        select: { role: true, status: true, activationPending: true, chapterId: true },
+      });
+      if (!currentUser || currentUser.role !== "CHAPTER_ADMIN" || currentUser.status !== "ACTIVE" ||
+          currentUser.activationPending || currentUser.chapterId !== chapterId) {
+        return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+      }
+    }
     let json: unknown;
     try { json = await request.json(); }
     catch { return NextResponse.json({ error: "Invalid JSON" }, { status: 400 }); }
