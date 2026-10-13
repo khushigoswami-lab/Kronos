@@ -12,17 +12,26 @@ one), placed to the right of the unchanged production timer.
   production timer.
 * Words: Arial regular 20 pt (the R&T stat captions / Next Presenter size) in
   the slide's secondary text grey (5D6268); ``words_rgb`` selects red instead.
+* Placement: the WHOLE label is centred horizontally in the free band that runs
+  from the timer's right edge to the left edge of the theme's footer artwork
+  (measured from the layout/master artwork over the label's own rows, so the
+  diagonal swoosh counts where it really is), with at least 0.20 in free on both
+  sides. Other slide frames (Next Presenter, video, ...) shorten the band.
 * Never truncated. When space is short the WORDS shrink first (to a 10 pt
   floor); only then does the number shrink, and that is logged.
 
 The caller must supply the actual, final timer shape after layout application.
 This module does not fetch data, infer tenure, adjust timers or render media.
 """
+import hashlib
+import io
 import logging
 import math
 import re
 
+from PIL import Image, ImageChops, ImageStat
 from pptx.dml.color import RGBColor
+from pptx.oxml.ns import qn
 from pptx.enum.text import MSO_ANCHOR, MSO_AUTO_SIZE, PP_ALIGN
 from pptx.util import Inches, Pt
 
@@ -39,9 +48,11 @@ NUMBER_RGB = RED                   # BNI red already used by the theme (C8102E)
 WORDS_RGB = RGBColor(0x5D, 0x62, 0x68)   # the slide's secondary text colour
 _COUNTDOWN_FONT_FACTOR = 0.7       # theme.generate_countdown_video: fontsize
 
-CLEAR_OF_TIMER = int(Inches(.20))  # blank space between timer and number
+MIN_GAP = int(Inches(.20))         # least free space each side of the centred label
 CLEAR_OF_SHAPES = int(Inches(.04))
-MAX_WIDTH = int(Inches(3.2))       # keeps the label in the left column
+NO_ART_MARGIN = int(Inches(.50))   # right bound when the layout has no artwork there
+INK_DELTA = 14                     # per-channel difference from the page that counts as artwork
+ALPHA_INK = 24                     # alpha above which a picture pixel counts as artwork
 LINE_HEIGHT_EM = 1.2               # Arial line box (1.15 em) plus headroom
 # Native PowerPoint puts the number's baseline ~2.4 px (1600 px export) below the
 # countdown digits' baseline when both are centred; this lifts it onto the same line.
@@ -89,6 +100,119 @@ def timer_digit_pt(timer_shape):
     video_w = max(2, int(round(COUNTDOWN_PX_HEIGHT * width / height / 2.0)) * 2)
     font_px = int(min(video_w, COUNTDOWN_PX_HEIGHT) * _COUNTDOWN_FONT_FACTOR)
     return _floor_half(font_px * height / COUNTDOWN_PX_HEIGHT / 12700)
+
+
+_RASTERS = {}
+
+
+def _raster(blob):
+    key = hashlib.sha1(blob).hexdigest()
+    if key not in _RASTERS:
+        if len(_RASTERS) > 32:
+            _RASTERS.clear()
+        _RASTERS[key] = Image.open(io.BytesIO(blob)).convert("RGBA")
+    return _RASTERS[key]
+
+
+def _background_blob(layout):
+    """Image bytes of the layout's (else the master's) picture background, or None."""
+    for owner in (layout, layout.slide_master):
+        blips = owner._element.xpath("./p:cSld/p:bg//a:blip")
+        if blips:
+            rid = blips[0].get(qn("r:embed"))
+            crop = owner._element.xpath("./p:cSld/p:bg//a:srcRect")
+            box = tuple(int(crop[0].get(k, "0")) / 100000 for k in "ltrb") if crop else (0, 0, 0, 0)
+            return owner.part.related_part(rid).blob, box
+        if owner._element.xpath("./p:cSld/p:bg"):
+            return None
+    return None
+
+
+def _ink_left(image, box, rect, top, bottom, lo, slide_w, slide_h, reference=None):
+    """Leftmost x >= lo (EMU) where ``image`` has artwork across rows top..bottom.
+
+    ``image`` is stretched over ``rect`` = (x, y, w, h) EMU after cropping the
+    fractional ``box`` (l, t, r, b). Opaque pixels count when they differ from the
+    page colour (``reference`` or the median of the first 0.4 in right of ``lo``);
+    pictures with transparency count where alpha is set. None when there is none.
+    """
+    x, y, w, h = rect
+    iw, ih = image.size
+    cl, ct, cr, cb = (int(iw * box[0]), int(ih * box[1]), iw - int(iw * box[2]), ih - int(ih * box[3]))
+    cw, ch = cr - cl, cb - ct
+    if cw <= 0 or ch <= 0 or w <= 0 or h <= 0:
+        return None
+    y0, y1 = max(top, y), min(bottom, y + h)
+    if y1 <= y0 or x + w <= lo:
+        return None
+    px0 = max(0, int((max(lo, x) - x) / w * cw) - 1)
+    py0 = max(0, int((y0 - y) / h * ch))
+    py1 = min(ch, int(math.ceil((y1 - y) / h * ch)) + 1)
+    if px0 >= cw or py1 <= py0:
+        return None
+    region = image.crop((cl + px0, ct + py0, cr, ct + py1))
+    alpha = region.getchannel("A")
+    transparent = alpha.getextrema()[0] < 250
+    if transparent:
+        mask = alpha.point(lambda v: 255 if v > ALPHA_INK else 0)
+    else:
+        rgb = region.convert("RGB")
+        strip = rgb.crop((0, 0, max(1, min(rgb.width, int(0.4 * 914400 / w * cw))), rgb.height))
+        ref = reference or tuple(int(v) for v in ImageStat.Stat(strip).median)
+        diff = ImageChops.difference(rgb, Image.new("RGB", rgb.size, ref))
+        r, g, b = diff.split()
+        mask = ImageChops.lighter(ImageChops.lighter(r, g), b).point(lambda v: 255 if v > INK_DELTA else 0)
+    found = mask.getbbox()
+    if not found:
+        return None
+    # One source pixel of safety against resampling and anti-aliasing.
+    return x + int((px0 + found[0] - 1) / cw * w)
+
+
+def layout_art_left(slide, top, bottom, lo, slide_w, slide_h):
+    """Left edge (EMU) of the theme artwork over rows top..bottom, right of ``lo``.
+
+    Reads the real layout and master: the picture background is analysed pixel by
+    pixel (a swoosh's diagonal edge is found where it is on those rows), pictures
+    by their bounds (alpha respected), other visible shapes by their bounds.
+    Returns ``slide_w`` when nothing is there.
+    """
+    layout = slide.slide_layout
+    edges = []
+    found = _background_blob(layout)
+    if found:
+        blob, box = found
+        try:
+            edge = _ink_left(_raster(blob), box, (0, 0, slide_w, slide_h), top, bottom, lo,
+                             slide_w, slide_h)
+        except (OSError, ValueError):
+            edge = None
+        if edge is not None:
+            edges.append(edge)
+    for owner in (layout, layout.slide_master):
+        for shape in owner.shapes:
+            if shape.is_placeholder:
+                continue
+            x, y, w, h = int(shape.left or 0), int(shape.top or 0), int(shape.width or 0), int(shape.height or 0)
+            if y + h <= top or y >= bottom or x + w <= lo or w <= 0 or h <= 0:
+                continue
+            if shape.shape_type == 13:                       # picture
+                try:
+                    pic = _raster(shape.image.blob)
+                    crop = (shape.crop_left, shape.crop_top, shape.crop_right, shape.crop_bottom)
+                    edge = _ink_left(pic, crop, (x, y, w, h), top, bottom, lo, slide_w, slide_h)
+                    if edge is None and pic.getchannel("A").getextrema()[0] >= 250:
+                        edge = max(x, lo)                    # opaque picture: its bounds
+                except (OSError, ValueError, AttributeError):
+                    edge = max(x, lo)                        # unreadable: its bounds
+                if edge is not None:
+                    edges.append(edge)
+            else:
+                visible = (shape.has_text_frame and shape.text.strip()) or \
+                    shape._element.xpath(".//a:solidFill|.//a:gradFill|.//a:blipFill|.//a:ln[not(a:noFill)]")
+                if visible:
+                    edges.append(max(x, lo))
+    return max(lo, min(edges)) if edges else int(slide_w)
 
 
 def _width_emu(number, words, number_pt, words_pt):
@@ -141,10 +265,16 @@ def draw_membership_tenure(slide, data, *, template_key, timer_shape,
     top = centre - band_h // 2
     bottom = top + band_h
 
-    lo = timer_right + CLEAR_OF_TIMER
-    hi = min(int(slide_width) - CLEAR_OF_SHAPES, lo + MAX_WIDTH)
+    # The band: from the timer's right edge to the left edge of the layout artwork
+    # on the label's own rows (never past the slide), then shortened by other
+    # slide frames. The timer itself is the band's left boundary, not an obstacle.
+    lo = timer_right
+    art = layout_art_left(slide, top, bottom, lo, int(slide_width), int(slide_height))
+    hi = min(art, int(slide_width) - NO_ART_MARGIN) if art >= slide_width else art
     intervals = [(lo, hi)] if lo < hi else []
     for shape in existing:
+        if shape._element is timer_shape._element:
+            continue
         # Layout backgrounds intentionally sit behind all foreground content.
         # A full-slide picture is also a background; never ignore a media
         # viewport or a foreground textbox just because its frame is large.
@@ -185,7 +315,7 @@ def draw_membership_tenure(slide, data, *, template_key, timer_shape,
     # the timer leaves less vertical room than a full-size line needs.
     number_cap = min(number_max, _floor_half(band_h / (LINE_HEIGHT_EM * 12700)))
     for a, b in intervals:
-        budget = (b - a) / per_pt
+        budget = max(0, b - a - 2 * MIN_GAP) / per_pt
         number_pt = number_cap
         words_pt = min(WORDS_PT, _floor_half((budget - digits * number_pt) / units))
         if words_pt < WORDS_FLOOR_PT:
@@ -200,7 +330,9 @@ def draw_membership_tenure(slide, data, *, template_key, timer_shape,
     if number_pt < number_max:
         log.warning("membership tenure %r: number shrunk from %.1f to %.1f pt to avoid overlap",
                     label, number_max, number_pt)
-    width = min(right - left, math.ceil(_width_emu(number, words, number_pt, words_pt)))
+    width = min(right - left - 2 * MIN_GAP, math.ceil(_width_emu(number, words, number_pt, words_pt)))
+    # Centre the whole label (number + words) in the band; both gaps are >= MIN_GAP.
+    left = left + (right - left - width) // 2
     height = min(band_h, math.ceil(LINE_HEIGHT_EM * number_pt * 12700))
     top = centre - height // 2
 

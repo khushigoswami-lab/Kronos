@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 
 import pytest
-from PIL import ImageFont
+from PIL import Image, ImageFont
 from pptx import Presentation
 from pptx.dml.color import RGBColor
 from pptx.enum.dml import MSO_FILL
@@ -20,6 +20,41 @@ REFERENCE = (Path(__file__).resolve().parents[2] / "artifacts" /
              "ppt-tuesday-20261013/daytime/E-COMBINED/reference-member-slides.pptx")
 TIMER = (1004925, 5648248, 880567, 1209751)
 _REFERENCE_BYTES = None
+# The REAL production layout background (footer swoosh, logos): layout "1_Title Only" of the
+# 12 Oct production deck is empty apart from this one picture background.
+LT20_BG = Path(__file__).resolve().parent / "fixtures" / "lt20_layout_background.jpg"
+LT20_THEME = {"chromeMode": "BASE_LAYOUT", "background": {"assetId": "lt20-bg", "fit": "stretch"}}
+
+
+def install_lt20_chrome(prs):
+    """Paint the production background into the base layout with the production function."""
+    from theme_runtime import apply_theme_to_base
+    assert apply_theme_to_base(prs, LT20_THEME, {"lt20-bg": str(LT20_BG)})
+
+
+def independent_footer_left(prs, timer_right, top, bottom):
+    """Footer artwork left edge (EMU) on rows top..bottom, read straight from the image
+    file with a plain pixel scan (separate code from the drawing's own detection)."""
+    image = Image.open(LT20_BG).convert("L")
+    w, h = image.size
+    rows = range(int(top / prs.slide_height * h), int(bottom / prs.slide_height * h) + 1)
+    x0 = int(timer_right / prs.slide_width * w)
+    first = min((x for y in rows for x in range(x0, w) if image.getpixel((x, y)) < 238), default=w)
+    return first / w * prs.slide_width
+
+
+def assert_centred_in_band(prs, timer, shape, min_gap=Inches(.20), tol=Inches(.02)):
+    """Centred in [timer right edge, footer art left edge] on the label's own rows, with
+    at least 0.20 in free either side (slides here have no frame to the right)."""
+    timer_right = timer.left + timer.width
+    centre_y = shape.top + shape.height // 2
+    half = round(1.2 * 48 * 12700) // 2
+    footer = independent_footer_left(prs, timer_right, centre_y - half, centre_y + half)
+    band_centre = (timer_right + footer) / 2
+    assert abs(shape.left + shape.width / 2 - band_centre) <= tol
+    assert shape.left - timer_right >= min_gap
+    assert footer - (shape.left + shape.width) >= min_gap
+    return timer_right, footer
 
 
 @pytest.fixture(scope="module", autouse=True)
@@ -41,6 +76,7 @@ def portable_reference(tmp_path_factory):
         theme.ASSETS_DIR = str(folder)
         lookup = assets.__wrapped__(folder)
         prs = Presentation(theme.THEME_PATH)
+        install_lt20_chrome(prs)
         for key in ("weekly_presentation", "referrals_testimonials"):
             with theme_build_context({**RECT_THEME, "timer": {"shape": "snip-top-left",
                     "bgColor": "#3B48AE", "textColor": "#FFFFFF"}}):
@@ -179,6 +215,7 @@ def test_big_bold_number_with_small_words_in_the_slide_style(index, key, years, 
     assert 0 <= lift <= Inches(.02) + 1
     assert measured_width(shape) < shape.width
     assert shape.left + shape.width < prs.slide_width
+    assert_centred_in_band(prs, timer, shape)
 
 
 def test_singular_one_year_reads_one_year_in_bni():
@@ -230,27 +267,27 @@ def test_normal_values_keep_full_size_and_never_touch_next_presenter_or_artwork(
     photo = next(s for s in old if
                  (s.left, s.top, s.width, s.height) == (1004925, 2009851, 2971800, 3638397))
     assert_clear_of_outer_ring(shape, photo)
-    # The label ends well before the text column and the blue footer artwork.
-    assert shape.left + shape.width < 4667097 - Inches(.25)
+    # Centred between the timer and the footer swoosh, clear of both by >= 0.20 in.
+    assert_centred_in_band(prs, timer, shape)
     assert (timer.left, timer.top, timer.width, timer.height) == TIMER
 
 
 @pytest.mark.parametrize("index,key", [(0, "weekly_presentation"),
                                        (1, "referrals_testimonials")])
-@pytest.mark.parametrize("room_in,number_shrinks", [(2.1, False), (1.7, False),
-                                                    (1.3, True), (1.2, True)])
-def test_narrow_space_shrinks_words_first_then_the_number_never_truncating(
-        index, key, room_in, number_shrinks, caplog):
+@pytest.mark.parametrize("band_in,words_shrink,number_shrinks", [
+    (3.6, False, False), (2.6, True, False), (2.0, True, True), (1.6, True, True)])
+def test_narrow_band_shrinks_words_first_then_the_number_never_truncating(
+        index, key, band_in, words_shrink, number_shrinks, caplog):
     prs, slide, timer = reference(index)
-    left = timer.left + timer.width + Inches(.20)
-    blocker = slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, int(left + Inches(room_in)),
-        timer.top, prs.slide_width - int(left + Inches(room_in)), timer.height)
+    timer_right = timer.left + timer.width
+    blocker = slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, int(timer_right + Inches(band_in)),
+        timer.top, prs.slide_width - int(timer_right + Inches(band_in)), timer.height)
     old = list(slide.shapes)
     with caplog.at_level("WARNING"):
         shape = draw(prs, slide, {"membership_tenure_text": "27 Years In BNI"}, key, timer)
     number, caption = runs_of(shape)
     assert shape.text == "27 Years In BNI"
-    assert caption.font.size.pt < 20 and caption.font.size.pt >= 10
+    assert (caption.font.size.pt < 20) == words_shrink and caption.font.size.pt >= 10
     if number_shrinks:
         # Words are already at their floor before the number moves; it is reported.
         assert caption.font.size.pt == 10 and number.font.size.pt < 48
@@ -258,18 +295,22 @@ def test_narrow_space_shrinks_words_first_then_the_number_never_truncating(
     else:
         assert number.font.size.pt == 48 and "number shrunk" not in caplog.text
     assert number.font.size.pt > caption.font.size.pt and number.font.bold is True
-    assert shape.left + shape.width <= blocker.left
+    # Centred in the shortened band with >= 0.20 in either side; never overlapping the blocker.
+    assert shape.left - timer_right >= Inches(.20)
+    assert blocker.left - (shape.left + shape.width) >= Inches(.20)
+    band_centre = (timer_right + blocker.left - Inches(.04)) / 2
+    assert abs(shape.left + shape.width / 2 - band_centre) <= Inches(.02)
     assert measured_width(shape) < shape.width
     assert_clear(shape, old)
 
 
-def test_smaller_room_gives_smaller_words():
+def test_smaller_band_gives_smaller_words():
     sizes = []
-    for room in (2.1, 1.7):
+    for band in (2.9, 2.6):
         prs, slide, timer = reference()
-        left = timer.left + timer.width + Inches(.20)
-        slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, int(left + Inches(room)), timer.top,
-            prs.slide_width - int(left + Inches(room)), timer.height)
+        timer_right = timer.left + timer.width
+        slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, int(timer_right + Inches(band)), timer.top,
+            prs.slide_width - int(timer_right + Inches(band)), timer.height)
         shape = draw(prs, slide, {"membership_tenure_text": "27 Years In BNI"}, timer=timer)
         sizes.append(runs_of(shape)[1].font.size.pt)
     assert sizes[1] < sizes[0] < 20
@@ -284,6 +325,7 @@ def test_three_digit_value_stays_full_size_and_clear_of_every_frame():
     assert [r.font.size.pt for r in runs_of(shape)] == [48, 20]
     assert measured_width(shape) < shape.width
     assert_clear(shape, old)
+    assert_centred_in_band(prs, timer, shape)
 
 
 def reference_timer_video_size():
@@ -385,10 +427,10 @@ def test_absent_payload_timerless_fff_and_power_slot_are_shapeless(data, key, ha
 @pytest.mark.parametrize("kind", ["photo", "no_photo", "intro_video"])
 def test_real_shapes_and_six_point_ring_survive_long_label_shrinking(kind):
     prs, slide, timer = reference()
-    # Restrict the space right of the timer to ~1.4in without touching reference frames.
+    # Restrict the band right of the timer to 2.4in without touching reference frames.
     blocker = slide.shapes.add_shape(MSO_SHAPE.RECTANGLE,
-        timer.left + timer.width + Inches(1.6), timer.top,
-        prs.slide_width - timer.left - timer.width - Inches(1.6), timer.height)
+        timer.left + timer.width + Inches(2.4), timer.top,
+        prs.slide_width - timer.left - timer.width - Inches(2.4), timer.height)
     if kind == "no_photo":
         photo = next(s for s in slide.shapes if
                      (s.left, s.top, s.width, s.height) == (1004925, 2009851, 2971800, 3638397))
@@ -438,9 +480,9 @@ def test_no_room_omits_the_whole_label_logs_and_never_aborts_the_deck(caplog):
 
 def test_room_below_the_legible_minimum_omits_rather_than_truncates():
     prs, slide, timer = reference()
-    left = timer.left + timer.width + Inches(.20)
-    slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, int(left + Inches(.6)), timer.top,
-        prs.slide_width - int(left + Inches(.6)), timer.height)
+    timer_right = timer.left + timer.width
+    slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, int(timer_right + Inches(1.4)), timer.top,
+        prs.slide_width - int(timer_right + Inches(1.4)), timer.height)
     before = snapshot(slide)
     assert draw(prs, slide, {"membership_tenure_text": "27 Years In BNI"}, timer=timer) is None
     assert snapshot(slide) == before
@@ -474,7 +516,9 @@ def renderer_assets(tmp_path, monkeypatch):
     monkeypatch.setattr(theme, "FFMPEG", imageio_ffmpeg.get_ffmpeg_exe())
     monkeypatch.setattr(theme, "ASSETS_DIR", str(tmp_path))
     monkeypatch.setattr(weekly, "_INTRO_CACHE_DIR", str(tmp_path / "intro"))
-    return assets.__wrapped__(tmp_path)
+    result = assets.__wrapped__(tmp_path)
+    result["lt20-bg"] = str(LT20_BG)
+    return result
 
 
 @pytest.mark.parametrize("key", ["weekly_presentation", "referrals_testimonials"])
@@ -491,7 +535,7 @@ def test_full_renderer_preserves_every_existing_shape_with_and_without_tenure(
     # Exercise the actual full-slide background path, too.
     doc["background"] = {"type": "color", "value": "#FFFFFF"}
     original_doc = copy.deepcopy(doc)
-    styled = {**RECT_THEME, "fontFamily": "Arial", "timer": {
+    styled = {**RECT_THEME, "fontFamily": "Arial", "background": LT20_THEME["background"], "timer": {
         "shape": "snip-top-left", "bgColor": "#3B48AE", "textColor": "#FFFFFF"}}
     data = {"name": "Test Member", "photo": renderer_assets["portrait"],
             "company": "Test Company", "business_type": "Category",
@@ -513,7 +557,8 @@ def test_full_renderer_preserves_every_existing_shape_with_and_without_tenure(
             asset_lookup=renderer_assets, isolate_slides=False))
 
     baseline = render("").slides[0]
-    slide = render(label).slides[0]
+    deck = render(label)
+    slide = deck.slides[0]
     existing = [s for s in slide.shapes if s.name != "membership_tenure_text"]
     assert [s._element.xml for s in existing] == snapshot(baseline)
     assert [_geometry(s) for s in existing] == [_geometry(s) for s in baseline.shapes]
@@ -540,6 +585,7 @@ def test_full_renderer_preserves_every_existing_shape_with_and_without_tenure(
                      not (s.left <= 0 and s.top <= 0 and s.width >= slide.part.package.presentation_part.presentation.slide_width
                           and s.height >= slide.part.package.presentation_part.presentation.slide_height)])
         assert_clear_of_outer_ring(shape, photo)
+        assert_centred_in_band(deck, timer, shape)
         assert measured_width(shape) < shape.width
         assert_ratio_kept(shape)
         # Full size whenever the space allows it (every real variant does).
@@ -550,7 +596,7 @@ def test_full_renderer_preserves_every_existing_shape_with_and_without_tenure(
 
 @pytest.mark.parametrize("key", ["weekly_presentation", "referrals_testimonials"])
 @pytest.mark.parametrize("variant", ["photo", "video", "no_photo", "no_next"])
-def test_legacy_entrypoints_use_final_actual_timer_without_moving_existing_shapes(
+def test_legacy_entrypoints_omit_tenure_over_their_own_footer_art_without_moving_shapes(
         key, variant, renderer_assets):
     import theme
     import templates_weekly as weekly
@@ -570,20 +616,10 @@ def test_legacy_entrypoints_use_final_actual_timer_without_moving_existing_shape
     prs = Presentation(theme.THEME_PATH)
     slide = builder(prs, {**data, "membership_tenure_text": "5 Years In BNI"})
     assert snapshot(slide)[:len(baseline.shapes)] == snapshot(baseline)
-    timer = next(s for s in baseline.shapes if s.shape_type == 16 and
-                 _geometry(s) == _geometry(next(t for t in slide.shapes if t.shape_type == 16 and
-                                            t.width < Inches(2))))
-    if variant == "video":
-        # The intro-video layouts park a 0.65in timer in the bottom-right
-        # footer bar: there is no room right of it, so nothing is drawn.
-        assert all(s.name != "membership_tenure_text" for s in slide.shapes)
-        assert len(slide.shapes) == len(baseline.shapes)
-        return
-    shape = slide.shapes[-1]
-    assert shape.name == "membership_tenure_text" and shape.text == "5 Years In BNI"
-    assert shape.left > timer.left + timer.width
-    assert shape.left + shape.width < prs.slide_width
-    assert_clear(shape, [s for s in slide.shapes if s.name != "membership_tenure_text"])
+    # The legacy builders park the timer on the layout's own footer artwork (bottom-right):
+    # there is no clear band right of it, so nothing is drawn and nothing moves.
+    assert all(s.name != "membership_tenure_text" for s in slide.shapes)
+    assert len(slide.shapes) == len(baseline.shapes)
 
 
 def test_linked_compatibility_entrypoint_preserves_real_timer_and_omits_for_lack_of_room(renderer_assets):
