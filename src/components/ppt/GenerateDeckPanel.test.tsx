@@ -120,6 +120,43 @@ afterEach(() => {
 });
 
 describe("GenerateDeckPanel", () => {
+  it("shows indeterminate pending work in its actual dialog without a percentage bar", async () => {
+    vi.stubEnv("NODE_ENV", "development");
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (url) => {
+      if (url === "/api/ppt/auto-generate") return new Promise<Response>(() => {});
+      return new Response("{}", { status: 200 });
+    });
+    render(<GenerateDeckPanel />);
+    fireEvent.click(screen.getByRole("button", { name: /auto generate ppt/i }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByRole("status")).toHaveTextContent("Queued");
+    expect(dialog.querySelector('[style*="%"]')).toBeNull();
+    expect(dialog.textContent).not.toMatch(/\d+\s*%|time (?:left|remaining)|about \d/i);
+    expect(within(dialog).queryByRole("progressbar")).not.toBeInTheDocument();
+  });
+
+  it("keeps a network error visible inside the download dialog with retry and close", async () => {
+    vi.stubEnv("NODE_ENV", "development");
+    let submissions = 0;
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (url) => {
+      if (url !== "/api/ppt/auto-generate") return new Response("{}", { status: 200 });
+      if (++submissions === 1) throw new TypeError("private backend detail");
+      return new Response(JSON.stringify(readyAdmission()), { status: 202 });
+    });
+    render(<GenerateDeckPanel />);
+    fireEvent.click(screen.getByRole("button", { name: /auto generate ppt/i }));
+    const dialog = await screen.findByRole("dialog");
+    const alert = await within(dialog).findByRole("alert");
+    expect(alert).toHaveTextContent("Unable to reach the PPT service");
+    expect(alert).not.toHaveTextContent("private backend detail");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Try Again" }));
+    expect(await screen.findByRole("link", { name: "Download" })).toHaveAttribute("download", "meeting.zip");
+    expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument();
+    expect(document.querySelectorAll("a[download]")).toHaveLength(1);
+    fireEvent.click(within(dialog).getAllByRole("button", { name: "Close" }).at(-1)!);
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  });
+
   it("renders the date picker and an enabled generate button", () => {
     render(<GenerateDeckPanel />);
     const meetingDatePicker = screen.getByLabelText("Meeting date");

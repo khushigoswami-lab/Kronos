@@ -490,7 +490,7 @@ describe("usePptGenerationJob", () => {
     });
   });
 
-  it("removes failed and reset records and sanitizes terminal errors", async () => {
+  it("removes failed and reset records without exposing terminal diagnostic text", async () => {
     localStorage.setItem(
       "ppt:key",
       JSON.stringify({
@@ -516,14 +516,27 @@ describe("usePptGenerationJob", () => {
     const { result } = renderHook(() => usePptGenerationJob({ pollDelaysMs: [0] }));
 
     await act(async () => {
-      await expect(result.current.resume("ppt:key")).rejects.toThrow("Deck generation failed");
+      await expect(result.current.resume("ppt:key")).rejects.toThrow("Presentation generation failed.");
     });
-    expect(result.current.progress.error).toBe("Deck generation failed");
+    expect(result.current.progress.error).toBe("Presentation generation failed. Please try again.");
     expect(localStorage.getItem("ppt:key")).toBeNull();
 
     localStorage.setItem("ppt:key", "stale");
     act(() => result.current.reset());
     expect(result.current.progress.phase).toBe("idle");
     expect(localStorage.getItem("ppt:key")).toBeNull();
+  });
+
+  it("uses a safe fallback for an unknown terminal error code instead of backend text", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(jsonResponse({
+      ...job("FAILED"), deduplicated: false,
+      error: { code: "UNKNOWN_INTERNAL_ERROR", message: "private backend detail /srv/render secret=test-only", diagnosticId: "22222222-2222-4222-8222-222222222222" },
+    }, 202));
+    const { result } = renderHook(() => usePptGenerationJob());
+    await act(async () => {
+      await expect(result.current.submit({ url: "/api/ppt/auto-generate", body: {}, storageKey: "ppt:key" }))
+        .rejects.toThrow("PPT generation failed. Please try again.");
+    });
+    expect(result.current.progress.error).toBe("PPT generation failed. Please try again.");
   });
 });
