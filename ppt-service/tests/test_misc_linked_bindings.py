@@ -72,17 +72,17 @@ def test_title_subtitle_bind_only_actual_created_shapes(data, expected):
         assert get_bindings(slide)[name][0].text == data[name]
 
 @pytest.mark.parametrize("count",[0,1,7,13])
-def test_visitors_bind_actual_table_per_page_with_source_numbering(count):
+def test_visitors_bind_actual_four_column_table_per_page(count):
     visitors=[{"visitor_name":f"OWNED VISITOR {i}","invited_by":f"OWNED HOST {i}"} for i in range(1,count+1)]
     prs=build("build_visitor_welcome_slide",{"title":"OWNED VISITORS","visitors":visitors})
-    assert len(prs.slides) == max(1,(count+5)//6)
+    assert len(prs.slides) == max(1,(count+3)//4)
     for page,slide in enumerate(prs.slides):
         assert binding_keys(slide) == ({"title","visitors"} if count else {"title"})
         assert_one_owner_per_bound_shape(slide)
         if count:
             table=get_bindings(slide)["visitors"][0].table
-            assert table.cell(1,0).text == str(page*6+1)
-            assert table.cell(1,1).text == visitors[page*6]["visitor_name"]
+            assert len(table.columns) == 4
+            assert table.cell(1,0).text == visitors[page*4]["visitor_name"]
 
 def test_speaker_source_formatted_date_and_names_group_respects_four_slot_overflow():
     data={"title":"OWNED ROTATION","slot_list":[{"date":"2026-10-03","names":f"OWNED NAME {i}"} for i in range(5)],"launchpad":"OWNED LAUNCH"}
@@ -143,7 +143,6 @@ def test_static_i_have_never_invents_input_binding():
 
 @pytest.mark.parametrize("symbol,data",[
     ("build_title_only_slide",{"title":"OWNED TITLE","subtitle":"OWNED SUBTITLE"}),
-    ("build_visitor_welcome_slide",{"visitors":[{"visitor_name":f"OWNED V{i}","invited_by":"OWNED HOST"} for i in range(13)]}),
     ("build_speaker_rotation_slide",{"slot_list":[{"date":"2026-10-03","names":"OWNED NAME"}],"launchpad":"OWNED LAUNCH"}),
     ("build_big_value_slide",{"stats":[{"value":"1234","label":"OWNED VALUE"}]}),
     ("build_core_values_slide",{"values":[{"label":"OWNED VALUE"}]}),

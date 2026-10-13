@@ -40,9 +40,11 @@ export interface PersonItem {
 }
 
 /** Item shape for visitor_list field type.
- *  Matches Python side: `{ visitor_name, invited_by }`. */
+ *  Matches Python side; company/category are optional for legacy rows. */
 export interface VisitorItem {
   visitor_name: string;
+  company_name?: string;
+  category?: string;
   invited_by: string;
 }
 

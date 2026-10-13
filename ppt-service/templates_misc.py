@@ -1,4 +1,6 @@
 """Miscellaneous slide templates."""
+import json
+import logging
 import os
 import re
 from datetime import datetime
@@ -76,145 +78,179 @@ def _visitor_name_font_pt(name):
     return Pt(14)
 
 
-# R13 MR-E (2026-05-09) — visitor pagination threshold.
-# Locked at 6 per slide so row 7+ never crosses SAFE_BOTTOM=6.31". With the
-# R11 M37 layout (title 0.15" + table_top 1.5" + 0.65" rows including the
-# header), the last data row of a 6-visitor table bottoms at:
-#   1.5" + (1 header + 6 data) × 0.65" = 1.5" + 4.55" = 6.05"  → ≤ 6.31" ✓
-# 7 rows would bottom at 6.70" → 0.39" past safe zone, so paginate.
-VISITORS_PER_SLIDE = 6
+# Tuesday 04D: four full visitor records per page, no serial-number column.
+VISITORS_PER_SLIDE = 4
+
+log = logging.getLogger(__name__)
+
+# Real line pitch of a visitor cell in PowerPoint. Measured natively on
+# 2026-10-13 (COM TextRange.BoundHeight, Arial, 120% line spacing, 5.6-20 pt):
+# the first line takes 1.308 x pt and every further line 1.44 x pt, i.e. the
+# paragraph's line_spacing times a 1.2 em natural Arial line. The font file's
+# hhea metrics (1854 + 434 + 67 over 2048 = 1.1499 em) understate that by
+# about 4 percent, and the bare 1.2 em used before understated it by 17 percent. Fit
+# with the conservative uniform pitch (n lines x 1.44 x pt >= the native
+# 1.308 + (n - 1) x 1.44) so a fitted cell never grows its fixed row.
+_ARIAL_LINE_EM = 1.2
+_VISITOR_LINE_SPACING = 1.2
+_VISITOR_LINE_PITCH_EM = _ARIAL_LINE_EM * _VISITOR_LINE_SPACING
+_VISITOR_BASE_FONT_PT = 20.0
+# DrawingML rejects a run size below 1 pt (sz < 100); never ask python-pptx
+# for less. Text that still cannot fit at the floor is not truncated: the
+# builder raises, and the generator omits the slide with a logged warning.
+_VISITOR_MIN_FONT_PT = 1.0
+
+
+def _visitor_text_metrics(text_frame, point_size, width_in, bold):
+    """Measure the text that DrawingML actually stores, without editing values.
+
+    TextFrame turns LF into paragraphs and VT into a:br; paragraph.text exposes
+    a:br as VT, including empty/trailing lines. Do not use str.split(): it also
+    removes NBSP, narrow NBSP and figure space, which cannot break a word.
+    Unicode space separators can wrap except those three glue characters.
+    Joiners suppress adjacent break opportunities. Other punctuation/unknown
+    discretionary breaks are conservatively kept together.
+    """
+    spaces = ' \t\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2008\u2009\u200a\u205f\u3000\u200b'
+    joiners = '\u2060\ufeff'
+    # Font-independent tab advance is bounded by DrawingML's default 1-inch
+    # stop. A tab is a wrap opportunity, never a deleted character.
+    space_em = {'\u1680': 1, '\u2000': .5, '\u2001': 1, '\u2002': .5,
+                '\u2003': 1, '\u2004': 1/3, '\u2005': .25, '\u2006': 1/6,
+                '\u2007': 1139/2048, '\u2008': 569/2048, '\u2009': .2,
+                '\u200a': .1, '\u202f': .2, '\u205f': 2/9, '\u3000': 1}
+
+    def measure(value):
+        return sum(1.0 if char == '\t' else
+                   space_em[char] * point_size / 72 if char in space_em else
+                   _member_width_in(char, point_size, 'Arial', bold)
+                   for char in value)
+
+    lines, widest = 0, 0.0
+    for paragraph in text_frame.paragraphs:
+        # OOXML escapes XML-ineligible input controls. They are one encoded
+        # character, not seven visible glyphs. Decode only the measurement copy.
+        stored = re.sub(r'_x([0-9A-Fa-f]{4})_',
+                        lambda match: chr(int(match[1], 16)), paragraph.text)
+        for line in re.split('[\r\v\f\x1c-\x1e\u0085\u2028\u2029]', stored):
+            # Split only at a legal opportunity, retaining the actual spaces.
+            tokens, start = [], 0
+            for index, char in enumerate(line):
+                if (char in spaces and
+                        (index == 0 or line[index - 1] not in joiners) and
+                        (index + 1 == len(line) or line[index + 1] not in joiners)):
+                    if start < index:
+                        tokens.append(line[start:index])
+                    tokens.append(char)
+                    start = index + 1
+            if start < len(line):
+                tokens.append(line[start:])
+            current, count = 0.0, 1
+            for token in tokens:
+                advance = measure(token)
+                widest = max(widest, advance)
+                if current and current + advance > width_in:
+                    count += 1
+                    current = advance
+                else:
+                    current += advance
+            lines += count
+    return lines, widest
 
 
 def _build_single_visitor_slide(prs, title, chunk, chunk_offset):
-    """Render ONE visitor-welcome slide for `chunk` (max VISITORS_PER_SLIDE).
+    """Render four columns with fixed geometry and fit every value without truncation.
 
-    `chunk_offset` is the 0-based index of the first visitor in this chunk
-    relative to the full visitor list. Used to print continuous global row
-    numbers (slide 1 shows #1–6, slide 2 shows #7–12, etc.) so the audience
-    can mentally track total visitor count without re-counting per slide.
-
-    Returns the slide so callers can stamp metadata if needed.
+    chunk_offset remains in the internal signature for existing callers; rows
+    retain input order but no longer display serial numbers.
     """
     slide = prs.slides.add_slide(prs.slide_layouts[11])
-
     register_shape(slide, "title", _add_title(slide, title, font_size=48, color=RED, top=0.15))
-
     if not chunk:
         return slide
 
-    # Table layout. Column widths preserved at 1.0 / 5.0 / 4.333 so the
-    # baked layout stays intact through the font bump.
-    table_left = Inches(1.5)
-    table_top = Inches(1.5)
-    table_w = Inches(10.333)
-    # Row height baseline bumped from 0.55" → 0.65" to match the 22pt data
-    # rows comfortably (cap height ~0.30" + leading + cell padding). This is
-    # a baseline only — python-pptx still auto-grows rows on wrap when
-    # word_wrap is enabled below, so 14pt floor wraps to 2 lines without
-    # clipping.
-    row_h = Inches(0.65)
-    cols = 3  # #, Visitor Name, Invited By
-
-    rows = len(chunk) + 1  # +1 for header
-    table_shape = slide.shapes.add_table(rows, cols, int(table_left), int(table_top),
-                                          int(table_w), int(row_h * rows))
+    widths = (2.65, 2.8, 2.25, 2.633)
+    header_h, data_h = 0.65, 1.0
+    table_shape = slide.shapes.add_table(
+        len(chunk) + 1, 4, int(Inches(1.5)), int(Inches(1.5)),
+        int(Inches(sum(widths))), int(Inches(header_h + data_h * len(chunk))),
+    )
     register_shape(slide, "visitors", table_shape)
     table = table_shape.table
+    table.rows[0].height = Inches(header_h)
+    for col, width in enumerate(widths):
+        table.columns[col].width = Inches(width)
+    for row in list(table.rows)[1:]:
+        row.height = Inches(data_h)
 
-    # Column widths (locked — do not change without auditing the fit-ladder).
-    table.columns[0].width = Inches(1.0)
-    table.columns[1].width = Inches(5.0)
-    table.columns[2].width = Inches(4.333)
-
-    # Header row — 20pt WHITE bold on RED.
-    headers = ['#', 'Visitor Name', 'Invited By']
-    for col_idx, header in enumerate(headers):
-        cell = table.cell(0, col_idx)
-        cell.text = header
-        for paragraph in cell.text_frame.paragraphs:
-            paragraph.font.size = Pt(20)
-            paragraph.font.bold = True
-            paragraph.font.color.rgb = WHITE
-            paragraph.alignment = PP_ALIGN.CENTER
-        cell.fill.solid()
-        cell.fill.fore_color.rgb = RED
-
-    # Data rows — 22pt base; visitor-name column uses fit-ladder.
-    for row_idx, visitor in enumerate(chunk):
-        row = row_idx + 1
-        visitor_name = visitor.get('visitor_name', '')
-        # Global numbering across paginated slides (R13 MR-E): slide 1 =
-        # #1..6, slide 2 = #7..12, etc. When chunk_offset=0 (≤6 visitors,
-        # single-slide path) this collapses to the legacy 1..N numbering
-        # so the byte-output matches the pre-MR-E baseline exactly.
-        table.cell(row, 0).text = str(chunk_offset + row_idx + 1)
-        table.cell(row, 1).text = visitor_name
-        table.cell(row, 2).text = visitor.get('invited_by', '')
-
-        # Per-column font sizing: # and Invited By stay at 22pt base; Visitor
-        # Name shrinks via the fit-ladder. word_wrap=True so the 14pt floor
-        # case (30+ char names) wraps to 2 lines instead of clipping.
-        col_font_sizes = [Pt(22), _visitor_name_font_pt(visitor_name), Pt(22)]
-        for col_idx in range(cols):
-            cell = table.cell(row, col_idx)
+    keys = ('visitor_name', 'company_name', 'category', 'invited_by')
+    headers = ('Name', 'Company Name', 'Category', 'Invited By')
+    for row_idx in range(len(chunk) + 1):
+        for col_idx, key in enumerate(keys):
+            cell = table.cell(row_idx, col_idx)
+            text = headers[col_idx] if row_idx == 0 else str(chunk[row_idx - 1].get(key) or '')
+            cell.text = text
+            cell.margin_left = cell.margin_right = Inches(0.1)
+            cell.margin_top = cell.margin_bottom = Inches(0.06)
+            cell.vertical_anchor = MSO_ANCHOR.MIDDLE
             cell.text_frame.word_wrap = True
+            # Start at the readable 20pt base and shrink only when measured
+            # text cannot fit. The old name ladder assumed a 5-inch column;
+            # fit every new column against its actual width and fixed height,
+            # using the real line pitch (line_spacing x Arial natural height).
+            font_pt = _VISITOR_BASE_FONT_PT
+            width_in = (table.columns[col_idx].width - cell.margin_left - cell.margin_right) / 914400
+            height_in = (table.rows[row_idx].height - cell.margin_top - cell.margin_bottom) / 914400
+            while text:
+                lines, widest_word = _visitor_text_metrics(
+                    cell.text_frame, font_pt, width_in, row_idx == 0)
+                if (widest_word <= width_in and
+                        lines * font_pt * _VISITOR_LINE_PITCH_EM / 72 <= height_in):
+                    break
+                if font_pt <= _VISITOR_MIN_FONT_PT:
+                    log.warning(
+                        'visitor_text_cannot_fit row=%d column=%d characters=%d '
+                        'lines=%d min_font_pt=%.1f',
+                        row_idx, col_idx, len(text), lines, _VISITOR_MIN_FONT_PT)
+                    raise ValueError('visitor text cannot fit its cell at the minimum font size')
+                font_pt = max(_VISITOR_MIN_FONT_PT, font_pt * 0.9)
             for paragraph in cell.text_frame.paragraphs:
-                paragraph.font.size = col_font_sizes[col_idx]
-                paragraph.font.color.rgb = BLACK
+                paragraph.font.name = 'Arial'
+                paragraph.font.size = Pt(font_pt)
+                paragraph.font.bold = row_idx == 0
+                paragraph.font.color.rgb = WHITE if row_idx == 0 else BLACK
                 paragraph.alignment = PP_ALIGN.CENTER
-            if row % 2 == 0:
+                paragraph.line_spacing = _VISITOR_LINE_SPACING
+                paragraph.space_before = paragraph.space_after = Pt(0)
+            if row_idx == 0 or row_idx % 2 == 0:
                 cell.fill.solid()
-                cell.fill.fore_color.rgb = RGBColor(0xF5, 0xF5, 0xF5)
-
+                cell.fill.fore_color.rgb = RED if row_idx == 0 else RGBColor(0xF5, 0xF5, 0xF5)
     return slide
 
 
 def build_visitor_welcome_slide(prs, data=None):
-    """
-    Welcome visitors slide -- a table of visitor names paired with their hosts.
-    data: {
-        'title': 'Welcome Visitors',
-        'visitors': [
-            {'visitor_name': 'John', 'invited_by': 'Mike'},
-            ...
-        ]
-    }
+    """Build ordered pages of four manually entered visitors.
 
-    R11 M37 (2026-05-07) — proportional font bumps so visitor names are
-    readable from across the meeting room:
-      - title 40 → 48pt
-      - header row 16 → 20pt (WHITE bold on RED, contrast ≥ 7:1)
-      - data rows 14 → 22pt base (BLACK on white / #F5F5F5, contrast ≥ 21:1)
-      - visitor-name column gets a fit-ladder (see _visitor_name_font_pt)
-        so long Indian-style names ("Vishwanath Krishnamurthy") shrink
-        instead of overflowing the 5.0"-wide column.
-
-    R13 MR-E (2026-05-09) — paginate at VISITORS_PER_SLIDE (=6) so a
-    7th-row table never crosses SAFE_BOTTOM=6.31". 1–6 visitors → 1 slide
-    (byte-equivalent to pre-R13 output). 7+ visitors → ceil(N/6) slides
-    via straight chunks: slide 1 = visitors 1-6, slide 2 = visitors 7-12,
-    etc. Row numbers run continuously (#1..N) across slides. Title is
-    repeated on every page (no "(continued)" suffix — the row-#
-    continuity is enough context for the audience).
-
-    Overlap math (6 visitors, single slide): table_top 1.5" +
-    (1 header + 6 data) × 0.65" = 6.05" → ≤ SAFE_BOTTOM 6.31" ✓
+    Each record contains visitor_name, optional company_name/category and
+    invited_by. Legacy two-field rows render with blank company/category cells.
+    Empty input still emits one title slide for the numbering contract.
     """
     data = data or {}
-
     title = data.get('title', 'Welcome Visitors')
     visitors = data.get('visitors', [])
-    visitors = [v for v in visitors if v.get('visitor_name')]
-
-    # Empty-list path: still emit one (empty) slide so the slide-numbering
-    # cache stays aligned with the SlideDefinition catalog and the audience
-    # sees a recognisable title page rather than a silently-skipped slide.
+    # PPT Builder stores list fields as JSON strings inside _cards. Slide
+    # Manager stores native arrays; both forms must reach the same renderer.
+    # An empty/whitespace/"null"/invalid string or None means no visitors.
+    if isinstance(visitors, str):
+        try:
+            visitors = json.loads(visitors)
+        except (json.JSONDecodeError, TypeError):
+            visitors = []
+    if not isinstance(visitors, list):
+        visitors = []
+    visitors = [v for v in visitors if isinstance(v, dict) and v.get('visitor_name')]
     if not visitors:
         return _build_single_visitor_slide(prs, title, [], 0)
-
-    # Straight chunks of VISITORS_PER_SLIDE — slide 1 = first 6, slide 2 =
-    # next 6, etc. Intentionally NOT distributeEvenly([7], 6) → [4,3]; the
-    # locked decision is "first 6 on slide 1, next 6 on slide 2".
     last_slide = None
     for chunk_start in range(0, len(visitors), VISITORS_PER_SLIDE):
         chunk = visitors[chunk_start:chunk_start + VISITORS_PER_SLIDE]
