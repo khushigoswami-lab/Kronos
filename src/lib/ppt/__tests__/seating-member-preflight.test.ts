@@ -66,6 +66,14 @@ function publishedSeatingWith(member: typeof SEATED_MEMBER) {
 }
 
 describe("member-card roster preflight", () => {
+  it("selects tenure from the published seating projection", async () => {
+    const member = { ...SEATED_MEMBER, bniTotalMonths: 25 };
+    mocks.seatingOrderFindFirst.mockImplementation(async (args: { include: { assignments: { include: { member: { select: Record<string, unknown> } } } } }) => {
+      const projection = args.include.assignments.include.member.select;
+      return { assignments: [{ member: Object.fromEntries(Object.entries(member).filter(([key]) => projection[key])) }] };
+    });
+    expect(await seatingMembers.loadPublishedSeatingMembers(CHAPTER_ID)).toEqual([member]);
+  });
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.legacySeatingFindMany.mockResolvedValue([]);
