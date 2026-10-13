@@ -43,6 +43,7 @@ from templates_blank import build_blank_slide
 from templates_sponsors import build_sponsor_unit
 from templates_sponsor_card import build_sponsor_card_slide
 from templates_champions import build_champions_auto_slide, champion_page_layout_counts
+from membership_tenure import TENURE_TEMPLATES, add_membership_tenure
 
 TEMPLATE_MAP = {
     'welcome': build_welcome_slide,
@@ -370,6 +371,11 @@ def _build_full_presentation(slides_config, output_path=None, chapter_id=None,
                         and not linked_bound and not selected_member_legacy_fallback):
                     for slide_index in range(before, after):
                         render_chrome(prs.slides[slide_index], resolved_doc, asset_lookup=asset_lookup)
+
+                # "N Years In BNI" on member cards. Additive only: a card with
+                # no years_in_bni (or a Power Slot / FFF unit) is untouched.
+                if template_name in TENURE_TEMPLATES and after > before:
+                    add_membership_tenure(prs.slides[before], data, prs.slide_width, prs.slide_height)
 
                 for _ in range(after - before):
                     origin_keys.append(origin_id)
