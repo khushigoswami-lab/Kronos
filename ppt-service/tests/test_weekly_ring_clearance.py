@@ -1,4 +1,11 @@
-"""04C: captured production frames, transient clearance, and unchanged portraits.
+"""04C: production timer frame, 6 pt status ring, and clear orange artwork.
+
+Binding contract (owner, 13 Oct 2026): on EVERY Weekly and R&T member slide
+the timer frame equals production exactly (TIMER below) - normal, intro-video
+and no-Next-Presenter slides, No Photo cards and all four ring colours. The
+status ring is 6 pt (76200 EMU) everywhere. Only the two orange accent images
+may move; they keep a positive gap from photo plus outward ring and never
+overlap text or the timer.
 
 Geometry provenance: ec3e9d07 main.pptx, SHA256
 7e1da96fdc7f849492e8ab2aaf7d5c2c359cf07d58dbba08c87edad2a1083ffc,
@@ -62,6 +69,36 @@ def _gap(photo, other):
                oy - (y + h + 76200), y - 76200 - (oy + oh))
 
 
+def _rect_gap(first, second):
+    x, y, w, h = _geometry(first)
+    ox, oy, ow, oh = _geometry(second)
+    return max(ox - (x + w), x - (ox + ow), oy - (y + h), y - (oy + oh))
+
+
+MIN_ARTWORK_GAP = 45720  # owner minimum 0.05 in, measured from the OUTER ring edge
+
+
+def _assert_member_slide_contract(prs, slide, photo, timer, colour):
+    """Timer exact, ring 6 pt, orange artwork clear of ring, text and timer."""
+    assert _geometry(timer) == TIMER
+    assert _geometry(photo) == PHOTO
+    assert photo._element.spPr.find(qn("a:ln")).get("w") == "76200"
+    assert photo.line.width == 76200
+    assert str(photo.line.color.rgb) == colour[1:]
+    shapes = list(slide.shapes)
+    # Drawn after the photo, so the timer sits over the bottom of the ring.
+    assert shapes.index(timer) > shapes.index(photo)
+    for accent, original in zip(shapes[:2], ACCENTS):
+        # Only x may change; size and y stay the captured artwork values.
+        assert (accent.top, accent.width, accent.height) == original[1:]
+        assert _gap(photo, accent) >= MIN_ARTWORK_GAP
+        assert _rect_gap(accent, timer) > 0
+        assert 0 <= accent.left and accent.left + accent.width < prs.slide_width
+        for text in shapes:
+            if text.has_text_frame and text.text and text.text != "No Photo":
+                assert _rect_gap(accent, text) > 0, text.text
+
+
 @pytest.fixture
 def assets(tmp_path):
     result = {}
@@ -75,10 +112,10 @@ def assets(tmp_path):
     return result
 
 
-def _render(family, doc, assets, colour, no_photo=False):
+def _render(family, doc, assets, colour, no_photo=False, next_presenter="Test Next"):
     prs = Presentation(THEME_PATH)
     data = {"name": "Test Member", "business_type": "Category", "company": "Test Company",
-            "next_presenter": "Test Next", "photo": "" if no_photo else assets["portrait"],
+            "next_presenter": next_presenter, "photo": "" if no_photo else assets["portrait"],
             "photo_ring_color": colour, "show_timer": True,
             "photo_crop_x": .45, "photo_crop_y": .4, "photo_crop_zoom": 1.2,
             "referrals": "3", "one_to_ones": "2", "ceus": "1"}
@@ -119,21 +156,9 @@ def test_captured_frames_clear_outer_ring_without_mutating_document_or_portrait(
     if not no_photo:
         assert photo._element.blipFill.srcRect.xml == baseline._element.blipFill.srcRect.xml
     timer = slide.shapes[-1]
-    assert _geometry(timer) == TIMER
+    _assert_member_slide_contract(prs, slide, photo, timer, colour)
     assert 0 <= timer.left and timer.left + timer.width <= prs.slide_width
     assert 0 <= timer.top and timer.top + timer.height <= prs.slide_height
-    assert photo._element.spPr.find(qn("a:ln")).get("w") == "76200"
-    assert str(photo.line.color.rgb) == colour[1:]
-    for i, original in enumerate(ACCENTS):
-        accent = slide.shapes[i]
-        assert (accent.top, accent.width, accent.height) == original[1:]
-        assert _gap(photo, accent) > 0
-        assert _rect_gap(accent, timer) > 0
-        assert 0 <= accent.left and accent.left + accent.width < prs.slide_width
-        assert 0 <= accent.top and accent.top + accent.height < prs.slide_height
-        for text in slide.shapes:
-            if text.has_text_frame and text.text and text.text != "No Photo":
-                assert _rect_gap(accent, text) > 0, text.text
     assert slide.shapes[1].left - slide.shapes[0].left == ACCENTS[1][0] - ACCENTS[0][0]
     assert _geometry(slide.shapes[2]) == (10972800, 0, 457200, 457200)
     for shape in slide.shapes:
@@ -263,10 +288,33 @@ def test_full_generation_does_not_reapply_stored_timer_or_artwork_geometry(famil
     assert doc == before
 
 
-def _rect_gap(first, second):
-    x, y, w, h = _geometry(first)
-    ox, oy, ow, oh = _geometry(second)
-    return max(ox - (x + w), x - (ox + ow), oy - (y + h), y - (oy + oh))
+@pytest.mark.parametrize("family", ["weekly_presentation", "referrals_testimonials"])
+@pytest.mark.parametrize("colour", ["#FF9800", "#4CAF50", "#F44336", "#5D6268"])
+@pytest.mark.parametrize("no_photo", [False, True])
+@pytest.mark.parametrize("next_name", ["Next Member", ""])
+def test_timer_slot_frame_is_passed_to_countdown_unchanged_in_every_variant(
+        family, colour, no_photo, next_name, assets, monkeypatch):
+    """Every variant hands the countdown the exact production frame.
+
+    Compares the ringed render with a neutral (no status colour) render, so a
+    translation that depends on the ring, the photo or the Next Presenter text
+    fails even if the supplied slot already equalled production.
+    """
+    from pptx.enum.shapes import MSO_SHAPE
+    frames = []
+
+    def record(slide, timer, left, top, width, height, **kwargs):
+        frames.append((int(left), int(top), int(width), int(height)))
+        slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, left, top, width, height)
+    monkeypatch.setattr(weekly, "_add_countdown_badge", record)
+    doc = _document(family)
+    prs, data = _render(family, doc, assets, colour, no_photo, next_presenter=next_name)
+    neutral_prs, _ = _render(family, doc, assets, None, no_photo, next_presenter=next_name)
+    assert frames == [TIMER, TIMER]
+    slide = prs.slides[0]
+    photo = next(s for s in slide.shapes if _geometry(s) == PHOTO)
+    _assert_member_slide_contract(prs, slide, photo, slide.shapes[-1], colour)
+    assert _geometry(neutral_prs.slides[0].shapes[-1]) == TIMER
 
 
 @pytest.mark.parametrize("family", ["weekly_presentation", "referrals_testimonials"])
@@ -279,6 +327,9 @@ def _rect_gap(first, second):
     ("#FF9800", True, False, "Next Member"),
     ("#FF9800", False, True, "Next Member"),
     ("#FF9800", False, False, ""),
+    ("#4CAF50", True, True, ""),
+    ("#F44336", False, True, ""),
+    ("#5D6268", True, True, "Next Member"),
 ])
 def test_real_countdown_keeps_reference_geometry_across_member_paths(
         family, entrypoint, colour, no_photo, video, next_name, assets, tmp_path, monkeypatch):
@@ -313,12 +364,9 @@ def test_real_countdown_keeps_reference_geometry_across_member_paths(
     slide = prs.slides[0]
     movies = [s for s in slide.shapes if s._element.xpath(".//a:videoFile")]
     timer = movies[-1]
-    assert _geometry(timer) == TIMER
     assert len(movies) == (2 if video and family == "weekly_presentation" else 1)
     photo = next(s for s in slide.shapes if _geometry(s) == PHOTO)
-    assert photo.line.width == 76200
-    assert list(slide.shapes).index(timer) > list(slide.shapes).index(photo)
-    assert all(_gap(photo, slide.shapes[i]) > 0 for i in range(2))
+    _assert_member_slide_contract(prs, slide, photo, timer, colour)
     assert doc == before
 
 
