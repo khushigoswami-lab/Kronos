@@ -130,6 +130,7 @@ describe("GenerateDeckPanel", () => {
     fireEvent.click(screen.getByRole("button", { name: /auto generate ppt/i }));
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByRole("status")).toHaveTextContent("Queued");
+    expect(dialog).toHaveTextContent("Elapsed 0:00");
     expect(dialog.querySelector('[style*="%"]')).toBeNull();
     expect(dialog.textContent).not.toMatch(/\d+\s*%|time (?:left|remaining)|about \d/i);
     expect(within(dialog).queryByRole("progressbar")).not.toBeInTheDocument();

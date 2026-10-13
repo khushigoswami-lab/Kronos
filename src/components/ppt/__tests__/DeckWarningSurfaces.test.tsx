@@ -61,7 +61,7 @@ describe.each([false, true])("finished deck surfaces, warnings=%s", (visible) =>
   it("header dialog stays open after generation with warnings and a download link", async () => {
     render(<PptDownloadHeaderButton />);
     fireEvent.click(screen.getByTitle("Download Chapter Meeting PPT"));
-    fireEvent.click(screen.getByRole("button", { name: /Download \.pptx/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Download Deck \(ZIP\)/i }));
     await waitFor(() => expect(mocks.generate).toHaveBeenCalled());
     expect(screen.getByRole("dialog")).toBeInTheDocument();
     assertWarning(visible);

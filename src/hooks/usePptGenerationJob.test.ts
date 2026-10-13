@@ -539,4 +539,119 @@ describe("usePptGenerationJob", () => {
     });
     expect(result.current.progress.error).toBe("PPT generation failed. Please try again.");
   });
+  describe("a network blip while polling", () => {
+    const submitInput = { url: "/api/ppt/auto-generate", body: {}, storageKey: "ppt:key" };
+
+    it("keeps polling through a failed status fetch instead of showing an error", async () => {
+      const fetchMock = vi
+        .spyOn(globalThis, "fetch")
+        .mockResolvedValueOnce(jsonResponse(admission(), 202))
+        .mockRejectedValueOnce(new TypeError("Failed to fetch"))
+        .mockResolvedValueOnce(jsonResponse(job("RUNNING")))
+        .mockResolvedValueOnce(jsonResponse(job("READY")));
+      const { result } = renderHook(() =>
+        usePptGenerationJob({ pollDelaysMs: [0], random: () => 0.5 }),
+      );
+
+      await act(async () => {
+        await expect(result.current.submit(submitInput)).resolves.toMatchObject({ status: "READY" });
+      });
+
+      expect(fetchMock).toHaveBeenCalledTimes(4);
+      expect(result.current.progress).toMatchObject({ phase: "done", error: null, downloadUrl: DOWNLOAD_URL });
+    });
+
+    it.each([502, 503, 504])("keeps polling through a temporary HTTP %i", async (status) => {
+      const fetchMock = vi
+        .spyOn(globalThis, "fetch")
+        .mockResolvedValueOnce(jsonResponse(admission(), 202))
+        .mockResolvedValueOnce(jsonResponse({ error: "private upstream detail" }, status))
+        .mockResolvedValueOnce(jsonResponse(job("READY")));
+      const { result } = renderHook(() =>
+        usePptGenerationJob({ pollDelaysMs: [0], random: () => 0.5 }),
+      );
+
+      await act(async () => {
+        await expect(result.current.submit(submitInput)).resolves.toMatchObject({ status: "READY" });
+      });
+
+      expect(fetchMock).toHaveBeenCalledTimes(3);
+      expect(result.current.progress.error).toBeNull();
+    });
+
+    it("stays in the working phase and says it is reconnecting while the blip lasts", async () => {
+      let releaseSecondPoll!: (response: Response) => void;
+      vi.spyOn(globalThis, "fetch")
+        .mockResolvedValueOnce(jsonResponse(admission("RUNNING"), 202))
+        .mockRejectedValueOnce(new TypeError("Failed to fetch"))
+        .mockImplementationOnce(() => new Promise<Response>((resolve) => { releaseSecondPoll = resolve; }));
+      const { result } = renderHook(() =>
+        usePptGenerationJob({ pollDelaysMs: [0], random: () => 0.5 }),
+      );
+
+      let pending!: Promise<unknown>;
+      act(() => { pending = result.current.submit(submitInput); });
+      await waitFor(() => expect(result.current.progress.phaseLabel).toBe("Reconnecting"));
+      expect(result.current.isGenerating).toBe(true);
+      expect(result.current.progress.error).toBeNull();
+
+      await act(async () => {
+        releaseSecondPoll(jsonResponse(job("READY")));
+        await pending;
+      });
+      expect(result.current.progress).toMatchObject({ phase: "done", phaseLabel: "Ready", error: null });
+    });
+
+    it("still reports a real failure once the service stays unreachable", async () => {
+      const fetchMock = vi
+        .spyOn(globalThis, "fetch")
+        .mockResolvedValueOnce(jsonResponse(admission(), 202))
+        .mockRejectedValue(new TypeError("Failed to fetch private backend detail"));
+      const { result } = renderHook(() =>
+        usePptGenerationJob({ pollDelaysMs: [0], random: () => 0.5 }),
+      );
+
+      await act(async () => {
+        await expect(result.current.submit(submitInput)).rejects.toThrow("Unable to reach the PPT service");
+      });
+
+      expect(fetchMock.mock.calls.length).toBeGreaterThan(3);
+      expect(result.current.progress.phase).toBe("error");
+      expect(result.current.progress.error).toBe("Unable to reach the PPT service. Please try again.");
+      expect(result.current.progress.error).not.toContain("private");
+    });
+
+    it("a successful poll resets the failure budget", async () => {
+      const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(jsonResponse(admission(), 202));
+      for (let round = 0; round < 3; round += 1) {
+        for (let blip = 0; blip < 8; blip += 1) fetchMock.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+        fetchMock.mockResolvedValueOnce(jsonResponse(job("RUNNING")));
+      }
+      fetchMock.mockResolvedValueOnce(jsonResponse(job("READY")));
+      const { result } = renderHook(() =>
+        usePptGenerationJob({ pollDelaysMs: [0], random: () => 0.5 }),
+      );
+
+      await act(async () => {
+        await expect(result.current.submit(submitInput)).resolves.toMatchObject({ status: "READY" });
+      });
+      expect(result.current.progress.error).toBeNull();
+    });
+
+    it.each([401, 403, 404, 410])("does not retry a real HTTP %i", async (status) => {
+      const fetchMock = vi
+        .spyOn(globalThis, "fetch")
+        .mockResolvedValueOnce(jsonResponse(admission(), 202))
+        .mockResolvedValue(jsonResponse({}, status));
+      const { result } = renderHook(() =>
+        usePptGenerationJob({ pollDelaysMs: [0], random: () => 0.5 }),
+      );
+
+      await act(async () => {
+        await expect(result.current.submit(submitInput)).rejects.toThrow();
+      });
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      expect(result.current.progress.phase).toBe("error");
+    });
+  });
 });

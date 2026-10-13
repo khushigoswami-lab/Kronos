@@ -29,6 +29,7 @@ import { useChapterContext } from "@/contexts/ChapterContext";
 import { useSession } from "next-auth/react";
 import { usePptAutoGenerate } from "@/hooks/usePptAutoGenerate";
 import { DeckWarnings } from "./DeckWarnings";
+import { GenerationElapsed } from "./GenerationElapsed";
 import {
   PPT_DECK_TYPE_LABELS,
   PPT_DECK_TYPES,
@@ -130,7 +131,7 @@ export function PptDownloadHeaderButton() {
     if (!chapterId) return;
     setDownloadError(null);
     try {
-      await generate({ meetingDate, chapterId });
+      await generate({ meetingDate, chapterId, deckType });
     } catch {
       // The hook provides the public service reason. Never show arbitrary
       // exception text from an unexpected client failure.
@@ -158,7 +159,7 @@ export function PptDownloadHeaderButton() {
             Download Meeting Presentation
           </DialogTitle>
           <DialogDescription>
-            Generate and download the PowerPoint (.pptx) deck for this chapter meeting.
+            Generate and download the deck for this chapter meeting as a ZIP file of PowerPoint presentations.
           </DialogDescription>
         </DialogHeader>
 
@@ -269,6 +270,7 @@ export function PptDownloadHeaderButton() {
               </div>
             </div>
           )}
+          {isGenerating && <GenerationElapsed />}
         </div>
 
         <DialogFooter className="flex justify-between sm:justify-between">
@@ -298,7 +300,7 @@ export function PptDownloadHeaderButton() {
             ) : (
               <Download className="h-4 w-4" />
             )}
-            {visibleError ? "Try Again" : "Download .pptx"}
+            {visibleError ? "Try Again" : "Download Deck (ZIP)"}
           </Button>
         </DialogFooter>
       </DialogContent>

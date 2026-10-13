@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback } from "react";
+import type { PptDeckType } from "@/lib/ppt/deck-type";
 import {
   usePptGenerationJob,
   type UsePptGenerationJobOptions,
@@ -27,6 +28,11 @@ export interface PptAutoGenerateInput {
    * active theme. Omit it to use the active theme.
    */
   themePresetId?: string;
+  /**
+   * Presentation Type picked in the header dialog (Welcome, Intro or the full
+   * meeting deck). Omit it to let the server build the default meeting deck.
+   */
+  deckType?: PptDeckType;
 }
 
 const DEFAULT_URL = "/api/ppt/auto-generate";
@@ -73,6 +79,7 @@ export function usePptAutoGenerate(options: UsePptAutoGenerateOptions = {}) {
           chapterId: input.chapterId,
           ...(input.sequenceId !== undefined ? { sequenceId: input.sequenceId } : {}),
           ...(input.themePresetId ? { themePresetId: input.themePresetId } : {}),
+          ...(input.deckType ? { deckType: input.deckType } : {}),
         },
         storageKey: storageKey(input.chapterId, input.meetingDate),
         chapterId: input.chapterId,
