@@ -50,7 +50,7 @@ vi.mock("@/lib/ppt/jobs/client", async (importOriginal) => ({
   submitPptJob: mocks.submitPptJob,
 }));
 
-import { PptJobHttpError } from "@/lib/ppt/jobs/client";
+import { PptJobHttpError, PptJobTimeoutError } from "@/lib/ppt/jobs/client";
 import { POST } from "../route";
 
 function chapterAdminSession(chapterId: string) {
@@ -369,6 +369,15 @@ describe("POST /api/ppt/generate-bundle job submission", () => {
     expect(response.status).toBe(429);
     expect(response.headers.get("retry-after")).toBe("7");
     expect(JSON.stringify(await response.json())).not.toContain("private");
+  });
+
+  it("maps a ppt-service submit timeout to a non-leaking 504", async () => {
+    mocks.submitPptJob.mockRejectedValue(new PptJobTimeoutError());
+
+    const response = await POST(manualRequest());
+
+    expect(response.status).toBe(504);
+    expect(await response.json()).toEqual({ error: "PPT service timed out" });
   });
 
   it("maps job-service network failures to a non-leaking 502", async () => {

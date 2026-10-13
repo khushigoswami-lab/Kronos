@@ -77,7 +77,12 @@ class JobStore:
             return record, False
 
     def load(self, job_id: str) -> JobRecord:
-        """Load a fully validated record and its immutable request evidence."""
+        """Load a fully validated record and its immutable request evidence.
+
+        Reads request.json (hundreds of KB per job), so use it only for the one
+        job a caller is about to mutate or execute. Listing, status and health
+        use :meth:`load_metadata` instead.
+        """
         with self._lock:
             job_dir = self._job_dir(job_id)
             request = JobRequest.from_dict(self._read_json_object(job_dir / "request.json"))
@@ -89,6 +94,26 @@ class JobStore:
                 or record.download_filename != request.download_filename
             ):
                 raise ValueError("job record does not match immutable request")
+            return record
+
+    def load_metadata(self, job_id: str) -> JobRecord:
+        """Load one record from its small job.json without opening request.json.
+
+        job.json already carries the identity fields (job_id, fingerprint,
+        chapter_id, download_filename) that load() cross-checks against the
+        immutable request, so listing, status polls, health checks and
+        admission need nothing from request.json. A job folder whose
+        request.json is missing is still treated as incomplete (one stat, no
+        read), exactly as load() did. save() keeps the full identity
+        cross-check before any mutation is persisted.
+        """
+        with self._lock:
+            job_dir = self._job_dir(job_id)
+            if not (job_dir / "request.json").is_file():
+                raise FileNotFoundError(f"job request not found: {job_id}")
+            record = JobRecord.from_dict(self._read_json_object(job_dir / "job.json"))
+            if record.job_id != job_id:
+                raise ValueError("job record does not match its job directory")
             return record
 
     def save(self, record: JobRecord) -> None:
@@ -108,14 +133,19 @@ class JobStore:
             _atomic_json_write(job_dir / "job.json", record.to_dict())
 
     def list_records(self) -> list[JobRecord]:
-        """Return valid records only, isolating incomplete or corrupt job folders."""
+        """Return valid records only, isolating incomplete or corrupt job folders.
+
+        Metadata-only: each job costs one small job.json read, never its
+        request.json. Production holds ~170 job folders of ~300 KB requests, and
+        this runs on every submit, status poll and health check.
+        """
         with self._lock:
             records: list[JobRecord] = []
             for job_dir in sorted(self._root.iterdir(), key=lambda path: path.name):
                 if not job_dir.is_dir():
                     continue
                 try:
-                    records.append(self.load(job_dir.name))
+                    records.append(self.load_metadata(job_dir.name))
                 except (FileNotFoundError, OSError, ValueError, json.JSONDecodeError):
                     continue
             return records
