@@ -2,7 +2,7 @@
 
 **What this is:** every task raised between 1 and 7 Oct 2026, merged and de-duplicated. The sources are:
 - the Claude chat "Next branch hotfixes" (5–6 Oct) and its tracker, `Downloads\BNI_Kronos_Task_Tracker.md`;
-- the Codex chats "Fix member slide media flow" (1–2 Oct) and "Execute BNI master plan" (2–5 Oct), including the plan file `2026-10-03-bni-master-execution-plan.md` (not on next; local only) with B01–B21 and SW01–SW23;
+- the Codex chats "Fix member slide media flow" (1–2 Oct) and "Execute BNI master plan" (2–5 Oct), including the plan file [2026-10-03-bni-master-execution-plan.md](2026-10-03-bni-master-execution-plan.md) with B01–B21 and SW01–SW23;
 - the owner's additions on 7 Oct.
 
 **What this is not:** a status report. No task here is marked done. **Rule:** nothing counts as PASS without verification evidence. The planned evidence is (a) technical evidence from logs, the database and rendered decks; (b) testing by people in each real role; and (c) a visual walkthrough by the dev. The verification plan is a separate document that comes after this one.
