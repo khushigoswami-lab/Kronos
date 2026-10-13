@@ -225,6 +225,13 @@ describe("02A real page and query hooks", () => {
     expect(toggle).not.toBeChecked();
     expect(rows.find(s => s.id === "o1")!.isEnabled).toBe(false);
     expect(screen.queryByRole("status", { name: "Unsaved changes" })).not.toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("Change saved, but refresh failed");
+    // A later successful query clears the warning without undoing the write.
+    hold = undefined;
+    failRefetch = false;
+    await act(async () => { await client.invalidateQueries({ queryKey: ["slide-definitions", "chapter"] }); });
+    await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
+    expect(toggle).not.toBeChecked();
   });
 
   it("still rolls a toggle back when the actual PUT fails", async () => {
@@ -235,6 +242,22 @@ describe("02A real page and query hooks", () => {
     await waitFor(() => expect(toggle).toBeChecked());
     expect(rows.find(s => s.id === "o1")!.isEnabled).toBe(true);
     expect(reads).toBe(1);
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("preserves a dirty drag draft through a rejected toggle PUT", async () => {
+    await open();
+    drag("o2", "o1");
+    failedPutId = "o1";
+    const toggle = within(document.getElementById("slide-o1")!).getByRole("switch");
+    fireEvent.click(toggle);
+    await waitFor(() => expect(client.getMutationCache().getAll().some(mutation => mutation.state.status === "error")).toBe(true));
+    expect(toggle).toBeChecked();
+    expect(order()).toEqual(["c1", "o2", "o1", "o3", "o4"]);
+    expect(screen.getByRole("status", { name: "Unsaved changes" })).toBeVisible();
+    expect(screen.getByRole("button", { name: /^Save Changes/ })).toBeEnabled();
+    expect(reorders).toHaveLength(0);
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
   it("awaits an ordinary successful update's refresh without reporting GET failure as PUT failure", async () => {

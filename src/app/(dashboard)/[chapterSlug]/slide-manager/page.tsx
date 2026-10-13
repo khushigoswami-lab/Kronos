@@ -788,7 +788,7 @@ export default function SlideManagerPage() {
   const { data: session } = useSession();
   const isSuperAdmin = session?.user?.role === "SUPER_ADMIN";
   const queryClient = useQueryClient();
-  const { data, isLoading } = useSlideDefinitions(selectedChapterId, false, true);
+  const { data, isLoading, isError: definitionsRefreshFailed } = useSlideDefinitions(selectedChapterId, false, true);
   const { data: health } = useSlideHealth(selectedChapterId);
   const updateSlide = useUpdateSlide(selectedChapterId);
   const reorderSlides = useReorderSlides(selectedChapterId);
@@ -1164,6 +1164,12 @@ export default function SlideManagerPage() {
         canSave={true}
         onSave={handleSave}
       />
+
+      {definitionsRefreshFailed && updateSlide.isSuccess && !updateSlide.variables?.deferInvalidation && (
+        <div role="alert" className="rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm">
+          Change saved, but refresh failed. Your change is kept. Reload to refresh the slide list.
+        </div>
+      )}
 
       {/* Header */}
       <div className="flex items-start justify-between">
