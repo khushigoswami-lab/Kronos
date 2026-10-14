@@ -84,13 +84,14 @@ def test_visitors_bind_actual_four_column_table_per_page(count):
             assert len(table.columns) == 4
             assert table.cell(1,0).text == visitors[page*4]["visitor_name"]
 
-def test_speaker_source_formatted_date_and_names_group_respects_four_slot_overflow():
+def test_speaker_source_formatted_date_and_names_group_keeps_every_slot_beyond_four():
+    # K2.1: a fifth slot is no longer dropped; it shrinks into a denser grid.
     data={"title":"OWNED ROTATION","slot_list":[{"date":"2026-10-03","names":f"OWNED NAME {i}"} for i in range(5)],"launchpad":"OWNED LAUNCH"}
     slide=build("build_speaker_rotation_slide",data).slides[0]
     assert binding_keys(slide)=={"title","slots","launchpad"}
-    assert len(get_bindings(slide)["slots"])==8
+    assert len(get_bindings(slide)["slots"])==10
     assert get_bindings(slide)["slots"][0].text=="03-Oct-2026"
-    assert not any("OWNED NAME 4" in shape.text for shape in get_bindings(slide)["slots"])
+    assert any("OWNED NAME 4" in shape.text for shape in get_bindings(slide)["slots"])
     assert_one_owner_per_bound_shape(slide)
 
 def test_renewal_filtered_column_keeps_original_source_field_identity():
