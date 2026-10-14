@@ -113,6 +113,11 @@ def _manual_category_pages(page_counts, photo):
 
 @pytest.mark.parametrize("chapter_theme", [None, RECT_THEME], ids=["circle", "rect"])
 @pytest.mark.parametrize(("page_counts", "row_counts"), [
+    # Role slides and category remainder balanced splits:
+    # 4 people (capacity 2) -> 2+2, 7 people (capacity 6) -> 4+3, 8 people (capacity 6) -> 4+4
+    ([2, 2], [[2], [2]]),
+    ([4, 3], [[4], [3]]),
+    ([4, 4], [[4], [4]]),
     # A four-person continuation of the 3+2 category grid occupies both
     # existing rows as 2+2.  It must not look like three cards above one.
     ([5, 4], [[3, 2], [2, 2]]),
