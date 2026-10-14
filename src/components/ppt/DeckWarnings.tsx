@@ -12,7 +12,13 @@ function isOmission(warning: PptJobWarning): warning is PptSlideWarning {
 }
 
 /** One readable list shared by every finished-deck download surface. */
-export function DeckWarnings({ warnings = [] }: { warnings?: readonly PptJobWarning[] }) {
+export function DeckWarnings({
+  warnings = [],
+  cutoffDate,
+}: {
+  warnings?: readonly PptJobWarning[];
+  cutoffDate?: string;
+}) {
   if (!warnings.length) return null;
   const omissions = warnings.filter(isOmission);
   const advisories = warnings.filter((warning) => !isOmission(warning));
@@ -24,12 +30,20 @@ export function DeckWarnings({ warnings = [] }: { warnings?: readonly PptJobWarn
             {omissions.length} {omissions.length === 1 ? "Slide Was" : "Slides Were"} Left Out
           </p>
           <ul className="list-disc pl-5 space-y-1">
-            {omissions.map((warning, index) => (
-              <li key={`${warning.code}:${warning.slideKey}:${index}`}>
-                <span className="font-medium">{publicText(warning.label, publicText(warning.slideKey, "Slide"))}</span>
-                {": "}{publicText(warning.reason, "The slide could not be included.")}
-              </li>
-            ))}
+            {omissions.map((warning, index) => {
+              const effectiveCutoff = warning.cutoffDate || cutoffDate;
+              return (
+                <li key={`${warning.code}:${warning.slideKey}:${index}`}>
+                  <span className="font-medium">{publicText(warning.label, publicText(warning.slideKey, "Slide"))}</span>
+                  {": "}{publicText(warning.reason, "The slide could not be included.")}
+                  {effectiveCutoff && (
+                    <span className="text-muted-foreground text-xs block mt-0.5">
+                      Report cutoff: {effectiveCutoff}
+                    </span>
+                  )}
+                </li>
+              );
+            })}
           </ul>
         </>
       )}
