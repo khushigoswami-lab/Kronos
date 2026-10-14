@@ -38,6 +38,7 @@ import { useChapterContext } from "@/contexts/ChapterContext";
 import { useMembers } from "@/hooks/useMembers";
 import { usePptGenerationJob } from "@/hooks/usePptGenerationJob";
 import { DeckWarnings } from "@/components/ppt/DeckWarnings";
+import { PptGenerationProgress } from "@/components/ppt/PptGenerationProgress";
 import {
   clearPptBuilderJobPointer,
   createPptBuilderJobPointer,
@@ -78,15 +79,6 @@ interface SlideDef {
 interface MeetingData {
   slides: Record<string, Record<string, unknown>>;
   enabled: Record<string, boolean>;
-}
-
-// ── Progress helpers ─────────────────────────────────────────────
-// A phase and elapsed time keep the queued job visibly active without reading
-// the ZIP bytes into browser memory.
-
-function formatElapsed(ms: number): string {
-  const s = Math.max(0, Math.floor(ms / 1000));
-  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 }
 
 // ── Main Component ───────────────────────────────────────────────
@@ -155,21 +147,6 @@ export default function PPTBuilderPage() {
   const [cards, setCards] = useState<Record<string, string>[]>([{}]);
   const [saving, setSaving] = useState(false);
   const generating = pptJob.isGenerating;
-
-  // Surface the durable job phase and elapsed time under both generate buttons.
-  const [genStartMs, setGenStartMs] = useState<number | null>(null);
-  const [nowTick, setNowTick] = useState(0);
-  useEffect(() => {
-    if (!generating || genStartMs === null) return;
-    const id = setInterval(() => setNowTick(Date.now()), 500);
-    return () => clearInterval(id);
-  }, [generating, genStartMs]);
-  const genElapsedMs =
-    generating && genStartMs !== null ? Math.max(nowTick, Date.now()) - genStartMs : 0;
-
-  const genStatusLine = generating
-    ? `${pptJob.progress.phaseLabel || "Queued"} · ${formatElapsed(genElapsedMs)}`
-    : "";
 
   const selectedSlideDef = meetingConfig.find((s) => s.id === selectedSlideId);
 
@@ -253,7 +230,6 @@ export default function PPTBuilderPage() {
       "auto",
     );
     persistPptBuilderJobPointer(pointer);
-    setGenStartMs(Date.now());
     try {
       const result = await pptJob.submit({
         url: "/api/ppt/auto-generate",
@@ -274,8 +250,6 @@ export default function PPTBuilderPage() {
     } catch (e) {
       clearPptBuilderJobPointer(selectedChapterId, pointer.storageKey);
       toast.error("Error: " + (e instanceof Error ? e.message : "Auto-generation failed"));
-    } finally {
-      setGenStartMs(null);
     }
   };
 
@@ -460,7 +434,6 @@ export default function PPTBuilderPage() {
       "manual",
     );
     persistPptBuilderJobPointer(pointer);
-    setGenStartMs(Date.now());
     try {
       const result = await pptJob.submit({
         url: "/api/ppt/generate-bundle",
@@ -473,8 +446,6 @@ export default function PPTBuilderPage() {
     } catch (e) {
       clearPptBuilderJobPointer(selectedChapterId, pointer.storageKey);
       toast.error("Error: " + (e instanceof Error ? e.message : "Generation failed"));
-    } finally {
-      setGenStartMs(null);
     }
   };
 
@@ -645,7 +616,7 @@ export default function PPTBuilderPage() {
                     {generating ? "Generating..." : "Auto Generate PPT"}
                   </Button>
                   {generating && (
-                    <p role="status" className="text-xs text-muted-foreground tabular-nums">{genStatusLine}</p>
+                    <PptGenerationProgress progress={pptJob.progress} variant="compact" />
                   )}
                 </div>
               </div>
@@ -1179,7 +1150,7 @@ export default function PPTBuilderPage() {
             {generating ? "Generating..." : "Save & Generate PPT"}
           </Button>
           {generating && (
-            <span role="status" className="text-xs text-muted-foreground tabular-nums">{genStatusLine}</span>
+            <PptGenerationProgress progress={pptJob.progress} variant="compact" />
           )}
         </div>
         {pptJob.progress.downloadUrl && (

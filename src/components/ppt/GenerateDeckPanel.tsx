@@ -38,7 +38,7 @@ import { usePptAutoGenerate } from "@/hooks/usePptAutoGenerate";
 import { usePptSequences } from "@/hooks/usePptSequences";
 import { useThemePresets } from "@/hooks/useThemePresets";
 import { DeckWarnings } from "./DeckWarnings";
-import { GenerationElapsed } from "./GenerationElapsed";
+import { PptGenerationProgress } from "./PptGenerationProgress";
 
 /** Select value for "no saved deck": generate from the current slide order. */
 const CURRENT_SLIDE_ORDER = "current";
@@ -275,30 +275,12 @@ export function GenerateDeckPanel({
             </Button>
 
             <div className="w-full flex-none min-w-0 flex flex-col justify-end gap-1">
-              {progress.phaseLabel && progress.phase !== "error" && (
-                <p
-                  className="text-xs text-muted-foreground"
-                  role="status"
-                  aria-live="polite"
-                  data-testid="generate-status-line"
-                >
-                  {progress.phaseLabel}
-                </p>
-              )}
-              {progress.phase === "error" && progress.error && (
-                <p className="text-sm text-status-error-text" role="alert">
-                  {progress.error}
-                </p>
-              )}
-              <DeckWarnings warnings={progress.warnings} />
-              {showDownload && (
-                <a
-                  href={progress.downloadUrl!}
-                  download={progress.filename!}
-                  className="text-xs font-medium text-emerald-600 hover:underline inline-flex items-center gap-1 cursor-pointer"
-                >
-                  <Download className="h-3.5 w-3.5" /> Download
-                </a>
+              {progress.phase !== "idle" && (
+                <PptGenerationProgress
+                  progress={progress}
+                  onRetry={handleGenerate}
+                  downloadLabel="Download"
+                />
               )}
             </div>
           </div>
@@ -394,14 +376,8 @@ export function GenerateDeckPanel({
               </div>
             )}
             {isGenerating && (
-              <div role="status" aria-live="polite" className="rounded-lg border bg-card p-3">
-                <div className="flex items-center gap-2 text-sm font-medium text-foreground">
-                  <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden />
-                  <span>{progress.phaseLabel || "Generating presentation deck..."}</span>
-                </div>
-              </div>
+              <PptGenerationProgress progress={progress} />
             )}
-            {isGenerating && <GenerationElapsed />}
           </div>
 
           <DialogFooter className="flex flex-row items-center justify-end gap-2 sm:gap-2">

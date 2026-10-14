@@ -29,7 +29,7 @@ import { useChapterContext } from "@/contexts/ChapterContext";
 import { useSession } from "next-auth/react";
 import { usePptAutoGenerate } from "@/hooks/usePptAutoGenerate";
 import { DeckWarnings } from "./DeckWarnings";
-import { GenerationElapsed } from "./GenerationElapsed";
+import { PptGenerationProgress } from "./PptGenerationProgress";
 import {
   PPT_DECK_TYPE_LABELS,
   PPT_DECK_TYPES,
@@ -263,14 +263,8 @@ export function PptDownloadHeaderButton() {
             </div>
           )}
           {isGenerating && (
-            <div role="status" aria-live="polite" className="rounded-lg border bg-card p-3">
-              <div className="flex items-center gap-2 text-sm font-medium text-foreground">
-                <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden />
-                <span>{progress.phaseLabel || "Generating PPT..."}</span>
-              </div>
-            </div>
+            <PptGenerationProgress progress={progress} />
           )}
-          {isGenerating && <GenerationElapsed />}
         </div>
 
         <DialogFooter className="flex justify-between sm:justify-between">

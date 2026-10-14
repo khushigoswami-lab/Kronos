@@ -17,6 +17,7 @@ import {
 } from "@/hooks/useShowrunner";
 import { usePptAutoGenerate } from "@/hooks/usePptAutoGenerate";
 import { DeckWarnings } from "@/components/ppt/DeckWarnings";
+import { PptGenerationProgress } from "@/components/ppt/PptGenerationProgress";
 
 const STATUS_META: Record<MeetingBuildStatus, { label: string; variant: "outline" | "green" | "orange" | "secondary" }> = {
   PLANNED: { label: "Planned", variant: "outline" },
@@ -217,6 +218,9 @@ export function MeetingBuildPanel({ chapterId }: { chapterId: string }) {
                           Review deck
                         </a>
                       )}
+                    {isGenerating && (
+                      <PptGenerationProgress progress={progress} variant="compact" />
+                    )}
                     {(build.status === "READY" || build.status === "REVIEWED") &&
                       canManage && (
                         <Button

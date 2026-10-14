@@ -1,6 +1,5 @@
 import { createContext, useContext, type ReactNode } from "react";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { nextWednesday } from "date-fns";
 import { defaultMeetingDate } from "@/lib/ppt/default-meeting-date";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -168,9 +167,10 @@ describe("GenerateDeckPanel", () => {
   });
 
   it("defaults the date picker to next Wednesday", () => {
-    const [year, mNum, day] = defaultMeetingDate(new Date(), null).split("-");
+    const defaultIso = defaultMeetingDate(new Date());
+    const [y, m, d] = defaultIso.split("-");
     const month = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-    const expected = `${day}-${month[parseInt(mNum, 10) - 1]}-${year}`;
+    const expected = `${d}-${month[parseInt(m, 10) - 1]}-${y}`;
 
     render(<GenerateDeckPanel />);
     expect(screen.getByText(expected)).toBeInTheDocument();
