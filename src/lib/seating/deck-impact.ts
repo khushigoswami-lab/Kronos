@@ -8,7 +8,7 @@ type ImpactOrder = {
     memberId: string | null;
     assignmentType: string;
     roleDefinitionId: string | null;
-    member: { id: string; status: string } | null;
+    member: { id: string; status: string; removedByAdminAt?: Date | null } | null;
   }[];
 };
 
@@ -39,7 +39,7 @@ export async function loadSeatingDeckImpact(chapterId: string, draft: ImpactOrde
   let source: SeatingDeckImpact["source"] = order === published && order ? "PUBLISHED" : "DRAFT";
   if (order) {
     for (const a of order.assignments) {
-      if (!a.memberId) continue;
+      if (!a.memberId || a.member?.removedByAdminAt) continue;
       if (!a.member || !isIncludedSeatingMember(a.member, activeIds)) droppedSeats.push({ seatNumber: a.seatNumber, memberId: a.memberId });
       else included.add(a.memberId);
     }

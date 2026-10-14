@@ -11,6 +11,15 @@ export class SeatingError extends Error {
 
 export type DraftVersion = { chapterId: string; orderId: string; expectedUpdatedAt: string };
 
+export const draftAssignmentInclude = {
+  member: { select: { removedByAdminAt: true } },
+} satisfies Prisma.SeatingAssignmentInclude;
+
+/** Historical rows stay intact; mutable draft operations use only visible occupants. */
+export function withoutAdminRemovedOccupants<T extends { member?: { removedByAdminAt?: Date | null } | null }>(assignments: T[]): T[] {
+  return assignments.filter(a => !a.member?.removedByAdminAt);
+}
+
 /** All draft/geometry writes share this lock so layouts cannot hide concurrent edits. */
 export async function lockSeatingChapter(tx: Prisma.TransactionClient, chapterId: string): Promise<void> {
   const chapter = await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`SELECT id FROM "Chapter" WHERE id = ${chapterId} FOR UPDATE`);
@@ -58,12 +67,12 @@ export async function validateDraftAssignments(
   const requestedIds = [...new Set(parsed.flatMap((a) => a.memberId ? [a.memberId] : []))];
   const members = requestedIds.length ? await tx.member.findMany({
     where: { chapterId, id: { in: requestedIds } },
-    select: { id: true, firstName: true, lastName: true, email: true, status: true },
+    select: { id: true, firstName: true, lastName: true, email: true, status: true, removedByAdminAt: true },
   }) : [];
   const membersById = new Map(members.map(m => [m.id, m]));
   const unchangedInactive = (a: SeatAssignmentInput): boolean => {
     const member = a.memberId ? membersById.get(a.memberId) : undefined;
-    return Boolean(member && member.status !== "ACTIVE" && isSeatingMember(member) && retained.some(previous =>
+    return Boolean(member && !member.removedByAdminAt && member.status !== "ACTIVE" && isSeatingMember(member) && retained.some(previous =>
       previous.seatNumber === a.seatNumber && previous.memberId === a.memberId
       && previous.assignmentType === a.assignmentType && previous.roleDefinitionId === a.roleDefinitionId));
   };
@@ -74,7 +83,7 @@ export async function validateDraftAssignments(
     select: { id: true, name: true, allowMultiple: true },
   }) : [];
   const designations = roleIds.length ? await tx.chapterDesignation.findMany({
-    where: { chapterId, roleDefinitionId: { in: roleIds }, member: { chapterId, status: "ACTIVE" } },
+    where: { chapterId, roleDefinitionId: { in: roleIds }, member: { chapterId, status: "ACTIVE", removedByAdminAt: null } },
     include: { member: { select: { id: true, firstName: true, lastName: true, email: true } } },
   }) : [];
   const seenRoles = new Set<string>();
@@ -111,14 +120,14 @@ export async function validateDraftAssignments(
   if (autoResolvedIds.length) {
     const autoResolved = await tx.member.findMany({
       where: { chapterId, status: "ACTIVE", id: { in: autoResolvedIds } },
-      select: { id: true, firstName: true, lastName: true, email: true, status: true },
+      select: { id: true, firstName: true, lastName: true, email: true, status: true, removedByAdminAt: true },
     });
     for (const member of autoResolved) membersById.set(member.id, member);
   }
   for (const a of resolved) {
     if (!a.memberId) continue;
     const member = membersById.get(a.memberId);
-    if (!member || !isSeatingMember(member) || (member.status !== "ACTIVE" && !unchangedInactive(a))) {
+    if (!member || member.removedByAdminAt || !isSeatingMember(member) || (member.status !== "ACTIVE" && !unchangedInactive(a))) {
       throw new SeatingError(400, "A selected member is missing, inactive, a legacy import placeholder, or belongs to another chapter. Refresh the member list.");
     }
   }
@@ -131,12 +140,12 @@ type ReplaceInput = DraftVersion & { assignments: SeatAssignmentInput[]; monthLa
 /** Only persisted, chapter-scoped before-images can authorize inactive retention. */
 async function readRetentionOrder(tx: Prisma.TransactionClient, chapterId: string, orderId: string, status: "DRAFT" | "PUBLISHED") {
   const order = await tx.seatingOrder.findUnique({
-    where: { id: orderId, chapterId, status }, include: { assignments: true },
+    where: { id: orderId, chapterId, status }, include: { assignments: { include: draftAssignmentInclude } },
   });
   if (!order) throw new SeatingError(404, "Source seating order not found. Refresh seating.");
   return {
     ...order,
-    assignments: order.assignments
+    assignments: withoutAdminRemovedOccupants(order.assignments)
       .filter(a => a.memberId !== null || a.assignmentType === "ROLE_LOCKED")
       .map(a => ({ seatNumber: a.seatNumber, assignmentType: a.assignmentType, memberId: a.memberId,
         roleDefinitionId: a.assignmentType === "ROLE_LOCKED" ? a.roleDefinitionId : null, isVisitorAnchor: false })),
@@ -148,7 +157,7 @@ export async function replaceDraftAssignments(input: ReplaceInput) {
     const updatedAt = await claimDraftVersion(tx, input);
     if (input.expectedActiveMemberIds) {
       const roster = await tx.member.findMany({
-        where: { chapterId: input.chapterId, status: "ACTIVE" },
+        where: { chapterId: input.chapterId, status: "ACTIVE", removedByAdminAt: null },
         select: { id: true, firstName: true, lastName: true, email: true },
       });
       const actual = new Set(roster.filter(isSeatingMember).map((member) => member.id));
@@ -158,27 +167,7 @@ export async function replaceDraftAssignments(input: ReplaceInput) {
       }
     }
     const previous = await readRetentionOrder(tx, input.chapterId, input.sourcePublishedOrderId ?? input.orderId, input.sourcePublishedOrderId ? "PUBLISHED" : "DRAFT");
-    let requested = input.sourcePublishedOrderId ? previous.assignments : input.assignments;
-    if (!input.sourcePublishedOrderId) {
-      // The API masks admin-removed identities. An unrelated full-order save
-      // must not silently erase those stored before-images. An explicit new
-      // occupant or different role at the same seat still replaces them.
-      const hiddenCandidates = previous.assignments.filter(prior => {
-        const next = requested.find(a => a.seatNumber === prior.seatNumber);
-        return prior.memberId && (!next || (!next.memberId
-          && next.assignmentType === prior.assignmentType && next.roleDefinitionId === prior.roleDefinitionId));
-      });
-      if (hiddenCandidates.length) {
-        const removed = await tx.member.findMany({
-          where: { chapterId: input.chapterId, id: { in: hiddenCandidates.map(a => a.memberId!) }, removedByAdminAt: { not: null } },
-          select: { id: true, removedByAdminAt: true },
-        });
-        const removedIds = new Set(removed.filter(m => m.removedByAdminAt).map(m => m.id));
-        const retained = hiddenCandidates.filter(a => removedIds.has(a.memberId!));
-        const retainedSeats = new Set(retained.map(a => a.seatNumber));
-        requested = [...requested.filter(a => !retainedSeats.has(a.seatNumber)), ...retained];
-      }
-    }
+    const requested = input.sourcePublishedOrderId ? previous.assignments : input.assignments;
     const assignments = await validateDraftAssignments(tx, input.chapterId,
       requested, previous.assignments);
     await tx.seatingAssignment.deleteMany({ where: { orderId: input.orderId } });

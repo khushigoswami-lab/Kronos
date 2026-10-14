@@ -9,7 +9,7 @@ import { detectFileFormat } from "@/lib/import/excel-parser";
 import { isSeatingMember } from "@/lib/seating/member-eligibility";
 import { parseSittingArrangementGridResult, type SittingArrangementPair } from "@/lib/seating/parse-sitting-arrangement";
 import { reconcileSeatingImport, type ImportIssue, type ImportResolutions } from "@/lib/seating/import-reconciliation";
-import { createDraftAssignments, replaceDraftAssignments, SeatingError } from "@/lib/seating/draft-store";
+import { createDraftAssignments, draftAssignmentInclude, replaceDraftAssignments, SeatingError, withoutAdminRemovedOccupants } from "@/lib/seating/draft-store";
 
 type RouteParams = { params: Promise<{ chapterId: string }> };
 const seatHeaders = ["seat", "seat_number", "seatnumber", "seat#"];
@@ -90,9 +90,9 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     if (!resolutionResult.success) throw new SeatingError(400, "Invalid row resolutions.");
     const parsed = parseFile(await file.arrayBuffer());
     const [roster, defaults, draft] = await Promise.all([
-      prisma.member.findMany({ where: { chapterId, status: "ACTIVE" }, select: { id: true, firstName: true, lastName: true, email: true } }),
+      prisma.member.findMany({ where: { chapterId, status: "ACTIVE", removedByAdminAt: null }, select: { id: true, firstName: true, lastName: true, email: true } }),
       prisma.seatingLayoutDefaults.findUnique({ where: { chapterId } }),
-      prisma.seatingOrder.findFirst({ where: { chapterId, status: "DRAFT" }, orderBy: { createdAt: "desc" }, include: { assignments: true } }),
+      prisma.seatingOrder.findFirst({ where: { chapterId, status: "DRAFT" }, orderBy: { createdAt: "desc" }, include: { assignments: { include: draftAssignmentInclude } } }),
     ]);
     const guard = { orderId: draft?.id ?? null, expectedUpdatedAt: draft?.updatedAt.toISOString() ?? null };
     if (mode === "apply") {
@@ -106,7 +106,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     }
     const layout = defaults ?? { ltSeats: 3, innerPerSide: 26, middlePerSide: 0, outerPerSide: 27 };
     const totalSeats = layout.ltSeats + 2 * (layout.innerPerSide + layout.middlePerSide + layout.outerPerSide);
-    const currentAssignments = draft?.assignments ?? [];
+    const currentAssignments = withoutAdminRemovedOccupants(draft?.assignments ?? []);
     const roleIds = [...new Set(currentAssignments.filter((assignment) => assignment.assignmentType === "ROLE_LOCKED").flatMap((assignment) => assignment.roleDefinitionId ? [assignment.roleDefinitionId] : []))];
     if (roleIds.length) {
       const [roles, designations] = await Promise.all([

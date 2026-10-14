@@ -57,7 +57,7 @@ describe("S2.2 seating output hides admin removals without rewriting historical 
     expect(draft.assignments[0].memberId).toBe("removed");
     expect(draft.assignments[0].member?.firstName).toBe("Removed");
     expect(published.assignments[0].memberId).toBe("removed");
-    expect(data.deckImpact.droppedSeats).toContainEqual({ seatNumber: 1, memberId: "removed" });
+    expect(data.deckImpact.droppedSeats).toEqual([{ seatNumber: 2, memberId: "inactive" }]);
   });
   it("displays the retained holder after Undo clears the flag", async () => {
     const published = order("PUBLISHED");

@@ -4,7 +4,7 @@ import { auth } from "@/lib/auth";
 import { authorizeChapterAction } from "@/lib/authorization/chapter-action";
 import { prisma } from "@/lib/prisma";
 import { mapSeatingOrder, resolvedOrderInclude } from "@/lib/seating/api-contract";
-import { claimDraftVersion, SeatingError, validateDraftAssignments } from "@/lib/seating/draft-store";
+import { claimDraftVersion, draftAssignmentInclude, SeatingError, validateDraftAssignments, withoutAdminRemovedOccupants } from "@/lib/seating/draft-store";
 
 type RouteParams = { params: Promise<{ chapterId: string; orderId: string }> };
 const requestSchema = z.object({ expectedUpdatedAt: z.string().datetime() });
@@ -30,11 +30,11 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
 
     const published = await prisma.$transaction(async (tx) => {
       const updatedAt = await claimDraftVersion(tx, { chapterId, orderId, expectedUpdatedAt: parsed.data.expectedUpdatedAt });
-      const current = await tx.seatingOrder.findUnique({ where: { id: orderId }, include: { assignments: true } });
+      const current = await tx.seatingOrder.findUnique({ where: { id: orderId }, include: { assignments: { include: draftAssignmentInclude } } });
       if (!current || current.chapterId !== chapterId || current.status !== "DRAFT") {
         throw new SeatingError(409, "Seating changed since it was loaded. Refresh before publishing.");
       }
-      const proposed = current.assignments.map((assignment) => {
+      const proposed = withoutAdminRemovedOccupants(current.assignments).map((assignment) => {
         if ((assignment.assignmentType === "PERSON_LOCKED" || assignment.assignmentType === "ROLE_LOCKED") && !assignment.memberId) {
           throw new SeatingError(400, `Seat ${assignment.seatNumber} has an empty lock. Unlock or resolve it before publishing.`);
         }

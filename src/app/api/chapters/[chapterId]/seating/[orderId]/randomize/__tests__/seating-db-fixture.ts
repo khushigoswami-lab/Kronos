@@ -12,6 +12,7 @@ export const VERSION = "2026-10-02T10:00:00.000Z";
 type MemberRow = {
   id: string; chapterId: string; status: string;
   firstName: string; lastName: string; email: string;
+  removedByAdminAt?: Date | null;
 };
 type OrderRow = {
   id: string; chapterId: string; status: "DRAFT" | "PUBLISHED";
@@ -30,7 +31,8 @@ function matches(row: Record<string, unknown>, where: Record<string, unknown>): 
   return Object.entries(where).every(([key, wanted]) => {
     if (wanted instanceof Date) return row[key] instanceof Date && (row[key] as Date).getTime() === wanted.getTime();
     if (wanted && typeof wanted === "object" && "in" in wanted) return (wanted.in as unknown[]).includes(row[key]);
-    return row[key] === wanted;
+    // Omitted fixture flags have the same nullable default as real Member rows.
+    return (key === "removedByAdminAt" ? row[key] ?? null : row[key]) === wanted;
   });
 }
 

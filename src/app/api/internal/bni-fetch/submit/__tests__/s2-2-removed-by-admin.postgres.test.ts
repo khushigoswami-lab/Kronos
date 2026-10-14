@@ -127,7 +127,10 @@ describe("S2.2 real PostgreSQL local fixture", () => {
       include: { profile: { select: { memberPhotoUrl: true } } } });
     expect(resolveMemberCardRoster(active, {}, seated ?? undefined).memberIds).toEqual([]);
   });
-  it("SC4: seating API hides removed identity and an unrelated save retains its stored assignment", async () => {
+  it("SC4: seating API hides removed identity and an unrelated save clears only the removed draft occupant", async () => {
+    const historical = await prisma.seatingOrder.create({ data: { chapterId, status: "PUBLISHED", publishedAt: new Date(),
+      assignments: { create: { seatNumber: 1, memberId, assignmentType: "PERSON_LOCKED" } },
+    }, include: { assignments: true } });
     const draft = await createDraftAssignments({ chapterId, assignments: [{ seatNumber: 1,
       assignmentType: "PERSON_LOCKED", memberId, roleDefinitionId: null, isVisitorAnchor: false }] });
     await remove();
@@ -139,17 +142,27 @@ describe("S2.2 real PostgreSQL local fixture", () => {
     expect(await prisma.seatingAssignment.count({ where: { orderId: draft.id, memberId } })).toBe(1);
     const saved = await replaceDraftAssignments({ chapterId, orderId: draft.id,
       expectedUpdatedAt: displayed.updatedAt, assignments: serializeAssignments(displayed.assignments), monthLabel: "Local edit" });
-    expect(saved.assignments[0]).toMatchObject({ seatNumber: 1, member: null });
-    expect(await prisma.seatingAssignment.count({ where: { orderId: draft.id, memberId } })).toBe(1);
+    expect(saved.assignments).toEqual([]);
+    expect(await prisma.seatingAssignment.count({ where: { orderId: draft.id, memberId } })).toBe(0);
+    expect(await prisma.seatingOrder.findUniqueOrThrow({ where: { id: historical.id }, include: { assignments: true } }))
+      .toEqual(historical);
     expect((await member()).status).toBe("INACTIVE");
     expect((await PATCH(action({ action: "undo" }), params())).status).toBe(200);
     const afterUndo = await seatingGET(new NextRequest(`http://localhost/api/chapters/${chapterId}/seating`),
       { params: Promise.resolve({ chapterId }) });
-    expect((await afterUndo.json()).draft.assignments[0].member.id).toBe(memberId);
+    expect(afterUndo.status).toBe(200);
+    expect((await afterUndo.json()).draft.assignments).toEqual([]);
+    expect(await prisma.seatingAssignment.count({ where: { orderId: draft.id, memberId } })).toBe(0);
+    expect(await member()).toMatchObject({ status: "INACTIVE", removedByAdminAt: null });
+    expect(await prisma.seatingOrder.findUniqueOrThrow({ where: { id: historical.id }, include: { assignments: true } }))
+      .toEqual(historical);
   });
-  it("SC4: removed role holder stays hidden and retained, while an explicit new occupant replaces the draft seat", async () => {
+  it("SC4: removed role holder is cleared from the draft before assigning a new occupant", async () => {
     const role = await prisma.roleDefinition.create({ data: { chapterId, name: "Local Fixture Role", slug: "local-fixture-role" } });
     await prisma.chapterDesignation.create({ data: { chapterId, memberId, roleDefinitionId: role.id } });
+    const historical = await prisma.seatingOrder.create({ data: { chapterId, status: "PUBLISHED", publishedAt: new Date(),
+      assignments: { create: { seatNumber: 1, memberId, assignmentType: "ROLE_LOCKED", roleDefinitionId: role.id } },
+    }, include: { assignments: true } });
     const draft = await createDraftAssignments({ chapterId, assignments: [{ seatNumber: 1,
       assignmentType: "ROLE_LOCKED", memberId, roleDefinitionId: role.id, isVisitorAnchor: false }] });
     await remove();
@@ -160,13 +173,28 @@ describe("S2.2 real PostgreSQL local fixture", () => {
     const saved = await replaceDraftAssignments({ chapterId, orderId: draft.id,
       expectedUpdatedAt: displayed.updatedAt, assignments: serializeAssignments(displayed.assignments) });
     expect(await prisma.seatingAssignment.findFirst({ where: { orderId: draft.id, memberId } }))
-      .toMatchObject({ assignmentType: "ROLE_LOCKED", roleDefinitionId: role.id, seatNumber: 1 });
+      .toBeNull();
+    expect(saved.assignments).toEqual([]);
+    expect(await prisma.seatingOrder.findUniqueOrThrow({ where: { id: historical.id }, include: { assignments: true } }))
+      .toEqual(historical);
+    expect((await member()).status).toBe("INACTIVE");
+    expect((await PATCH(action({ action: "undo" }), params())).status).toBe(200);
+    const afterUndo = await seatingGET(new NextRequest(`http://localhost/api/chapters/${chapterId}/seating`),
+      { params: Promise.resolve({ chapterId }) });
+    expect(afterUndo.status).toBe(200);
+    expect((await afterUndo.json()).draft.assignments).toEqual([]);
+    expect(await prisma.seatingAssignment.count({ where: { orderId: draft.id, memberId } })).toBe(0);
+    expect(await member()).toMatchObject({ status: "INACTIVE", removedByAdminAt: null });
+    expect(await prisma.seatingOrder.findUniqueOrThrow({ where: { id: historical.id }, include: { assignments: true } }))
+      .toEqual(historical);
     const replacement = await prisma.member.create({ data: { chapterId, firstName: "New", lastName: "Fixture", email: `replacement-${randomUUID()}@example.test`,
       company: "Local Fixture", category: "Test", joinDate: new Date("2020-01-01T00:00:00Z"), status: "ACTIVE" } });
     const replaced = await replaceDraftAssignments({ chapterId, orderId: draft.id, expectedUpdatedAt: saved.updatedAt,
       assignments: [{ seatNumber: 1, assignmentType: "FREE", memberId: replacement.id, roleDefinitionId: null, isVisitorAnchor: false }] });
     expect(replaced.assignments[0].member?.id).toBe(replacement.id);
     expect(await prisma.seatingAssignment.count({ where: { orderId: draft.id, memberId } })).toBe(0);
+    expect(await prisma.seatingOrder.findUniqueOrThrow({ where: { id: historical.id }, include: { assignments: true } }))
+      .toEqual(historical);
   });
   it.each(["PUBLISHED", "DRAFT"] as const)("SC4: real %s loader keeps the empty roster despite active and legacy fallback candidates", async status => {
     const other = await prisma.member.create({ data: { chapterId, firstName: "Unseated", lastName: "Fixture",

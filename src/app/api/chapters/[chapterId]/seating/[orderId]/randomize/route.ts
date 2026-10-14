@@ -5,7 +5,7 @@ import { authorizeChapterAction } from "@/lib/authorization/chapter-action";
 import { prisma } from "@/lib/prisma";
 import { randomize, type Assignment } from "@/lib/seating/randomize";
 import { isSeatingMember } from "@/lib/seating/member-eligibility";
-import { replaceDraftAssignments, SeatingError, validateDraftAssignments } from "@/lib/seating/draft-store";
+import { draftAssignmentInclude, replaceDraftAssignments, SeatingError, validateDraftAssignments, withoutAdminRemovedOccupants } from "@/lib/seating/draft-store";
 
 type RouteParams = { params: Promise<{ chapterId: string; orderId: string }> };
 const requestSchema = z.object({
@@ -21,7 +21,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     const access = await authorizeChapterAction(session, chapterId, "seating.edit");
     if (!access.ok) return access.response;
 
-    const order = await prisma.seatingOrder.findUnique({ where: { id: orderId, chapterId }, include: { assignments: true } });
+    const order = await prisma.seatingOrder.findUnique({ where: { id: orderId, chapterId }, include: { assignments: { include: draftAssignmentInclude } } });
     if (!order) return NextResponse.json({ error: "Seating order not found" }, { status: 404 });
     if (order.status !== "DRAFT") {
       return NextResponse.json({ error: "Can only randomize a DRAFT seating order" }, { status: 400 });
@@ -35,7 +35,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       throw new SeatingError(400, "Shuffle preserves explicit locks. Unlock the intended seats in the editor before shuffling.");
     }
 
-    const assignments: Assignment[] = order.assignments.map((assignment) => {
+    const assignments: Assignment[] = withoutAdminRemovedOccupants(order.assignments).map((assignment) => {
       const locked = assignment.assignmentType === "PERSON_LOCKED" || assignment.assignmentType === "ROLE_LOCKED";
       if (locked && !assignment.memberId) {
         throw new SeatingError(400, `Seat ${assignment.seatNumber} has an empty lock. Unlock or resolve it before shuffling.`);
@@ -54,7 +54,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     const validated = await prisma.$transaction((tx) => validateDraftAssignments(tx, chapterId, assignments));
     const [members, avoidancePairs, defaults] = await Promise.all([
       prisma.member.findMany({
-        where: { chapterId, status: "ACTIVE" },
+        where: { chapterId, status: "ACTIVE", removedByAdminAt: null },
         select: { id: true, firstName: true, lastName: true, email: true },
       }),
       prisma.seatingAvoidancePair.findMany({ where: { chapterId }, select: { memberAId: true, memberBId: true } }),

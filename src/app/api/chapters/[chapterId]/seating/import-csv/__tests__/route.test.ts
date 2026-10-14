@@ -22,7 +22,8 @@ vi.mock("@/lib/prisma", () => ({ prisma: {
 } }));
 vi.mock("@/lib/auth", () => ({ auth: vi.fn() }));
 vi.mock("@/lib/chapter-api-access", () => ({ userMayAccessChapterRoute: vi.fn().mockResolvedValue(true) }));
-vi.mock("@/lib/seating/draft-store", () => ({
+vi.mock("@/lib/seating/draft-store", async original => ({
+  ...(await original<typeof import("@/lib/seating/draft-store")>()),
   replaceDraftAssignments: vi.fn(), createDraftAssignments: vi.fn(),
   SeatingError: class extends Error { constructor(public status: number, message: string) { super(message); } },
 }));

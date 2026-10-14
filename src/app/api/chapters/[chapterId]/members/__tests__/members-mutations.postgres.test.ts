@@ -28,7 +28,7 @@ const ids = {
 
 function memberInput(email: string) {
   return {
-    firstName: "Fixture", lastName: "Member", email, company: "Fixture Co",
+    firstName: "Fixture", lastName: email.split("@")[0], email, company: "Fixture Co",
     category: "Fixture Category", joinDate: new Date("2026-01-02T00:00:00.000Z"),
   };
 }
@@ -120,6 +120,17 @@ describePg.sequential("member write routes against an owned PostgreSQL preservat
     const email = `lt-denied-${stamp}@fixture.invalid`;
     const response = await POST(memberRequest("POST", ids.chapter, undefined, memberInput(email)), collectionParams(ids.chapter));
     expect(response.status).toBe(403);
+    expect(await prisma.member.count({ where: { chapterId: ids.chapter, email } })).toBe(0);
+  });
+
+  it("still rejects a genuinely duplicate fixture identity with a different email", async () => {
+    session(ids.ca, "LT_MEMBER");
+    const existing = await prisma.member.findUniqueOrThrow({ where: { id: ids.member } });
+    const email = `duplicate-${stamp}@fixture.invalid`;
+    const response = await POST(memberRequest("POST", ids.chapter, undefined, {
+      ...memberInput(email), firstName: existing.firstName, lastName: existing.lastName,
+    }), collectionParams(ids.chapter));
+    expect(response.status).toBe(409);
     expect(await prisma.member.count({ where: { chapterId: ids.chapter, email } })).toBe(0);
   });
 
