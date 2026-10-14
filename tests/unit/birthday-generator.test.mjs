@@ -24,7 +24,7 @@ function makePrisma({ meetingDay = "WEDNESDAY", members = [] } = {}) {
 }
 
 // ── Helper: build a member with a DOB ────────────────────────────────────────
-function makeMember(firstName, lastName, dobIso) {
+function makeMember(firstName, lastName, dobIso, crop = {}) {
   return {
     id: `${firstName}-${lastName}`,
     firstName,
@@ -32,7 +32,10 @@ function makeMember(firstName, lastName, dobIso) {
     status: "ACTIVE",
     profile: {
       dateOfBirth: dobIso ? new Date(dobIso) : null,
-      memberPhotoUrl: null,
+      memberPhotoUrl: crop.memberPhotoUrl ?? null,
+      photoCropX: crop.photoCropX ?? null,
+      photoCropY: crop.photoCropY ?? null,
+      photoCropZoom: crop.photoCropZoom ?? null,
     },
   };
 }
@@ -224,3 +227,44 @@ test("formatDobDdMmm: Dec 25 → '25-Dec'", () => {
   const dob = new Date("1985-12-25T00:00:00Z");
   assert.equal(formatDobDdMmm(dob), "25-Dec");
 });
+
+// ─────────────────────────────────────────────────────────────────────────────
+// 10. K2.3: member with photo crop coordinates passes them to the birthday card
+// ─────────────────────────────────────────────────────────────────────────────
+test("K2.3: birthday card includes member photo crop coordinates (SC1, SC2)", async () => {
+  const prisma = makePrisma({
+    members: [
+      makeMember("Cropped", "Member", "1992-05-08", {
+        memberPhotoUrl: "https://example.com/photo.jpg",
+        photoCropX: 0.45,
+        photoCropY: 0.35,
+        photoCropZoom: 1.5,
+      }),
+      makeMember("Default", "Member", "1994-05-09"),
+    ],
+  });
+
+  const result = await generateBirthdaySlides({
+    chapterId: "c1",
+    anchorDate: "2026-05-06",
+    prisma,
+  });
+
+  assert.ok(result, "should return slides");
+  const people = result[0].people;
+  assert.equal(people.length, 2);
+
+  const cropped = people.find((p) => p.name === "Cropped Member");
+  assert.ok(cropped, "Cropped Member should be in card list");
+  assert.equal(cropped.photo, "https://example.com/photo.jpg");
+  assert.equal(cropped.photo_crop_x, 0.45);
+  assert.equal(cropped.photo_crop_y, 0.35);
+  assert.equal(cropped.photo_crop_zoom, 1.5);
+
+  const def = people.find((p) => p.name === "Default Member");
+  assert.ok(def, "Default Member should be in card list");
+  assert.equal(def.photo_crop_x, null);
+  assert.equal(def.photo_crop_y, null);
+  assert.equal(def.photo_crop_zoom, null);
+});
+

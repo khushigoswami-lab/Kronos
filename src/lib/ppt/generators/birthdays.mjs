@@ -119,7 +119,13 @@ export async function generateBirthdaySlides({ chapterId, anchorDate, prisma }) 
     where: { chapterId, status: "ACTIVE" },
     include: {
       profile: {
-        select: { dateOfBirth: true, memberPhotoUrl: true },
+        select: {
+          dateOfBirth: true,
+          memberPhotoUrl: true,
+          photoCropX: true,
+          photoCropY: true,
+          photoCropZoom: true,
+        },
       },
     },
   });
@@ -138,6 +144,9 @@ export async function generateBirthdaySlides({ chapterId, anchorDate, prisma }) 
     return {
       name: `${m.firstName} ${m.lastName}`.trim(),
       photo: m.profile?.memberPhotoUrl ?? null,
+      photo_crop_x: m.profile?.photoCropX ?? null,
+      photo_crop_y: m.profile?.photoCropY ?? null,
+      photo_crop_zoom: m.profile?.photoCropZoom ?? null,
       // Paired (atomic card) masters draw `assignment` under ROLE_TITLE;
       // the master-less legacy builder still reads `role`.
       assignment: date,
