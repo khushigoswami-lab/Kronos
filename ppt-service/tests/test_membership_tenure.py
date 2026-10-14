@@ -76,3 +76,69 @@ def test_never_duplicates_an_existing_tenure_shape(tmp_path):
     assert add_membership_tenure(slide, {"membership_tenure_text": "3 Years In BNI"},
                                  prs.slide_width, prs.slide_height) is None
     assert len(_tenure_shapes(slide)) == 1
+
+
+def test_weekly_and_rt_tenure_years_matrix_and_no_timer_overlap(tmp_path):
+    """SC1 & SC2: tenure on Weekly and R&T member slides (1, 5, 10 years, none for under 1 year).
+
+    Also verifies that the tenure box never overlaps the timer badge or other shapes.
+    """
+    cases = [
+        ("1 Year In BNI", "1", " Year In BNI"),
+        ("5 Years In BNI", "5", " Years In BNI"),
+        ("10 Years In BNI", "10", " Years In BNI"),
+        ("", None, None),
+    ]
+
+    for template in ("weekly_presentation", "referrals_testimonials"):
+        for tenure_text, expected_number, expected_label in cases:
+            card = _card(
+                membership_tenure_text=tenure_text,
+                show_timer=True,
+                timer="30" if template == "weekly_presentation" else "15",
+                referrals="2",
+                one_to_ones="3",
+                ceus="1",
+            )
+            prs = _render(template, card, tmp_path)
+            slide = prs.slides[0]
+            tenure_list = _tenure_shapes(slide)
+
+            if expected_number is None:
+                assert len(tenure_list) == 0, f"Expected no tenure shape for empty tenure on {template}"
+            else:
+                assert len(tenure_list) == 1, f"Expected 1 tenure shape for {tenure_text} on {template}"
+                tenure_box = tenure_list[0]
+                runs = tenure_box.text_frame.paragraphs[0].runs
+                assert [run.text for run in runs] == [expected_number, expected_label]
+
+                # Geometry check: ensure no overlap with timer or other shapes
+                t_left = int(tenure_box.left)
+                t_top = int(tenure_box.top)
+                t_right = t_left + int(tenure_box.width)
+                t_bottom = t_top + int(tenure_box.height)
+
+                slide_area = int(prs.slide_width) * int(prs.slide_height)
+
+                for shape in slide.shapes:
+                    if shape == tenure_box:
+                        continue
+                    if shape.left is None or shape.top is None or shape.width is None or shape.height is None:
+                        continue
+                    # Skip background shapes (covering >50% of slide)
+                    if int(shape.width) * int(shape.height) >= slide_area * 0.5:
+                        continue
+
+                    s_left = int(shape.left)
+                    s_top = int(shape.top)
+                    s_right = s_left + int(shape.width)
+                    s_bottom = s_top + int(shape.height)
+
+                    # Intersecting rectangle check: overlap exists if both X and Y ranges overlap
+                    overlaps = (t_left < s_right and t_right > s_left and t_top < s_bottom and t_bottom > s_top)
+                    assert not overlaps, (
+                        f"Tenure shape overlaps shape '{shape.name}' on {template}: "
+                        f"tenure=({t_left}, {t_top}, {t_right}, {t_bottom}) vs "
+                        f"shape=({s_left}, {s_top}, {s_right}, {s_bottom})"
+                    )
+
