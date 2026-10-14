@@ -12,6 +12,12 @@ import {
 
 type SlideConfig = Record<string, unknown>;
 
+import { SLIDE_CATALOG } from "../ppt-slides";
+
+const EXTERNAL_CATALOG_KEYS = new Set(
+  SLIDE_CATALOG.filter((s) => s.templateKey === "external_pptx").map((s) => s.id),
+);
+
 /**
  * Bake relative hyperlinks into external-PPTX slides and return their source
  * paths for attachment validation. Mutates matching slide configs in place.
@@ -40,15 +46,22 @@ export function prepareExternalPptxPayload(body: unknown): Record<string, string
       .map(([slideId]) => slideId),
   );
 
-  const addExternalPptx = (
+  const handleExternalPptx = (
     attachmentKey: string,
     pptxPath: unknown,
     config: SlideConfig,
   ) => {
     if (typeof pptxPath !== "string" || !pptxPath.startsWith("/uploads/")) {
+      delete config.pptx_rel_target;
+      console.log(`[ppt] external presentation missing for ${attachmentKey}`);
       return;
     }
     const sourcePath = resolveExternalPptAssetUrl(pptxPath);
+    if (!sourcePath.toLowerCase().endsWith(".pptx")) {
+      delete config.pptx_rel_target;
+      console.log(`[ppt] external presentation missing for ${attachmentKey}`);
+      return;
+    }
     config.pptx_rel_target = `./presentations/${attachmentKey}.pptx`;
     externalMap[attachmentKey] = sourcePath;
   };
@@ -57,7 +70,16 @@ export function prepareExternalPptxPayload(body: unknown): Record<string, string
     if (!isEnabledInDeck(slideId)) continue;
     if (!configValue || typeof configValue !== "object") continue;
     const config = configValue as SlideConfig;
-    addExternalPptx(slideId, config.pptx_path, config);
+
+    const isExternalSlide =
+      config.templateKey === "external_pptx" ||
+      config.template === "external_pptx" ||
+      "pptx_path" in config ||
+      EXTERNAL_CATALOG_KEYS.has(slideId);
+
+    if (isExternalSlide) {
+      handleExternalPptx(slideId, config.pptx_path, config);
+    }
 
     const cards = config._cards;
     if (!Array.isArray(cards)) continue;
@@ -77,7 +99,7 @@ export function prepareExternalPptxPayload(body: unknown): Record<string, string
       while (slideAttachmentKeys.has(attachmentKey) || attachmentKey in externalMap) {
         attachmentKey = `${baseAttachmentKey}-${suffix++}`;
       }
-      addExternalPptx(attachmentKey, powerSlot.media_path, powerSlot);
+      handleExternalPptx(attachmentKey, powerSlot.media_path, powerSlot);
     });
   }
 

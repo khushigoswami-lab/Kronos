@@ -215,3 +215,43 @@ test("shouldTranscodeUpload returns true only for video", () => {
   assert.strictEqual(shouldTranscodeUpload("audio"), false);
   assert.strictEqual(shouldTranscodeUpload(undefined), false);
 });
+
+// --- pptx_path: force .pptx extension & reject other office formats ---
+test("validateUpload forces 'pptx' extension for pptx_path even without extension", () => {
+  const result = validateUpload({
+    mime: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    size: 1024,
+    fileName: "deck",
+    fieldKey: "pptx_path",
+  });
+  assert.strictEqual(result.ok, true);
+  assert.strictEqual(result.category, "pptx");
+  assert.strictEqual(result.ext, "pptx");
+});
+
+test("validateUpload forces 'pptx' extension for pptx_path with .bin", () => {
+  const result = validateUpload({
+    mime: "application/octet-stream",
+    size: 1024,
+    fileName: "deck.bin",
+    fieldKey: "pptx_path",
+  });
+  assert.strictEqual(result.ok, true);
+  assert.strictEqual(result.category, "pptx");
+  assert.strictEqual(result.ext, "pptx");
+});
+
+for (const ext of ["ppt", "doc", "docx", "xls", "xlsx", "pdf", "pps", "ppsx", "key", "pages", "numbers"]) {
+  test(`validateUpload rejects pptx_path with .${ext} extension as 400`, () => {
+    const result = validateUpload({
+      mime: "application/octet-stream",
+      size: 1024,
+      fileName: `presentation.${ext}`,
+      fieldKey: "pptx_path",
+    });
+    assert.strictEqual(result.ok, false);
+    assert.strictEqual(result.status, 400);
+    assert.strictEqual(result.error, "This is not a .pptx file");
+  });
+}
+
