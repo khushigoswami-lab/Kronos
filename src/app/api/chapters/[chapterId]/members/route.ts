@@ -3,6 +3,7 @@ import { auth } from "@/lib/auth";
 import { authorizeChapterAction } from "@/lib/authorization/chapter-action";
 import { prisma } from "@/lib/prisma";
 import { createMemberSchema, memberQuerySchema } from "@/lib/validations/member";
+import { Prisma } from "@prisma/client";
 
 type RouteParams = { params: Promise<{ chapterId: string }> };
 
@@ -25,6 +26,28 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
     }
 
     const { searchParams } = new URL(request.url);
+    if (searchParams.get("bniReview") === "1") {
+      const admin = await authorizeChapterAction(session, chapterId, "chapter.manage");
+      if (!admin.ok) return admin.response;
+      const latest = await Promise.all(["PALMS_BNI_", "SLIPS_AUDIT_"].map(prefix =>
+        prisma.importBatch.findFirst({ where: { chapterId, fileName: { startsWith: prefix } },
+          orderBy: [{ importedAt: "desc" }, { id: "desc" }], select: { errors: true } })));
+      const review = new Map<string, Set<string>>();
+      for (const batch of latest) {
+        if (!Array.isArray(batch?.errors)) continue;
+        for (const error of batch.errors) {
+          if (!error || typeof error !== "object" || Array.isArray(error)
+            || error.kind !== "BNI_NAME_REVIEW" || typeof error.name !== "string") continue;
+          const candidates = review.get(error.name) ?? new Set<string>();
+          if (Array.isArray(error.suggestions)) for (const suggestion of error.suggestions) {
+            if (suggestion && typeof suggestion === "object" && !Array.isArray(suggestion)
+              && typeof suggestion.memberName === "string") candidates.add(suggestion.memberName);
+          }
+          review.set(error.name, candidates);
+        }
+      }
+      return NextResponse.json({ review: [...review].map(([name, candidates]) => ({ name, candidates: [...candidates] })) });
+    }
     const query = memberQuerySchema.parse({
       status: searchParams.get("status") || undefined,
       search: searchParams.get("search") || undefined,
@@ -102,44 +125,61 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     const body = await request.json();
     const data = createMemberSchema.parse(body);
 
-    // Check if email already exists in this chapter
-    const existingMember = await prisma.member.findUnique({
-      where: {
-        chapterId_email: {
-          chapterId,
-          email: data.email,
+    return await prisma.$transaction(async tx => {
+      // Share the roster-import lock so a hand-add cannot race an exact-name
+      // import into two identities with different email addresses.
+      await tx.$executeRaw(Prisma.sql`SELECT 1 FROM "Chapter" WHERE "id" = ${chapterId} FOR UPDATE`);
+
+      const existingMember = await tx.member.findUnique({
+        where: {
+          chapterId_email: {
+            chapterId,
+            email: data.email,
+          },
         },
-      },
+      });
+
+      if (existingMember) {
+        return NextResponse.json(
+          { error: "A member with this email already exists in this chapter" },
+          { status: 409 }
+        );
+      }
+
+      const sameName = (name: string) => name.trim().replace(/\s+/g, " ").toLowerCase();
+      const name = sameName(`${data.firstName} ${data.lastName}`);
+      const chapterMembers = await tx.member.findMany({ where: { chapterId },
+        select: { id: true, firstName: true, lastName: true } });
+      if (chapterMembers.some(member => sameName(`${member.firstName} ${member.lastName}`) === name)) {
+        return NextResponse.json({ error: "A member with this exact name already exists in this chapter. Review the existing member." }, { status: 409 });
+      }
+
+      const member = await tx.member.create({
+        data: {
+          chapterId,
+          firstName: data.firstName,
+          lastName: data.lastName,
+          email: data.email,
+          company: data.company,
+          category: data.category,
+          joinDate: data.joinDate,
+          bniConnectId: data.bniConnectId,
+          waitingForBni: true,
+        },
+      });
+
+      return NextResponse.json({ data: member }, { status: 201 });
     });
-
-    if (existingMember) {
-      return NextResponse.json(
-        { error: "A member with this email already exists in this chapter" },
-        { status: 400 }
-      );
-    }
-
-    const member = await prisma.member.create({
-      data: {
-        chapterId,
-        firstName: data.firstName,
-        lastName: data.lastName,
-        email: data.email,
-        company: data.company,
-        category: data.category,
-        joinDate: data.joinDate,
-        bniConnectId: data.bniConnectId,
-        waitingForBni: true,
-      },
-    });
-
-    return NextResponse.json({ data: member }, { status: 201 });
   } catch (error) {
     if (error instanceof Error && error.name === "ZodError") {
       return NextResponse.json(
         { error: "Validation error", details: error },
         { status: 400 }
       );
+    }
+
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+      return NextResponse.json({ error: "A member with this email already exists in this chapter" }, { status: 409 });
     }
 
     console.error("Error creating member:", error);

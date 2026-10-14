@@ -1,0 +1,279 @@
+// @vitest-environment node
+// Synthetic local fixtures only; no staging, manual deck, or migration acceptance.
+import { randomUUID } from "node:crypto";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { NextRequest } from "next/server";
+import type { Prisma } from "@prisma/client";
+import { prisma } from "@/lib/prisma";
+import { loadMemberCardRosterPreflight } from "@/lib/ppt/seating-members";
+import { GET as seatingGET } from "@/app/api/chapters/[chapterId]/seating/route";
+import { createDraftAssignments } from "@/lib/seating/draft-store";
+
+const { auth } = vi.hoisted(() => ({ auth: vi.fn() }));
+vi.mock("@/lib/auth", () => ({ auth }));
+vi.mock("@/lib/bni-fetch-alerts", () => ({ checkFetchTransitionAndAlert: vi.fn() }));
+vi.mock("@/lib/scoring/calculator", async original => ({
+  ...(await original<typeof import("@/lib/scoring/calculator")>()),
+  recalculateAllScores: vi.fn().mockResolvedValue(undefined),
+}));
+import { POST as addMember, GET as getMembers } from "@/app/api/chapters/[chapterId]/members/route";
+import { PATCH as removeMember } from "@/app/api/chapters/[chapterId]/members/[id]/route";
+
+const url = process.env.S5_1_TEST_DATABASE_URL;
+const target = url ? new URL(url) : null;
+if (!target || target.protocol !== "postgresql:" || target.hostname !== "127.0.0.1"
+  || target.port !== "55422" || target.pathname !== "/s5_1_throwaway" || process.env.DATABASE_URL !== url) {
+  throw new Error("S5.1 tests require DATABASE_URL=S5_1_TEST_DATABASE_URL targeting 127.0.0.1:55422/s5_1_throwaway.");
+}
+
+let submitPOST: typeof import("../route").POST;
+let chapterId: string;
+let chapterName: string;
+let adminId: string;
+const apiKey = "s5-1-local-fixture-key";
+const workerId = "s5-1-local-worker";
+type Report = "PALMS" | "SLIPS_AUDIT";
+const input = (overrides = {}) => ({ firstName: "Alexandra", lastName: "Montgomery",
+  email: "alexandra@example.test", company: "Local Company", category: "Local Category",
+  joinDate: "2026-10-01", ...overrides });
+function request(path: string, body: unknown, method = "POST") {
+  return new NextRequest(`http://localhost${path}`, { method,
+    headers: { "content-type": "application/json", "x-api-key": apiKey }, body: JSON.stringify(body) });
+}
+function add(overrides = {}) {
+  return addMember(request(`/api/chapters/${chapterId}/members`, input(overrides)),
+    { params: Promise.resolve({ chapterId }) });
+}
+async function seed(firstName: string, lastName = "Member", extra = {}) {
+  return prisma.member.create({ data: { chapterId, ...input({ firstName, lastName,
+    email: `${randomUUID()}@example.test`, joinDate: new Date("2020-01-01"), ...extra }) } });
+}
+function html(type: Report, names: string[]) {
+  const headings = type === "PALMS" ? "<th>P</th><th>A</th>" : "<th>PALMS</th>";
+  return `${type === "SLIPS_AUDIT" ? "<!-- SLIPS AUDIT REPORT --><!-- Meeting Date: 2026-10-07 --><!-- Status: Draft -->" : ""}
+    <table><tr><td>Chapter:</td><td>${chapterName}</td></tr><tr><th>Member Name</th>${headings}
+    <th>RGI</th><th>RGO</th><th>RRI</th><th>RRO</th><th>V</th><th>1-2-1</th><th>TYFCB</th><th>CEU</th></tr>
+    ${names.map(name => `<tr><td>${name}</td>${type === "PALMS" ? "<td>1</td><td>0</td>" : "<td>P</td>"}
+      <td>2</td><td>0</td><td>1</td><td>0</td><td>1</td><td>1</td><td>100</td><td>1</td></tr>`).join("")}</table>`;
+}
+async function submit(type: Report, names: string[]) {
+  const job = await prisma.bniFetchJob.create({ data: { chapterId, reportTypes: [type],
+    reportMonth: "2026-10", status: "PROCESSING", lockedAt: new Date(), lockedBy: workerId,
+    triggeredBy: "BNI_WORKER", triggerType: "MANUAL" } });
+  const response = await submitPOST(request("/api/internal/bni-fetch/submit", {
+    jobId: job.id, workerId, reportType: type, reportMonth: "2026-10", htmlContent: html(type, names),
+  }));
+  const body = await response.json();
+  expect(response.status, JSON.stringify(body)).toBe(200);
+  expect(body.success, JSON.stringify(body)).toBe(true);
+  return body;
+}
+
+describe.sequential("S5.1 local member-create and claimed report import", () => {
+  beforeAll(async () => {
+    process.env.WORKER_API_KEY = apiKey;
+    ({ POST: submitPOST } = await import("../route"));
+    await prisma.user.upsert({ where: { id: "BNI_WORKER" }, update: {}, create: {
+      id: "BNI_WORKER", email: "s5-1-worker@example.test", passwordHash: "local-only",
+      role: "SUPER_ADMIN", firstName: "Fixture", lastName: "Worker",
+    } });
+  });
+  beforeEach(async () => {
+    const nonce = randomUUID();
+    const chapter = await prisma.chapter.create({ data: { name: `S5.1 ${nonce}`, slug: `s5-1-${nonce}` } });
+    chapterId = chapter.id; chapterName = chapter.name;
+    const ppt = await prisma.module.upsert({ where: { key: "ppt" }, update: {},
+      create: { key: "ppt", name: "Local PPT fixture" } });
+    await prisma.chapterModuleSubscription.create({ data: { chapterId, moduleId: ppt.id,
+      currentPeriodStart: new Date("2026-01-01"), currentPeriodEnd: new Date("2099-01-01") } });
+    const admin = await prisma.user.create({ data: { email: `${nonce}@example.test`, passwordHash: "local-only",
+      firstName: "Local", lastName: "Admin", chapterId, role: "CHAPTER_ADMIN" } });
+    adminId = admin.id;
+    auth.mockResolvedValue({ user: { id: adminId, role: "CHAPTER_ADMIN", chapterId } });
+  });
+  afterAll(async () => { await prisma.$disconnect(); });
+
+  it("creates a waiting active member selectable in seating and present in the deck roster", async () => {
+    const response = await add();
+    expect(response.status).toBe(201);
+    const { data: member } = await response.json();
+    expect(member).toMatchObject({ waitingForBni: true, status: "ACTIVE" });
+    await createDraftAssignments({ chapterId, assignments: [{ memberId: member.id, seatNumber: 1,
+      assignmentType: "PERSON_LOCKED", roleDefinitionId: null, isVisitorAnchor: false }] });
+    const seating = await seatingGET(new NextRequest(`http://localhost/api/chapters/${chapterId}/seating`),
+      { params: Promise.resolve({ chapterId }) });
+    expect(seating.status).toBe(200);
+    expect((await seating.json()).draft.assignments[0].member.id).toBe(member.id);
+    expect((await loadMemberCardRosterPreflight(chapterId)).memberIds).toEqual([member.id]);
+  });
+
+  it.each(["PALMS", "SLIPS_AUDIT"] as const)("%s links the exact manual name without replacing personal data", async type => {
+    const { data: member } = await (await add()).json();
+    await prisma.memberProfile.create({ data: { memberId: member.id, companyName: "Retained Profile" } });
+    const droppedAt = new Date("2026-09-01");
+    await prisma.member.update({ where: { id: member.id }, data: { droppedAt } });
+    const result = await submit(type, ["Alexandra Montgomery"]);
+    expect(result.membersCreated).toBe(0);
+    expect(await prisma.member.count({ where: { chapterId } })).toBe(1);
+    expect(await prisma.member.findUniqueOrThrow({ where: { id: member.id }, include: { profile: true } }))
+      .toMatchObject({ waitingForBni: false, status: "ACTIVE", email: "alexandra@example.test",
+        company: "Local Company", droppedAt, profile: { companyName: "Retained Profile" } });
+    expect(await prisma.rawActivityData.count({ where: { memberId: member.id, reportType: "MONTHLY" } })).toBe(1);
+  });
+
+  it.each(["PALMS", "SLIPS_AUDIT"] as const)("%s creates a truly new report member and reuses that identity next time", async type => {
+    expect((await submit(type, ["Nikunj Trivedi"])).membersCreated).toBe(1);
+    expect((await submit(type, ["Nikunj Trivedi"])).membersCreated).toBe(0);
+    expect(await prisma.member.count({ where: { chapterId } })).toBe(1);
+  });
+
+  it.each(["Alexandra Montgomeri", "Montgomery Alexandra", "Alexandra M. Montgomery"])(
+    "lists different report spelling %s for review without linking or creating a duplicate", async name => {
+      const { data: member } = await (await add()).json();
+      const result = await submit("PALMS", [name]);
+      expect(await prisma.member.findUniqueOrThrow({ where: { id: member.id } })).toMatchObject({ waitingForBni: true });
+      expect(await prisma.member.count({ where: { chapterId } })).toBe(1);
+      expect(result.errors).toEqual(expect.arrayContaining([expect.stringContaining(name)]));
+      const batch = await prisma.importBatch.findFirstOrThrow({ where: { chapterId } });
+      expect(batch.rowsFailed).toBe(1);
+      expect(JSON.stringify(batch.errors)).toContain(name);
+      expect(await prisma.rawActivityData.count({ where: { memberId: member.id } })).toBe(0);
+    });
+
+  it("never adopts a differently named waiting member via a generated-email collision", async () => {
+    const member = await seed("Completely", "Different", { waitingForBni: true,
+      email: "nikunj.trivedi@kronos.bni" });
+    const result = await submit("PALMS", ["Nikunj Trivedi"]);
+    expect(result.errors).toEqual(expect.arrayContaining([expect.stringContaining("Nikunj Trivedi")]));
+    expect(await prisma.member.findUniqueOrThrow({ where: { id: member.id } })).toMatchObject({ waitingForBni: true });
+    expect(await prisma.rawActivityData.count({ where: { chapterId } })).toBe(0);
+  });
+
+  it("lists ambiguous exact names without selecting an arbitrary identity", async () => {
+    await seed("Alexandra", "Montgomery", { waitingForBni: true });
+    await seed("Alexandra", "Montgomery", { waitingForBni: true });
+    const result = await submit("PALMS", ["Alexandra Montgomery"]);
+    expect(result.errors).toEqual(expect.arrayContaining([expect.stringContaining("Alexandra Montgomery")]));
+    expect(await prisma.member.count({ where: { chapterId, waitingForBni: true } })).toBe(2);
+    expect(await prisma.rawActivityData.count({ where: { chapterId } })).toBe(0);
+  });
+
+  it("exposes the latest unmatched report spelling to chapter admins and clears it on a later exact report", async () => {
+    await add();
+    await submit("PALMS", ["Alexandra Montgomeri"]);
+    const review = () => getMembers(new NextRequest(`http://localhost/api/chapters/${chapterId}/members?bniReview=1`),
+      { params: Promise.resolve({ chapterId }) });
+    const response = await review();
+    expect(response.status).toBe(200);
+    expect((await response.json()).review).toEqual([{ name: "Alexandra Montgomeri", candidates: ["Alexandra Montgomery"] }]);
+    await submit("PALMS", ["Alexandra Montgomery"]);
+    expect((await (await review()).json()).review).toEqual([]);
+    await prisma.user.update({ where: { id: adminId }, data: { role: "LT_MEMBER" } });
+    expect((await review()).status).toBe(403);
+  });
+
+  it.each(["PALMS", "SLIPS_AUDIT"] as const)("%s preserves the admin-removal override during an exact-name import", async type => {
+    const { data: member } = await (await add()).json();
+    const response = await removeMember(request(`/api/chapters/${chapterId}/members/${member.id}`,
+      { action: "remove", reason: "Local removed member" }, "PATCH"),
+    { params: Promise.resolve({ chapterId, id: member.id }) });
+    expect(response.status).toBe(200);
+    await submit(type, ["Alexandra Montgomery"]);
+    expect(await prisma.member.findUniqueOrThrow({ where: { id: member.id } })).toMatchObject({
+      status: "INACTIVE", waitingForBni: true, removedByAdminReason: "Local removed member",
+    });
+  });
+
+  it.each([
+    ["PALMS", 10, 5, 20, 0, 5], ["SLIPS_AUDIT", 10, 5, 20, 0, 5],
+    ["PALMS", 10, 4, 20, 0, 10], ["SLIPS_AUDIT", 10, 4, 20, 0, 10],
+    ["PALMS", 5, 1, 20, 0, 1], ["SLIPS_AUDIT", 5, 1, 20, 0, 1],
+    ["PALMS", 10, 4, 20, 20, 10], ["SLIPS_AUDIT", 10, 4, 20, 20, 10],
+  ] as const)("%s G50: %i established, %i matched, %i waiting, %i waiting matched => %i established active",
+    async (type, established, matched, waiting, waitingMatched, expectedActive) => {
+      for (let i = 0; i < established; i++) await seed(`Established${i}`);
+      for (let i = 0; i < waiting; i++) await seed(`Waiting${i}`, "Fixture", { waitingForBni: true });
+      await submit(type, [...Array.from({ length: matched }, (_, i) => `Established${i} Member`),
+        ...Array.from({ length: waitingMatched }, (_, i) => `Waiting${i} Fixture`)]);
+      expect(await prisma.member.count({ where: { chapterId, firstName: { startsWith: "Established" }, status: "ACTIVE" } }))
+        .toBe(expectedActive);
+      expect(await prisma.member.count({ where: { chapterId, firstName: { startsWith: "Waiting" }, status: "ACTIVE" } })).toBe(waiting);
+    });
+
+  it("serializes concurrent new-name PALMS and SLIPS imports without duplicate members or lost rows", async () => {
+    await Promise.all([submit("PALMS", ["Nikunj Trivedi"]), submit("SLIPS_AUDIT", ["Nikunj Trivedi"])]);
+    expect(await prisma.member.count({ where: { chapterId } })).toBe(1);
+    expect(await prisma.rawActivityData.count({ where: { chapterId, reportType: "MONTHLY" } })).toBe(1);
+    expect(await prisma.rawActivityData.count({ where: { chapterId, reportType: "SLIPS_AUDIT" } })).toBe(1);
+  });
+
+  it("returns a conflict for simultaneous manual creates with the same email", async () => {
+    const results = await Promise.all([add(), add()]);
+    expect(results.map(result => result.status).sort()).toEqual([201, 409]);
+    expect(await prisma.member.count({ where: { chapterId } })).toBe(1);
+  });
+
+  it("refuses to hand-add an exact existing name with a second email", async () => {
+    await seed("Alexandra", "Montgomery");
+    const response = await add();
+    expect(response.status).toBe(409);
+    expect(await prisma.member.count({ where: { chapterId } })).toBe(1);
+  });
+
+  it("serializes a manual add after an import has already read an empty roster", async () => {
+    let snapshotRead!: () => void;
+    let release!: () => void;
+    const snapshot = new Promise<void>(resolve => { snapshotRead = resolve; });
+    const resume = new Promise<void>(resolve => { release = resolve; });
+    let paused = false;
+    const transaction = prisma.$transaction.bind(prisma);
+    const create = prisma.member.create.bind(prisma.member);
+    // Pause the real importer after its database snapshot. The manual add then
+    // either attempts its chapter lock (fixed) or creates from stale knowledge.
+    const transactionSpy = vi.spyOn(prisma, "$transaction").mockImplementation((async (
+      callback: (tx: Prisma.TransactionClient) => Promise<unknown>,
+    ) => transaction(async tx => {
+      const wrapped = new Proxy(tx, { get(target, property) {
+        if (property === "$executeRaw") return (...args: Parameters<typeof tx.$executeRaw>) => {
+          if (paused) release();
+          return tx.$executeRaw(...args);
+        };
+        if (property === "member") return new Proxy(tx.member, { get(delegate, operation) {
+          if (operation === "findMany") return async (args: Prisma.MemberFindManyArgs) => {
+            const rows = await delegate.findMany(args);
+            if (!paused && args.select?.waitingForBni) {
+              paused = true; snapshotRead(); await resume;
+            }
+            return rows;
+          };
+          return Reflect.get(delegate, operation);
+        } });
+        return Reflect.get(target, property);
+      } });
+      return callback(wrapped);
+    })) as typeof prisma.$transaction);
+    const createSpy = vi.spyOn(prisma.member, "create").mockImplementation(((args: Prisma.MemberCreateArgs) => {
+      release(); return create(args);
+    }) as unknown as typeof prisma.member.create);
+    try {
+      const imported = submit("PALMS", ["Alexandra Montgomery"]);
+      await snapshot;
+      const manual = add();
+      await imported;
+      expect((await manual).status).toBe(409);
+      expect(await prisma.member.count({ where: { chapterId } })).toBe(1);
+      expect(await prisma.member.findFirstOrThrow({ where: { chapterId } }))
+        .toMatchObject({ waitingForBni: false });
+    } finally {
+      release(); transactionSpy.mockRestore(); createSpy.mockRestore();
+    }
+  });
+
+  it("preserves current database role and chapter authorization", async () => {
+    await prisma.user.update({ where: { id: adminId }, data: { role: "LT_MEMBER" } });
+    expect((await add()).status).toBe(403);
+    await prisma.user.update({ where: { id: adminId }, data: { role: "CHAPTER_ADMIN", status: "INACTIVE" } });
+    expect((await add()).status).toBe(403);
+    expect(await prisma.member.count({ where: { chapterId } })).toBe(0);
+  });
+});

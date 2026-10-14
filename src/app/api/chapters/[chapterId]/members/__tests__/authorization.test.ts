@@ -5,6 +5,8 @@ const { mockAuth, mockAuthorize, mockPrisma } = vi.hoisted(() => ({
   mockAuth: vi.fn(),
   mockAuthorize: vi.fn(),
   mockPrisma: {
+    $executeRaw: vi.fn().mockResolvedValue(0),
+    $transaction: vi.fn(),
     chapter: { findUnique: vi.fn() },
     member: { findMany: vi.fn(), count: vi.fn(), findUnique: vi.fn(), create: vi.fn() },
   },
@@ -43,6 +45,7 @@ function deny(status = 403) {
 describe("member list and creation authorization", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockPrisma.$transaction.mockImplementation(async (apply: (tx: typeof mockPrisma) => Promise<unknown>) => apply(mockPrisma));
     mockAuth.mockResolvedValue({ user: { id: "lt-old-cookie", role: "LT_MEMBER" } });
     allow();
     mockPrisma.chapter.findUnique.mockResolvedValue({ id: CHAPTER_ID });

@@ -31,6 +31,7 @@ import {
 } from "@/lib/import/retained-lifetime-sponsorships";
 import { assertRtLockAllowsImport } from "@/lib/bni-automation/rt-lock-guard";
 import { shouldSkipDeactivation, syncRosterMember } from "@/lib/import/roster-sync";
+import type { MemberMatch } from "@/types/import";
 
 const WORKER_API_KEY = process.env.WORKER_API_KEY;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -287,6 +288,48 @@ interface PalmsImportResult {
   importBatchId?: string;
 }
 
+// Only case and whitespace are presentation differences. Spelling, punctuation,
+// titles, initials and word order must never silently select a manual identity.
+function rosterName(name: string): string {
+  return name.trim().replace(/\s+/g, " ").toLowerCase();
+}
+
+function matchRosterNames(
+  members: Array<{ id: string; firstName: string; lastName: string }>,
+  rows: Array<{ fullName: string }>,
+): { matched: MemberMatch[]; unmatched: MemberMatch[] } {
+  const suggestions = new MemberMatcher(members, { exactThreshold: 101, fuzzyThreshold: 101 });
+  const matched: MemberMatch[] = [];
+  const unmatched: MemberMatch[] = [];
+  for (const inputName of new Set(rows.map(row => row.fullName))) {
+    const candidates = members.filter(member => rosterName(`${member.firstName} ${member.lastName}`) === rosterName(inputName));
+    if (candidates.length === 1) {
+      const member = candidates[0];
+      matched.push({ inputName, memberId: member.id, memberName: `${member.firstName} ${member.lastName}`,
+        confidence: "exact", score: 100 });
+    } else {
+      // Similarity is for the review list only, never for linking.
+      const proposed = suggestions.matchName(inputName);
+      const reordered = members.filter(member =>
+        rosterName(`${member.firstName} ${member.lastName}`).split(" ").sort().join(" ") ===
+        rosterName(inputName).split(" ").sort().join(" "));
+      unmatched.push({ inputName, memberId: null, memberName: null, confidence: "no_match", score: 0,
+        suggestions: candidates.length > 1 || reordered.length > 0
+          ? (candidates.length > 1 ? candidates : reordered).map(member => ({ memberId: member.id, memberName: `${member.firstName} ${member.lastName}`, score: 100 }))
+          : proposed.memberId
+            ? [{ memberId: proposed.memberId, memberName: proposed.memberName!, score: proposed.score }]
+            : proposed.suggestions ?? [],
+      });
+    }
+  }
+  return { matched, unmatched };
+}
+
+function rosterReviewErrors(unmatched: MemberMatch[]): string[] {
+  return unmatched.map(match => `BNI name "${match.inputName}" needs admin review: no unique exact-name link. ` +
+    (match.suggestions ?? []).map(candidate => candidate.memberName).join(", "));
+}
+
 async function processPalmsHtml(
   tx: Prisma.TransactionClient,
   chapterId: string,
@@ -307,6 +350,9 @@ async function processPalmsHtml(
   }
 
   const palmsData = parseResult.data;
+
+  // Serialize roster writers across separate claimed jobs for this chapter.
+  await tx.$executeRaw(Prisma.sql`SELECT 1 FROM "Chapter" WHERE "id" = ${chapterId} FOR UPDATE`);
 
   // Need the chapter's meeting day for the date-aware slipsDraft check.
   const chapter = await tx.chapter.findUnique({
@@ -353,16 +399,16 @@ async function processPalmsHtml(
     select: { id: true, firstName: true, lastName: true, status: true, waitingForBni: true, removedByAdminAt: true },
   });
 
-  const matcher = new MemberMatcher(members);
-  const palmsMatch = matcher.matchFromPalms(palmsData.members);
+  const palmsMatch = matchRosterNames(members, palmsData.members);
 
   // Auto-create members for unmatched names
   // GUARD: reject obviously invalid names (error messages parsed as member data)
   const INVALID_NAME_PATTERNS = ["no matching records", "error", "not found", "no data", "no results"];
   let membersCreated = 0;
   for (const unmatched of palmsMatch.unmatched) {
+    if (unmatched.suggestions?.length) continue;
     const palmsRow = palmsData.members.find(
-      (m) => normalizeName(m.fullName) === normalizeName(unmatched.inputName)
+      (m) => rosterName(m.fullName) === rosterName(unmatched.inputName)
     );
     if (!palmsRow || !palmsRow.firstName) continue;
 
@@ -373,10 +419,8 @@ async function processPalmsHtml(
       continue;
     }
 
-    // Adopt-by-email: an existing member may have been created with this
-    // generated email on a prior import even though the name didn't fuzzy-match
-    // now (e.g., "Jinal Shah" vs stored "Jinal M. Shah"). Reuse the existing row
-    // instead of crashing on the (chapterId, email) unique constraint.
+    // A generated email may already exist from an earlier row/import. Reuse
+    // it only with the same exact name; collisions with another name need review.
     const email = `${normalizeName(palmsRow.firstName)}.${normalizeName(palmsRow.lastName || "unknown")}@kronos.bni`.replace(/\s+/g, "");
     const existingByEmail = await tx.member.findUnique({
       where: { chapterId_email: { chapterId, email } },
@@ -385,6 +429,11 @@ async function processPalmsHtml(
 
     let resolvedMemberId: string;
     if (existingByEmail) {
+      if (rosterName(`${existingByEmail.firstName} ${existingByEmail.lastName}`) !== rosterName(palmsRow.fullName)) {
+        unmatched.suggestions = [{ memberId: existingByEmail.id,
+          memberName: `${existingByEmail.firstName} ${existingByEmail.lastName}`, score: 0 }];
+        continue;
+      }
       resolvedMemberId = existingByEmail.id;
       console.warn(
         `[AUTO-CREATE] Adopted existing member for "${palmsRow.fullName}" via email ` +
@@ -417,6 +466,7 @@ async function processPalmsHtml(
     });
   }
 
+  const unresolved = palmsMatch.unmatched.filter(match => !palmsMatch.matched.some(resolved => resolved.inputName === match.inputName));
   const importBatch = await tx.importBatch.create({
     data: {
       chapterId,
@@ -425,7 +475,8 @@ async function processPalmsHtml(
       fileName: `PALMS_BNI_${reportMonth}.html`,
       rowsTotal: palmsData.members.length,
       rowsSuccessful: palmsMatch.matched.length,
-      rowsFailed: 0,
+      rowsFailed: unresolved.length,
+      errors: unresolved.length ? unresolved.map(match => ({ kind: "BNI_NAME_REVIEW", name: match.inputName, suggestions: match.suggestions ?? [] })) : undefined,
       importedBy: resolveImportUser(userId),
     },
   });
@@ -436,7 +487,7 @@ async function processPalmsHtml(
     if (!match.memberId) continue;
 
     const palmsRow = palmsData.members.find(
-      (m) => normalizeName(m.fullName) === normalizeName(match.inputName)
+      (m) => rosterName(m.fullName) === rosterName(match.inputName)
     );
     if (!palmsRow) continue;
 
@@ -563,9 +614,9 @@ async function processPalmsHtml(
     let activatedCount = 0;
     let deactivatedCount = 0;
 
-    const currentActiveCount = members.filter((m) => m.status === "ACTIVE").length;
+    const currentActiveCount = members.filter((m) => m.status === "ACTIVE" && !m.waitingForBni).length;
     const matchedActiveCount = members.filter(
-      (m) => m.status === "ACTIVE" && reportMemberIds.has(m.id)
+      (m) => m.status === "ACTIVE" && !m.waitingForBni && reportMemberIds.has(m.id)
     ).length;
     const skipDeactivation = shouldSkipDeactivation(currentActiveCount, matchedActiveCount);
 
@@ -598,6 +649,7 @@ async function processPalmsHtml(
     membersMatched: palmsMatch.matched.length,
     membersCreated,
     importBatchId: importBatch.id,
+    errors: unresolved.length ? rosterReviewErrors(unresolved) : undefined,
   };
 }
 
@@ -921,6 +973,8 @@ async function processSlipsAuditHtml(
 
   const slipsData = parseResult.data;
 
+  await tx.$executeRaw(Prisma.sql`SELECT 1 FROM "Chapter" WHERE "id" = ${chapterId} FOR UPDATE`);
+
   // Extract meeting date from metadata (dateFrom = meeting date for Slips Audit)
   const meetingDate = slipsData.metadata?.dateFrom || null;
   const meetingMonth = meetingDate && /^\d{4}-\d{2}/.test(meetingDate)
@@ -933,20 +987,18 @@ async function processSlipsAuditHtml(
     select: { id: true, firstName: true, lastName: true, status: true, waitingForBni: true, removedByAdminAt: true },
   });
 
-  const matcher = new MemberMatcher(allMembers);
-  const slipsMatch = matcher.matchFromPalms(slipsData.members);
+  const slipsMatch = matchRosterNames(allMembers, slipsData.members);
 
   // Auto-create members for unmatched names
   let membersCreated = 0;
   for (const unmatched of slipsMatch.unmatched) {
+    if (unmatched.suggestions?.length) continue;
     const row = slipsData.members.find(
-      (m) => normalizeName(m.fullName) === normalizeName(unmatched.inputName)
+      (m) => rosterName(m.fullName) === rosterName(unmatched.inputName)
     );
     if (!row || !row.firstName) continue;
 
-    // Adopt-by-email: reuse existing member when the generated email collides
-    // (happens when name didn't fuzzy-match but a prior import already created
-    // this person with the same email). Prevents P2002 crashes.
+    // Reuse a generated-email identity only when its name is also exact.
     const email = `${normalizeName(row.firstName)}.${normalizeName(row.lastName || "unknown")}@kronos.bni`.replace(/\s+/g, "");
     const existingByEmail = await tx.member.findUnique({
       where: { chapterId_email: { chapterId, email } },
@@ -955,6 +1007,11 @@ async function processSlipsAuditHtml(
 
     let resolvedMemberId: string;
     if (existingByEmail) {
+      if (rosterName(`${existingByEmail.firstName} ${existingByEmail.lastName}`) !== rosterName(row.fullName)) {
+        unmatched.suggestions = [{ memberId: existingByEmail.id,
+          memberName: `${existingByEmail.firstName} ${existingByEmail.lastName}`, score: 0 }];
+        continue;
+      }
       resolvedMemberId = existingByEmail.id;
       console.warn(
         `[AUTO-CREATE] Adopted existing member for "${row.fullName}" via email ` +
@@ -1001,9 +1058,9 @@ async function processSlipsAuditHtml(
   // GUARD: If the report matched fewer than 50% of current active members,
   // the report is likely bad (e.g., BNI Connect returned "No Matching Records Found").
   // Skip deactivation to prevent mass data loss.
-  const currentActiveCount = allMembers.filter((m) => m.status === "ACTIVE").length;
+  const currentActiveCount = allMembers.filter((m) => m.status === "ACTIVE" && !m.waitingForBni).length;
   const matchedActiveCount = allMembers.filter(
-    (m) => m.status === "ACTIVE" && matchedMemberIds.has(m.id)
+    (m) => m.status === "ACTIVE" && !m.waitingForBni && matchedMemberIds.has(m.id)
   ).length;
   const skipDeactivation = shouldSkipDeactivation(currentActiveCount, matchedActiveCount);
 
@@ -1023,6 +1080,7 @@ async function processSlipsAuditHtml(
   }
 
   // Create import batch
+  const unresolved = slipsMatch.unmatched.filter(match => !slipsMatch.matched.some(resolved => resolved.inputName === match.inputName));
   const importBatch = await tx.importBatch.create({
     data: {
       chapterId,
@@ -1031,9 +1089,9 @@ async function processSlipsAuditHtml(
       fileName: `SLIPS_AUDIT_${meetingDate || meetingMonth}.html`,
       rowsTotal: slipsData.members.length,
       rowsSuccessful: slipsMatch.matched.length,
-      rowsFailed: slipsMatch.unmatched.length,
-      errors: slipsMatch.unmatched.length > 0
-        ? slipsMatch.unmatched.map(m => ({ name: m.inputName, suggestions: m.suggestions }))
+      rowsFailed: unresolved.length,
+      errors: unresolved.length > 0
+        ? unresolved.map(m => ({ kind: "BNI_NAME_REVIEW", name: m.inputName, suggestions: m.suggestions ?? [] }))
         : undefined,
       importedBy: resolveImportUser(userId),
     },
@@ -1296,6 +1354,7 @@ async function processSlipsAuditHtml(
     membersCreated,
     activatedCount,
     deactivatedCount,
+    errors: unresolved.length ? rosterReviewErrors(unresolved) : undefined,
   };
 }
 

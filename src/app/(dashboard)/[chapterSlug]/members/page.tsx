@@ -1,6 +1,7 @@
 "use client";
 
 import { useContext, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { useChapterContext } from "@/contexts/ChapterContext";
 import { useMembers, useMemberRemoval, type Member } from "@/hooks/useMembers";
@@ -26,8 +27,34 @@ import { Badge } from "@/components/ui/badge";
 import { formatDate } from "@/lib/utils";
 import { Search, Eye, Loader2, AlertCircle, Link2 } from "lucide-react";
 import { MemberConnectionsDialog } from "@/components/members/MemberConnectionsDialog";
+import { AddMemberDialog } from "@/components/members/AddMemberDialog";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
+
+function BniNameReview({ chapterId, actorScope }: { chapterId: string; actorScope: string }) {
+  const review = useQuery({
+    queryKey: ["member-bni-review", chapterId, actorScope],
+    queryFn: async () => {
+      const response = await fetch(`/api/chapters/${chapterId}/members?bniReview=1`);
+      if (!response.ok) throw new Error("BNI name review could not be loaded.");
+      return response.json() as Promise<{ review?: { name: string; candidates: string[] }[] }>;
+    },
+  });
+  if (review.error) return <p role="alert" className="mb-4 text-sm text-destructive">
+    BNI name review could not be loaded. <Button variant="link" onClick={() => void review.refetch()}>Retry</Button>
+  </p>;
+  if (!review.data?.review?.length) return null;
+  return <section aria-label="BNI names needing review" className="mb-4 rounded-lg border bg-card p-4 space-y-2">
+    <h2 className="font-semibold">BNI names needing review</h2>
+    <p className="text-sm text-muted-foreground">These report names have no unique exact match. Review the spelling before the next import.</p>
+    <ul className="space-y-2 text-sm">
+      {review.data.review.map(entry => <li key={entry.name}>
+        <span className="font-medium">{entry.name}</span>
+        {entry.candidates.length > 0 && <span className="text-muted-foreground"> — Stored names: {entry.candidates.join(", ")}</span>}
+      </li>)}
+    </ul>
+  </section>;
+}
 
 function MemberRemovalControls({ chapterId, member }: { chapterId: string; member: Member }) {
   const removal = useMemberRemoval();
@@ -101,6 +128,7 @@ export default function MembersPage() {
   const sessionStatus = sessionContext?.status;
   const canRemove = sessionStatus === "authenticated" && session?.user?.role === "CHAPTER_ADMIN"
     && session.user.chapterId === chapterId;
+  const canAdd = sessionStatus === "authenticated" && (canRemove || session?.user?.role === "SUPER_ADMIN");
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState<"ACTIVE" | "INACTIVE" | "ON_LEAVE" | "all">("all");
   const [page, setPage] = useState(1);
@@ -146,9 +174,19 @@ export default function MembersPage() {
 
   return (
     <div>
-      <div className="mb-4">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-bold text-foreground">Members</h1>
+        {canAdd && <AddMemberDialog key={chapterId} chapterId={chapterId} />}
       </div>
+
+      {canAdd && data?.data.some(member => "waitingForBni" in member && member.waitingForBni === true) && (
+        <p className="mb-4 text-sm text-muted-foreground">
+          Waiting members stay available for seating and the deck. A different spelling in BNI needs admin review;
+          check the member name and the import history. Only the exact same name links automatically.
+        </p>
+      )}
+      {canAdd && <BniNameReview key={chapterId} chapterId={chapterId}
+        actorScope={`${session?.user?.id}:${session?.user?.role}:${session?.user?.permissionRevision}`} />}
 
       <div className="bg-card rounded-lg shadow border">
         <div className="p-4 border-b flex flex-col sm:flex-row gap-4">
@@ -220,6 +258,9 @@ export default function MembersPage() {
                         <Badge variant={getStatusBadgeVariant(member.status)}>
                           {member.status.replace("_", " ")}
                         </Badge>
+                        {"waitingForBni" in member && member.waitingForBni === true && (
+                          <Badge variant="secondary" className="ml-2">Waiting for BNI</Badge>
+                        )}
                         {member.removedByAdminAt && (
                           <div className="mt-2 text-sm text-muted-foreground">
                             <p>Removed by admin</p>
