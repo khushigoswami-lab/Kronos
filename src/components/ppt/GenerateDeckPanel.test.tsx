@@ -121,6 +121,33 @@ afterEach(() => {
 });
 
 describe("GenerateDeckPanel", () => {
+  it("uses fixed public tenure text when an advisory contains private content", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify({
+      ...readyAdmission(), warnings: [{ code: "MEMBERSHIP_TENURE_BLOCKED", slideKey: "weekly",
+        label: "/private/shape.png", reason: "Private shape text /private/shape.png" }],
+    }), { status: 202, headers: { "Content-Type": "application/json" } }));
+    render(<GenerateDeckPanel />);
+    fireEvent.click(screen.getByRole("button", { name: /auto generate ppt/i }));
+    expect(await screen.findByRole("link", { name: "Download" })).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("The membership tenure could not be shown because its area is occupied.");
+    expect(screen.getByRole("alert")).not.toHaveTextContent("Private shape text");
+    expect(screen.getByRole("alert")).not.toHaveTextContent("/private/");
+  });
+  it.each([
+    'The membership tenure could not be shown because its area is occupied.',
+    'The existing membership tenure does not match the current member tenure.',
+  ])("keeps the present slide downloadable with the tenure advisory: %s", async (reason) => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify({
+      ...readyAdmission(), warnings: [{ code: "MEMBERSHIP_TENURE_BLOCKED", slideKey: "weekly",
+        label: "Weekly Presentation", reason }],
+    }), { status: 202, headers: { "Content-Type": "application/json" } }));
+    render(<GenerateDeckPanel />);
+    fireEvent.click(screen.getByRole("button", { name: /auto generate ppt/i }));
+    expect(await screen.findByRole("link", { name: "Download" })).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent(reason);
+    expect(screen.getByRole("alert")).toHaveTextContent("Weekly Presentation");
+    expect(screen.queryByText(/left out/i)).not.toBeInTheDocument();
+  });
   it("shows indeterminate pending work in its actual dialog without a percentage bar", async () => {
     vi.stubEnv("NODE_ENV", "development");
     vi.spyOn(globalThis, "fetch").mockImplementation(async (url) => {

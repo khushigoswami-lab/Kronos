@@ -33,11 +33,11 @@
 //     to pick up per-slot video uploads. Pass `() => undefined` to skip
 //     this lookup (tests / legacy callers).
 
-import { distributeEvenly } from "./distribute-evenly.mjs";
 import {
   SINGLE_MEMBER_TEMPLATES,
   MULTI_MEMBER_TEMPLATES,
   SPONSOR_SEQUENCE_TEMPLATES,
+  designationRolePageSizes,
 } from "../designation-slide-count.mjs";
 import { clampChampionPageCapacity } from "../champion-pages.mjs";
 
@@ -45,6 +45,7 @@ export {
   SINGLE_MEMBER_TEMPLATES,
   MULTI_MEMBER_TEMPLATES,
   SPONSOR_SEQUENCE_TEMPLATES,
+  designationRolePageSizes,
 };
 
 // Correct only these legacy default headings. Stored role names still drive
@@ -59,6 +60,27 @@ const DEFAULT_ROLE_SLIDE_HEADINGS = new Map([
     title: "Training Announcement",
   }],
 ]);
+
+// Symbol metadata survives shallow copies but is excluded from slide-key
+// iteration and JSON payloads. No departed names/photos are stored here.
+const EMPTY_DESIGNATION_SLIDES = Symbol("emptyDesignationSlides");
+
+export function isEmptyDesignationSlide(slides, slideKey) {
+  const baseKey = slideKey.replace(/__\d+$/, "");
+  return Boolean(slides[EMPTY_DESIGNATION_SLIDES]?.has(baseKey) && !slides[baseKey]);
+}
+
+/** Exactly one video source per sponsor: slot override, then profile. */
+export function resolveSponsorVideoUrl(member, slideConfig) {
+  const videos = slideConfig && typeof slideConfig === "object" && !Array.isArray(slideConfig)
+    ? slideConfig.sponsor_videos : undefined;
+  if (videos && typeof videos === "object" && !Array.isArray(videos)
+    && member.id && typeof videos[member.id] === "string") {
+    const slotUrl = videos[member.id].trim();
+    if (slotUrl) return slotUrl;
+  }
+  return member.profile?.productServiceVideo;
+}
 
 /**
  * Build slide-data for a pre-grouped list of designation roles. Mutates the
@@ -90,7 +112,7 @@ export function buildDesignationSlidesCore(slides, groups, deps) {
     // K3.2: Role and sponsor slides use ACTIVE members only.
     // Inactive/departed role holders never appear on slides.
     const roleMembers = (rawMembers || []).filter(
-      (m) => !m || !m.status || m.status === "ACTIVE"
+      (m) => m && (!m.status || m.status === "ACTIVE")
     );
 
     if (role.slideMappings.length > 0) {
@@ -98,6 +120,10 @@ export function buildDesignationSlidesCore(slides, groups, deps) {
     }
 
     for (const mapping of role.slideMappings) {
+      if (rawMembers?.length > 0 && roleMembers.length === 0) {
+        (slides[EMPTY_DESIGNATION_SLIDES] ??= new Set()).add(mapping.slideId);
+        continue;
+      }
       // Per-mapping templateKey is the source of truth for DESIGNATION slides.
       // The catalog no longer carries a default templateKey for DESIGNATION
       // entries, so `lookupCatalogTemplateKey(slideId)` usually returns
@@ -154,21 +180,20 @@ export function buildDesignationSlidesCore(slides, groups, deps) {
         const headingOverride = defaultHeading && role.name.trim() === defaultHeading.roleName
           ? { title: defaultHeading.title }
           : {};
-        if (roleMembers.length === 0) {
-          if (rawMembers && rawMembers.length > 0) {
-            slides[mapping.slideId] = {
-              ...buildSlideData(templateKey, [], role.name, displayMode, role.fieldsUnderPhoto),
-              ...headingOverride,
-              _template_key: templateKey,
-            };
-          }
-          continue;
-        }
+        if (roleMembers.length === 0) continue;
+        const chunkSizes = designationRolePageSizes(roleMembers.length, templateKey, role.maxPerSlide);
+        // Preserve the OLD four-holder portrait when its formerly single
+        // page becomes 2+2. Smaller capacities already used two-person grids.
+        // Serialized per-page metadata keeps this separate from PALMS/custom
+        // champions and requires no placeholder/blank member cards.
         const capacity = templateKey === "champions_auto"
           ? clampChampionPageCapacity(role.maxPerSlide)
-          : role.maxPerSlide;
-        if (roleMembers.length > capacity) {
-          const chunkSizes = distributeEvenly(roleMembers.length, capacity);
+          : Math.max(1, Math.floor(role.maxPerSlide || 8));
+        const layoutContract = chunkSizes.length > 1
+          ? { _designation_layout_count: roleMembers.length === 4 && capacity >= 4
+            ? 4 : Math.max(...chunkSizes) }
+          : {};
+        if (chunkSizes.length > 1) {
           let offset = 0;
           chunkSizes.forEach((size, index) => {
             const chunk = roleMembers.slice(offset, offset + size);
@@ -177,6 +202,7 @@ export function buildDesignationSlidesCore(slides, groups, deps) {
             slides[slideKey] = {
               ...buildSlideData(templateKey, chunk, role.name, displayMode, role.fieldsUnderPhoto),
               ...headingOverride,
+              ...layoutContract,
               _template_key: templateKey,
             };
           });
@@ -223,17 +249,6 @@ function emitSponsorSequence({
   templateKey,
   slideConfig,
 }) {
-  // Per-slot video map keyed by memberId. Authored via /slide-manager's
-  // SponsorVideosField which writes to SlideDefinition.config.sponsor_videos.
-  // Keying by memberId (not array index) means reordering sponsors in
-  // /designations doesn't shuffle the videos.
-  const sponsorVideos =
-    slideConfig && typeof slideConfig === "object" && !Array.isArray(slideConfig)
-      ? slideConfig.sponsor_videos
-      : undefined;
-  const isSponsorVideoMap =
-    sponsorVideos && typeof sponsorVideos === "object" && !Array.isArray(sponsorVideos);
-
   const units = [];
   for (const m of roleMembers) {
     // Re-use the presenter_card shape (name/photo/company/category) so the
@@ -243,14 +258,7 @@ function emitSponsorSequence({
     units.push({ __unit: "name", ...nameCard });
 
     // Source the video URL: per-slot upload wins over profile.
-    let videoUrl;
-    if (isSponsorVideoMap && m.id && typeof sponsorVideos[m.id] === "string") {
-      const slotUrl = sponsorVideos[m.id].trim();
-      if (slotUrl) videoUrl = slotUrl;
-    }
-    if (!videoUrl) {
-      videoUrl = m.profile?.productServiceVideo;
-    }
+    const videoUrl = resolveSponsorVideoUrl(m, slideConfig);
     if (videoUrl) {
       units.push({
         __unit: "video",

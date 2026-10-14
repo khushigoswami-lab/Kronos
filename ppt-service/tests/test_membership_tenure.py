@@ -78,6 +78,66 @@ def test_never_duplicates_an_existing_tenure_shape(tmp_path):
     assert len(_tenure_shapes(slide)) == 1
 
 
+def test_occupied_tenure_box_reports_collision_without_moving_design(tmp_path):
+    """Known tenure must not disappear without a structured diagnostic."""
+    prs = _render("weekly_presentation", _card(), tmp_path)
+    slide = prs.slides[0]
+    occupied = slide.shapes.add_textbox(Emu(4249383), Emu(5869075), Emu(1791375), Emu(731520))
+    occupied.name = "occupied_fixture"
+    occupied.text_frame.text = "Existing content"
+    before = [(shape.name, shape.left, shape.top, shape.width, shape.height) for shape in slide.shapes]
+    result = add_membership_tenure(slide, {"membership_tenure_text": "5 Years In BNI"},
+                                  prs.slide_width, prs.slide_height)
+    assert result is None
+    assert slide._membership_tenure_diagnostics == [{
+        'code': 'membership_tenure_collision', 'status': 'blocked',
+        'severity': 'warning', 'target_bounds': [4249383, 5869075, 1791375, 731520],
+        'collisions': [{'shape_id': occupied.shape_id, 'name': 'occupied_fixture',
+                        'bounds': [4249383, 5869075, 1791375, 731520]}],
+    }]
+    assert _tenure_shapes(slide) == []
+    assert [(shape.name, shape.left, shape.top, shape.width, shape.height) for shape in slide.shapes] == before
+
+
+def test_existing_tenure_is_distinguished_from_foreign_collision(tmp_path):
+    prs = _render('weekly_presentation', _card(membership_tenure_text='3 Years In BNI'), tmp_path)
+    slide = prs.slides[0]
+    add_membership_tenure(slide, {'membership_tenure_text': '3 Years In BNI'},
+                          prs.slide_width, prs.slide_height)
+    diagnostic = slide._membership_tenure_diagnostics[-1]
+    assert diagnostic['code'] == 'membership_tenure_existing'
+    assert diagnostic['status'] == 'already_present'
+    assert diagnostic['severity'] == 'info'
+    assert len(_tenure_shapes(slide)) == 1
+    add_membership_tenure(slide, {'membership_tenure_text': '5 Years In BNI'},
+                          prs.slide_width, prs.slide_height)
+    assert slide._membership_tenure_diagnostics[-1]['status'] == 'existing_text_mismatch'
+    assert slide._membership_tenure_diagnostics[-1]['severity'] == 'warning'
+
+
+def test_caller_retains_diagnostics_for_presentation_and_buffer(tmp_path, monkeypatch):
+    import slide_templates
+    original = slide_templates.TEMPLATE_MAP['weekly_presentation']
+
+    def occupied_builder(prs, data):
+        slide = original(prs, data)
+        box = slide.shapes.add_textbox(Emu(4249383), Emu(5869075), Emu(1791375), Emu(731520))
+        box.name = 'foreign_collision'
+        return slide
+
+    monkeypatch.setitem(slide_templates.TEMPLATE_MAP, 'weekly_presentation', occupied_builder)
+    configs = [{'template': 'weekly_presentation', '_origin_id': 'fixture',
+                'data': _card(membership_tenure_text='5 Years In BNI')}]
+    for output in [str(tmp_path / 'diagnostics.pptx'), None]:
+        result = build_full_presentation(configs, output)
+        diagnostic = result._generation_diagnostics[0]
+        assert diagnostic['code'] == 'membership_tenure_collision'
+        assert diagnostic['origin_id'] == 'fixture'
+        assert diagnostic['template'] == 'weekly_presentation'
+        assert diagnostic['slide_index'] == 0
+        assert diagnostic['collisions'][0]['name'] == 'foreign_collision'
+
+
 def test_weekly_and_rt_tenure_years_matrix_and_no_timer_overlap(tmp_path):
     """SC1 & SC2: tenure on Weekly and R&T member slides (1, 5, 10 years, none for under 1 year).
 

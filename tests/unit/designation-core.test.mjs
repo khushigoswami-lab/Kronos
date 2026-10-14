@@ -309,7 +309,7 @@ test("champions_auto splits role members evenly (1-8 members)", () => {
     [1, 6, [1]],
     [2, 6, [2]],
     [3, 6, [3]],
-    [4, 6, [4]],
+    [4, 6, [2, 2]],
     [4, 2, [2, 2]],
     [5, 6, [5]],
     [6, 6, [6]],
@@ -342,6 +342,20 @@ test("champions_auto splits role members evenly (1-8 members)", () => {
       `Expected ${totalMembers} members with capacity ${maxPerSlide} to split as ${JSON.stringify(expectedChunks)}, got ${JSON.stringify(chunkSizes)}`
     );
   }
+});
+
+test("multi_person splits four holders 2+2 even with capacity six", () => {
+  const slides = {};
+  const members = Array.from({ length: 4 }, (_, i) => mkMember(`M${i}`, `Last${i}`));
+  buildDesignationSlidesCore(slides, [mkGroup({
+    name: "Role", maxPerSlide: 6,
+    slideMappings: [{ slideId: "four_holders", templateKey: "multi_person" }], members,
+  })], {
+    buildSlideData: mockBuildSlideData, resolveUploadPath: mockResolveUploadPath,
+    lookupCatalogTemplateKey: () => undefined,
+  });
+  assert.deepEqual(Object.values(slides).map(slide => slide.memberCount), [2, 2]);
+  assert.deepEqual(Object.values(slides).flatMap(slide => slide.memberNames), members.map(m => `${m.firstName} ${m.lastName}`));
 });
 
 test("champions_auto needs three complete pages for eighteen winners", () => {

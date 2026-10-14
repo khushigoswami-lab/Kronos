@@ -32,8 +32,8 @@ beforeEach(() => {
   vi.mocked(prisma.slideDefinition.findMany).mockResolvedValue([] as never);
 });
 
-describe("K3.2 SC1: buildDesignationSlides queries and includes only ACTIVE members", () => {
-  it("queries chapterDesignation with member: { status: 'ACTIVE' }", async () => {
+describe("K3.2 SC1: buildDesignationSlides preserves source groups and renders ACTIVE members", () => {
+  it("queries all assignments in the chapter so empty role sources survive filtering", async () => {
     vi.mocked(prisma.chapterDesignation.findMany).mockResolvedValue([
       {
         id: "d1",
@@ -77,7 +77,6 @@ describe("K3.2 SC1: buildDesignationSlides queries and includes only ACTIVE memb
       expect.objectContaining({
         where: {
           chapterId: CHAPTER_ID,
-          member: { status: "ACTIVE" },
         },
       })
     );

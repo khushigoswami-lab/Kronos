@@ -178,7 +178,9 @@ export function reconcileChapterDesignations(input: Readonly<{
       if (!sameAssignment(existing, desired)) {
         throw new ChapterDesignationReconcileError("Inactive role assignments are readonly; reactivate the role before changing holders.");
       }
-    } else if (!sameAssignment(existing, desired) && !activeOwnedMembers.has(existing.memberId)) {
+    } else if (!sameAssignment(existing, { ...desired, order: existing.order }) && !activeOwnedMembers.has(existing.memberId)) {
+      // Reordering active holders renumbers retained inactive rows too. Only
+      // order may change; identity, title and primary status remain readonly.
       throw new ChapterDesignationReconcileError("Inactive member assignments are readonly; reactivate the member before changing them.");
     }
   };

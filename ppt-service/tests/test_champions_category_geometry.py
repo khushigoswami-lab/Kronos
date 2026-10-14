@@ -2,6 +2,7 @@
 import copy
 import json
 import sys
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -87,6 +88,121 @@ def _saved_deck(configs, tmp_path, chapter_theme, **kwargs):
     deck_path = tmp_path / "champions.pptx"
     deck_path.write_bytes(raw.getvalue())
     return Presentation(deck_path)
+
+
+def _real_designation_configs(count, photo, template="champions_auto", capacity=6, fields=None, crops=False):
+    """Run the leased JS core, rather than manufacturing balanced pages."""
+    source = """
+      import { buildDesignationSlidesCore } from './src/lib/ppt/generators/designation-core.mjs';
+      import { buildSlideData, resolveUploadPath } from './src/lib/ppt/types.ts';
+      const members = Array.from({ length: Number(process.argv[1]) }, (_, index) => ({
+        id: `member-${index}`, firstName: 'Champion', lastName: String(index + 1).padStart(2, '0'),
+        company: 'Acorn Studio', category: 'Design', status: 'ACTIVE',
+        profile: { memberPhotoUrl: process.argv[2], ...(process.argv[6] === 'true' ? {
+          photoCropX: 0.35, photoCropY: 0.6, photoCropZoom: 1.25,
+        } : {}) },
+      }));
+      const slides = {};
+      const template = process.argv[3];
+      buildDesignationSlidesCore(slides, [{ role: {
+        name: 'Fixture Role', maxPerSlide: Number(process.argv[4]),
+        fieldsUnderPhoto: JSON.parse(process.argv[5]),
+        slideMappings: [{ slideId: 'fixture_role', templateKey: template }],
+      }, members }], {
+        buildSlideData, resolveUploadPath, lookupCatalogTemplateKey: () => undefined,
+      });
+      process.stdout.write(JSON.stringify(Object.entries(slides).map(([key, data]) => ({
+        template, _origin_id: key, data,
+      }))));
+    """
+    output = subprocess.run(["node", "--input-type=module", "-e", source, str(count), str(photo), template, str(capacity),
+                             json.dumps(fields), str(crops).lower()],
+                            cwd=SERVICE.parent, capture_output=True, text=True, check=True)
+    return json.loads(output.stdout)
+
+
+@pytest.mark.parametrize("chapter_theme", [None, RECT_THEME], ids=["circle", "rect"])
+@pytest.mark.parametrize("count,want_counts", [(1, [1]), (2, [2]), (3, [3]), (4, [2, 2]),
+                                              (5, [5]), (6, [6]), (7, [4, 3]), (8, [4, 4])])
+def test_real_designation_core_1_to_8_pages_keep_existing_photo_geometry(tmp_path, chapter_theme, count, want_counts):
+    """Synthetic local PPTX shape proof; no native PowerPoint acceptance."""
+    photo = tmp_path / "fictional-role.png"
+    Image.new("RGB", (90, 100), "#317A80").save(photo)
+    configs = _real_designation_configs(count, photo)
+    assert [len(config["data"]["members"]) for config in configs] == want_counts
+    deck = _saved_deck(configs, tmp_path, chapter_theme)
+    pages = [_photo_boxes(slide) for slide in deck.slides]
+    assert [len(page) for page in pages] == want_counts
+    # Keep the existing largest-page renderer's photo dimensions on all pages.
+    reference = _saved_deck(_manual_category_pages([4 if count == 4 else max(want_counts)], photo),
+                            tmp_path, chapter_theme)
+    sizes = {box[2:] for box in _photo_boxes(reference.slides[0])}
+    assert all({box[2:] for box in page} == sizes for page in pages)
+    names = [shape.text for slide in deck.slides for shape in slide.shapes
+             if shape.has_text_frame and shape.text.startswith("Champion ")
+             and shape.text != "Champion of the Month"]
+    assert names == [f"Champion {index:02d}" for index in range(1, count + 1)]
+
+
+@pytest.mark.parametrize("chapter_theme", [None, RECT_THEME], ids=["circle", "rect"])
+def test_four_holder_split_preserves_presplit_physical_photo_size(tmp_path, chapter_theme):
+    """The designation split retains the old four-person physical portrait."""
+    photo = tmp_path / "fictional-role.png"
+    Image.new("RGB", (90, 100), "#317A80").save(photo)
+    before = _saved_deck(_manual_category_pages([4], photo), tmp_path, chapter_theme)
+    after = _saved_deck(_real_designation_configs(4, photo), tmp_path, chapter_theme)
+    before_sizes = {box[2:] for box in _photo_boxes(before.slides[0])}
+    after_sizes = {box[2:] for slide in after.slides for box in _photo_boxes(slide)}
+    assert after_sizes == before_sizes
+    pages = [_photo_boxes(slide) for slide in after.slides]
+    assert [len(page) for page in pages] == [2, 2]
+    reference_axis = _row_centre(_photo_rows(_photo_boxes(before.slides[0]))[0])
+    for page in pages:
+        assert abs(_row_centre(_photo_rows(page)[0]) - reference_axis) <= 4
+    assert not any(shape.has_text_frame and shape.text == ''
+                   for slide in after.slides for shape in slide.shapes)
+
+
+@pytest.mark.parametrize("chapter_theme", [None, RECT_THEME], ids=["circle", "rect"])
+@pytest.mark.parametrize("mode", ["overlay", "replace"])
+def test_real_role_layout_contract_survives_selected_photo_master(tmp_path, chapter_theme, mode):
+    photo = tmp_path / "fictional-role.png"
+    Image.new("RGB", (90, 100), "#317A80").save(photo)
+    document = {"templateKey": "champions_auto", "meta": {"sourceStaticMode": mode},
+                "background": {"type": "color", "value": "#EEEEEE"}, "elements": [],
+                "slots": [{"name": "photos", "kind": "photo_grid",
+                           "bbox": {"x": 1.0, "y": 1.5, "w": 9.0, "h": 3.8}}]}
+    kwargs = {"resolved_layouts": {"fixture_role": document},
+              "linked_layout_keys": ["fixture_role", "fixture_role__2"]}
+    before_config = _manual_category_pages([4], photo)[0]
+    before_config['_origin_id'] = 'fixture_role'
+    before = _saved_deck([before_config], tmp_path, chapter_theme, **kwargs)
+    after = _saved_deck(_real_designation_configs(4, photo), tmp_path, chapter_theme, **kwargs)
+    sizes = {box[2:] for box in _photo_boxes(before.slides[0])}
+    assert [len(_photo_boxes(slide)) for slide in after.slides] == [2, 2]
+    assert all({box[2:] for box in _photo_boxes(slide)} == sizes for slide in after.slides)
+
+
+@pytest.mark.parametrize("chapter_theme", [None, RECT_THEME], ids=["circle", "rect"])
+def test_real_role_layout_contract_survives_full_generation(tmp_path, monkeypatch, chapter_theme):
+    import full_generation
+    photo = tmp_path / "fictional-role.png"
+    Image.new("RGB", (90, 100), "#317A80").save(photo)
+    configs = _real_designation_configs(4, photo)
+    monkeypatch.setattr(full_generation, 'MEETING_SLIDES', [
+        {'id': 'fixture_role', 'template': 'champions_auto', 'fields': [], 'order': 1}])
+    path = tmp_path / 'full-role.pptx'
+    result = full_generation.generate_full_deck({
+        'slides': {config['_origin_id']: config['data'] for config in configs},
+        'enabled': {'fixture_role': True}, 'slide_order': ['fixture_role'],
+        'chapter_theme': chapter_theme,
+    }, str(path))
+    assert result.slides_count == 2
+    deck = Presentation(path)
+    assert [len(_photo_boxes(slide)) for slide in deck.slides] == [2, 2]
+    before = _saved_deck(_manual_category_pages([4], photo), tmp_path, chapter_theme)
+    assert {box[2:] for slide in deck.slides for box in _photo_boxes(slide)} == {
+        box[2:] for box in _photo_boxes(before.slides[0])}
 
 
 def _manual_category_pages(page_counts, photo):

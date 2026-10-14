@@ -5,7 +5,9 @@ import { computeSlideNumberingPure as _computeSlideNumberingPure } from "./slide
 import {
   computeDesignationSlideCount,
   SPONSOR_SEQUENCE_TEMPLATES,
+  MULTI_MEMBER_TEMPLATES,
 } from "./designation-slide-count.mjs";
+import { designationRolePageSizes, resolveSponsorVideoUrl } from "./generators/designation-core.mjs";
 import { resolveMaxSlidePages } from "./resolve-max-slide-pages.mjs";
 import { slideHasMissingRequiredAsset } from "./slide-asset-check.mjs";
 import {
@@ -144,14 +146,14 @@ export async function fetchSlideNumbering(
   });
   const mappingBySlideKey = new Map(mappings.map((m) => [m.slideId, m]));
 
-  // For sponsor_video_sequence mappings we need per-role video counts (how
-  // many assigned members have a non-empty productServiceVideo). Load once
-  // up-front so the counts loop below stays sync/cheap.
-  const sponsorRoleIds = mappings
-    .filter((m) => SPONSOR_SEQUENCE_TEMPLATES.has((m.templateKey ?? "") as string))
-    .map((m) => m.roleDefinitionId);
-  const videoCountsByRoleId = new Map<string, number>();
-  if (sponsorRoleIds.length > 0) {
+  // Video overrides belong to a mapping's slide, so count per slide rather
+  // than per role. Use exactly the generator's slot/profile source resolver.
+  const sponsorMappings = mappings.filter((m) => SPONSOR_SEQUENCE_TEMPLATES.has(
+    m.templateKey ?? defs.find((def) => def.slideKey === m.slideId)?.templateKey ?? "",
+  ));
+  const sponsorRoleIds = [...new Set(sponsorMappings.map((m) => m.roleDefinitionId))];
+  const videoCountsBySlideKey = new Map<string, number>();
+  if (sponsorMappings.length > 0) {
     const sponsorDesignations = await prisma.chapterDesignation.findMany({
       where: {
         chapterId,
@@ -160,17 +162,20 @@ export async function fetchSlideNumbering(
       },
       select: {
         roleDefinitionId: true,
-        member: { select: { profile: { select: { productServiceVideo: true } } } },
+        member: { select: { id: true, profile: { select: { productServiceVideo: true } } } },
       },
     });
-    for (const d of sponsorDesignations) {
-      const video = d.member?.profile?.productServiceVideo;
-      if (video && video.trim()) {
-        videoCountsByRoleId.set(
-          d.roleDefinitionId,
-          (videoCountsByRoleId.get(d.roleDefinitionId) ?? 0) + 1
-        );
-      }
+    const sponsorConfigs = await prisma.slideDefinition.findMany({
+      where: { chapterId, slideKey: { in: sponsorMappings.map((m) => m.slideId) } },
+      select: { slideKey: true, config: true },
+    });
+    const configBySlideKey = new Map(sponsorConfigs.map((row) => [row.slideKey, row.config]));
+    for (const mapping of sponsorMappings) {
+      const videoCount = sponsorDesignations.filter((d) =>
+        d.roleDefinitionId === mapping.roleDefinitionId
+        && resolveSponsorVideoUrl(d.member, configBySlideKey.get(mapping.slideId)),
+      ).length;
+      videoCountsBySlideKey.set(mapping.slideId, videoCount);
     }
   }
 
@@ -289,8 +294,12 @@ export async function fetchSlideNumbering(
       const memberCount = mapping.roleDefinition._count.designations;
       const templateKey = (mapping.templateKey ?? def.templateKey) as string;
       const videoCount = SPONSOR_SEQUENCE_TEMPLATES.has(templateKey)
-        ? videoCountsByRoleId.get(mapping.roleDefinitionId) ?? 0
+        ? videoCountsBySlideKey.get(def.slideKey) ?? 0
         : 0;
+      if (MULTI_MEMBER_TEMPLATES.has(templateKey)) {
+        counts[def.slideKey] = designationRolePageSizes(memberCount, templateKey, mapping.roleDefinition.maxPerSlide).length;
+        continue;
+      }
       counts[def.slideKey] = computeDesignationSlideCount({
         templateKey,
         memberCount,

@@ -199,6 +199,7 @@ class JobWarning:
     SLIDE_CODES: ClassVar[frozenset[str]] = frozenset({
         "SLIDE_OMITTED", "SLIDE_SKIPPED_MISSING_MEDIA",
         "SLIDE_NOT_IN_DECK_ORDER", "ATTACHMENT_MISSING",
+        "MEMBERSHIP_TENURE_BLOCKED",
     })
 
     def __post_init__(self) -> None:

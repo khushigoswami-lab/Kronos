@@ -10,7 +10,7 @@ const status = {
 };
 
 describe("PPT warning union", () => {
-  it.each(["SLIDE_OMITTED", "SLIDE_SKIPPED_MISSING_MEDIA", "SLIDE_NOT_IN_DECK_ORDER", "ATTACHMENT_MISSING"])(
+  it.each(["SLIDE_OMITTED", "SLIDE_SKIPPED_MISSING_MEDIA", "SLIDE_NOT_IN_DECK_ORDER", "ATTACHMENT_MISSING", "MEMBERSHIP_TENURE_BLOCKED"])(
     "preserves %s with its label and reason", (code) => {
       const warning = { code, slideKey: "bad", label: "Test Slide", reason: "Its layout is missing." };
       expect(parsePptJobStatus({ ...status, warnings: [warning] }).warnings).toEqual([warning]);
