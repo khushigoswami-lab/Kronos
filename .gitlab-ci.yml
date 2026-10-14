@@ -30,20 +30,26 @@ include:
 
 # Start template security scans with the branch pipeline's other gates.
 semgrep-sast:
+  interruptible: true
   needs: []
 
 secret_detection:
+  interruptible: true
   needs: []
 
 # Prevent duplicate pipelines: run MR pipeline OR branch pipeline, never both
 # Deployment branches (main, next) must run branch pipelines to execute build & deploy stages with protected CI variables
 workflow:
+  auto_cancel:
+    on_new_commit: none
   rules:
     - if: $CI_MERGE_REQUEST_SOURCE_BRANCH_NAME == "next" || $CI_MERGE_REQUEST_SOURCE_BRANCH_NAME == "main"
       when: never
     - if: $CI_COMMIT_BRANCH == "main"
     - if: $CI_COMMIT_BRANCH == "next"
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+      auto_cancel:
+        on_new_commit: interruptible
     - if: $CI_COMMIT_TAG
 
 # Container Registry retention is enforced by GitLab's native cleanup policy.
@@ -57,6 +63,7 @@ stages:
 # Run the complete portable unit suites before builds and deployment.
 # Native PostgreSQL and deployed-flow receipts remain separate release gates.
 unit-tests:
+  interruptible: true
   extends: .node-setup
   # Native Node tests import TypeScript modules; keep other build jobs unchanged.
   image: node:24-alpine
@@ -113,6 +120,7 @@ variables:
 
 # Lint + typecheck in one job (one npm ci instead of two)
 lint-and-typecheck:
+  interruptible: true
   stage: validate
   extends: .node-setup
   rules:
@@ -128,6 +136,7 @@ lint-and-typecheck:
 # the next deploy attempt (and trigger a rollback in prod). Adds ~10s to MRs
 # that touch the deploy surface; skipped entirely on unrelated MRs.
 deploy-helpers-test:
+  interruptible: true
   stage: validate
   image: alpine:latest
   tags:
@@ -152,6 +161,7 @@ deploy-helpers-test:
 
 # Run Python slide-code tests for ppt-service (gates deploy-next)
 ppt-service-pytest:
+  interruptible: true
   stage: validate
   image: python:3.12-slim
   tags:
@@ -182,6 +192,7 @@ build-verify:
   stage: build
   extends: .node-setup
   needs: []
+  interruptible: true
   rules:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
   before_script:
@@ -264,6 +275,7 @@ build-next:
 # AI-powered code review via Claude Sonnet (advisory only, never blocks merge)
 # Toggle on/off: set AI_REVIEW_ENABLED to "true" or "false" in CI/CD variables
 ai-code-review:
+  interruptible: true
   stage: test
   image: node:20-alpine
   tags:
