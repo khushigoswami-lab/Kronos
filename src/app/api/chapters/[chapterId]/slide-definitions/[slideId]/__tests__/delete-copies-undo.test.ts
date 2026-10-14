@@ -116,17 +116,18 @@ describe("K1.4: Slide copies delete all with Undo", () => {
     expect(body.deletedSlideIds).toEqual([ROOT_ID, COPY_1_ID, COPY_2_ID]);
 
     expect(prisma.slideDefinition.updateMany).toHaveBeenCalledWith({
-      where: { chapterId: CHAPTER_ID, id: { in: [ROOT_ID, COPY_1_ID, COPY_2_ID] } },
+      where: { chapterId: CHAPTER_ID, id: { in: [ROOT_ID, COPY_1_ID, COPY_2_ID] }, isArchived: false },
       data: {
         isArchived: true,
-        isEnabled: false,
+        archiveBatchId: expect.any(String),
+        archivedAt: expect.any(Date),
         updatedBy: "user-1",
       },
     });
   });
 
   it("SC2: POST /restore restores all archived slides with their original settings", async () => {
-    vi.mocked(prisma.slideDefinition.findMany).mockResolvedValueOnce([
+    vi.mocked(prisma.slideDefinition.findMany).mockResolvedValue([
       { id: ROOT_ID, isArchived: true, label: "Custom Original" },
       { id: COPY_1_ID, isArchived: true, label: "Copy 1" },
       { id: COPY_2_ID, isArchived: true, label: "Copy 2" },
@@ -149,10 +150,11 @@ describe("K1.4: Slide copies delete all with Undo", () => {
     expect(body.count).toBe(3);
 
     expect(prisma.slideDefinition.updateMany).toHaveBeenCalledWith({
-      where: { chapterId: CHAPTER_ID, id: { in: [ROOT_ID, COPY_1_ID, COPY_2_ID] } },
+      where: { chapterId: CHAPTER_ID, id: { in: [ROOT_ID, COPY_1_ID, COPY_2_ID] }, isArchived: true },
       data: {
         isArchived: false,
-        isEnabled: true,
+        archiveBatchId: null,
+        archivedAt: null,
         updatedBy: "user-1",
       },
     });
