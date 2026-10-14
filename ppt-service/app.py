@@ -1257,6 +1257,95 @@ def _resolve_media_paths_deep(obj):
     return obj
 
 
+@app.route('/rnt-swap', methods=['POST'])
+def rnt_swap():
+    """Swap 1-2-1s, Referrals, and CEUs numbers in an uploaded PPTX deck.
+
+    Accepts:
+      - multipart/form-data:
+          - 'file': uploaded .pptx file
+          - 'stats': JSON string of { exactMemberName: { oneToOnes, referrals, ceus } }
+      - application/json:
+          - 'path': path to .pptx file on disk
+          - 'stats': dictionary of { exactMemberName: { oneToOnes, referrals, ceus } }
+
+    Returns:
+      - JSON summary with:
+          {
+            "status": "ok",
+            "url": "/static/downloads/<filename>",
+            "filename": "<filename>",
+            "swapped": [...],
+            "notFound": [...],
+            "unchanged": [...],
+            "duplicates": [...],
+            "slidesSkipped": [...]
+          }
+    """
+    cleanup_old_downloads()
+    try:
+        from io import BytesIO
+        from rnt_swap import swap_rnt_numbers
+
+        unique_id = uuid.uuid4().hex[:8]
+        out_filename = f"Rnt_Swapped_{unique_id}.pptx"
+        output_path = os.path.join(DOWNLOADS_DIR, out_filename)
+
+        member_stats = {}
+        input_file = None
+
+        if request.is_json:
+            body = request.get_json(silent=True) or {}
+            src_path = body.get('path') or body.get('file_path')
+            if not src_path or not os.path.exists(src_path):
+                return jsonify({'error': f'Invalid file path: {src_path}'}), 400
+            input_file = src_path
+            member_stats = body.get('stats') or {}
+        elif 'file' in request.files:
+            file_obj = request.files['file']
+            if not file_obj.filename.lower().endswith('.pptx'):
+                return jsonify({'error': 'Only .pptx files are supported'}), 400
+            input_file = BytesIO(file_obj.read())
+            raw_stats = request.form.get('stats')
+            if raw_stats:
+                try:
+                    member_stats = json.loads(raw_stats)
+                except Exception as ex:
+                    return jsonify({'error': f'Invalid JSON in stats parameter: {ex}'}), 400
+            elif 'stats' in request.files:
+                try:
+                    member_stats = json.load(request.files['stats'])
+                except Exception as ex:
+                    return jsonify({'error': f'Invalid JSON in stats file: {ex}'}), 400
+        else:
+            return jsonify({'error': 'No presentation file provided'}), 400
+
+        if not isinstance(member_stats, dict):
+            return jsonify({'error': 'stats must be a JSON object mapping member names to stats'}), 400
+
+        summary = swap_rnt_numbers(input_file, member_stats, output_path=output_path)
+
+        if request.args.get('download') == '1' or 'as_attachment' in request.args:
+            resp = send_file(
+                output_path,
+                mimetype='application/vnd.openxmlformats-officedocument.presentationml.presentation',
+                as_attachment=True,
+                download_name=out_filename,
+            )
+            resp.headers['X-Rnt-Swap-Summary'] = json.dumps(summary)
+            return resp
+
+        return jsonify({
+            'status': 'ok',
+            'url': f'/static/downloads/{out_filename}',
+            'filename': out_filename,
+            **summary,
+        })
+    except Exception as e:
+        log.error(f"rnt-swap failed: {e}", exc_info=True)
+        return jsonify({'error': str(e)}), 500
+
+
 @app.route('/preview-slide', methods=['POST'])
 def preview_slide():
     """Generate a PNG preview of a single slide using LibreOffice headless.
