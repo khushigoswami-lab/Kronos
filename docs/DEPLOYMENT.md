@@ -49,19 +49,86 @@ lint-and-typecheck  ←→  build-verify     (parallel, ~3-4 min)
 | SAST | Static security analysis |
 | Secret Detection | No secrets in code |
 
-### Main Pipeline (on merge to main)
+### Main Pipeline (on an owner-approved push to main)
 
 ```
-build (3 Docker images → registry)  →  deploy (zero-downtime, automatic)
+build (verify SHA images → promote same manifests to latest)  →  deploy
 ```
 
-1. Builds and pushes 3 images: `app`, `ppt-service`, `worker`
-2. SSHs to App VM, runs `deploy-zero-downtime.sh`
-3. Rolling update: scale up → health check → stop old container
-4. Smoke test: `curl /api/health`
-5. Auto-rollback if smoke test fails
+1. Requires existing `app`, `ppt-service`, and `worker` images tagged with
+   `CI_COMMIT_SHORT_SHA`; fails if any image is missing and never rebuilds.
+2. Promotes those same manifests to `latest` and checks matching digests.
+3. The production deploy job runs the release bootstrap over SSH.
+4. Rolling update: scale up → health check → stop old container
+5. Smoke test: `curl /api/health`
+6. Auto-rollback if smoke test fails
 
-**Deploy is fully automatic — no manual trigger needed.**
+The existing production policy applies: deploy is automatic only when
+`PRODUCTION_DEPLOY_ARMED=true`; otherwise it is a manual job. Production release
+and any manual production action remain owner-only.
+
+### Hotfix route (branch SHA built before main, without releasing through next)
+
+Use this route only after the coordinator has reviewed and integrated the CI
+changes (after S1.1, or as an explicitly reviewed combined integration). Controller
+and owner carry out the steps below; builders do not push branches, trigger
+pipelines, access staging/production, or mutate the registry.
+
+1. **Branch from `main`.** The controller creates `hotfix/<name>` at the current
+   production commit and adds the narrowly reviewed fix. Record the full branch
+   head SHA and its `CI_COMMIT_SHORT_SHA`; avoid including unrelated `next` work.
+2. **Get a green MR pipeline.** Open the review MR and require its normal checks
+   and independent coordinator review. The MR pipeline validates code; it does
+   not publish hotfix images. If the hotfix head changes, repeat the checks and
+   all later proof for the new head.
+3. **Verify the hotfix push pipeline builds all three images.** A push to
+   `hotfix/*` runs the normal checks and then `build-hotfix`, even when an MR is
+   open. The branch pipeline deliberately coexists with the MR pipeline so MR
+   deduplication cannot suppress publishing. It builds `app`, `ppt-service`, and
+   `worker` at that branch head, using the same build contexts, app build argument
+   names, SHA tag convention, runner, timeout, and size budgets as `build-next`.
+   Record the pipeline link, full SHA, three `:<CI_COMMIT_SHORT_SHA>` tags and
+   their registry digests. It never writes `latest` or `next-latest`, and no
+   deploy, rollback, manual, or maintenance job is selected on hotfix branches.
+   Hotfix builds run on pushes only; MR, tag, schedule, web, and API contexts
+   cannot select `build-hotfix`.
+4. **Prove the same branch on staging in an approved window.** The controller
+   merges that exact hotfix head into `next`, waits for the resulting normal
+   `next` pipeline and deploy, and records its served SHA, health, and actual fix
+   acceptance. The staging merge SHA differs from the hotfix branch SHA; a green
+   merge pipeline alone does not establish candidate image equivalence. Review
+   the merge tree/diff against the hotfix tree, including any extra `next` work,
+   and obtain explicit owner acceptance of that proof before production. Repeat
+   proof if either candidate or staging integration changes. Staging deployment
+   belongs to `next`; the hotfix pipeline itself cannot deploy.
+5. **Owner pushes the proven hotfix SHA to `main`.** After owner release approval,
+   push the exact already-built candidate SHA, preserving it rather than creating
+   a new merge or squash SHA. It must be a fast-forward from current `main`; if
+   `main` moved, stop, rebase under controller ownership, and rebuild/reprove the
+   new hotfix head. The unchanged main image-presence guard checks all three SHA
+   tags and refuses unbuilt code. The existing production arming/manual policy
+   still applies; this documentation grants builders no production access.
+6. **Merge `main` back into `next` if needed.** The controller reconciles the
+   branches in a separate approved window, preserving unrelated staging work,
+   and collects the normal `next` pipeline and health receipts.
+
+Before live proof, the controller must verify runner and registry push permissions
+and that the app build variables `NEXT_PUBLIC_ZOHO_ACCOUNT_ID` and
+`NEXT_PUBLIC_ZOHO_API_KEY` are available to the hotfix branch job. Protected or
+environment-scoped variables may be absent there. `build-hotfix` fails if either
+is absent; never copy secrets, broadly expose protected variables, or weaken the
+main guard to unblock it. Review branch protection and variable access under the
+owner's policy. Server CI lint must resolve the included security templates;
+their optional needs wait for scanners when those jobs are enabled.
+
+For route acceptance, the controller uses a docs-only `hotfix/ci-route-test` based
+on `main` after this CI change is available there. Collect MR/branch pipeline
+links and the three SHA registry tags, confirm no hotfix deploy/manual jobs, and
+compare two normal `next` runs and two owner-supplied `main` runs. **Never push
+`hotfix/ci-route-test` to `main`: proof stops at the images.** Its numbered route
+also requires an owner's reading of these instructions. The actual 524 fix
+(`1a5dd045`, or a newly rebuilt/reproven hotfix SHA) is a separate owner release;
+these test-branch receipts do not authorize it.
 
 ### CI/CD Variables
 
@@ -94,8 +161,10 @@ git push gitlab feat/my-feature
 # 4. Create MR on GitLab (https://192.168.0.25)
 #    Pipeline runs automatically: lint, typecheck, build-verify, SAST
 
-# 5. Merge to main
-#    Build + deploy triggers automatically — zero-downtime
+# 5. Controller merges to next in an approved staging window
+#    Collect exact pipeline, served SHA/health, and acceptance receipts
+# 6. Owner promotes the proven release to main; existing image guard applies
+#    Production deploy follows the PRODUCTION_DEPLOY_ARMED policy above
 ```
 
 ---

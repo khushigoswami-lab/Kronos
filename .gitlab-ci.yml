@@ -37,7 +37,7 @@ secret_detection:
   interruptible: true
   needs: []
 
-# Prevent duplicate pipelines: run MR pipeline OR branch pipeline, never both
+# Ordinary feature branches use MR pipelines; hotfix pushes also build SHA images.
 # Deployment branches (main, next) must run branch pipelines to execute build & deploy stages with protected CI variables
 workflow:
   auto_cancel:
@@ -47,6 +47,8 @@ workflow:
       when: never
     - if: $CI_COMMIT_BRANCH == "main"
     - if: $CI_COMMIT_BRANCH == "next"
+    # Keep this before any open-MR deduplication rule: MR pipelines do not push images.
+    - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH =~ /^hotfix\/.+/'
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
       auto_cancel:
         on_new_commit: interruptible
@@ -89,6 +91,7 @@ unit-tests:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
     - if: '$CI_COMMIT_BRANCH == "next" && $CI_PIPELINE_SOURCE != "schedule"'
     - if: '$CI_COMMIT_BRANCH == "main" && $CI_PIPELINE_SOURCE != "schedule"'
+    - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH =~ /^hotfix\/.+/'
 
 variables:
   CI_REGISTRY_IMAGE: $CI_REGISTRY/$CI_PROJECT_PATH
@@ -142,6 +145,7 @@ lint-and-typecheck:
       policy: pull-push
   rules:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH =~ /^hotfix\/.+/'
   script:
     - npx eslint --cache --cache-strategy content --cache-location .eslintcache
     - mkdir -p .ci-cache
@@ -171,6 +175,7 @@ deploy-helpers-test:
         - "scripts/tests/test-release-failure-paths.sh"
         - "scripts/tests/test-deploy-helpers.sh"
         - ".gitlab-ci.yml"
+    - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH =~ /^hotfix\/.+/'
   before_script:
     - apk add --no-cache bash git python3 py3-yaml
   script:
@@ -194,6 +199,7 @@ ppt-service-pytest:
         - "scripts/ci/check-deselect-growth.sh"
         - ".gitlab-ci.yml"
     - if: $CI_COMMIT_BRANCH == "next"
+    - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH =~ /^hotfix\/.+/'
   before_script:
     # Arial-compatible metrics for Renewals tests; matches the runtime Dockerfile.
     - apt-get update && apt-get install -y --no-install-recommends ffmpeg git fonts-liberation
@@ -205,7 +211,7 @@ ppt-service-pytest:
 
 # --- Build stage ---
 
-# Verify the app builds successfully (MR only ? no Docker, no push)
+# Verify the app builds successfully (MR and hotfix checks; no Docker, no push).
 build-verify:
   interruptible: true
   stage: build
@@ -214,6 +220,7 @@ build-verify:
   interruptible: true
   rules:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH =~ /^hotfix\/.+/'
   before_script:
     - apk add --no-cache libc6-compat openssl
     - npm ci --cache .npm --prefer-offline --no-audit --no-fund
@@ -291,6 +298,47 @@ build-next:
     - sh scripts/ci/check-image-size.sh
 
 # --- Test stage ---
+
+# Build a production candidate at the hotfix branch head, without deployment.
+# Inherit runner/timeout (and S1.1's non-interruptible build policy), but override
+# needs: [] and the staging script. Never write latest or next-latest tags here.
+build-hotfix:
+  extends: build-next
+  # Security templates use the test stage; same-stage needs wait for their scans.
+  stage: test
+  needs:
+    - unit-tests
+    - lint-and-typecheck
+    - deploy-helpers-test
+    - ppt-service-pytest
+    - build-verify
+    - job: semgrep-sast
+      optional: true
+    - job: secret_detection
+      optional: true
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH =~ /^hotfix\/.+/'
+  script:
+    # Fail closed if protected/environment-scoped build variables are unavailable.
+    # Do not copy the legacy build-next fallbacks into a new publishing route.
+    - ': "${NEXT_PUBLIC_ZOHO_ACCOUNT_ID:?Configure the hotfix app build variable}"'
+    - ': "${NEXT_PUBLIC_ZOHO_API_KEY:?Configure the hotfix app build variable}"'
+    - docker login -u $CI_REGISTRY_USER -p $CI_REGISTRY_PASSWORD $CI_REGISTRY
+    - docker pull $CI_REGISTRY_IMAGE/app:next-latest || true
+    - >
+      docker build --cache-from $CI_REGISTRY_IMAGE/app:next-latest
+      --build-arg IMAGE_TAG=$CI_COMMIT_SHORT_SHA
+      --build-arg NEXT_PUBLIC_ZOHO_ACCOUNT_ID="$NEXT_PUBLIC_ZOHO_ACCOUNT_ID"
+      --build-arg NEXT_PUBLIC_ZOHO_API_KEY="$NEXT_PUBLIC_ZOHO_API_KEY"
+      -t $CI_REGISTRY_IMAGE/app:$CI_COMMIT_SHORT_SHA .
+    - docker push $CI_REGISTRY_IMAGE/app:$CI_COMMIT_SHORT_SHA
+    - docker pull $CI_REGISTRY_IMAGE/ppt-service:next-latest || true
+    - docker build --cache-from $CI_REGISTRY_IMAGE/ppt-service:next-latest -t $CI_REGISTRY_IMAGE/ppt-service:$CI_COMMIT_SHORT_SHA ./ppt-service
+    - docker push $CI_REGISTRY_IMAGE/ppt-service:$CI_COMMIT_SHORT_SHA
+    - docker pull $CI_REGISTRY_IMAGE/worker:next-latest || true
+    - docker build --cache-from $CI_REGISTRY_IMAGE/worker:next-latest -t $CI_REGISTRY_IMAGE/worker:$CI_COMMIT_SHORT_SHA -f worker/Dockerfile .
+    - docker push $CI_REGISTRY_IMAGE/worker:$CI_COMMIT_SHORT_SHA
+    - sh scripts/ci/check-image-size.sh
 
 # AI-powered code review via Claude Sonnet (advisory only, never blocks merge)
 # Toggle on/off: set AI_REVIEW_ENABLED to "true" or "false" in CI/CD variables
