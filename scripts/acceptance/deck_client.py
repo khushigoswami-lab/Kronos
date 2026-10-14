@@ -42,6 +42,19 @@ def credentials(environment):
     return pair
 
 
+def validate_generation(output, meeting, sequence, timeout):
+    """Local preflight shared by the CLI and reusable generation method."""
+    output = local_path(output)
+    if output.exists():
+        raise ProofError('Use a fresh output directory')
+    if not 0 < timeout <= 1500 or not meeting.strip():
+        raise ProofError('Meeting and timeout (1 to 1500 seconds) required')
+    if sequence is not OMIT and sequence is not None:
+        if not isinstance(sequence, str) or not re.fullmatch('[A-Za-z0-9_-]{1,128}', sequence):
+            raise ProofError('Invalid saved sequence identifier')
+    return output
+
+
 class DeckClient:
     def __init__(self, base, chapter, guard, session=None, expected_version=None):
         if not re.fullmatch('[A-Za-z0-9_-]{1,128}', chapter):
@@ -107,11 +120,7 @@ class DeckClient:
             raise ProofError('Session is not the expected chapter admin')
 
     def generate(self, output, meeting, sequence=OMIT, timeout=900, poll_seconds=3):
-        output = local_path(output)
-        if output.exists():
-            raise ProofError('Use a fresh output directory')
-        if not 0 < timeout <= 1500 or not meeting.strip():
-            raise ProofError('Meeting and timeout (1 to 1500 seconds) required')
+        output = validate_generation(output, meeting, sequence, timeout)
         before = self.health()
         start = time.monotonic()
         body = {'chapterId': self.chapter, 'meetingDate': meeting, 'weeklyMembers': []}

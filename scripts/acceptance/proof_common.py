@@ -51,7 +51,8 @@ def local_path(value):
     return Path(value)
 
 
-# Machine-wide, shared by all worktrees; reject network paths before resolution.
+# TEMP may be per-user/session. Operators must align GG_PROOF_LOCK_ROOT across
+# users/worktrees; reject network paths before making the path absolute.
 LOCKS = local_path(os.environ.get('GG_PROOF_LOCK_ROOT', str(Path(tempfile.gettempdir()) / 'gogreen-acceptance-locks'))).absolute()
 
 

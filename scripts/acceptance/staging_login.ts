@@ -90,6 +90,7 @@ export async function stagingLogin(browser: Browser, options: { baseURL?: string
 }
 
 async function main() {
+  if (process.argv.slice(2).length > 0) throw new Error('Unsupported CLI arguments; use process environment variables');
   const chapterId = process.env.STAGING_CHAPTER_ID ?? '';
   const baseURL = guardUrl(process.env.STAGING_BASE_URL ?? STAGING, true);
   if (!/^[A-Za-z0-9_-]{1,128}$/.test(chapterId)) throw new Error('Set STAGING_CHAPTER_ID');

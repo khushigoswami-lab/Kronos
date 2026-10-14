@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const Module = require('node:module');
 const http = require('node:http');
+const { spawnSync } = require('node:child_process');
 
 function helper() {
   const filename = path.resolve(__dirname, '../staging_login.ts');
@@ -128,3 +129,47 @@ test('browser interception refuses forbidden destinations and redirect targets',
   assert.equal(aborted, 2);
   assert.equal(fulfilled, 0);
 });
+
+test('actual login CLI refuses unsupported args before browser launch or network', () => {
+  for (const args of [
+    ['https://bni.letsdoitsmartly.com'],
+    ['--base-url', 'https://bni.letsdoitsmartly.com'],
+    ['--unrecognized'], ['--help'],
+  ]) {
+    const child = loginCli(args);
+    assert.equal(child.status, 2, child.stderr);
+    assert.match(child.stderr, /STOP:/);
+    assert.doesNotMatch(child.stderr, /OFFLINE_(BROWSER_LAUNCH|NETWORK)_ATTEMPT/, `Ignored CLI args: ${args.join(' ')}`);
+  }
+});
+
+test('actual login CLI refuses forbidden environment host before browser launch or network', () => {
+  const child = loginCli([], { STAGING_BASE_URL: 'https://bni.letsdoitsmartly.com' });
+  assert.equal(child.status, 2, child.stderr);
+  assert.match(child.stderr, /STOP:/);
+  assert.doesNotMatch(child.stderr, /OFFLINE_(BROWSER_LAUNCH|NETWORK)_ATTEMPT/);
+});
+
+test('actual login CLI refuses missing env auth before browser launch or network', () => {
+  const child = loginCli([], { STAGING_CA_EMAIL: '', STAGING_CA_PASSWORD: '' });
+  assert.equal(child.status, 2, child.stderr);
+  assert.match(child.stderr, /STOP:/);
+  assert.doesNotMatch(child.stderr, /OFFLINE_(BROWSER_LAUNCH|NETWORK)_ATTEMPT/);
+});
+
+function loginCli(args, overrides = {}) {
+  // Run the TS file as the main module, never an exported-only substitute.
+  const env = { ...process.env, STAGING_CHAPTER_ID: 'chapter-a',
+    STAGING_CA_EMAIL: 'fixture@example.invalid', STAGING_CA_PASSWORD: 'fixture-only',
+    GG_PROOF_TEST_CLI_NO_NETWORK: '1',
+    STAGING_BASE_URL: 'https://staging.letsdoitsmartly.com',
+    TS_NODE_COMPILER_OPTIONS: '{"module":"CommonJS","moduleResolution":"node"}', ...overrides };
+  delete env.NODE_OPTIONS;
+  const child = spawnSync(process.execPath, [
+    '--require', path.join(__dirname, 'network_offline.cjs'),
+    '--require', require.resolve('ts-node/register'),
+    path.resolve(__dirname, '../staging_login.ts'), ...args,
+  ], { env, encoding: 'utf8', timeout: 30_000 });
+  assert.ifError(child.error);
+  return child;
+}

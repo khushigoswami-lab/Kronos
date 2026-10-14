@@ -30,8 +30,9 @@ def select_slides(path, indices, title):
 
 
 def render(path, output, indices, lock_path=LOCKS / 'powerpoint-render.lock', dispatch=None):
-    path, output = local_path(path).resolve(), local_path(output)
+    path, output = local_path(path), local_path(output)
     lock_path = local_path(lock_path)
+    path = local_path(path.resolve())
     if not path.is_file() or output.exists() or not indices or any(i < 1 for i in indices):
         raise ProofError('Existing deck, positive slide indices and fresh output required')
     if dispatch is None:

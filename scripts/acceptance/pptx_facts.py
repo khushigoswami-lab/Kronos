@@ -73,7 +73,9 @@ def main():
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--card-manifest', type=Path)
     args = parser.parse_args()
-    args.output = local_path(args.output)
+    args.pptx, args.output = local_path(args.pptx), local_path(args.output)
+    if args.card_manifest:
+        args.card_manifest = local_path(args.card_manifest)
     if not sys.flags.isolated:
         raise ProofError('Run this tool with python -I')
     facts = read_facts(args.pptx, read_json(args.card_manifest) if args.card_manifest else None)
