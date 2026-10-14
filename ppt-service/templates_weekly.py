@@ -1114,6 +1114,10 @@ def _add_countdown_badge(slide, timer, left, top, width, height,
         p.alignment = PP_ALIGN.CENTER
 
 
+from template_text import fit_template_builder_text
+
+
+@fit_template_builder_text
 def build_weekly_presentation_slide(prs, data=None, resolved_layout=None, asset_lookup=None):
     """
     Member weekly presentation slide with two layouts:
@@ -1555,6 +1559,7 @@ def _build_fff_slide(prs, data):
     return slide
 
 
+@fit_template_builder_text
 def build_referrals_testimonials_slide(prs, data=None):
     """
     Member Referrals & Testimonials slide -- extends weekly_presentation

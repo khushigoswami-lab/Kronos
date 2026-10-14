@@ -11,13 +11,14 @@ from pptx.enum.text import PP_ALIGN, MSO_ANCHOR
 from pptx.enum.shapes import MSO_SHAPE
 from linked_bindings import register_shape, register_shapes, bind_new_shapes, bound_shapes
 from templates_weekly import _fit_member_size, _member_width_in, _wrapped_line_count
+from template_text import fit_template_text, fit_template_builder_text
 
 from theme import (
     RED, DARK_RED, BLACK, WHITE, GRAY, DARK_GRAY,
     SLIDE_W, SLIDE_H, ICONS_DIR,
     SAFE_TOP, SAFE_BOTTOM, SAFE_LEFT, SAFE_RIGHT, SAFE_H, SAFE_W,
     _add_rounded_photo, _add_title, _add_label,
-    _image_aspect, fit_font_size,
+    _image_aspect, fit_font_size, title_case,
 )
 
 
@@ -228,6 +229,7 @@ def _build_single_visitor_slide(prs, title, chunk, chunk_offset):
     return slide
 
 
+@fit_template_builder_text
 def build_visitor_welcome_slide(prs, data=None):
     """Build ordered pages of four manually entered visitors.
 
@@ -258,6 +260,7 @@ def build_visitor_welcome_slide(prs, data=None):
     return last_slide
 
 
+@fit_template_builder_text
 def build_title_only_slide(prs, data=None):
     """
     Simple slide with a large centered title + optional subtitle.
@@ -309,6 +312,7 @@ def build_title_only_slide(prs, data=None):
     return slide
 
 
+@fit_template_builder_text
 def build_i_have_slide(prs, data=None):
     """
     Static 'I have' slide with blanks for members to fill during meeting.
@@ -360,9 +364,10 @@ def build_i_have_slide(prs, data=None):
     return slide
 
 
+@fit_template_builder_text
 def build_speaker_rotation_slide(prs, data=None):
     """
-    Speaker rotation grid: 4 date slots with presenter names.
+    Speaker rotation grid: all dates and complete presenter names shrink to fit.
     data: {
         'title': 'Speaker Rotation',
         'slots': '01-04-2026: Name1 & Name2\\n08-04-2026: Name3 & Name4',
@@ -387,10 +392,10 @@ def build_speaker_rotation_slide(prs, data=None):
     p.alignment = PP_ALIGN.CENTER
 
     # Prefer structured slot_list; fall back to the legacy textarea `slots` field.
+    fit_template_text(title_box, 36, bold=True)
     slots_raw = data.get('slot_list') or data.get('slots') or ''
     slots = []
-    import sys
-    # K2.1: no slot is ever dropped. Up to 4 slots keep the original 2x2 grid;
+    # K2.1: no slot is ever dropped. Up to 4 slots keep a 2x2 grid;
     # more than 4 shrink into a denser grid on the same slide.
     if isinstance(slots_raw, list):
         for s in slots_raw:
@@ -427,35 +432,29 @@ def build_speaker_rotation_slide(prs, data=None):
     # long names ("Dr. Vishwanath Krishnamurthy & ...") never overlap.
     # Left column at 0.333", right column at 7.0" → gap of 0.667" between
     # the right edge of the left box (6.333") and the left edge of right box.
+    # Every grid variant reserves Launchpad space ABOVE the actual footer and
+    # timer artwork. Four long entries need the same measured fit as six.
     compact = len(slots) > 4
-    if not compact:
-        positions = [
-            (Inches(0.333), Inches(1.5)),   # top-left
-            (Inches(7.0), Inches(1.5)),     # top-right
-            (Inches(0.333), Inches(4.0)),   # bottom-left
-            (Inches(7.0), Inches(4.0)),     # bottom-right
-        ]
-        box_w = Inches(6.0)
-        badge_w_in, badge_h_in, names_off_in, names_h_in = 3.5, 0.6, 0.8, 1.5
-        names_max_pt = 28
-    else:
-        # K2.1: every slot is kept. 2 columns up to 8 slots, 3 beyond.
-        cols = 2 if len(slots) <= 8 else 3
-        rows = -(-len(slots) // cols)
-        region_top, region_bottom = 1.2, 6.85
-        pitch = (region_bottom - region_top) / rows
-        col_w = 6.0 if cols == 2 else 4.1
-        col_lefts = [0.333, 7.0] if cols == 2 else [0.333, 4.62, 8.9]
-        badge_h_in = min(0.6, pitch * 0.3)
-        badge_w_in = min(3.5, col_w - 0.5)
-        names_off_in = badge_h_in + 0.05
-        names_h_in = max(0.3, pitch - names_off_in - 0.05)
-        box_w = Inches(col_w)
-        names_max_pt = 24
-        positions = [
-            (Inches(col_lefts[i % cols]), Inches(region_top + (i // cols) * pitch))
-            for i in range(len(slots))
-        ]
+    launchpad = title_case(str(data.get('launchpad') or ''))
+    region_top = SAFE_TOP / Inches(1)
+    region_bottom = min(SAFE_BOTTOM, prs.slide_height) / Inches(1)
+    launchpad_h, launchpad_gap = .45, .15
+    launchpad_top = region_bottom - launchpad_h
+    if launchpad:
+        region_bottom = launchpad_top - launchpad_gap
+    cols = 2 if len(slots) <= 8 else 3
+    rows = max(2 if not compact else 1, -(-len(slots) // cols))
+    pitch = (region_bottom - region_top) / rows
+    col_w = 6.0 if cols == 2 else 4.1
+    col_lefts = [0.333, 7.0] if cols == 2 else [0.333, 4.62, 8.9]
+    badge_h_in = min(.6, pitch * .3)
+    badge_w_in = min(3.5, col_w - .5)
+    names_off_in = badge_h_in + .05
+    names_h_in = pitch - names_off_in - .05
+    box_w = Inches(col_w)
+    names_max_pt = 24 if compact else 28
+    positions = [(Inches(col_lefts[i % cols]), Inches(region_top + (i // cols) * pitch))
+                 for i in range(len(slots))]
 
     slot_shapes = []
     for i, slot in enumerate(slots):
@@ -477,12 +476,7 @@ def build_speaker_rotation_slide(prs, data=None):
             date_text = _format_slot_date(slot['date'])
             p.text = date_text
             # Measured fit: a long free-typed date shrinks, it is never clipped.
-            p.font.size = Pt(_fit_member_size(
-                date_text, 24, badge_w_in, 'date', 'speaker_rotation',
-                font_family='Arial', bold=True,
-                text_frame={'unit': 'in', 'marginLeft': 0.1, 'marginRight': 0.1},
-                slot_height_in=badge_h_in if compact else None,
-            ))
+            fit_template_text(date_box, 24, bold=True)
             p.font.color.rgb = WHITE
             p.font.bold = True
             p.alignment = PP_ALIGN.CENTER
@@ -496,15 +490,8 @@ def build_speaker_rotation_slide(prs, data=None):
         tf = names_box.text_frame
         tf.word_wrap = True
         p = tf.paragraphs[0]
-        p.text = slot['names']
-        if compact:
-            # Shrink, never cut: measured fit within this row's box.
-            p.font.size = Pt(_fit_member_size(
-                slot['names'], names_max_pt, col_w, 'names', 'speaker_rotation',
-                font_family='Arial', bold=False, slot_height_in=names_h_in,
-            ))
-        else:
-            p.font.size = Pt(names_max_pt)
+        p.text = title_case(slot['names'])
+        fit_template_text(names_box, names_max_pt)
         p.font.color.rgb = BLACK
         p.font.bold = False
         p.alignment = PP_ALIGN.CENTER
@@ -514,18 +501,16 @@ def build_speaker_rotation_slide(prs, data=None):
     register_shapes(slide, "slots", slot_shapes)
 
     # Launchpad
-    launchpad = data.get('launchpad', '')
     if launchpad:
         lp_box = slide.shapes.add_textbox(
-            left=Inches(3.667) if compact else Inches(5.5),
-            top=Inches(6.9) if compact else Inches(3.5),
-            width=Inches(6.0), height=Inches(0.5),
+            left=SAFE_LEFT, top=Inches(launchpad_top),
+            width=SAFE_W, height=Inches(launchpad_h),
         )
         register_shape(slide, "launchpad", lp_box)
         tf = lp_box.text_frame
         p = tf.paragraphs[0]
         p.text = f"Launchpad: {launchpad}"
-        p.font.size = Pt(20)
+        fit_template_text(lp_box, 20, bold=True, italic=True)
         p.font.color.rgb = RED
         p.font.bold = True
         p.font.italic = True
@@ -534,6 +519,7 @@ def build_speaker_rotation_slide(prs, data=None):
     return slide
 
 
+@fit_template_builder_text
 def build_big_value_slide(prs, data=None):
     """
     Large centered value with label below.
@@ -571,8 +557,10 @@ def build_big_value_slide(prs, data=None):
         else:
             val_size = Pt(60)
         val_box = slide.shapes.add_textbox(
-            left=Inches(0.5), top=Inches(1.8),
-            width=SLIDE_W - Inches(1.0), height=Inches(3.3),
+            # The 200pt hero needs 3.333in of line height plus its insets.
+            # Keep the lower edge at 5.1in, clear of the label and footer.
+            left=Inches(0.5), top=Inches(1.65 if val_size.pt == 200 else 1.8),
+            width=SLIDE_W - Inches(1.0), height=Inches(3.45 if val_size.pt == 200 else 3.3),
         )
         register_shape(slide, "value", val_box)
         tf = val_box.text_frame
@@ -604,6 +592,7 @@ def build_big_value_slide(prs, data=None):
     return slide
 
 
+@fit_template_builder_text
 def build_core_values_slide(prs, data=None):
     """
     Core values in 2-column grid + centered 7th. Layout matches source deck
@@ -730,6 +719,7 @@ def build_core_values_slide(prs, data=None):
     return slide
 
 
+@fit_template_builder_text
 def build_image_slide(prs, data=None):
     """
     Title + centered image slide.
@@ -823,6 +813,7 @@ def build_image_slide(prs, data=None):
     return slide
 
 
+@fit_template_builder_text
 def build_member_stats_slide(prs, data=None):
     """
     Per-member stats slide: name + company on top, 3 stat boxes below.
@@ -1122,6 +1113,7 @@ def _base_renewal_columns(slide, raw_columns):
     reflow_native_renewal_columns(slide)
 
 
+@fit_template_builder_text
 def build_renewal_columns_slide(prs, data=None):
     """
     3-column layout for Secretary Treasurer Upcoming Renewals.
@@ -1239,6 +1231,7 @@ def build_renewal_columns_slide(prs, data=None):
     return slide
 
 
+@fit_template_builder_text
 def build_investment_card_slide(prs, data=None):
     """
     2-card side-by-side layout for Total Annual Investment.

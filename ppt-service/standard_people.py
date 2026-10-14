@@ -204,6 +204,7 @@ def render_standard_people_slide(
         )
 
     primary, muted, text_color = _theme_colors()
+    caption_groups = {}
     for card, person in zip(geometry["cards"], people):
         photo = _add_rounded_photo(
             slide, person.get("photo", ""),
@@ -232,7 +233,9 @@ def render_standard_people_slide(
                 slide, text, caption["bbox"], size=size,
                 color=color, bold=field == "name", align="left" if hero else "center",
             )
+            caption_groups.setdefault(field, []).append(shape.shape_id)
             key = bindings.get(field, field)
             if key:
                 register_shape(slide, key, shape)
+    slide.part._k2_uniform_caption_groups = list(caption_groups.values())
     return slide

@@ -1,3 +1,8 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { DeckWarnings } from "@/components/ppt/DeckWarnings";
+import { mkdirSync, writeFileSync } from "fs";
+import path from "path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
@@ -239,7 +244,7 @@ describe("POST /api/ppt/auto-generate skip-safe warnings", () => {
       code: "ATTACHMENT_MISSING", slideKey: "slide_a", label: "Test Linked Deck",
       reason: "Its linked PowerPoint file is missing.",
     }]);
-    expect(submittedPayload().enabled.slide_a).toBe(false);
+    expect(submittedPayload().enabled.slide_a).toBe(true);
     expect(mocks.submitPptJob.mock.calls[0][0].attachments).toEqual([]);
     expect(JSON.stringify(submittedPayload().warnings)).not.toContain("/app/");
   });
@@ -257,6 +262,40 @@ describe("POST /api/ppt/auto-generate skip-safe warnings", () => {
     expect((await POST(validRequest())).status).toBe(status);
     expect(mocks.prepareExternalPptxPayload).not.toHaveBeenCalled();
     expect(mocks.submitPptJob).not.toHaveBeenCalled();
+  });
+
+  it("submits actual no-upload and Power Slot callback warnings with definition labels", async () => {
+    const actual = await vi.importActual<typeof import("@/lib/ppt/bundle")>("@/lib/ppt/bundle");
+    mocks.prepareExternalPptxPayload.mockImplementation(actual.prepareExternalPptxPayload);
+    mocks.resolveAssetPathsDeep.mockImplementation(actual.resolveAssetPathsDeep);
+    mocks.prisma.slideDefinition.findMany.mockResolvedValue([
+      definition(SLIDE_A, "slide_a", true, { isCustom: true, templateKey: "external_pptx", label: "Test Linked Deck", config: {} }),
+      definition(SLIDE_B, "slide_b", true, { isCustom: true, templateKey: "weekly_presentation", label: "Weekly Members" }),
+      definition(SLIDE_C, "slide_c", false, { isCustom: true, templateKey: "external_pptx", label: "Off" }),
+    ]);
+    mocks.buildChapterGeneratedSlides.mockResolvedValue({ slides: {
+      slide_a: { templateKey: "external_pptx" },
+      slide_b: { _cards: [{ name: "Before" }, { __unit: "power_slot", media_type: "pptx", pptx_rel_target: "./stale.pptx" }, { name: "After" }] },
+      slide_c: { templateKey: "external_pptx" },
+    }, warnings: [] });
+    expect((await POST(validRequest())).status).toBe(202);
+    const payload = mocks.submitPptJob.mock.calls[0][0].payload;
+    expect(payload.warnings).toEqual([
+      { code: "ATTACHMENT_MISSING", slideKey: "slide_a", label: "Test Linked Deck", reason: "No presentation uploaded." },
+      { code: "ATTACHMENT_MISSING", slideKey: "slide_b", label: "Weekly Members (Power Slot)", reason: "No presentation uploaded." },
+    ]);
+    expect(payload.enabled).toMatchObject({ slide_a: true, slide_b: true, slide_c: false });
+    expect(payload.slides.slide_b._cards).toHaveLength(3);
+    expect(payload.slides.slide_b._cards[1]).not.toHaveProperty("pptx_rel_target");
+    const display = renderToStaticMarkup(createElement(DeckWarnings, { warnings: payload.warnings }));
+    expect(display).toContain("No presentation uploaded.");
+    expect(display).toContain("Weekly Members (Power Slot)");
+    if (process.env.K447_CAPTURE_SUBMISSION === "1") {
+      const folder = path.join(process.cwd(), "artifacts/pathway-K/KFIX-447");
+      mkdirSync(folder, { recursive: true });
+      writeFileSync(path.join(folder, "actual-auto-submission.json"), JSON.stringify(payload, null, 2));
+    }
+
   });
 
   it("does not downgrade forbidden files into successful missing warnings", async () => {

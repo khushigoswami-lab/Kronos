@@ -201,8 +201,8 @@ ppt-service-pytest:
     - if: $CI_COMMIT_BRANCH == "next"
     - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH =~ /^hotfix\/.+/'
   before_script:
-    # Arial-compatible metrics for Renewals tests; matches the runtime Dockerfile.
-    - apt-get update && apt-get install -y --no-install-recommends ffmpeg git fonts-liberation
+    # Metric-compatible Arial/Calibri faces; matches the runtime Dockerfile.
+    - apt-get update && apt-get install -y --no-install-recommends ffmpeg git fonts-liberation fonts-crosextra-carlito
     - git fetch --unshallow || true
     - pip install --no-cache-dir pytest -r ppt-service/requirements.txt
   script:

@@ -1,3 +1,8 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { DeckWarnings } from "@/components/ppt/DeckWarnings";
+import { mkdirSync, writeFileSync } from "fs";
+import path from "path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
@@ -136,13 +141,57 @@ describe("POST /api/ppt/generate-bundle job submission", () => {
     } }));
     expect(response.status).toBe(202);
     expect(mocks.submitPptJob.mock.calls[0][0]).toMatchObject({
-      attachments: [], payload: { slide_labels: { slide_9: "Test Linked Deck" }, enabled: { slide_9: false }, warnings: [{
+      attachments: [], payload: { slide_labels: { slide_9: "Test Linked Deck" }, enabled: { slide_9: true }, warnings: [{
         code: "ATTACHMENT_MISSING", slideKey: "slide_9", label: "Test Linked Deck",
         reason: "Its linked PowerPoint file is missing.",
       }] },
     });
   });
 
+  it("submits no-upload callback warnings through the real preparation helper", async () => {
+    const actual = await vi.importActual<typeof import("@/lib/ppt/bundle")>("@/lib/ppt/bundle");
+    mocks.prepareExternalPptxPayload.mockImplementation(actual.prepareExternalPptxPayload);
+    mocks.resolveAssetPathsDeep.mockImplementation(actual.resolveAssetPathsDeep);
+    mocks.prisma.slideDefinition.findMany.mockResolvedValue([
+      { slideKey: "linked", label: "Test Linked Deck", isEnabled: true, templateKey: "external_pptx", config: {} },
+      { slideKey: "weekly", label: "Weekly Members", isEnabled: true, templateKey: "weekly_presentation", config: {} },
+      { slideKey: "off", label: "Off", isEnabled: false, templateKey: "external_pptx", config: {} },
+    ]);
+    expect((await POST(manualRequest({ slides: {
+      linked: { templateKey: "external_pptx" },
+      weekly: { _cards: [{ name: "Before" }, { __unit: "power_slot", media_type: "pptx" }, { name: "After" }] },
+      off: { templateKey: "external_pptx" },
+    }, slide_order: ["linked", "weekly", "off"], custom_slide_defs: [
+      { id: "linked", template: "external_pptx", fields: [] },
+      { id: "weekly", template: "weekly_presentation", fields: [] },
+      { id: "off", template: "external_pptx", fields: [] },
+    ] }))).status).toBe(202);
+    const payload = mocks.submitPptJob.mock.calls[0][0].payload;
+    expect(payload.warnings).toEqual([
+      { code: "ATTACHMENT_MISSING", slideKey: "linked", label: "Test Linked Deck", reason: "No presentation uploaded." },
+      { code: "ATTACHMENT_MISSING", slideKey: "weekly", label: "Weekly Members (Power Slot)", reason: "No presentation uploaded." },
+    ]);
+    expect(payload.enabled).toMatchObject({ linked: true, weekly: true, off: false });
+    expect(payload.slides.weekly._cards).toHaveLength(3);
+    const display = renderToStaticMarkup(createElement(DeckWarnings, { warnings: payload.warnings }));
+    expect(display).toContain("No presentation uploaded.");
+    expect(display).toContain("Weekly Members (Power Slot)");
+    if (process.env.K447_CAPTURE_SUBMISSION === "1") {
+      const folder = path.join(process.cwd(), "artifacts/pathway-K/KFIX-447");
+      mkdirSync(folder, { recursive: true });
+      writeFileSync(path.join(folder, "actual-manual-submission.json"), JSON.stringify(payload, null, 2));
+    }
+
+  });
+
+  it.each(["/uploads/chapter/image.png", "/uploads/chapter/video.mp4", "https://example.test/presentation.pptx"])("rejects malformed manual presentation references before submission: %s", async source => {
+    const actual = await vi.importActual<typeof import("@/lib/ppt/bundle")>("@/lib/ppt/bundle");
+    mocks.prepareExternalPptxPayload.mockImplementation(actual.prepareExternalPptxPayload);
+    mocks.prisma.slideDefinition.findMany.mockResolvedValue([{ slideKey: "linked", label: "Linked", isEnabled: true, templateKey: "external_pptx", config: {} }]);
+    expect((await POST(manualRequest({ slides: { linked: { pptx_path: source } } }))).status).not.toBe(202);
+    expect(mocks.submitPptJob).not.toHaveBeenCalled();
+    expect(mocks.collectExternalAttachments).not.toHaveBeenCalled();
+  });
   it("warns when the manual catalog enables a slide with missing required media", async () => {
     mocks.prisma.slideDefinition.findMany.mockResolvedValue([
       { slideKey: "test_image", label: "Test Image", isEnabled: true, templateKey: "image_slide", config: {} },

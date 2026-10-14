@@ -22,7 +22,7 @@ import { authorizePptChapterAction } from "@/lib/ppt/jobs/authorization";
 import { PptJobHttpError, PptJobTimeoutError, submitPptJob } from "@/lib/ppt/jobs/client";
 import { createPptJobFingerprint } from "@/lib/ppt/jobs/fingerprint";
 import { addPublicPptJobUrls, type PptJobWarning } from "@/lib/ppt/jobs/types";
-import { collectSkipSafeAttachments } from "@/lib/ppt/jobs/attachments";
+import { collectSkipSafeAttachments, stablePublicSlideKey } from "@/lib/ppt/jobs/attachments";
 import { slideWarning } from "@/lib/ppt/jobs/warnings";
 import { buildZipDownloadFilename } from "../auto-generate/cutoff";
 import {
@@ -218,7 +218,15 @@ export async function POST(request: NextRequest) {
       return errorResponse("Invalid chapter layout asset", 400);
     }
 
-    const externalMap = prepareExternalPptxPayload(payloadWithPrivateAssets);
+    const definitionLabels = Object.fromEntries(slideDefinitions.map(def => [def.slideKey, def.label ?? def.slideKey]));
+    const externalMap = prepareExternalPptxPayload(payloadWithPrivateAssets, {
+      templateKeys: Object.fromEntries(slideDefinitions.map(def => [def.slideKey, def.templateKey])),
+      onMissingPresentation: ({ slideKey, attachmentKey, reason }) => {
+        const publicKey = stablePublicSlideKey(slideKey);
+        generationWarnings.push(slideWarning("ATTACHMENT_MISSING", publicKey,
+          `${definitionLabels[publicKey] || publicKey}${attachmentKey !== slideKey ? " (Power Slot)" : ""}`, reason));
+      },
+    });
     const resolvedPayload = resolveAssetPathsDeep(payloadWithPrivateAssets) as Record<string, unknown>;
 
     const enabled = resolvedPayload.enabled;

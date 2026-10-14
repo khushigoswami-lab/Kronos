@@ -12,7 +12,7 @@ from pptx import Presentation
 from theme import SLIDE_W, SLIDE_H, photo_rect_mode, title_case, resolve_theme_path
 from master_layout import render_chrome
 from theme_runtime import (
-    add_page_numbers, apply_theme_palette, apply_theme_to_base, theme_build_context,
+    add_page_numbers, apply_theme_palette, apply_theme_to_base, theme_build_context, is_base_layout,
 )
 
 # Import all template builders
@@ -393,6 +393,24 @@ def _build_full_presentation(slides_config, output_path=None, chapter_id=None,
                         and not linked_bound and not selected_member_legacy_fallback):
                     for slide_index in range(before, after):
                         render_chrome(prs.slides[slide_index], resolved_doc, asset_lookup=asset_lookup)
+
+                # Selected member-card grids create fresh text shapes instead
+                # of using the source builder's marked captions. Fit after the
+                # actual saved controls, and mark for the final theme-font pass.
+                if linked_rendered and any(slot.get("kind") == "member_card_grid"
+                                           for slot in resolved_doc.get("slots", [])):
+                    from template_text import fit_slide_text
+                    for slide_index in range(before, after):
+                        slide = prs.slides[slide_index]
+                        if is_base_layout(chapter_theme):
+                            # BASE_LAYOUT will replace title sizes and fonts.
+                            # Mark now, measure once those final controls apply.
+                            marked = getattr(slide.part, "_k2_template_text_fit_ids", set())
+                            marked.update(shape.shape_id for shape in slide.shapes
+                                          if shape.has_text_frame or shape.has_table)
+                            slide.part._k2_template_text_fit_ids = marked
+                        else:
+                            fit_slide_text(slide)
 
                 # "N Years In BNI" on member cards. Additive only: a card with
                 # no years_in_bni (or a Power Slot / FFF unit) is untouched.

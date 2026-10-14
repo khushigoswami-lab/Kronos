@@ -21,11 +21,13 @@ from theme import (
     _add_video_with_black_bg, _add_pptx_hyperlink, fit_font_size, photo_rect_mode,
 )
 from templates_weekly import _fit_member_size
+from template_text import fit_template_text, fit_template_builder_text
 from linked_bindings import bind_new_shapes, register_shape
 from reference_member_cards import reference_card_geometry
 from standard_people import LT20_PEOPLE_BBOX, render_standard_people_slide
 
 
+@fit_template_builder_text
 def build_welcome_slide(prs, data=None):
     """
     Welcome slide with center BNI logo, KRONOS text, and date.
@@ -105,6 +107,7 @@ def build_welcome_slide(prs, data=None):
     return slide
 
 
+@fit_template_builder_text
 def build_video_slide(prs, data=None):
     """Video slide — title-bar variant or full-bleed depending on input.
 
@@ -167,6 +170,7 @@ def build_video_slide(prs, data=None):
     return slide
 
 
+@fit_template_builder_text
 def build_external_pptx_slide(prs, data=None):
     """Presentation slide that hands off to a member's own .pptx via hyperlink.
 
@@ -177,23 +181,17 @@ def build_external_pptx_slide(prs, data=None):
 
     data keys:
         title (str): display title, default "Presentation".
-        pptx_path (str): absolute path to the uploaded .pptx (optional, used
-            only to derive ``pptx_rel_target`` when that is not provided).
         pptx_rel_target (str): relative path baked into the hyperlink, e.g.
-            ``"./presentations/presentation-1.pptx"``. If omitted, derived
-            from ``os.path.basename(pptx_path)``.
+            ``"./presentations/presentation-1.pptx"``. Only the bundle preparer
+            supplies this target after registering the external attachment.
     """
     data = data or {}
     slide = prs.slides.add_slide(prs.slide_layouts[11])
 
     title = data.get('title') or 'Presentation'
-    _add_title(slide, title, font_size=44, color=RED, top=0.5)
+    fit_template_text(_add_title(slide, title, font_size=44, color=RED, top=0.5), 44, bold=True)
 
     pptx_rel_target = data.get('pptx_rel_target') or ''
-    if not pptx_rel_target:
-        pptx_path = data.get('pptx_path') or ''
-        if pptx_path:
-            pptx_rel_target = f"./presentations/{os.path.basename(pptx_path)}"
 
     # Compact pill (5.5" x 1.1") \u2014 replaces the prior 8" x 3.5" billboard
     # rectangle so the play target is recognizable in slideshow mode without
@@ -234,12 +232,13 @@ def build_external_pptx_slide(prs, data=None):
     if pptx_rel_target:
         _add_pptx_hyperlink(btn, pptx_rel_target)
 
-    _add_label(
-        slide,
-        "Click to play in slideshow mode",
-        left=Inches(0.5), top=Inches(6.0), width=SLIDE_W - Inches(1.0),
-        font_size=14, color=GRAY, bold=False,
-    )
+    if pptx_rel_target:
+        _add_label(
+            slide,
+            "Click to play in slideshow mode",
+            left=Inches(0.5), top=Inches(5.8), width=SLIDE_W - Inches(1.0),
+            font_size=14, color=GRAY, bold=False,
+        )
 
     return slide
 
@@ -283,6 +282,7 @@ def _stat_geometry(slot):
     )
 
 
+@fit_template_builder_text
 def build_stats_slide(prs, data=None):
     """
     Stats slide matching BNI Kronos style.
@@ -298,7 +298,8 @@ def build_stats_slide(prs, data=None):
     slide = prs.slides.add_slide(prs.slide_layouts[11])
 
     title = data.get('title', 'Global Stats')
-    register_shape(slide, "title", _add_title(slide, title, font_size=38, color=RED, top=0.15))
+    title_shape = _add_title(slide, title, font_size=38, color=RED, top=0.15)
+    register_shape(slide, "title", title_shape)
 
     stats = data.get('stats', [])
     if isinstance(stats, str):
@@ -309,19 +310,22 @@ def build_stats_slide(prs, data=None):
     if not stats:
         return slide
 
-    # K2.1: no stat is dropped. Beyond the 6 designed slots, rebuild a denser
-    # 2-column grid that fits every stat on this slide.
-    if len(stats) <= len(_STATS_SLOTS):
+    # K2.1: no stat is dropped. Six or more use a 2-column safe-area grid.
+    if len(stats) < len(_STATS_SLOTS):
         slots = _STATS_SLOTS
     else:
         rows = -(-len(stats) // 2)
-        pitch = (7.2 - 1.15) / rows
-        value_pt = max(10, min(40, int((pitch - 0.4) * 40)))
-        label_pt = max(8, value_pt // 2)
-        icon_size = max(0.3, min(1.0, pitch * 0.6))
+        region_top = SAFE_TOP / Inches(1)
+        region_bottom = min(SAFE_BOTTOM, prs.slide_height) / Inches(1)
+        pitch = (region_bottom - region_top) / rows
+        # Scale the type and icon, then fit against the rendered text boxes.
+        # actual text boxes. The old sixth hero slot entered footer artwork.
+        scale = min(1.0, (pitch - .15) / 1.3)
+        value_pt, label_pt = 40 * scale, 20 * scale
+        icon_size = min(1.0, pitch * .6)
         slots = tuple(
             dict(icon_left=1.5 if i % 2 == 0 else 7.5, icon_size=icon_size, text_w=3.5,
-                 top=1.15 + (i // 2) * pitch, value_pt=value_pt, label_pt=label_pt)
+                 top=region_top + (i // 2) * pitch, value_pt=value_pt, label_pt=label_pt)
             for i in range(len(stats))
         )
 
@@ -355,10 +359,6 @@ def build_stats_slide(prs, data=None):
                     pass
 
         # Value (big number): measured to fit its box, never truncated.
-        value_pt = _fit_member_size(
-            value_text, pos['value_pt'], pos['text_w'], 'value', 'stats',
-            font_family='Arial', bold=True, text_frame=_STAT_TEXT_FRAME,
-        )
         val_box = slide.shapes.add_textbox(
             left=Inches(pos['text_left']), top=Inches(pos['value_top']),
             width=Inches(pos['text_w']), height=Inches(pos['value_h']),
@@ -367,24 +367,20 @@ def build_stats_slide(prs, data=None):
         tf.word_wrap = True
         p = tf.paragraphs[0]
         p.text = value_text
-        p.font.size = Pt(value_pt)
+        p.font.size = Pt(pos['value_pt'])
         p.font.color.rgb = RED
         p.font.bold = True
         p.alignment = PP_ALIGN.LEFT
 
         # Label below the value, with clear space between them.
-        label_pt = _fit_member_size(
-            label_text, pos['label_pt'], pos['text_w'], 'label', 'stats',
-            font_family='Arial', bold=True, text_frame=_STAT_TEXT_FRAME,
-        )
         lbl_box = slide.shapes.add_textbox(
-            left=Inches(pos['text_left']), top=Inches(pos['label_top']),
+            left=Inches(pos['text_left']), top=int(val_box.top + val_box.height + Inches(_STAT_VALUE_LABEL_GAP)),
             width=Inches(pos['text_w']), height=Inches(pos['label_h']),
         )
         tf2 = lbl_box.text_frame
         p2 = tf2.paragraphs[0]
         p2.text = label_text
-        p2.font.size = Pt(label_pt)
+        p2.font.size = Pt(pos['label_pt'])
         p2.font.color.rgb = BLACK
         p2.font.bold = True
         p2.alignment = PP_ALIGN.LEFT
@@ -393,6 +389,7 @@ def build_stats_slide(prs, data=None):
     return slide
 
 
+@fit_template_builder_text
 def build_person_stats_slide(prs, data=None):
     """
     Photo on left, stat boxes on right (e.g., Ahmedabad Region Stats).
@@ -409,7 +406,8 @@ def build_person_stats_slide(prs, data=None):
     slide = prs.slides.add_slide(prs.slide_layouts[11])
 
     title = data.get('title', 'Region Stats')
-    register_shape(slide, "title", _add_title(slide, title, font_size=38, color=RED, top=0.15, italic=True))
+    title_shape = _add_title(slide, title, font_size=38, color=RED, top=0.15, italic=True)
+    register_shape(slide, "title", title_shape)
 
     # Photo on left
     photo_w = Inches(4.0)
@@ -444,11 +442,10 @@ def build_person_stats_slide(prs, data=None):
     box_w = Inches(4.5)
     box_h = Inches(1.2)
     gap = Inches(0.3)
-    # K2.1: no stat is dropped. More than 4 stats scale the boxes down so all
-    # of them fit between the title and the slide bottom.
+    # K2.1: no stat is dropped. Four or more scale above the footer keepout.
     scale = 1.0
-    if len(stats) > 4:
-        pitch = (7.2 - 1.5) / len(stats)
+    if len(stats) > 3:
+        pitch = (min(SAFE_BOTTOM, prs.slide_height) / Inches(1) - 1.5) / len(stats)
         scale = min(1.0, pitch / 1.5)
         box_h = Inches(1.2 * scale)
         gap = Inches(0.3 * scale)
@@ -475,10 +472,6 @@ def build_person_stats_slide(prs, data=None):
         label_height = 0.35 * scale
         value_text = str(stat.get('value', ''))
         label_text = str(stat.get('label', ''))
-        value_pt = _fit_member_size(value_text, 32 * scale, value_width, 'value', 'person_stats',
-                                    font_family='Arial', bold=True, slot_height_in=value_height)
-        label_pt = _fit_member_size(label_text, 18 * scale, value_width, 'label', 'person_stats',
-                                    font_family='Arial', bold=False, slot_height_in=label_height)
         val_box = slide.shapes.add_textbox(
             left=int(box_left + Inches(0.3)), top=int(top + Inches(0.1 * scale)),
             width=int(box_w - Inches(0.6)), height=Inches(value_height),
@@ -489,7 +482,7 @@ def build_person_stats_slide(prs, data=None):
         tf.vertical_anchor = MSO_ANCHOR.MIDDLE
         p = tf.paragraphs[0]
         p.text = value_text
-        p.font.size = Pt(value_pt)
+        p.font.size = Pt(32 * scale)
         p.font.color.rgb = RED
         p.font.bold = True
         p.alignment = PP_ALIGN.CENTER
@@ -504,7 +497,7 @@ def build_person_stats_slide(prs, data=None):
         tf2.vertical_anchor = MSO_ANCHOR.MIDDLE
         p2 = tf2.paragraphs[0]
         p2.text = label_text
-        p2.font.size = Pt(label_pt)
+        p2.font.size = Pt(18 * scale)
         p2.font.color.rgb = BLACK
         p2.font.bold = False
         p2.alignment = PP_ALIGN.CENTER
@@ -513,6 +506,7 @@ def build_person_stats_slide(prs, data=None):
     return slide
 
 
+@fit_template_builder_text
 def build_ethics_slide(prs, data=None):
     """
     Bullet list with red diagonal stripe icons.
@@ -581,6 +575,7 @@ def build_ethics_slide(prs, data=None):
     return slide
 
 
+@fit_template_builder_text
 def build_text_content_slide(prs, data=None):
     """
     General content slide with title and bullet points.
@@ -635,6 +630,7 @@ def build_text_content_slide(prs, data=None):
     return slide
 
 
+@fit_template_builder_text
 def build_quote_slide(prs, data=None):
     """
     Free-flowing prose slide for quotes (e.g. slide_92 Positive Quote).
@@ -797,6 +793,7 @@ def _add_quote_cascade_animation(slide, shape, num_paragraphs, delay_ms=1500):
     slide._element.append(timing_el)
 
 
+@fit_template_builder_text
 def build_sponsor_slide(prs, data=None):
     """
     Sponsor slide with company logo, person photo, and branding.
@@ -860,18 +857,19 @@ def build_sponsor_slide(prs, data=None):
     # Sponsor name
     sponsor_name = data.get('sponsor_name', '')
     if sponsor_name:
-        register_shape(slide, "sponsor_name", _add_label(slide, sponsor_name, Inches(2.5), Inches(6.5), Inches(8.333),
+        register_shape(slide, "sponsor_name", _add_label(slide, sponsor_name, Inches(8.3), Inches(4.2), Inches(4.533),
                    font_size=22, color=RED, bold=True))
 
     # Company name
     company_name = data.get('company_name', '')
     if company_name:
-        register_shape(slide, "company_name", _add_label(slide, company_name, Inches(2.5), Inches(6.9), Inches(8.333),
+        register_shape(slide, "company_name", _add_label(slide, company_name, Inches(8.3), Inches(5.1), Inches(4.533),
                    font_size=16, color=GRAY, bold=True))
 
     return slide
 
 
+@fit_template_builder_text
 def build_champion_slide(prs, data=None):
     """
     Champion slide: dark arrow banner LEFT with category, photo RIGHT.
@@ -943,6 +941,7 @@ GREEN_TL = RGBColor(0x16, 0xA3, 0x4A)
 YELLOW_TL = RGBColor(0xCA, 0x8A, 0x04)
 
 
+@fit_template_builder_text
 def build_traffic_lights_slide(prs, data=None):
     """Board of member traffic-light counts. Never truncates names."""
     data = data or {}

@@ -474,6 +474,10 @@ def _build_rect_cards(slide, members, *, layout_count=None):
             register_shape(slide, "names" if is_name else "subtitles", shape)
 
 
+from template_text import fit_template_builder_text
+
+
+@fit_template_builder_text
 def build_champions_auto_slide(prs, data=None, *, layout_count=None):
     """Champions of the Month — auto-switch by member count.
 

@@ -116,6 +116,12 @@ export function validateUpload({ mime, size, fileName, fieldKey }) {
     };
   }
 
+  // Presentation fields must reach byte validation as PPTX, never as media
+  // subsequently renamed .pptx. MIME spoofing is checked by validateUploadBytes.
+  if (fieldKey === "pptx_path" && category !== "pptx") {
+    return { ok: false, status: 415, error: "This field requires a .pptx presentation" };
+  }
+
   // Size check
   if (typeof size === "number" && size > maxBytes) {
     const maxMB = Math.round(maxBytes / (1024 * 1024));

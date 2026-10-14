@@ -15,7 +15,7 @@ import { authorizePptChapterAction } from "@/lib/ppt/jobs/authorization";
 import { PptJobHttpError, PptJobTimeoutError, submitPptJob } from "@/lib/ppt/jobs/client";
 import { createPptJobFingerprint } from "@/lib/ppt/jobs/fingerprint";
 import { addPublicPptJobUrls, type PptJobWarning } from "@/lib/ppt/jobs/types";
-import { collectSkipSafeAttachments } from "@/lib/ppt/jobs/attachments";
+import { collectSkipSafeAttachments, stablePublicSlideKey } from "@/lib/ppt/jobs/attachments";
 import { slideWarning } from "@/lib/ppt/jobs/warnings";
 import { applySlideStyleOverrides } from "@/lib/ppt/slide-style-overrides";
 import { buildEnabledDict } from "@/lib/ppt/build-enabled-dict";
@@ -683,7 +683,18 @@ export async function POST(request: NextRequest) {
       // Copies use the root's baked target, including when that root is off.
       // Prepare each source once, then propagate its target before collection.
       const copyAttachmentSwitches = Object.fromEntries(slideCopies.map(copy => [copy.id, false]));
-      const externalMap = prepareExternalPptxPayload({ ...meetingData, enabled: { ...enabledDict, ...copyAttachmentSwitches, ...requiredCopyRoots } });
+      const externalMap = prepareExternalPptxPayload({ ...meetingData, enabled: { ...enabledDict, ...copyAttachmentSwitches, ...requiredCopyRoots } }, {
+        templateKeys: Object.fromEntries(allSlideDefs.map(def => [def.slideKey, def.templateKey])),
+        onMissingPresentation: ({ slideKey, attachmentKey, reason }) => {
+          const rootKey = stablePublicSlideKey(slideKey);
+          const owners = new Set([rootKey, ...copyIndex.copies.filter(copy => copy.rootKey === rootKey).map(copy => copy.copyKey)]);
+          for (const definition of allSlideDefs) {
+            if (!owners.has(definition.slideKey) || !enabledDict[definition.slideKey]) continue;
+            generationWarnings.push(slideWarning("ATTACHMENT_MISSING", definition.slideKey,
+              `${definition.label}${attachmentKey !== slideKey ? " (Power Slot)" : ""}`, reason));
+          }
+        },
+      });
       applyCopiesFollowOriginal(slides, slideCopies.map(copy => ({ copyKey: copy.id, rootKey: copy.copy_of })));
       markAutoGenerateStep("external-prepared", {
         external: Object.keys(externalMap).length,
@@ -826,8 +837,7 @@ export async function POST(request: NextRequest) {
         externalMap, payloadToSubmit,
         Object.fromEntries(allSlideDefs.map((def) => [def.slideKey, def.label])),
       );
-      // L5 disables every entry sharing an absent target but emits one warning
-      // for that target. Name every requested root/copy, excluding switches
+      // Name every requested root/copy sharing an absent target, excluding switches
       // that were already off, without changing non-copy attachment handling.
       const missingCopiedAttachments = copiedAttachmentGroups.filter(group =>
         !attachments.some(attachment => attachment.memberName === `presentations/${group.rootKey}.pptx`));

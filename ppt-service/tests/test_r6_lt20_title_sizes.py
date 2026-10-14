@@ -18,6 +18,7 @@ from linked_bindings import register_shape  # noqa: E402
 from slide_templates import build_full_presentation  # noqa: E402
 from templates_weekly import _member_width_in, _wrapped_line_count  # noqa: E402
 from theme import THEME_PATH  # noqa: E402
+from typography_contract import assert_typography_transition, clone_shape, fits  # noqa: E402
 
 LT20 = {"id": "lt20", "name": "LT20", "chromeMode": "BASE_LAYOUT", "fontFamily": "Arial",
         "palette": {"primary": "#3B48AE"}}
@@ -179,8 +180,17 @@ def test_job03_short_bound_title_warns_without_logging_payload_text(caplog):
         ))
 
     title = _shape_with_text(prs, "Success Story")
-    assert title.height == Inches(0.55)
-    assert _size(title) == 35
+    assert (title.left, title.top, title.width, title.height) == (
+        Inches(.8), Inches(1.4), Inches(11.2), Inches(.55))
+    original = clone_shape(title)
+    for paragraph in original.text_frame.paragraphs:
+        paragraph.font.size = Pt(35)
+        for run in paragraph.runs:
+            run.font.size = Pt(35)
+    assert not fits(original), "the historical 35pt box really overflows"
+    assert title.text == "Success Story"
+    assert_typography_transition(original, title)
+    assert title.top + title.height < Inches(6.41)
     assert "Success Story" not in caplog.text
     assert "too short for a 35 pt one-line title" in caplog.text
 

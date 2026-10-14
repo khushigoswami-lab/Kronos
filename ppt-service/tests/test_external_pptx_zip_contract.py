@@ -44,7 +44,9 @@ def test_external_pptx_zip_contract_with_attachment(tmp_path: Path):
     mounted_dir = tmp_path / "uploads"
     mounted_dir.mkdir(parents=True, exist_ok=True)
     attached_file = mounted_dir / "speaker_presentation.pptx"
-    attached_file.write_bytes(b"PK\x03\x04" + b"\x00" * 100)  # mock pptx payload
+    child = Presentation()
+    child.slides.add_slide(child.slide_layouts[6])
+    child.save(attached_file)
 
     attachment = ExternalAttachment(
         member_name=zip_member,
@@ -134,6 +136,7 @@ def test_external_pptx_empty_state_no_broken_button(tmp_path: Path):
         )
         assert len(hlink_clicks) == 0
 
+    assert not any(s.has_text_frame and "Start Presentation" in s.text for s in slide.shapes)
     # Verify button text is "No presentation uploaded"
     button_texts = [
         shape.text_frame.text
@@ -141,3 +144,16 @@ def test_external_pptx_empty_state_no_broken_button(tmp_path: Path):
         if shape.has_text_frame and "presentation" in shape.text_frame.text.lower()
     ]
     assert any("No presentation uploaded" in t for t in button_texts)
+
+
+def test_unprepared_path_cannot_recreate_a_dead_launch_button():
+    """Only the bundle's prepared relative target proves an attachment will ship."""
+    prs = Presentation(THEME_PATH)
+    slide = build_external_pptx_slide(prs, {
+        "title": "Missing Presentation",
+        "pptx_path": "/uploads/chapter/missing.pptx",
+    })
+    texts = [s.text for s in slide.shapes if s.has_text_frame]
+    assert "No presentation uploaded" in texts
+    assert not any("Start Presentation" in text for text in texts)
+    assert not slide._element.xpath(".//a:hlinkClick")

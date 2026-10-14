@@ -122,8 +122,8 @@ describe("prepareExternalPptxPayload — deck visibility", () => {
     expect(payload.slides.slide_disabled).not.toHaveProperty("pptx_rel_target");
   });
 
-  test("does not set pptx_rel_target when source path is not .pptx and logs missing", () => {
-    const consoleSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+  test("rejects bad presentation extensions before attachment submission", () => {
+    const missing: unknown[] = [];
     const payload = {
       slides: {
         slide_bad_ext: {
@@ -133,18 +133,13 @@ describe("prepareExternalPptxPayload — deck visibility", () => {
       },
     };
 
-    const external = prepareExternalPptxPayload(payload);
-
-    expect(external).toEqual({});
+    expect(() => prepareExternalPptxPayload(payload, { onMissingPresentation: (warning) => missing.push(warning) })).toThrow("External PPT must be a .pptx file");
     expect(payload.slides.slide_bad_ext).not.toHaveProperty("pptx_rel_target");
-    expect(consoleSpy).toHaveBeenCalledWith(
-      "[ppt] external presentation missing for slide_bad_ext",
-    );
-    consoleSpy.mockRestore();
+    expect(missing).toEqual([]);
   });
 
   test("does not set pptx_rel_target when external_pptx slide has no pptx_path", () => {
-    const consoleSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+    const missing: unknown[] = [];
     const payload = {
       slides: {
         slide_62b_presentation_1: {
@@ -153,14 +148,27 @@ describe("prepareExternalPptxPayload — deck visibility", () => {
       },
     };
 
-    const external = prepareExternalPptxPayload(payload);
+    const external = prepareExternalPptxPayload(payload, { onMissingPresentation: (warning) => missing.push(warning) });
 
     expect(external).toEqual({});
     expect(payload.slides.slide_62b_presentation_1).not.toHaveProperty("pptx_rel_target");
-    expect(consoleSpy).toHaveBeenCalledWith(
-      "[ppt] external presentation missing for slide_62b_presentation_1",
-    );
-    consoleSpy.mockRestore();
+    expect(missing).toEqual([{ slideKey: "slide_62b_presentation_1", attachmentKey: "slide_62b_presentation_1", reason: "No presentation uploaded." }]);
+  });
+
+  test("reports the owning slide for an empty Power Slot presentation without warning for disabled slides", () => {
+    const missing: unknown[] = [];
+    const payload = {
+      enabled: { weekly: true, disabled: false, present: true },
+      slides: {
+        weekly: { _cards: [{ __unit: "power_slot", media_type: "PPTX", pptx_rel_target: "./stale.pptx" }] },
+        disabled: { templateKey: "external_pptx" },
+        present: { pptx_path: "/uploads/chapter/valid.pptx" },
+      },
+    };
+    expect(prepareExternalPptxPayload(payload, { onMissingPresentation: (warning) => missing.push(warning) }))
+      .toEqual({ present: expect.any(String) });
+    expect(missing).toEqual([{ slideKey: "weekly", attachmentKey: "power-weekly-0", reason: "No presentation uploaded." }]);
+    expect(payload.slides.weekly._cards[0]).not.toHaveProperty("pptx_rel_target");
   });
 });
 
