@@ -158,8 +158,29 @@ export async function replaceDraftAssignments(input: ReplaceInput) {
       }
     }
     const previous = await readRetentionOrder(tx, input.chapterId, input.sourcePublishedOrderId ?? input.orderId, input.sourcePublishedOrderId ? "PUBLISHED" : "DRAFT");
+    let requested = input.sourcePublishedOrderId ? previous.assignments : input.assignments;
+    if (!input.sourcePublishedOrderId) {
+      // The API masks admin-removed identities. An unrelated full-order save
+      // must not silently erase those stored before-images. An explicit new
+      // occupant or different role at the same seat still replaces them.
+      const hiddenCandidates = previous.assignments.filter(prior => {
+        const next = requested.find(a => a.seatNumber === prior.seatNumber);
+        return prior.memberId && (!next || (!next.memberId
+          && next.assignmentType === prior.assignmentType && next.roleDefinitionId === prior.roleDefinitionId));
+      });
+      if (hiddenCandidates.length) {
+        const removed = await tx.member.findMany({
+          where: { chapterId: input.chapterId, id: { in: hiddenCandidates.map(a => a.memberId!) }, removedByAdminAt: { not: null } },
+          select: { id: true, removedByAdminAt: true },
+        });
+        const removedIds = new Set(removed.filter(m => m.removedByAdminAt).map(m => m.id));
+        const retained = hiddenCandidates.filter(a => removedIds.has(a.memberId!));
+        const retainedSeats = new Set(retained.map(a => a.seatNumber));
+        requested = [...requested.filter(a => !retainedSeats.has(a.seatNumber)), ...retained];
+      }
+    }
     const assignments = await validateDraftAssignments(tx, input.chapterId,
-      input.sourcePublishedOrderId ? previous.assignments : input.assignments, previous.assignments);
+      requested, previous.assignments);
     await tx.seatingAssignment.deleteMany({ where: { orderId: input.orderId } });
     const order = await tx.seatingOrder.update({
       where: { id: input.orderId },

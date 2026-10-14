@@ -10,6 +10,7 @@ const SEATING_MEMBER_SELECT = {
   status: true,
   createdAt: true,
   waitingForBni: true,
+  removedByAdminAt: true,
   bniTotalMonths: true,
   profile: {
     select: {
@@ -139,8 +140,12 @@ async function loadSeatingOrderMembers(
 
   if (!seating || !hasMemberSeats(seating)) return null;
 
-  // `where: { memberId: { not: null } }` in the query guarantees member is non-null here.
-  return seating.assignments.map((a) => a.member as MemberForSlide);
+  // Keep the stored assignments and other inactive-member behavior. Filter only
+  // admin removals from presentation; [] deliberately prevents fallback to a
+  // draft, legacy upload, or full roster when every seated member is removed.
+  return seating.assignments
+    .filter((a) => a.member && !a.member.removedByAdminAt)
+    .map((a) => a.member as MemberForSlide);
 }
 
 /**
@@ -177,6 +182,7 @@ export async function loadLegacySeatingSelection(
   // normalized-name matches in the requested chapter.
   const membersByNorm = new Map<string, MemberForSlide[]>();
   for (const member of activeMembers) {
+    if (member.removedByAdminAt) continue;
     const canonical = `${member.firstName} ${member.lastName}`.trim();
     const normalized = normalizeName(canonical);
     const candidates = membersByNorm.get(normalized) ?? [];
@@ -251,7 +257,7 @@ export async function loadMemberCardRosterPreflight(
   ]);
 
   return resolveMemberCardRoster(
-    (activeMembers ?? []) as MemberForSlide[],
+    (activeMembers ?? []).filter(member => !member.removedByAdminAt) as MemberForSlide[],
     request,
     seatingMembers ?? undefined,
   );

@@ -4,6 +4,7 @@ import { authorizeChapterAction } from "@/lib/authorization/chapter-action";
 import { prisma } from "@/lib/prisma";
 import { updateMemberSchema } from "@/lib/validations/member";
 import { resolveDroppedAtTransition, droppedAtForSoftDelete } from "@/lib/members/drop-tracking";
+import { z } from "zod";
 
 type RouteParams = { params: Promise<{ chapterId: string; id: string }> };
 
@@ -101,6 +102,13 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
     const body = await request.json();
     const data = updateMemberSchema.parse(body);
 
+    if (existingMember.removedByAdminAt && data.status && data.status !== "INACTIVE") {
+      return NextResponse.json(
+        { error: "Undo the admin removal before the next BNI fetch can reactivate this member." },
+        { status: 409 },
+      );
+    }
+
     // If email is being changed, check for uniqueness
     if (data.email && data.email !== existingMember.email) {
       const emailExists = await prisma.member.findUnique({
@@ -148,7 +156,10 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
     });
 
     const member = await prisma.member.update({
-      where: { id },
+      where: {
+        id,
+        ...(data.status && data.status !== "INACTIVE" && { removedByAdminAt: null }),
+      },
       data: {
         ...(data.firstName && { firstName: data.firstName }),
         ...(data.lastName && { lastName: data.lastName }),
@@ -167,6 +178,9 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
 
     return NextResponse.json({ data: member });
   } catch (error) {
+    if (error && typeof error === "object" && "code" in error && error.code === "P2025") {
+      return NextResponse.json({ error: "Member changed. Reload and Undo any admin removal before reactivation." }, { status: 409 });
+    }
     if (error instanceof Error && error.name === "ZodError") {
       return NextResponse.json(
         { error: "Validation error", details: error },
@@ -179,6 +193,50 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
       { error: "Internal server error" },
       { status: 500 }
     );
+  }
+}
+
+const adminRemovalSchema = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("remove"), reason: z.string().trim().min(1).max(500) }).strict(),
+  z.object({ action: z.literal("undo") }).strict(),
+]);
+
+// PATCH /api/chapters/:chapterId/members/:id - Persistent roster override.
+export async function PATCH(request: NextRequest, { params }: RouteParams) {
+  try {
+    const session = await auth();
+    const { chapterId, id } = await params;
+    const authorization = await authorizeChapterAction(session, chapterId, "chapter.manage");
+    if (!authorization.ok) return authorization.response;
+    if (authorization.actor.role !== "CHAPTER_ADMIN" || authorization.actor.chapterId !== chapterId) {
+      return NextResponse.json({ error: "Chapter Admin only" }, { status: 403 });
+    }
+
+    const existingMember = await prisma.member.findFirst({ where: { id, chapterId } });
+    if (!existingMember) return NextResponse.json({ error: "Member not found" }, { status: 404 });
+
+    let body: unknown;
+    try { body = await request.json(); }
+    catch { return NextResponse.json({ error: "Invalid JSON" }, { status: 400 }); }
+    const parsed = adminRemovalSchema.safeParse(body);
+    if (!parsed.success) {
+      return NextResponse.json({ error: "Provide a removal reason of 1 to 500 characters, or Undo." }, { status: 400 });
+    }
+
+    // Preserve droppedAt and waitingForBni. Undo deliberately leaves status
+    // inactive so only a subsequent authoritative BNI fetch can reactivate it.
+    const updated = await prisma.member.updateMany({
+      where: { id, chapterId },
+      data: parsed.data.action === "remove"
+        ? { status: "INACTIVE", removedByAdminAt: new Date(), removedByAdminReason: parsed.data.reason }
+        : { removedByAdminAt: null, removedByAdminReason: null },
+    });
+    if (updated.count === 0) return NextResponse.json({ error: "Member not found" }, { status: 404 });
+    const member = await prisma.member.findFirst({ where: { id, chapterId } });
+    return NextResponse.json({ data: member });
+  } catch (error) {
+    console.error("Error changing admin removal:", error);
+    return NextResponse.json({ error: "Internal server error" }, { status: 500 });
   }
 }
 

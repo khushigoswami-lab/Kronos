@@ -15,6 +15,8 @@ interface Member {
   designations?: { roleDefinitionId: string }[];
   joinDate: string;
   status: "ACTIVE" | "INACTIVE" | "ON_LEAVE";
+  removedByAdminAt: string | null;
+  removedByAdminReason: string | null;
   bniConnectId: string | null;
   createdAt: string;
   updatedAt: string;
@@ -200,6 +202,30 @@ export function useDeleteMember() {
     mutationFn: deleteMember,
     onSuccess: (_, variables) => {
       queryClient.invalidateQueries({ queryKey: ["members", variables.chapterId] });
+    },
+  });
+}
+
+export type MemberRemovalInput = { action: "remove"; reason: string } | { action: "undo" };
+
+export function useMemberRemoval() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ chapterId, id, data }: { chapterId: string; id: string; data: MemberRemovalInput }): Promise<{ data: Member }> => {
+      const response = await fetch(`/api/chapters/${chapterId}/members/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(data),
+      });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.error || "Failed to change member removal");
+      return body;
+    },
+    onSuccess: async (_, variables) => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["members", variables.chapterId] }),
+        queryClient.invalidateQueries({ queryKey: ["member", variables.chapterId, variables.id] }),
+      ]);
     },
   });
 }

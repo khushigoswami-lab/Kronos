@@ -1,9 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useContext, useState } from "react";
 import Link from "next/link";
 import { useChapterContext } from "@/contexts/ChapterContext";
-import { useMembers } from "@/hooks/useMembers";
+import { useMembers, useMemberRemoval, type Member } from "@/hooks/useMembers";
+import { SessionContext } from "next-auth/react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -25,9 +26,81 @@ import { Badge } from "@/components/ui/badge";
 import { formatDate } from "@/lib/utils";
 import { Search, Eye, Loader2, AlertCircle, Link2 } from "lucide-react";
 import { MemberConnectionsDialog } from "@/components/members/MemberConnectionsDialog";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
+import { Label } from "@/components/ui/label";
+
+function MemberRemovalControls({ chapterId, member }: { chapterId: string; member: Member }) {
+  const removal = useMemberRemoval();
+  const [open, setOpen] = useState(false);
+  const [reason, setReason] = useState("");
+  const [notice, setNotice] = useState("");
+  const trimmedReason = reason.trim();
+  const validReason = trimmedReason.length > 0 && trimmedReason.length <= 500;
+
+  const submit = async (action: "remove" | "undo") => {
+    if (removal.isPending || (action === "remove" && !validReason)) return;
+    setNotice("");
+    try {
+      await removal.mutateAsync({ chapterId, id: member.id,
+        data: action === "remove" ? { action, reason: trimmedReason } : { action } });
+      setOpen(false);
+      setReason("");
+      if (action === "undo") setNotice("Removal undone. The next BNI fetch can reactivate this member.");
+    } catch {
+      // React Query retains the error for the inline retry message.
+    }
+  };
+
+  return (
+    <div className="text-left">
+      <Button variant="outline" size="sm" disabled={removal.isPending}
+        onClick={() => member.removedByAdminAt ? void submit("undo") : (removal.reset(), setOpen(true))}>
+        {removal.isPending ? (member.removedByAdminAt ? "Undoing..." : "Removing...")
+          : member.removedByAdminAt ? "Undo" : "Remove from chapter (BNI still lists them)"}
+      </Button>
+      {notice && <p role="status" className="text-sm text-muted-foreground mt-2">{notice}</p>}
+      {!open && removal.error && <p role="alert" className="text-sm text-destructive mt-2">{removal.error.message}</p>}
+      <Dialog open={open} onOpenChange={value => { if (!removal.isPending) setOpen(value); }}>
+        <DialogContent className={removal.isPending ? "[&>button]:hidden" : undefined}
+          onEscapeKeyDown={event => { if (removal.isPending) event.preventDefault(); }}
+          onInteractOutside={event => { if (removal.isPending) event.preventDefault(); }}>
+          <form onSubmit={event => { event.preventDefault(); void submit("remove"); }}>
+            <DialogHeader>
+              <DialogTitle>Remove {member.firstName} {member.lastName} from chapter</DialogTitle>
+              <DialogDescription>
+                BNI still lists them. Keep this member inactive through future fetches. Undo allows the next BNI fetch to reactivate them.
+              </DialogDescription>
+            </DialogHeader>
+            <div className="space-y-2 my-4">
+              <Label htmlFor={`removal-reason-${member.id}`}>Reason</Label>
+              <Input id={`removal-reason-${member.id}`} value={reason} required maxLength={500}
+                disabled={removal.isPending} aria-describedby={`removal-help-${member.id}`}
+                onChange={event => setReason(event.target.value)} />
+              <p id={`removal-help-${member.id}`} className="text-sm text-muted-foreground">Required. Up to 500 characters.</p>
+              {removal.error && <p role="alert" className="text-sm text-destructive">{removal.error.message}</p>}
+            </div>
+            <DialogFooter>
+              <Button type="button" variant="outline" disabled={removal.isPending} onClick={() => setOpen(false)}>Cancel</Button>
+              <Button type="submit" variant="destructive" disabled={removal.isPending || !validReason}>
+                {removal.isPending ? "Removing..." : "Confirm removal"}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}
 
 export default function MembersPage() {
   const { selectedChapterId: chapterId, isSuperAdmin } = useChapterContext();
+  // The member list remains readable without a session provider. Destructive
+  // controls fail closed until the provider supplies the current admin session.
+  const sessionContext = useContext(SessionContext);
+  const session = sessionContext?.data;
+  const sessionStatus = sessionContext?.status;
+  const canRemove = sessionStatus === "authenticated" && session?.user?.role === "CHAPTER_ADMIN"
+    && session.user.chapterId === chapterId;
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState<"ACTIVE" | "INACTIVE" | "ON_LEAVE" | "all">("all");
   const [page, setPage] = useState(1);
@@ -147,9 +220,18 @@ export default function MembersPage() {
                         <Badge variant={getStatusBadgeVariant(member.status)}>
                           {member.status.replace("_", " ")}
                         </Badge>
+                        {member.removedByAdminAt && (
+                          <div className="mt-2 text-sm text-muted-foreground">
+                            <p>Removed by admin</p>
+                            <p className="break-words">{member.removedByAdminReason}</p>
+                          </div>
+                        )}
                       </TableCell>
                       <TableCell className="text-right">
-                        <div className="flex justify-end gap-1">
+                        <div className="flex flex-wrap justify-end gap-1">
+                        {canRemove && (
+                          <MemberRemovalControls key={`${chapterId}:${member.id}`} chapterId={chapterId} member={member} />
+                        )}
                         <Button
                           variant="ghost"
                           size="sm"

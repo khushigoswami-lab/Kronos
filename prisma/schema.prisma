@@ -180,6 +180,8 @@ model Member {
   updatedAt            DateTime                 @updatedAt
   connectedByMemberId  String?
   droppedAt            DateTime?
+  removedByAdminAt     DateTime?
+  removedByAdminReason String?
   waitingForBni        Boolean                  @default(false)
   attendanceRecords    AttendanceRecord[]
   designations         ChapterDesignation[]
