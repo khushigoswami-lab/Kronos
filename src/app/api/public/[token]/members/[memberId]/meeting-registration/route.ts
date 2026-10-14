@@ -4,6 +4,8 @@ import { prisma } from "@/lib/prisma";
 import { submitMeetingRegistrationSchema } from "@/lib/validations/meeting-registration";
 import { parseCalendarDate } from "@/lib/dates/calendar-date";
 
+import { requirePublicPin } from "@/lib/public-pin";
+
 type RouteParams = { params: Promise<{ token: string; memberId: string }> };
 
 // GET current RSVP for a member + meeting date
@@ -22,6 +24,9 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
   if (!chapter) {
     return NextResponse.json({ error: "Invalid token" }, { status: 404 });
   }
+
+  const pinCheck = await requirePublicPin(request, chapter);
+  if (pinCheck) return pinCheck;
 
   const member = await prisma.member.findFirst({
     where: { id: memberId, chapterId: chapter.id, status: "ACTIVE" },
@@ -76,6 +81,9 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
   if (!chapter) {
     return NextResponse.json({ error: "Invalid token" }, { status: 404 });
   }
+
+  const pinCheck = await requirePublicPin(request, chapter);
+  if (pinCheck) return pinCheck;
 
   const member = await prisma.member.findFirst({
     where: { id: memberId, chapterId: chapter.id, status: "ACTIVE" },

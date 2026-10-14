@@ -13,6 +13,8 @@ import {
 import { getProfileOtpPolicy, resolveTrustedProfileOtpRecipient } from "@/lib/profile-otp-policy";
 import { resolvePublicProfileAliasForScopedMember } from "@/lib/profile-consolidation-route-adapter";
 
+import { requirePublicPin } from "@/lib/public-pin";
+
 export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ token: string }> },
@@ -22,6 +24,9 @@ export async function POST(
   if (!chapter) {
     return NextResponse.json({ error: "Invalid token" }, { status: 404 });
   }
+
+  const pinCheck = await requirePublicPin(request, chapter);
+  if (pinCheck) return pinCheck;
 
   const body = await request.json().catch(() => null);
   const memberId = body?.memberId;

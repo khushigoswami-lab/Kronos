@@ -49,7 +49,11 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
       return NextResponse.json({ error: "Chapter not found" }, { status: 404 });
     }
 
-    const settings = (chapter.settings ?? {}) as Record<string, unknown>;
+    const settings = { ...((chapter.settings ?? {}) as Record<string, unknown>) };
+    if ("publicPin" in settings && typeof settings.publicPin === "string") {
+      const { decryptPin } = await import("@/lib/public-pin");
+      settings.publicPin = decryptPin(settings.publicPin);
+    }
     return NextResponse.json({ data: settings });
   } catch (error) {
     console.error("Error fetching chapter settings:", error);

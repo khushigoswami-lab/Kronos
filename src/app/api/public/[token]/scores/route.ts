@@ -63,6 +63,8 @@ interface TrafficLightMember {
   };
 }
 
+import { requirePublicPin } from "@/lib/public-pin";
+
 // GET /api/public/:token/scores
 export async function GET(request: NextRequest, { params }: RouteParams) {
   try {
@@ -72,6 +74,9 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
     if (!chapter) {
       return NextResponse.json({ error: "Not found" }, { status: 404 });
     }
+
+    const pinCheck = await requirePublicPin(request, chapter);
+    if (pinCheck) return pinCheck;
 
     const chapterId = chapter.id;
 

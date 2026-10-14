@@ -64,6 +64,9 @@ export async function resolvePublicVideoTranscode(request: NextRequest, params: 
   }
   const chapter = await resolveChapterByToken(token);
   if (!chapter) return { error: NextResponse.json({ error: "Invalid token" }, { status: 404 }) };
+  const { requirePublicPin } = await import("@/lib/public-pin");
+  const pinCheck = await requirePublicPin(request, chapter);
+  if (pinCheck) return { error: pinCheck };
   const member = await prisma.member.findFirst({
     where: { id: memberId, chapterId: chapter.id, status: "ACTIVE" },
     select: { id: true, email: true },
