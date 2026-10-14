@@ -229,6 +229,28 @@ def _build_full_presentation(slides_config, output_path=None, chapter_id=None,
 
             data['_is_kronos_chapter'] = is_kronos_chapter
 
+            # K3.3: Recognition club slides and Green Smiley strictly display photos plus
+            # names only, sorted A-Z. Never allow company or role text to appear.
+            base_origin_id = (origin_id or '').split('__')[0]
+            if base_origin_id in {
+                'slide_18_silver_club',
+                'slide_18b_gold_club',
+                'slide_19_vilfredo_club',
+                'slide_20_double_diamond_club',
+                'slide_20a_triple_diamond_club',
+                'slide_20b_four_diamonds_club',
+                'slide_21_green_smiley',
+            }:
+                data['roleDisplayMode'] = 'MEMBER_NAME'
+                data['memberFields'] = {'role': False, 'company': False, 'category': False}
+                if 'people' in data and isinstance(data['people'], list):
+                    for person in data['people']:
+                        if isinstance(person, dict):
+                            person['role'] = ''
+                            person['company'] = ''
+                            person['category'] = ''
+                            person['subtitle'] = ''
+
             # Title-case name fields
             for key in NAME_KEYS:
                 val = data.get(key)
