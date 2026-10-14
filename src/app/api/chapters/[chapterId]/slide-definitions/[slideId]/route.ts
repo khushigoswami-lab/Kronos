@@ -185,6 +185,25 @@ export async function DELETE(request: NextRequest, { params }: RouteParams) {
       return NextResponse.json({ error: "Slide definition not found" }, { status: 404 });
     }
 
+    const deleteAllCopies = request.nextUrl.searchParams.get("deleteAllCopies") === "true";
+
+    if (deleteAllCopies) {
+      const result = await prisma.$transaction(async tx => {
+        await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "Chapter" WHERE "id" = ${chapterId} FOR UPDATE`);
+        const foreign = await tx.slideDefinition.findFirst({ where: { copyOfSlideId: slideId, chapterId: { not: chapterId } }, select: { id: true } });
+        if (foreign) return { response: copyIntegrityResponse(), data: null };
+        const copies = await tx.slideDefinition.findMany({ where: { chapterId, copyOfSlideId: slideId, isArchived: false }, select: { id: true, label: true } });
+        const allIds = [slideId, ...copies.map(c => c.id)];
+        await tx.slideDefinition.updateMany({
+          where: { chapterId, id: { in: allIds } },
+          data: { isArchived: true, isEnabled: false, updatedBy: authorization.actor.userId },
+        });
+        return { response: null, data: { success: true, archived: true, deletedSlideIds: allIds, count: allIds.length } };
+      });
+      if (result.response) return result.response;
+      return NextResponse.json(result.data);
+    }
+
     if (!existing.isCustom) {
       const result = await prisma.$transaction(async tx => {
         await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "Chapter" WHERE "id" = ${chapterId} FOR UPDATE`);
@@ -193,7 +212,7 @@ export async function DELETE(request: NextRequest, { params }: RouteParams) {
         return { data: await tx.slideDefinition.update({ where: { id: slideId, chapterId }, data: { isArchived: true, isEnabled: false, updatedBy: authorization.actor.userId } }), response: null };
       });
       if (result.response) return result.response;
-      return NextResponse.json({ data: result.data, archived: true });
+      return NextResponse.json({ data: result.data, archived: true, deletedSlideIds: [slideId] });
     }
 
     // Serialize with copy creation and guard all dependencies before any mutation.
