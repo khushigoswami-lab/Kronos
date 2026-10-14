@@ -50,6 +50,7 @@ export const runtime = "nodejs";
 type SlideDefinition = {
   slideKey: string;
   isEnabled: boolean;
+  isArchived: boolean;
   templateKey: string | null;
   config: unknown;
   label?: string | null;
@@ -148,6 +149,7 @@ export async function POST(request: NextRequest) {
         select: {
           slideKey: true,
           isEnabled: true,
+          isArchived: true,
           templateKey: true,
           config: true,
           label: true,
@@ -159,6 +161,10 @@ export async function POST(request: NextRequest) {
       const bodySlides =
         (payload.slides as Record<string, unknown> | undefined) ?? {};
       const effectiveDefinitions = slideDefinitions.map((definition) => {
+        // Archive retains isEnabled for Undo, but must never reach the deck.
+        if (definition.isArchived) {
+          return { slideKey: definition.slideKey, isEnabled: false };
+        }
         const liveSlide = bodySlides[definition.slideKey];
         const config =
           liveSlide &&
