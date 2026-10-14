@@ -778,10 +778,11 @@ def render_selected_member_master(prs, template_key, data, document, asset_looku
     media_box = None
     video_path = ""
     prepared = None
+    pad_color = _resolve_intro_pad_color(media_slot, document)
     if media_slot and has_requested_media and not is_fff:
         media_box = media_slot["bbox"]
         timer = int(data.get("timer", 30 if template_key == "weekly_presentation" else 15))
-        prepared = _resolve_intro(data, timer, media_box, media_slot["mediaFit"])
+        prepared = _resolve_intro(data, timer, media_box, media_slot["mediaFit"], pad_color=pad_color)
         video_path = prepared or data.get("video_path", "")
     has_media = bool(video_path and os.path.isfile(video_path))
 
@@ -833,7 +834,7 @@ def render_selected_member_master(prs, template_key, data, document, asset_looku
 
     if has_media:
         media_start = len(slide.shapes)
-        _add_slot_movie(slide, video_path, media_box, prepare_intro_poster(video_path, _INTRO_CACHE_DIR))
+        _add_slot_movie(slide, video_path, media_box, prepare_intro_poster(video_path, _INTRO_CACHE_DIR), pad_color=pad_color)
         bind_new_shapes(slide, "member_intro_media" if prepared else "video_path", media_start)
     # Product media is optional. A stale upload reference must not add an
     # ``Image not found`` card beside an otherwise valid member slide.
@@ -853,16 +854,33 @@ def render_selected_member_master(prs, template_key, data, document, asset_looku
     return True
 
 
-def _add_slot_movie(slide, path, bbox, poster_path):
-    """Draw a movie and its black letterbox background at one saved slot."""
-    black = slide.shapes.add_shape(
+def _resolve_intro_pad_color(media_slot=None, document=None):
+    if media_slot and media_slot.get("mediaBackground"):
+        return media_slot["mediaBackground"]
+    if document and isinstance(document.get("background"), dict) and document["background"].get("type") == "color" and document["background"].get("value"):
+        return document["background"]["value"]
+    theme = current_chapter_theme() or {}
+    palette = theme.get("palette") or {}
+    if palette.get("background"):
+        return palette["background"]
+    return "black"
+
+
+def _add_slot_movie(slide, path, bbox, poster_path, pad_color=None):
+    """Draw a movie and its background letterbox at one saved slot."""
+    bg = slide.shapes.add_shape(
         MSO_SHAPE.RECTANGLE,
         left=Inches(bbox["x"]), top=Inches(bbox["y"]),
         width=Inches(bbox["w"]), height=Inches(bbox["h"]),
     )
-    black.fill.solid()
-    black.fill.fore_color.rgb = BLACK
-    black.line.fill.background()
+    bg.fill.solid()
+    if pad_color and isinstance(pad_color, str) and (pad_color.startswith("#") or pad_color.startswith("0x")):
+        bg.fill.fore_color.rgb = _hex_to_rgb(pad_color)
+    elif pad_color and str(pad_color).lower() == "white":
+        bg.fill.fore_color.rgb = RGBColor(255, 255, 255)
+    else:
+        bg.fill.fore_color.rgb = BLACK
+    bg.line.fill.background()
     movie_x, movie_y, movie_w, movie_h = _video_contain_rect(
         bbox["x"], bbox["y"], bbox["w"], bbox["h"],
         *(_video_display_size(path) or (0, 0)),
@@ -931,10 +949,11 @@ def _render_linked_weekly_slide(prs, data, document, asset_lookup):
 
     timer = int(data.get("timer", 30))
     media_bbox, fit = _weekly_media_bbox(document, slots)
-    intro_path = _resolve_intro(data, timer, media_bbox, fit) if media_bbox else None
+    pad_color = _resolve_intro_pad_color(slots.get("member_intro_media") or slots.get("video_path"), document)
+    intro_path = _resolve_intro(data, timer, media_bbox, fit, pad_color=pad_color) if media_bbox else None
     video_path = str(intro_path) if intro_path else data.get("video_path", "")
     if media_bbox and video_path and os.path.isfile(video_path):
-        _add_slot_movie(slide, video_path, media_bbox, prepare_intro_poster(video_path, _INTRO_CACHE_DIR))
+        _add_slot_movie(slide, video_path, media_bbox, prepare_intro_poster(video_path, _INTRO_CACHE_DIR), pad_color=pad_color)
     # Product media is optional. Do not make a stale upload reference look
     # like a broken member card; the explicit portrait No Photo fallback stays
     # visible through _add_rounded_photo.
@@ -947,7 +966,7 @@ def _render_linked_weekly_slide(prs, data, document, asset_lookup):
     return slide
 
 
-def _resolve_intro(data, timer, media_bbox=None, fit="contain"):
+def _resolve_intro(data, timer, media_bbox=None, fit="contain", pad_color="black"):
     """Pick video_path from uploaded member media (trim/stitch) or fall through."""
     intro = prepare_intro_media(
         member_id=str(data.get('member_id') or data.get('name') or 'unknown'),
@@ -958,6 +977,7 @@ def _resolve_intro(data, timer, media_bbox=None, fit="contain"):
         target_width=media_bbox["w"] if media_bbox else None,
         target_height=media_bbox["h"] if media_bbox else None,
         fit=fit,
+        pad_color=pad_color,
     )
     return str(intro) if intro else ''
 

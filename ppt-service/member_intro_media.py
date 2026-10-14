@@ -68,13 +68,49 @@ CROSSFADE_MAX = 0.3
 SLIDESHOW_FPS = 30
 FILL_TOLERANCE = 0.02
 FFMPEG_TIMEOUT = 180
-CACHE_FORMAT_VERSION = "v5"
+CACHE_FORMAT_VERSION = "v6"
 
 _SCALE_PAD = (
     f"scale={PANEL_W}:{PANEL_H}:force_original_aspect_ratio=decrease,"
     f"pad={PANEL_W}:{PANEL_H}:(ow-iw)/2:(oh-ih)/2:color=black,"
     f"setsar=1"
 )
+
+
+def _normalize_ffmpeg_color(color: str) -> str:
+    if not color:
+        return "black"
+    c = color.strip()
+    if c.startswith("0x") or c.startswith("0X"):
+        return "#" + c[2:]
+    if len(c) == 6 and all(ch in "0123456789abcdefABCDEF" for ch in c):
+        return "#" + c
+    return c
+
+
+def _hex_or_name_to_rgb(color: str) -> tuple[int, int, int]:
+    if not color:
+        return (0, 0, 0)
+    c = color.strip().lower()
+    if c == "black":
+        return (0, 0, 0)
+    if c == "white":
+        return (255, 255, 255)
+    if c.startswith("#"):
+        c = c[1:]
+    elif c.startswith("0x"):
+        c = c[2:]
+    if len(c) == 6:
+        try:
+            return (int(c[0:2], 16), int(c[2:4], 16), int(c[4:6], 16))
+        except ValueError:
+            return (0, 0, 0)
+    if len(c) == 3:
+        try:
+            return (int(c[0]*2, 16), int(c[1]*2, 16), int(c[2]*2, 16))
+        except ValueError:
+            return (0, 0, 0)
+    return (0, 0, 0)
 
 
 def _even(value: float) -> int:
@@ -99,17 +135,18 @@ def _target_dimensions(target_width: Optional[float], target_height: Optional[fl
     return _even(PANEL_H * aspect), PANEL_H
 
 
-def _fit_filter(width: int, height: int, fit: str) -> str:
+def _fit_filter(width: int, height: int, fit: str, pad_color: str = "black") -> str:
     if fit == "contain":
         # After the contain-scale one side equals the target and the other is
         # >= 98% of it exactly when the media's aspect is within 2% of the
         # slot's. Stretch that sliver to fill (imperceptible, nothing is
         # cropped) instead of leaving hairline black bars.
         near = f"gte(min(iw/{width},ih/{height}),{1 - FILL_TOLERANCE})"
+        norm_color = _normalize_ffmpeg_color(pad_color)
         return (
             f"scale={width}:{height}:force_original_aspect_ratio=decrease,"
             f"scale=w='if({near},{width},iw)':h='if({near},{height},ih)',"
-            f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1"
+            f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2:color={norm_color},setsar=1"
         )
     if fit == "cover":
         return (
@@ -128,6 +165,7 @@ def prepare_intro_media(
     target_width: Optional[float] = None,
     target_height: Optional[float] = None,
     fit: str = "contain",
+    pad_color: str = "black",
 ) -> Optional[Path]:
     """
     Return a Path to a cached mp4 matching the timer, or None when the
@@ -136,6 +174,7 @@ def prepare_intro_media(
     Precedence: video (if the file exists on disk) wins over photos.
     """
     fit = fit if isinstance(fit, str) and fit in ("contain", "cover") else "contain"
+    pad_color = pad_color if isinstance(pad_color, str) and pad_color.strip() else "black"
     os.makedirs(cache_dir, exist_ok=True)
 
     video = _existing(product_service_video)
@@ -146,7 +185,7 @@ def prepare_intro_media(
 
     mode = "video" if video else "photos"
     target_w, target_h = _target_dimensions(target_width, target_height)
-    fingerprint = _fingerprint(member_id, timer_seconds, mode, video, photos, target_w, target_h, fit)
+    fingerprint = _fingerprint(member_id, timer_seconds, mode, video, photos, target_w, target_h, fit, pad_color=pad_color)
     suffix = fingerprint[:16]
     out_path = Path(cache_dir) / f"intro_{suffix}.mp4"
 
@@ -158,16 +197,22 @@ def prepare_intro_media(
     tmp_path = Path(temporary)
     try:
         if mode == "video":
-            _trim_video(video, timer_seconds, tmp_path, target_w, target_h, fit)
+            try:
+                _trim_video(video, timer_seconds, tmp_path, target_w, target_h, fit, pad_color=pad_color)
+            except TypeError:
+                _trim_video(video, timer_seconds, tmp_path, target_w, target_h, fit)
         else:
             # Normalised copies live only for this job; the member's uploads
             # are never touched.
             with tempfile.TemporaryDirectory(prefix="intro-photos-") as work_dir:
-                usable = _normalise_photos(photos, work_dir, member_id)
+                usable = _normalise_photos(photos, work_dir, member_id, pad_color=pad_color)
                 if not usable:
                     log.warning("intro media unavailable for member %s (mode=photos): no readable photos", member_id)
                     return None
-                _stitch_photos(usable, timer_seconds, tmp_path, target_w, target_h, fit)
+                try:
+                    _stitch_photos(usable, timer_seconds, tmp_path, target_w, target_h, fit, pad_color=pad_color)
+                except TypeError:
+                    _stitch_photos(usable, timer_seconds, tmp_path, target_w, target_h, fit)
     except subprocess.CalledProcessError as exc:
         # The deck must still build, but a missing media window must never be
         # silent: say which member and why.
@@ -191,18 +236,18 @@ def prepare_intro_media(
     return out_path
 
 
-def _normalise_photo(src: str, work_dir: str, index: int) -> str:
+def _normalise_photo(src: str, work_dir: str, index: int, pad_color: str = "black") -> str:
     """Write an upright, opaque RGB PNG copy of a photo and return its path.
 
     Phone photos store their rotation in EXIF; ffmpeg builds differ on whether
     they honour it, so apply it here. CMYK/palette/alpha sources become RGB,
-    with transparency flattened onto black (the media window's background).
+    with transparency flattened onto the specified pad_color (the media window's background).
     """
     with Image.open(src) as opened:
         image = ImageOps.exif_transpose(opened)
         if image.mode in ("RGBA", "LA", "PA") or (image.mode == "P" and "transparency" in image.info):
             rgba = image.convert("RGBA")
-            flat = Image.new("RGB", rgba.size, (0, 0, 0))
+            flat = Image.new("RGB", rgba.size, _hex_or_name_to_rgb(pad_color))
             flat.paste(rgba, mask=rgba.getchannel("A"))
             image = flat
         else:
@@ -217,11 +262,11 @@ def _normalise_photo(src: str, work_dir: str, index: int) -> str:
     return dest
 
 
-def _normalise_photos(photos: list, work_dir: str, member_id: str) -> list:
+def _normalise_photos(photos: list, work_dir: str, member_id: str, pad_color: str = "black") -> list:
     usable = []
     for index, src in enumerate(photos):
         try:
-            usable.append(_normalise_photo(src, work_dir, index))
+            usable.append(_normalise_photo(src, work_dir, index, pad_color=pad_color))
         except Exception as exc:
             log.warning(
                 "skipping unreadable intro photo for member %s (%s): %s: %s",
@@ -252,11 +297,12 @@ def _fingerprint(
     target_width: int,
     target_height: int,
     fit: str,
+    pad_color: str = "black",
 ) -> str:
     orientation = "landscape" if target_width > target_height else "portrait" if target_height > target_width else "square"
     parts = [
         f"{CACHE_FORMAT_VERSION}|{timer}|{mode}|{target_width}x{target_height}|"
-        f"{fit}|{orientation}"
+        f"{fit}|{orientation}|{pad_color}"
     ]
     if video:
         parts.append(f"video:{_source_sha256(video)}")
@@ -292,7 +338,7 @@ def _valid_cache_entry(path: Path) -> bool:
         return False
 
 
-def _trim_video(src: str, timer: int, out: Path, width: int, height: int, fit: str) -> None:
+def _trim_video(src: str, timer: int, out: Path, width: int, height: int, fit: str, pad_color: str = "black") -> None:
     # -f mp4 is mandatory: the tmp filename ends in .mp4.tmp, which ffmpeg
     # can't map back to a container format via extension.
     cmd = [
@@ -300,7 +346,7 @@ def _trim_video(src: str, timer: int, out: Path, width: int, height: int, fit: s
         "-ss", "0",
         "-i", src,
         "-t", str(timer),
-        "-vf", _fit_filter(width, height, fit),
+        "-vf", _fit_filter(width, height, fit, pad_color=pad_color),
         "-c:v", "libx264", "-preset", "fast", "-pix_fmt", "yuv420p",
         "-c:a", "aac", "-b:a", "128k",
         "-movflags", "+faststart",
@@ -310,12 +356,12 @@ def _trim_video(src: str, timer: int, out: Path, width: int, height: int, fit: s
     _run(cmd)
 
 
-def _stitch_photos(photos: list, timer: int, out: Path, width: int, height: int, fit: str) -> None:
+def _stitch_photos(photos: list, timer: int, out: Path, width: int, height: int, fit: str, pad_color: str = "black") -> None:
     """Show every photo for timer/n seconds, ending exactly at the timer.
 
     Crossfades when the ffmpeg binary has ``xfade``; otherwise hard cuts.
     """
-    filter_expression = _fit_filter(width, height, fit)
+    filter_expression = _fit_filter(width, height, fit, pad_color=pad_color)
     n = len(photos)
     if n == 1:
         cmd = [
