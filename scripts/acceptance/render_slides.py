@@ -4,7 +4,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from proof_common import LOCKS, ProofError, atomic_json, cli_entry, exclusive_lock, local_path, sha256
+from proof_common import lock_root, ProofError, atomic_json, cli_entry, exclusive_lock, local_path, sha256
 
 
 def select_slides(path, indices, title):
@@ -29,15 +29,32 @@ def select_slides(path, indices, title):
     return indices
 
 
-def render(path, output, indices, lock_path=LOCKS / 'powerpoint-render.lock', dispatch=None):
+def inactive_powerpoint():
+    """Only MK_E_UNAVAILABLE means no running application; other probe errors stop."""
+    from win32com.client import GetActiveObject
+    import pywintypes
+    try:
+        return GetActiveObject('PowerPoint.Application')
+    except pywintypes.com_error as error:
+        if error.hresult != -2147221021:  # MK_E_UNAVAILABLE
+            raise ProofError('PowerPoint ownership probe failed; stop for controller inspection') from None
+        return None
+
+
+def render(path, output, indices, lock_path=None, dispatch=None, get_active=None):
     path, output = local_path(path), local_path(output)
-    lock_path = local_path(lock_path)
+    lock_path = local_path(lock_path) if lock_path is not None else None
+    root = lock_root()
+    lock_path = lock_path if lock_path is not None else root / 'powerpoint-render.lock'
     path = local_path(path.resolve())
     if not path.is_file() or output.exists() or not indices or any(i < 1 for i in indices):
         raise ProofError('Existing deck, positive slide indices and fresh output required')
     if dispatch is None:
         from win32com.client import DispatchEx
         dispatch = DispatchEx
+        get_active = inactive_powerpoint
+    elif get_active is None:
+        raise ProofError('Injected COM dispatch requires an explicit ownership probe double')
     with exclusive_lock(lock_path):
         if Path(lock_path).with_suffix('.blocked.json').exists():
             raise ProofError('Previous COM cleanup failed; controller inspection required')
@@ -45,7 +62,11 @@ def render(path, output, indices, lock_path=LOCKS / 'powerpoint-render.lock', di
         failed = False
         cleanup_failed = False
         try:
+            if get_active() is not None:
+                raise ProofError('Close user-owned PowerPoint before native rendering')
             app = dispatch('PowerPoint.Application')
+            if app.Presentations.Count != 0:
+                raise ProofError('PowerPoint already has presentations; ownership refused')
             presentation = app.Presentations.Open(str(path), ReadOnly=True, WithWindow=False)
             if any(i > presentation.Slides.Count for i in indices) or len(set(indices)) != len(indices):
                 raise ProofError('Slide selection invalid')
@@ -60,9 +81,14 @@ def render(path, output, indices, lock_path=LOCKS / 'powerpoint-render.lock', di
                     presentation.Close()
                 except Exception:
                     cleanup_failed = True
-            if app is not None:
+            # Never Quit on uncertain startup/open failure, failed Close, or a
+            # concurrent user deck. Only our returned presentation can be closed.
+            if presentation is not None and not cleanup_failed:
                 try:
-                    app.Quit()
+                    if app.Presentations.Count == 0:
+                        app.Quit()
+                    else:
+                        cleanup_failed = True
                 except Exception:
                     cleanup_failed = True
         if cleanup_failed:
@@ -88,7 +114,8 @@ def main():
     selection.add_argument('--title', help='Case-insensitive text search, including template title textboxes and groups; inspect selected numbers')
     args = parser.parse_args()
     args.pptx, args.output = local_path(args.pptx), local_path(args.output)
-    if (LOCKS / 'powerpoint-render.blocked.json').exists():
+    root = lock_root()
+    if (root / 'powerpoint-render.blocked.json').exists():
         raise ProofError('Previous PowerPoint cleanup failed; controller inspection required')
     try:
         indices = [int(value) for value in args.slides.split(',')] if args.slides else []

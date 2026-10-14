@@ -2,6 +2,7 @@
 import importlib
 import io
 import json
+import os
 import sys
 import tempfile
 import threading
@@ -25,7 +26,10 @@ class Contracts(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
-        self.root = Path(self.temp.name)
+        self.root = Path(self.temp.name).resolve()
+        env = patch.dict(os.environ, {'GG_PROOF_LOCK_ROOT': str(self.root / 'central')})
+        env.start()
+        self.addCleanup(env.stop)
 
     def test_staging_and_local_entrypoints_exist(self):
         for name in ('staging_lease', 'staging_deck', 'render_slides', 'pptx_facts'):
@@ -190,7 +194,8 @@ class Contracts(unittest.TestCase):
 
     def test_http_generation_roundtrip_no_redirects_guard_every_request(self):
         m = module('deck_client')
-        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+        from http.server import BaseHTTPRequestHandler
+        from offline_doubles import HandlerSession
         archive = io.BytesIO()
         with zipfile.ZipFile(archive, 'w') as z:
             z.writestr('main.pptx', b'main')
@@ -237,18 +242,15 @@ class Contracts(unittest.TestCase):
                 else:
                     value = {'ok': True}
                 self.wfile.write(json.dumps(value).encode())
-        server = ThreadingHTTPServer(('localhost', 0), Handler)
-        thread = threading.Thread(target=server.serve_forever, daemon=True)
-        thread.start()
-        self.addCleanup(server.server_close)
-        self.addCleanup(server.shutdown)
+        session = HandlerSession(Handler)
+        origin = 'https://staging.letsdoitsmartly.com'
         guards = []
-        client = m.DeckClient(f'http://localhost:{server.server_port}', 'chapter-a', guard=lambda: guards.append(True))
+        client = m.DeckClient(origin, 'chapter-a', guard=lambda: guards.append(True), session=session)
         self.addCleanup(client.close)
         client.login(('fixture-login', 'fixture-password'))
         receipt = client.generate(self.root / 'deck', '14 October 2026', sequence=None, poll_seconds=0)
         self.assertTrue(receipt['evidence_valid'])
-        self.assertEqual(receipt['request_origin'], f'http://localhost:{server.server_port}')
+        self.assertEqual(receipt['request_origin'], origin)
         self.assertEqual(receipt['version_before'], 'ec3e9d07')
         self.assertEqual(receipt['version_after'], 'ec3e9d07')
         self.assertEqual((self.root / 'deck' / 'presentations/card.pptx').read_bytes(), b'card')
@@ -269,8 +271,8 @@ class Contracts(unittest.TestCase):
         args = ['staging_deck.py', '--lane', 'J', '--lease-id', lease['lease_id'],
                 '--chapter-id', 'chapter-a', '--meeting', '14 October 2026',
                 '--sequence', 'current', '--output', str(self.root / 'staging-entrypoint')]
-        with patch.object(sys, 'argv', args), patch.object(staging, 'STAGING', f'http://localhost:{server.server_port}'), \
-                patch.object(staging, 'LOCKS', self.root / 'central'), \
+        with patch.object(sys, 'argv', args), patch.object(staging, 'STAGING', origin), \
+                patch('requests.Session', return_value=session), \
                 patch.object(staging, 'LeaseManager', lambda: manager), \
                 patch.object(staging, 'credentials', fixture_credentials):
             staging.main()
@@ -335,6 +337,7 @@ class Contracts(unittest.TestCase):
             def Close(self):
                 pass
         class Presentations:
+            Count = 0
             def Open(self, *args, **kwargs):
                 return Presentation()
         presentations = Presentations()
@@ -342,14 +345,14 @@ class Contracts(unittest.TestCase):
             Presentations = presentations
             def Quit(self):
                 pass
-        result = m.render(deck, self.root / 'success', [2], lock_path=lock, dispatch=lambda name: App())
+        result = m.render(deck, self.root / 'success', [2], lock_path=lock, dispatch=lambda name: App(), get_active=lambda: None)
         self.assertEqual(list(result['png_sha256']), ['slide-002.png'])
         self.assertTrue(result['evidence_valid'])
         class BrokenApp(App):
             def Quit(self):
                 raise RuntimeError('private COM details')
         with self.assertRaises(m.ProofError):
-            m.render(deck, self.root / 'failed', [1], lock_path=lock, dispatch=lambda name: BrokenApp())
+            m.render(deck, self.root / 'failed', [1], lock_path=lock, dispatch=lambda name: BrokenApp(), get_active=lambda: None)
         self.assertTrue(lock.with_suffix('.blocked.json').exists())
         self.assertTrue((self.root / 'failed/INVALID.json').exists())
 
@@ -425,6 +428,7 @@ class Contracts(unittest.TestCase):
             def Close(self):
                 events.append('close')
         class PresentationCollection:
+            Count = 0
             def Open(self, path, **kwargs):
                 self_outer.assertTrue(lock.exists())
                 self_outer.assertEqual(kwargs, {'ReadOnly': True, 'WithWindow': False})
@@ -437,7 +441,7 @@ class Contracts(unittest.TestCase):
         deck = self.root / 'main.pptx'
         deck.write_bytes(b'test')
         with self.assertRaises(m.ProofError):
-            m.render(deck, self.root / 'png', [1], lock_path=lock, dispatch=lambda name: App())
+            m.render(deck, self.root / 'png', [1], lock_path=lock, dispatch=lambda name: App(), get_active=lambda: None)
         self.assertEqual(events, [('export', ('PNG', 1600, 900)), 'close', 'quit'])
         self.assertFalse(lock.exists())
 

@@ -4,7 +4,6 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const Module = require('node:module');
-const http = require('node:http');
 const { spawnSync } = require('node:child_process');
 
 function helper() {
@@ -60,54 +59,40 @@ test('login requires environment auth with no fallback', async () => {
 test('guard accepts exact staging and localhost, rejects userinfo and lookalikes', () => {
   const m = helper();
   for (const url of ['https://staging.letsdoitsmartly.com/api/health', 'http://localhost:43173/']) {
-    assert.equal(m.guardUrl(url), url);
+    assert.equal(m.guardUrl(url, false, true), url);
   }
   for (const url of ['https://localhost.evil.invalid', 'file:///tmp/x', 'https://localhost\\@bni.letsdoitsmartly.com']) {
     assert.throws(() => m.guardUrl(url));
   }
 });
 
-test('API login exchanges CSRF and env auth with local server, rejects redirect before next request', async () => {
+test('API login exchanges CSRF and env auth with transport double, rejects redirect before next request', async () => {
   const m = helper();
-  const { request } = require('@playwright/test');
   let redirect = false;
   const received = [];
-  const server = http.createServer((req, res) => {
-    let body = '';
-    req.on('data', chunk => { body += chunk; });
-    req.on('end', () => {
-      received.push(req.url);
-      if (redirect) {
-        res.writeHead(302, { Location: 'https://bni.letsdoitsmartly.com' });
-        res.end();
-        return;
-      }
-      let value;
-      if (req.url === '/api/auth/csrf') value = { csrfToken: 'fixture-csrf' };
-      else if (req.url === '/api/auth/callback/credentials') {
-        const form = new URLSearchParams(body);
-        if (form.get('email') !== 'fixture@example.invalid' || form.get('password') !== 'fixture-only' || form.get('csrfToken') !== 'fixture-csrf' || req.headers['x-auth-return-redirect'] !== '1') {
-          res.writeHead(400); res.end(); return;
-        }
-        value = { url: '/members' };
-      } else value = { user: { id: 'fixture', role: 'CHAPTER_ADMIN', chapterId: 'chapter-a' } };
-      res.setHeader('Content-Type', 'application/json');
-      res.end(JSON.stringify(value));
-    });
-  });
-  await new Promise(resolve => server.listen(0, 'localhost', resolve));
-  const api = await request.newContext();
-  const baseURL = `http://localhost:${server.address().port}`;
-  try {
-    await m.authenticate(api, baseURL, 'chapter-a', ['fixture@example.invalid', 'fixture-only']);
-    assert.deepEqual(received, ['/api/auth/csrf', '/api/auth/callback/credentials', '/api/auth/session']);
-    redirect = true;
-    await assert.rejects(m.authenticate(api, baseURL, 'chapter-a', ['fixture@example.invalid', 'fixture-only']), /redirect|host/i);
-    assert.equal(received.length, 4);
-  } finally {
-    await api.dispose();
-    await new Promise(resolve => server.close(resolve));
-  }
+  const api = { fetch: async (url, options) => {
+    assert.equal(options.maxRedirects, 0);
+    assert.equal(options.timeout, 30_000);
+    const route = new URL(url).pathname;
+    received.push(route);
+    if (redirect) return { status: () => 302, headers: () => ({ location: 'https://bni.letsdoitsmartly.com' }), dispose: async () => {} };
+    let value;
+    if (route === '/api/auth/csrf') value = { csrfToken: 'fixture-csrf' };
+    else if (route === '/api/auth/callback/credentials') {
+      assert.equal(options.form.email, 'fixture@example.invalid');
+      assert.equal(options.form.password, 'fixture-only');
+      assert.equal(options.form.csrfToken, 'fixture-csrf');
+      assert.equal(options.headers['X-Auth-Return-Redirect'], '1');
+      value = { url: '/members' };
+    } else value = { user: { id: 'fixture', role: 'CHAPTER_ADMIN', chapterId: 'chapter-a' } };
+    return { status: () => 200, ok: () => true, json: async () => value, dispose: async () => {} };
+  } };
+  const baseURL = 'http://localhost:43173';
+  await m.authenticate(api, baseURL, 'chapter-a', ['fixture@example.invalid', 'fixture-only'], true);
+  assert.deepEqual(received, ['/api/auth/csrf', '/api/auth/callback/credentials', '/api/auth/session']);
+  redirect = true;
+  await assert.rejects(m.authenticate(api, baseURL, 'chapter-a', ['fixture@example.invalid', 'fixture-only'], true), /redirect|host/i);
+  assert.equal(received.length, 4);
 });
 
 test('browser interception refuses forbidden destinations and redirect targets', async () => {
@@ -143,11 +128,12 @@ test('actual login CLI refuses unsupported args before browser launch or network
   }
 });
 
-test('actual login CLI refuses forbidden environment host before browser launch or network', () => {
+test('actual login CLI drops forbidden environment host before network', () => {
   const child = loginCli([], { STAGING_BASE_URL: 'https://bni.letsdoitsmartly.com' });
   assert.equal(child.status, 2, child.stderr);
   assert.match(child.stderr, /STOP:/);
-  assert.doesNotMatch(child.stderr, /OFFLINE_(BROWSER_LAUNCH|NETWORK)_ATTEMPT/);
+  assert.match(child.stderr, /OFFLINE_BROWSER_LAUNCH_ATTEMPT/);
+  assert.doesNotMatch(child.stderr, /OFFLINE_NETWORK_ATTEMPT/);
 });
 
 test('actual login CLI refuses missing env auth before browser launch or network', () => {
@@ -173,3 +159,30 @@ function loginCli(args, overrides = {}) {
   assert.ifError(child.error);
   return child;
 }
+
+
+test('live localhost defaults refuse tunnels before consuming auth or creating contexts', async () => {
+  const m = helper();
+  let contexts = 0;
+  const browser = { newContext: async () => { contexts++; } };
+  for (const baseURL of ['http://localhost:22', 'https://localhost', 'https://kronos.letsdoitsmartly.com',
+    'https://127.0.0.1', 'https://[::1]', 'https://2130706433',
+    'https://bni.letsdoitsmartly.com?@staging.letsdoitsmartly.com',
+    'https://user@staging.letsdoitsmartly.com?@localhost']) {
+    assert.throws(() => m.guardUrl(baseURL));
+    await assert.rejects(m.stagingLogin(browser, { baseURL, chapterId: 'chapter-a' }), /host|URL/i);
+  }
+  assert.equal(contexts, 0);
+  assert.equal(m.guardUrl('http://localhost:43173', false, true), 'http://localhost:43173');
+});
+
+test('live CLI drops all base URL and test-only env overrides using a browser double', () => {
+  for (const baseURL of ['http://localhost:22', 'https://bni.letsdoitsmartly.com', 'https://kronos.letsdoitsmartly.com']) {
+    const child = loginCli([], { STAGING_BASE_URL: baseURL, GG_PROOF_TEST_CLI_CAPTURE_STAGING: '1', TEST_ONLY_LOCALHOST: '1' });
+    assert.equal(child.status, 0, child.stderr);
+    const requests = child.stdout.split('\n').filter(line => line.startsWith('DOUBLE_REQUEST '));
+    assert.equal(requests.length, 3);
+    for (const line of requests) assert.match(line, /^DOUBLE_REQUEST https:\/\/staging\.letsdoitsmartly\.com\/api\/auth\//);
+    assert.doesNotMatch(child.stdout + child.stderr, /fixture-only|fixture@example|OFFLINE_NETWORK_ATTEMPT|DOUBLE_TRACE|DOUBLE_HAR/);
+  }
+});

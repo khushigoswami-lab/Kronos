@@ -13,8 +13,9 @@ OMIT = object()
 
 
 class RequestPolicy:
-    def __init__(self, base, chapter):
-        guard_url(base, origin_only=True)
+    def __init__(self, base, chapter, *, test_only_localhost=False):
+        guard_url(base, origin_only=True, test_only_localhost=test_only_localhost)
+        self.test_only_localhost = test_only_localhost
         self.base, self.chapter = base.rstrip('/'), chapter
 
     def url(self, method, path):
@@ -26,10 +27,10 @@ class RequestPolicy:
                  ('POST', '/api/ppt/auto-generate')}
         query = parse_qsl(parts.query, keep_blank_values=True)
         if (method, parts.path) in fixed and not parts.query:
-            return guard_url(self.base + path)
+            return guard_url(self.base + path, test_only_localhost=self.test_only_localhost)
         if method == 'GET' and re.fullmatch(r'/api/ppt/jobs/[A-Za-z0-9_-]{1,128}(?:/download)?', parts.path):
             if query in ([], [('chapterId', self.chapter)]):
-                return guard_url(self.base + path)
+                return guard_url(self.base + path, test_only_localhost=self.test_only_localhost)
         raise ProofError('Request outside the hard-coded allowed list')
 
 
@@ -56,10 +57,12 @@ def validate_generation(output, meeting, sequence, timeout):
 
 
 class DeckClient:
-    def __init__(self, base, chapter, guard, session=None, expected_version=None):
+    def __init__(self, base, chapter, guard, session=None, expected_version=None, *, test_only_localhost=False):
         if not re.fullmatch('[A-Za-z0-9_-]{1,128}', chapter):
             raise ProofError('Chapter ID must be an explicit safe identifier')
-        self.policy = RequestPolicy(base, chapter)
+        if test_only_localhost and session is None:
+            raise ProofError('TEST-ONLY localhost requires an explicit transport double')
+        self.policy = RequestPolicy(base, chapter, test_only_localhost=test_only_localhost)
         self.chapter, self.guard = chapter, guard
         self.expected_version = expected_version
         self.session = session or requests.Session()

@@ -1,11 +1,11 @@
 """Offline proof-tool gate. Live staging commands are separate entrypoints."""
 import argparse
-import ipaddress
 import os
 import socket
 import subprocess
 import sys
 import unittest
+from types import ModuleType
 from pathlib import Path
 from unittest.mock import patch
 
@@ -23,36 +23,35 @@ def print_output(line):
 
 
 def run_offline_tests():
-    """Block external sockets even if a regression removes a host guard."""
-    connect = socket.socket.connect
-    connect_ex = socket.socket.connect_ex
-    resolve = socket.getaddrinfo
+    """Use doubles only; prevent every real socket/DNS and PowerPoint COM boundary."""
+    attempts = {'network': 0, 'real_com': 0}
 
-    def local(address):
-        try:
-            if address[0] == 'localhost' or ipaddress.ip_address(address[0]).is_loopback:
-                return
-        except (ValueError, TypeError, IndexError):
-            pass
-        raise ProofError('Offline gate forbids external network access')
+    def no_network(*args, **kwargs):
+        attempts['network'] += 1
+        raise ProofError('Offline gate forbids all network access, including loopback')
 
-    def guarded_connect(sock, address):
-        local(address)
-        return connect(sock, address)
+    def no_bind(*args, **kwargs):
+        # urllib3 probes IPv6 support at import by binding ::1. Double that
+        # capability probe too; no real bind or listening service is permitted.
+        raise OSError('Offline gate disables socket binding')
 
-    def guarded_connect_ex(sock, address):
-        local(address)
-        return connect_ex(sock, address)
+    def no_com(*args, **kwargs):
+        attempts['real_com'] += 1
+        raise ProofError('Offline gate forbids real PowerPoint COM access')
 
-    def guarded_resolve(host, *args, **kwargs):
-        if host is not None:
-            local((host,))
-        return resolve(host, *args, **kwargs)
-
+    com = ModuleType('win32com')
+    client = ModuleType('win32com.client')
+    client.DispatchEx = client.Dispatch = client.GetActiveObject = no_com
+    com.client = client
+    pythoncom = ModuleType('pythoncom')
+    pythoncom.CoCreateInstance = pythoncom.GetActiveObject = no_com
     sys.dont_write_bytecode = True
-    with patch.object(socket.socket, 'connect', guarded_connect), patch.object(socket.socket, 'connect_ex', guarded_connect_ex), patch.object(socket, 'getaddrinfo', guarded_resolve):
+    with patch.object(socket.socket, 'connect', no_network), patch.object(socket.socket, 'connect_ex', no_network), patch.object(socket.socket, 'bind', no_bind), patch.object(socket, 'getaddrinfo', no_network), patch.dict(sys.modules, {'win32com': com, 'win32com.client': client, 'pythoncom': pythoncom}):
         suite = unittest.defaultTestLoader.discover(str(TOOLS / 'tests'), pattern='test_*.py')
         result = unittest.TextTestRunner(verbosity=2).run(suite)
+    print('Offline Python boundaries: ' + str(attempts))
+    if any(attempts.values()):
+        return 1
     if not result.wasSuccessful():
         return 1
     env = os.environ.copy()

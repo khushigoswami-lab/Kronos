@@ -7,10 +7,11 @@ import uuid
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from proof_common import LOCKS, STAGING, ProofError, atomic_json, cli_entry, exclusive_lock, guard_url, local_path, read_json, redact
+from proof_common import lock_root, STAGING, ProofError, atomic_json, cli_entry, exclusive_lock, guard_url, local_path, read_json, redact
 
 
 def staging_health():
+    lock_root()
     url = guard_url(STAGING, origin_only=True).rstrip('/') + '/api/health'
     import requests
     response = None
@@ -42,8 +43,8 @@ def staging_health():
 
 
 class LeaseManager:
-    def __init__(self, root=LOCKS, health=staging_health, now=time.time):
-        self.root, self.health, self.now = local_path(root), health, now
+    def __init__(self, root=None, health=staging_health, now=time.time):
+        self.root, self.health, self.now = (lock_root() if root is None else local_path(root)), health, now
         self.state = self.root / 'staging-lease.json'
         self.guard = self.root / 'staging-lease-control.lock'
 

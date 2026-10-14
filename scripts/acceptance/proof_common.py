@@ -20,14 +20,14 @@ class ProofError(Exception):
     """Only fixed, non-sensitive diagnostic strings may reach the CLI."""
 
 
-def guard_url(url, origin_only=False):
+def guard_url(url, origin_only=False, *, test_only_localhost=False):
     """Validate before any HTTP call. Diagnostics never echo credential-bearing URLs."""
     try:
         if not isinstance(url, str) or re.search(r'[\x00-\x20\x7f\\%]', url):
             raise ValueError()
         parts = urlsplit(url)
         if (parts.scheme not in ('http', 'https') or
-                parts.hostname not in ('staging.letsdoitsmartly.com', 'localhost') or
+                parts.hostname not in (('staging.letsdoitsmartly.com', 'localhost') if test_only_localhost else ('staging.letsdoitsmartly.com',)) or
                 parts.username is not None or parts.password is not None or parts.fragment or
                 (origin_only and (parts.path not in ('', '/') or parts.query))):
             raise ValueError()
@@ -37,7 +37,7 @@ def guard_url(url, origin_only=False):
         if parts.hostname == 'staging.letsdoitsmartly.com' and (parts.scheme != 'https' or port not in (None, 443)):
             raise ValueError()
     except (ValueError, TypeError):
-        raise ProofError('Host/URL refused: only exact HTTPS staging host or localhost allowed') from None
+        raise ProofError('Host/URL refused: only exact HTTPS staging host allowed (localhost is TEST-ONLY)') from None
     return url
 
 
@@ -51,9 +51,20 @@ def local_path(value):
     return Path(value)
 
 
-# TEMP may be per-user/session. Operators must align GG_PROOF_LOCK_ROOT across
-# users/worktrees; reject network paths before making the path absolute.
-LOCKS = local_path(os.environ.get('GG_PROOF_LOCK_ROOT', str(Path(tempfile.gettempdir()) / 'gogreen-acceptance-locks'))).absolute()
+def lock_root():
+    """Require one explicit absolute local directory shared by sessions on this PC."""
+    raw = os.environ.get('GG_PROOF_LOCK_ROOT')
+    if not raw or not raw.strip() or raw != raw.strip() or re.search(r'[\x00-\x1f\x7f]', raw):
+        raise ProofError('Set GG_PROOF_LOCK_ROOT to a shared absolute local directory')
+    path = local_path(raw)
+    tail = re.sub(r'^[A-Za-z]:', '', raw)
+    if re.search(r'[<>:"|?*]', tail):
+        raise ProofError('GG_PROOF_LOCK_ROOT contains unsafe path characters')
+    if not path.is_absolute() or any(part in ('.', '..') for part in raw.replace('\\', '/').split('/')):
+        raise ProofError('GG_PROOF_LOCK_ROOT must be an absolute local directory without traversal')
+    # Resolving an already validated local path also rejects links to UNC targets.
+    path = local_path(path.resolve())
+    return path
 
 
 def redact(value):

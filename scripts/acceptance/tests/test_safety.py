@@ -34,6 +34,11 @@ DENIED = (
 
 
 class Safety(unittest.TestCase):
+    def setUp(self):
+        env = patch.dict(os.environ, {'GG_PROOF_LOCK_ROOT': str(Path(__file__).resolve().parents[3] / 'artifacts/pathway-S/S1.3-CLAUDE/test-locks')})
+        env.start()
+        self.addCleanup(env.stop)
+
     def test_deck_preflights_every_local_input_before_health_login_or_lock(self):
         invalid = [
             {'chapter_id': 'https://bni.letsdoitsmartly.com'},
@@ -73,7 +78,7 @@ class Safety(unittest.TestCase):
 
     def test_generate_revalidates_saved_sequence_before_health(self):
         session, guard = Mock(), Mock()
-        client = deck_client.DeckClient('http://localhost:43173', 'chapter-a', guard, session=session)
+        client = deck_client.DeckClient('http://localhost:43173', 'chapter-a', guard, session=session, test_only_localhost=True)
         session.request.side_effect = proof_common.ProofError('Offline transport sentinel')
         with patch.object(Path, 'exists', return_value=False):
             with self.assertRaises(proof_common.ProofError):
@@ -142,14 +147,14 @@ class Safety(unittest.TestCase):
 
     def test_guard_accepts_only_exact_staging_and_localhost(self):
         for url in ('https://staging.letsdoitsmartly.com/api/health', 'http://localhost:43173/api/health', 'https://localhost/'):
-            self.assertEqual(proof_common.guard_url(url), url)
+            self.assertEqual(proof_common.guard_url(url, test_only_localhost=True), url)
         for url in DENIED:
             with self.subTest(url=url), self.assertRaises(proof_common.ProofError):
                 proof_common.guard_url(url)
 
     def test_mutated_policy_base_is_guarded_again_before_each_request(self):
         session = Mock()
-        client = deck_client.DeckClient('http://localhost:43173', 'chapter-a', lambda: None, session=session)
+        client = deck_client.DeckClient('http://localhost:43173', 'chapter-a', lambda: None, session=session, test_only_localhost=True)
         client.policy.base = 'https://bni.letsdoitsmartly.com'
         with self.assertRaises(proof_common.ProofError):
             client.request('GET', '/api/health')
