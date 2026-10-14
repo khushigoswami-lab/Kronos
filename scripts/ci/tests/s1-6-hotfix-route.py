@@ -3,7 +3,7 @@
 
 Rules are evaluated from parsed YAML, not source-string matches. External security
 templates are NOT resolved here: the controller must run server CI lint. Script
-tests execute the parsed job script with a PATH-local Docker shim and fake values.
+tests execute parsed build scripts with traced Docker function doubles and fake values.
 """
 from __future__ import annotations
 
@@ -22,15 +22,19 @@ import unittest
 
 import yaml
 
+from s1_6_health_retry import original_receipt
+
 ROOT = Path(__file__).resolve().parents[3]
 EVIDENCE = ROOT / 'artifacts/pathway-S/S1-CI-BATCH'
 PARSER = argparse.ArgumentParser()
 PARSER.add_argument('--capture-baseline', action='store_true')
 PARSER.add_argument('--baseline-only', action='store_true')
+PARSER.add_argument('--evidence-dir', type=Path, default=EVIDENCE)
 PARSER.add_argument('--ci', type=Path, default=ROOT / '.gitlab-ci.yml')
 PARSER.add_argument('--baseline-contract', type=Path,
                     default=ROOT / 'scripts/ci/tests/s1-6-baseline-contract.json')
 OPTIONS = PARSER.parse_args()
+EVIDENCE = OPTIONS.evidence_dir
 BASELINE = OPTIONS.baseline_contract
 
 
@@ -240,26 +244,32 @@ def shell():
 
 
 def execute_script(name, missing=False, public_key=True, public_account=True):
+    if name not in ('build', 'build-hotfix'):
+        raise ValueError('Only offline build contract scripts may execute')
     # Preserve generated receipts; do not remove previous evidence.
     run = Path(tempfile.mkdtemp(prefix=f'script-{name}-', dir=EVIDENCE))
-    shim = run / 'docker'
-    shim.write_text('''#!/bin/sh
-printf '%s\\n' "$*" >> "$S1_6_TRACE"
-if [ "$1 $2 $3" = "buildx imagetools inspect" ]; then
-  [ "$S1_6_MISSING" = 1 ] && exit 1
-  printf '%s\\n' 'sha256:offline-test-digest'
-elif [ "$1 $2" = "image inspect" ]; then
-  printf '%s\\n' 1048576
-fi
-exit 0
-''', encoding='utf-8', newline='\n')
-    shim.chmod(0o755)
+    # A readonly function wins over Git Bash's built-in executable paths.
+    # Empty PATH also prevents fallback to external service/registry commands.
+    doubles = '''docker() {
+  printf '%s\\n' "$*" >> "$S1_6_TRACE"
+  if [ "$1 ${2-} ${3-}" = "buildx imagetools inspect" ]; then
+    [ "$S1_6_MISSING" = 1 ] && return 1
+    printf '%s\\n' 'sha256:offline-test-digest'
+  elif [ "$1 ${2-}" = "image inspect" ]; then
+    printf '%s\\n' 1048576
+  fi
+  return 0
+}
+export -f docker
+readonly -f docker
+[ "$(type -t docker)" = function ]
+'''
     # Only the new hotfix script is persisted. Protected main script stays in stdin.
     if name == 'build-hotfix':
         (run / 'job.sh').write_text('set -eu\n' + '\n'.join(effective(name)['script']) + '\n', encoding='utf-8', newline='\n')
     trace = run / 'docker.log'
-    env = {key: os.environ[key] for key in ('PATH', 'SYSTEMROOT', 'TEMP', 'TMP') if key in os.environ}
-    env.update({'PATH': run.as_posix() + os.pathsep + env.get('PATH', ''),
+    env = {key: os.environ[key] for key in ('SYSTEMROOT', 'TEMP', 'TMP') if key in os.environ}
+    env.update({'PATH': '',
                 'CI_REGISTRY': 'offline.invalid', 'CI_REGISTRY_IMAGE': 'offline.invalid/project',
                 'CI_REGISTRY_USER': 'offline-user', 'CI_REGISTRY_PASSWORD': 'offline-placeholder',
                 'CI_COMMIT_SHA': '1a5dd045' + '0' * 32, 'CI_COMMIT_SHORT_SHA': '1a5dd045',
@@ -269,7 +279,7 @@ exit 0
     if public_account:
         env['NEXT_PUBLIC_ZOHO_ACCOUNT_ID'] = 'offline-account'
     result = subprocess.run([shell(), '--noprofile', '--norc', '-e', '-s'],
-                            input='set -eu\n' + '\n'.join(effective(name)['script']) + '\n',
+                            input='set -eu\n' + doubles + '\n'.join(effective(name)['script']) + '\n',
                             cwd=ROOT, env=env, capture_output=True, text=True, timeout=30)
     (run / 'stdout.log').write_text(result.stdout, encoding='utf-8')
     (run / 'stderr.log').write_text(result.stderr, encoding='utf-8')
@@ -347,7 +357,18 @@ class ExistingContract(unittest.TestCase):
         after = snapshot()
         for name, expected in before['preserved_hashes'].items():
             with self.subTest(job=name):
-                self.assertEqual(after['preserved_hashes'][name], expected)
+                actual = after['preserved_hashes'][name]
+                if name == 'deploy-next':
+                    # Permit only the owner-authorized retry envelope. Restore
+                    # the hash-verified original receipt for the frozen baseline
+                    # comparison; all other job fields/scripts still must match.
+                    preserved = copy.deepcopy(CI[name])
+                    receipts = [i for i, command in enumerate(preserved['script'])
+                                if 'STAGING_SHA=' in command]
+                    self.assertEqual(len(receipts), 1)
+                    preserved['script'][receipts[0]] = original_receipt()
+                    actual = digest(preserved)
+                self.assertEqual(actual, expected)
         strip_hotfix = lambda rules: [rule for rule in rules if 'hotfix' not in rule.get('if', '')]
         self.assertEqual(after['workflow_settings_sha256'], before['workflow_settings_sha256'])
         self.assertEqual(strip_hotfix(CI['workflow']['rules']), before['workflow_rules'])

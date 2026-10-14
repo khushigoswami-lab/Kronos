@@ -457,8 +457,10 @@ deploy-next:
       "cd ~/bni-tlr && env CI_REGISTRY=$CI_REGISTRY CI_REGISTRY_USER=$CI_REGISTRY_USER CI_REGISTRY_PASSWORD=$CI_REGISTRY_PASSWORD CI_REGISTRY_IMAGE=$CI_REGISTRY_IMAGE DEPLOY_BRANCH=next EXPECTED_COMMIT_SHA=$CI_COMMIT_SHA IMAGE_TAG=$CI_COMMIT_SHORT_SHA DEPLOY_USER=$DEPLOY_USER_NEXT DEPLOY_HOST=$DEPLOY_HOST_NEXT PUBLIC_HOSTNAME=staging.letsdoitsmartly.com PPT_JOB_MIN_FREE_BYTES=8589934592 bash -s"
       < scripts/release-bootstrap.sh
     - |
-      health_response=$(curl --fail --silent --show-error --max-time 30 --write-out '\n%{http_code}' https://staging.letsdoitsmartly.com/api/health) || exit 1
-      printf '%s' "$health_response" | python3 -c '
+      health_receipt_ok=0
+      for health_attempt in 1 2 3 4 5; do
+        if health_response=$(curl --fail --silent --show-error --max-time 30 --write-out '\n%{http_code}' https://staging.letsdoitsmartly.com/api/health) &&
+           health_receipt=$(printf '%s' "$health_response" | python3 -c '
       import json, os, re, sys
       try:
           body, http_status = sys.stdin.read().rsplit("\n", 1)
@@ -477,7 +479,16 @@ deploy-next:
           sys.exit("Staging health receipt rejected: " + str(error))
       print("STAGING_SHA=" + version)
       print(json.dumps(health, separators=(",", ":")))
-      ' || exit 1
+      '); then
+          printf '%s\n' "$health_receipt"
+          health_receipt_ok=1
+          break
+        fi
+        if [ "$health_attempt" -lt 5 ]; then
+          sleep 10
+        fi
+      done
+      [ "$health_receipt_ok" -eq 1 ] || exit 1
 
 # Manual rollback job
 rollback:
