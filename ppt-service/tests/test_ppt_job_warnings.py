@@ -125,3 +125,45 @@ def test_data_only_fixture_reaches_isolation_after_asset_validation(tmp_path, fi
         import io
         deck = Presentation(io.BytesIO(archive.read("main.pptx")))
         assert len(deck.slides) == 2
+
+
+def test_warning_with_report_cutoff_date_round_trips():
+    """SC1: A slide warning with report cutoff date round trips and preserves the cutoff date."""
+    public = {
+        "code": "SLIDE_SKIPPED_MISSING_MEDIA",
+        "slideKey": "weekly_video",
+        "label": "Weekly Presenter Video",
+        "reason": "Its required media is missing.",
+        "cutoffDate": "2026-08-26",
+    }
+    warning = JobWarning.from_public_dict(public)
+    assert warning.to_public_dict() == public
+    assert warning.cutoff_date == "2026-08-26"
+    assert JobWarning.from_dict(warning.to_dict()) == warning
+
+
+def test_renderer_exception_fixture_skips_slide_and_builds_rest_of_deck(tmp_path):
+    """SC2: A renderer exception on one slide skips that slide and the rest of the deck is built (proved with fixture)."""
+    import json
+    fixture_path = os.path.join(os.path.dirname(__file__), "fixtures", "renderer_exception_fixture.json")
+    assert os.path.isfile(fixture_path), "Fixture must exist on disk"
+    with open(fixture_path, "r", encoding="utf-8") as f:
+        payload = json.load(f)
+
+    store = JobStore(tmp_path / "jobs")
+    record, _ = store.create_or_get(JobRequest("d" * 64, "chapter", "deck.zip", payload, []))
+    manager = PptJobManager(store, tmp_path / "downloads", allowed_attachment_roots=[tmp_path], min_free_bytes=0)
+    manager._run_job(record.job_id)
+    ready = store.load(record.job_id)
+
+    assert ready.status is JobStatus.READY
+    # Failing slide 'fixture_exception' is safely skipped; 'fixture_before' and 'fixture_after' are preserved
+    assert ready.slide_keys == ["fixture_before", "fixture_after"]
+    warnings = [w.to_public_dict() for w in ready.warnings]
+    assert any(w["code"] == "SLIDE_OMITTED" and w["slideKey"] == "fixture_exception" for w in warnings)
+
+    with ZipFile(ready.artifact_path) as archive:
+        import io
+        deck = Presentation(io.BytesIO(archive.read("main.pptx")))
+        assert len(deck.slides) == 2
+

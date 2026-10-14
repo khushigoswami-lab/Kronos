@@ -290,7 +290,7 @@ export function GenerateDeckPanel({
                   {progress.error}
                 </p>
               )}
-              <DeckWarnings warnings={progress.warnings} />
+              <DeckWarnings warnings={progress.warnings} cutoffDate={formattedDeckDate || meetingDate} />
               {showDownload && (
                 <a
                   href={progress.downloadUrl!}
@@ -387,7 +387,7 @@ export function GenerateDeckPanel({
               )}
             </div>
 
-            <DeckWarnings warnings={progress.warnings} />
+            <DeckWarnings warnings={progress.warnings} cutoffDate={formattedDeckDate || meetingDate} />
             {progress.phase === "error" && progress.error && (
               <div role="alert" className="rounded-lg border border-status-error-border bg-status-error p-3 text-sm text-status-error-text break-words">
                 {progress.error}
