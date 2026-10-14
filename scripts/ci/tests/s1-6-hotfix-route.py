@@ -23,7 +23,7 @@ import unittest
 import yaml
 
 ROOT = Path(__file__).resolve().parents[3]
-EVIDENCE = ROOT / 'artifacts/pathway-S/S1.6'
+EVIDENCE = ROOT / 'artifacts/pathway-S/S1-CI-BATCH'
 PARSER = argparse.ArgumentParser()
 PARSER.add_argument('--capture-baseline', action='store_true')
 PARSER.add_argument('--baseline-only', action='store_true')
@@ -32,7 +32,39 @@ PARSER.add_argument('--baseline-contract', type=Path,
                     default=ROOT / 'scripts/ci/tests/s1-6-baseline-contract.json')
 OPTIONS = PARSER.parse_args()
 BASELINE = OPTIONS.baseline_contract
-CI = yaml.safe_load(OPTIONS.ci.read_text(encoding='utf-8'))
+
+
+class UniqueKeySafeLoader(yaml.SafeLoader):
+    """Reject explicit duplicates before flattening legitimate YAML merges."""
+
+    def __init__(self, stream):
+        super().__init__(stream)
+        self.checked_mappings = set()
+
+    def flatten_mapping(self, node):
+        # Anchors can be revisited after flattening adds inherited keys. Check
+        # each original mapping once so legal merge overrides remain valid.
+        if node not in self.checked_mappings:
+            self.checked_mappings.add(node)
+            seen = set()
+            for key_node, _ in node.value:
+                key = ('<<' if key_node.tag == 'tag:yaml.org,2002:merge'
+                       else self.construct_object(key_node))
+                if key in seen:
+                    mark = key_node.start_mark
+                    # No source snippets, key names, or values in diagnostics.
+                    raise yaml.YAMLError(
+                        f'Duplicate YAML mapping key at line {mark.line + 1}, '
+                        f'column {mark.column + 1}')
+                seen.add(key)
+        super().flatten_mapping(node)
+
+
+def load_ci(document):
+    return yaml.load(document, Loader=UniqueKeySafeLoader)
+
+
+CI = load_ci(OPTIONS.ci.read_text(encoding='utf-8'))
 CHECKS = ('unit-tests', 'lint-and-typecheck', 'deploy-helpers-test',
           'ppt-service-pytest', 'build-verify')
 RESERVED = {'include', 'workflow', 'stages', 'variables', 'default'}
@@ -245,6 +277,51 @@ exit 0
     return result, [shlex.split(line) for line in trace.read_text().splitlines()] if trace.exists() else []
 
 
+class YamlLoaderContract(unittest.TestCase):
+    def test_conflicting_duplicate_job_key_is_rejected_without_source_disclosure(self):
+        document = "build-verify:\n  interruptible: false\n  interruptible: true\n"
+        with self.assertRaises(yaml.YAMLError) as caught:
+            load_ci(document)
+        self.assertNotIn(document, str(caught.exception))
+        self.assertNotIn('interruptible: true', str(caught.exception))
+
+    def test_identical_duplicates_and_duplicates_inside_merged_anchor_are_rejected(self):
+        documents = (
+            "job: {interruptible: true, interruptible: true}",
+            ".cache: &cache {policy: pull, policy: push}\njob: {<<: *cache}",
+            "a: &a {policy: pull}\nb: &b {policy: push}\njob: {<<: *a, <<: *b}",
+        )
+        for index, document in enumerate(documents):
+            with self.subTest(case=index), self.assertRaises(yaml.YAMLError):
+                load_ci(document)
+
+    def test_alias_merge_overrides_and_sequence_precedence_remain_supported(self):
+        document = """.cache: &cache
+  key: owner444
+  policy: pull
+.base: &base
+  cache: *cache
+  interruptible: false
+.writer: &writer
+  <<: *base
+  cache:
+    <<: *cache
+    policy: pull-push
+job:
+  <<: *writer
+  interruptible: true
+reader:
+  <<: *base
+combined:
+  <<: [*writer, *base]
+"""
+        result = load_ci(document)
+        self.assertEqual(result['job'], {'cache': {'key': 'owner444', 'policy': 'pull-push'},
+                                         'interruptible': True})
+        self.assertEqual(result['reader']['cache'], {'key': 'owner444', 'policy': 'pull'})
+        self.assertEqual(result['combined']['cache'], {'key': 'owner444', 'policy': 'pull-push'})
+
+
 class ExistingContract(unittest.TestCase):
     def test_yaml_has_valid_local_job_structure(self):
         self.assertTrue(isinstance(CI, dict), 'CI must parse as a mapping')
@@ -405,7 +482,8 @@ if __name__ == '__main__':
         if BASELINE.exists():
             raise SystemExit('Refusing to overwrite baseline evidence')
         BASELINE.write_text(json.dumps(snapshot(), indent=2) + '\n', encoding='utf-8')
-    suite = unittest.defaultTestLoader.loadTestsFromTestCase(ExistingContract)
+    suite = unittest.defaultTestLoader.loadTestsFromTestCase(YamlLoaderContract)
+    suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(ExistingContract))
     if not OPTIONS.baseline_only:
         suite.addTests(unittest.defaultTestLoader.loadTestsFromTestCase(HotfixContract))
     outcome = unittest.TextTestRunner(verbosity=2).run(suite)
