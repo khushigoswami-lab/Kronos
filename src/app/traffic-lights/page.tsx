@@ -1,57 +1,49 @@
-import { auth } from "@/lib/auth";
-import { prisma } from "@/lib/prisma";
-import { redirect } from "next/navigation";
+"use client";
 
-export default async function TrafficLightsRedirectPage({
-  searchParams,
-}: {
-  searchParams: Promise<{ period?: string }>;
-}) {
-  const session = await auth();
-  const { period } = await searchParams;
+import { Suspense, useEffect } from "react";
+import { useSession } from "next-auth/react";
+import { useRouter, useSearchParams } from "next/navigation";
+import Link from "next/link";
+import { Loader2 } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { useChapterContext } from "@/contexts/ChapterContext";
 
-  if (!session?.user) {
-    redirect("/login");
-  }
+function LoadingChapter() {
+  return <div role="status" className="flex min-h-64 items-center justify-center gap-2 text-muted-foreground">
+    <Loader2 className="h-5 w-5 animate-spin" /> Loading chapter...
+  </div>;
+}
 
-  // 1. Direct slug from session
-  let slug: string | null = session.user.chapterSlug ?? null;
+function TrafficLightsLanding() {
+  const { data: session, status } = useSession();
+  const { selectedChapter, isLoading, chapterError, retryChapter } = useChapterContext();
+  const router = useRouter();
+  const query = useSearchParams().toString();
+  const slug = selectedChapter?.slug;
+  const role = session?.user?.role;
 
-  // 2. Query user's assigned chapter from database
-  if (!slug && session.user.id) {
-    const user = await prisma.user.findUnique({
-      where: { id: session.user.id },
-      select: { chapter: { select: { slug: true } } },
-    });
-    slug = user?.chapter?.slug ?? null;
-  }
-
-  // 3. Query by chapterId if user.chapter was null but chapterId exists
-  if (!slug && session.user.chapterId) {
-    const chapter = await prisma.chapter.findUnique({
-      where: { id: session.user.chapterId },
-      select: { slug: true },
-    });
-    slug = chapter?.slug ?? null;
-  }
-
-  // 4. For super admin, dynamically find first active chapter
-  if (!slug && session.user.role === "SUPER_ADMIN") {
-    const firstChapter = await prisma.chapter.findFirst({
-      select: { slug: true },
-      orderBy: { createdAt: "asc" },
-    });
-    slug = firstChapter?.slug ?? null;
-  }
-
-  // 5. If the user still has no associated chapter, redirect to onboarding/purchase
-  if (!slug) {
-    if (session.user.role === "SUPER_ADMIN") {
-      redirect("/admin");
+  useEffect(() => {
+    if (status === "loading") return;
+    if (!session?.user) { router.replace("/login"); return; }
+    if (isLoading || chapterError) return;
+    if (slug) {
+      router.replace(`/${encodeURIComponent(slug)}/traffic-lights${query ? `?${query}` : ""}`);
+    } else {
+      router.replace(role === "SUPER_ADMIN" ? "/admin/chapters" : "/onboarding/purchase");
     }
-    redirect("/onboarding/purchase");
-  }
+  }, [status, session?.user, role, isLoading, chapterError, slug, query, router]);
 
-  const query = period ? `?period=${encodeURIComponent(period)}` : "";
-  redirect(`/${slug}/traffic-lights${query}`);
+  if (chapterError) return <div role="alert" className="m-4 rounded-lg border bg-card p-4">
+    <p className="font-medium">Unable to load this chapter</p>
+    <p className="mt-1 text-sm text-muted-foreground">{chapterError}</p>
+    <div className="mt-3 flex flex-wrap gap-3">
+      <Button variant="outline" onClick={retryChapter}>Retry loading chapter</Button>
+      {role === "SUPER_ADMIN" && <Button asChild><Link href="/admin/chapters">Go to chapter administration</Link></Button>}
+    </div>
+  </div>;
+  return <LoadingChapter />;
+}
+
+export default function TrafficLightsRedirectPage() {
+  return <Suspense fallback={<LoadingChapter />}><TrafficLightsLanding /></Suspense>;
 }

@@ -9,9 +9,13 @@ const harness = vi.hoisted(() => ({
   } as { user: { id: string; role: string; chapterId: string | null } } | null,
   status: "authenticated",
   update: vi.fn(),
+  replace: vi.fn(),
+  pathname: "/kronos/traffic-lights",
 }));
 vi.mock("next/navigation", () => ({
   useParams: () => (harness.slug ? { chapterSlug: harness.slug } : {}),
+  usePathname: () => harness.pathname,
+  useRouter: () => ({ replace: harness.replace }),
 }));
 vi.mock("next-auth/react", () => ({
   useSession: () => ({
@@ -92,6 +96,9 @@ beforeEach(() => {
     user: { id: "admin", role: "SUPER_ADMIN", chapterId: "test-id" },
   };
   harness.update.mockReset();
+  harness.replace.mockReset();
+  harness.pathname = "/kronos/traffic-lights";
+  window.history.replaceState(null, "", "/");
   sessionStorage.clear();
 });
 afterEach(() => vi.unstubAllGlobals());
@@ -131,7 +138,7 @@ describe("chapter URL resolution", () => {
     vi.stubGlobal(
       "fetch",
       vi.fn((url: string) =>
-        url.includes("?")
+        url.includes("resolve-landing")
           ? old.promise
           : Promise.resolve(Response.json({ data: kronos })),
       ),
@@ -145,7 +152,7 @@ describe("chapter URL resolution", () => {
       </ChapterProvider>,
     );
     await waitFor(() => expect(value().id).toBe(kronos.id));
-    await act(async () => old.resolve(Response.json({ data: [demo] })));
+    await act(async () => old.resolve(Response.json({ data: demo })));
     expect(value()).toMatchObject({
       chapter: "Kronos",
       id: kronos.id,
@@ -301,7 +308,7 @@ describe("chapter URL resolution", () => {
       await waitFor(() => expect(value().loading).toBe(false));
       expect(value()).toMatchObject({ chapter: null, id: null });
       expect(value().error).toBeTruthy();
-      expect(fetch).toHaveBeenCalledTimes(1);
+      expect(fetch).toHaveBeenCalledTimes(status === 404 ? 2 : 1);
     },
   );
   it("retries a failed route lookup", async () => {
@@ -353,7 +360,7 @@ describe("chapter URL resolution", () => {
     vi.stubGlobal(
       "fetch",
       vi.fn(async (url: string) =>
-        Response.json({ data: url.includes("?") ? [kronos] : demo }),
+        Response.json({ data: url.includes("resolve-landing") ? kronos : demo }),
       ),
     );
 
@@ -387,5 +394,106 @@ describe("chapter URL resolution", () => {
     await waitFor(() =>
       expect(value()).toMatchObject({ id: kronos.id, loading: false }),
     );
+  });
+});
+
+describe("S5.5 active last selection and retired URLs", () => {
+  it("hides a cached default selection immediately when entering the login dispatch route", async () => {
+    harness.slug = undefined;
+    harness.pathname = "/admin/chapters";
+    const pending = deferred<Response>();
+    vi.stubGlobal("fetch", vi.fn()
+      .mockResolvedValueOnce(Response.json({ data: kronos }))
+      .mockImplementation(() => pending.promise));
+    const observed: Array<string | null> = [];
+    function ObserveSelection() {
+      const c = useChapterContext();
+      observed.push(c.selectedChapterId);
+      return <output data-testid="selection">{c.selectedChapterId ?? "loading"}</output>;
+    }
+    const view = render(<ChapterProvider><ObserveSelection /></ChapterProvider>);
+    await waitFor(() => expect(screen.getByTestId("selection")).toHaveTextContent(kronos.id));
+    observed.length = 0;
+    harness.pathname = "/traffic-lights";
+    view.rerender(<ChapterProvider><ObserveSelection /></ChapterProvider>);
+    expect(observed).not.toContain(kronos.id);
+    await act(async () => pending.resolve(Response.json({ data: demo })));
+    await waitFor(() => expect(screen.getByTestId("selection")).toHaveTextContent(demo.id));
+  });
+  it("validates the user-scoped stored last chapter before exposing it", async () => {
+    harness.slug = undefined;
+    sessionStorage.setItem("selectedChapterId:admin", demo.id);
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => Response.json({
+      data: url.includes("resolve-landing") ? kronos : { ...demo, status: "INACTIVE" },
+    })));
+    mount();
+    await waitFor(() => expect(value()).toMatchObject({ id: kronos.id, loading: false, error: null }));
+    expect(fetch).toHaveBeenCalledWith("/api/chapters/resolve-landing?chapterId=test-id", expect.anything());
+    expect(sessionStorage.getItem("selectedChapterId:admin")).toBe(kronos.id);
+  });
+  it("keeps an active last selection", async () => {
+    harness.slug = undefined;
+    sessionStorage.setItem("selectedChapterId:admin", demo.id);
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ data: demo })));
+    mount();
+    await waitFor(() => expect(value()).toMatchObject({ id: demo.id, loading: false, error: null }));
+  });
+  it("has an empty, non-error selection when no active chapter exists", async () => {
+    harness.slug = undefined;
+    sessionStorage.setItem("selectedChapterId:admin", demo.id);
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ data: null })));
+    mount();
+    await waitFor(() => expect(value()).toMatchObject({ id: null, loading: false, error: null }));
+    expect(sessionStorage.getItem("selectedChapterId:admin")).toBeNull();
+  });
+  it.each(["CHAPTER_ADMIN", "LT_MEMBER"])("keeps %s on its own chapter without global fallback", async (role) => {
+    harness.slug = undefined;
+    harness.session = { user: { id: "member", role, chapterId: kronos.id } };
+    sessionStorage.setItem("selectedChapterId:member", demo.id);
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ data: kronos })));
+    mount();
+    await waitFor(() => expect(value().id).toBe(kronos.id));
+    expect(fetch).toHaveBeenCalledWith("/api/chapters/kronos-id", expect.anything());
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+  it("redirects a retired alias while preserving suffix and query, without publishing its target on the old URL", async () => {
+    harness.slug = "test-kronos";
+    harness.pathname = "/test-kronos/members";
+    window.history.replaceState(null, "", "/test-kronos/members?search=A%26B&page=2");
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => url.includes("resolve-landing")
+      ? Response.json({ data: kronos })
+      : Response.json({ error: "Chapter not found" }, { status: 404 })));
+    mount();
+    await waitFor(() => expect(harness.replace).toHaveBeenCalledWith("/kronos/members?search=A%26B&page=2"));
+    expect(value()).toMatchObject({ id: null, loading: true, error: null });
+  });
+  it("resolves INACTIVE URL chapters as aliases even when the old lookup returns HTTP 200", async () => {
+    harness.slug = "test-kronos";
+    harness.pathname = "/test-kronos/traffic-lights";
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => Response.json({
+      data: url.includes("resolve-landing") ? kronos : { ...demo, status: "INACTIVE" },
+    })));
+    mount();
+    await waitFor(() => expect(harness.replace).toHaveBeenCalledWith("/kronos/traffic-lights"));
+    expect(value().id).toBeNull();
+  });
+  it("ignores a late alias response after navigation to a different chapter", async () => {
+    harness.slug = "test-kronos";
+    harness.pathname = "/test-kronos/members";
+    const pending = deferred<Response>();
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+      if (url.includes("resolve-landing")) return pending.promise;
+      if (url.endsWith("/test-kronos")) return Response.json({ error: "Chapter not found" }, { status: 404 });
+      return Response.json({ data: kronos });
+    }));
+    const view = mount();
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2));
+    harness.slug = "kronos";
+    harness.pathname = "/kronos/members";
+    view.rerender(<ChapterProvider><Consumer /></ChapterProvider>);
+    await waitFor(() => expect(value().id).toBe(kronos.id));
+    await act(async () => pending.resolve(Response.json({ data: demo })));
+    expect(harness.replace).not.toHaveBeenCalled();
+    expect(value().id).toBe(kronos.id);
   });
 });

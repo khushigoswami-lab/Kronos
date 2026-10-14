@@ -9,9 +9,10 @@ import {
   ReactNode,
 } from "react";
 import { useSession } from "next-auth/react";
-import { useParams } from "next/navigation";
+import { useParams, usePathname, useRouter } from "next/navigation";
 import type { Chapter } from "@/hooks/useChapters";
 import { selectedChapterStorageKey } from "@/lib/authorization/cache-scope";
+import { chapterRedirectPath } from "@/lib/chapter-landing";
 
 interface ChapterContextValue {
   selectedChapter: Chapter | null;
@@ -43,6 +44,8 @@ class ChapterLookupError extends Error {
 export function ChapterProvider({ children }: { children: ReactNode }) {
   const { data: session, status, update } = useSession();
   const params = useParams();
+  const pathname = usePathname();
+  const { replace } = useRouter();
   const routeSlug =
     typeof params?.chapterSlug === "string"
       ? params.chapterSlug.toLowerCase()
@@ -59,7 +62,7 @@ export function ChapterProvider({ children }: { children: ReactNode }) {
         userId,
         role,
         permissionRevision,
-        routeSlug ?? (isSuperAdmin ? "default" : sessionChapterId),
+        routeSlug ?? [isSuperAdmin ? "default" : sessionChapterId, pathname],
       ])
     : "anonymous";
   const [resolution, setResolution] = useState<Resolution>({
@@ -122,17 +125,32 @@ export function ChapterProvider({ children }: { children: ReactNode }) {
         );
       return json.data;
     };
-    const firstActive = async (): Promise<Chapter> => {
-      const json = await request("/api/chapters?status=ACTIVE&limit=1");
-      if (!json.data?.[0]) throw new Error("No active chapters are available.");
-      return json.data[0];
-    };
     const load = async () => {
       try {
-        let chapter: Chapter;
+        let chapter: Chapter | null;
         if (routeSlug) {
-          chapter = await lookup(routeSlug);
-          if (chapter.slug !== routeSlug)
+          let aliasResolved = false;
+          try {
+            chapter = await lookup(routeSlug);
+            if (chapter.status !== "ACTIVE")
+              throw new ChapterLookupError("Chapter not found", 404);
+          } catch (error) {
+            if (!current()) return;
+            if (!(error instanceof ChapterLookupError) || error.status !== 404) throw error;
+            const json = await request(`/api/chapters/resolve-landing?slug=${encodeURIComponent(routeSlug)}`);
+            if (!json.data?.id || !json.data?.slug || json.data.status !== "ACTIVE")
+              throw new Error("Chapter not found");
+            chapter = json.data;
+            aliasResolved = true;
+          }
+          if (!current()) return;
+          if (aliasResolved && chapter && chapter.slug !== routeSlug) {
+            const target = pathname && chapterRedirectPath(pathname, routeSlug, chapter.slug, window.location.search);
+            if (!target) throw new Error("Unable to redirect this chapter link safely.");
+            replace(target + window.location.hash);
+            return;
+          }
+          if (!chapter || chapter.slug !== routeSlug)
             throw new Error(
               "The returned chapter does not match the URL. Retry loading this chapter.",
             );
@@ -142,24 +160,16 @@ export function ChapterProvider({ children }: { children: ReactNode }) {
           chapter = await lookup(sessionChapterId);
         } else {
           const storedId = storageKey ? sessionStorage.getItem(storageKey) : null;
-          if (storedId) {
-            try {
-              chapter = await lookup(storedId);
-            } catch (error) {
-              if (!current()) return;
-              if (
-                !(error instanceof ChapterLookupError) ||
-                error.status !== 404
-              )
-                throw error;
-              if (storageKey) sessionStorage.removeItem(storageKey);
-              chapter = await firstActive();
-            }
-          } else chapter = await firstActive();
+          const lastId = storedId ?? sessionChapterId;
+          const query = lastId ? `?chapterId=${encodeURIComponent(lastId)}` : "";
+          const json = await request(`/api/chapters/resolve-landing${query}`);
+          chapter = json.data ?? null;
+          if (chapter && (!chapter.id || !chapter.slug || chapter.status !== "ACTIVE"))
+            throw new Error("The chapter response is incomplete. Retry loading this chapter.");
         }
         if (!current()) return;
         // Wait for chapter-specific session permissions before exposing data or writes.
-        if (isChapterAdmin && routeSlug && chapter.id !== sessionChapterId) {
+        if (chapter && isChapterAdmin && routeSlug && chapter.id !== sessionChapterId) {
           const synced = await sessionUpdate.current({ chapterId: chapter.id });
           if (!current()) return;
           if (synced?.user?.chapterId !== chapter.id)
@@ -168,7 +178,10 @@ export function ChapterProvider({ children }: { children: ReactNode }) {
             );
         }
         if (!current()) return;
-        if (storageKey) sessionStorage.setItem(storageKey, chapter.id);
+        if (storageKey) {
+          if (chapter) sessionStorage.setItem(storageKey, chapter.id);
+          else sessionStorage.removeItem(storageKey);
+        }
         setResolution({ scope, chapter, loading: false, error: null });
       } catch (error) {
         if (!current()) return;
@@ -195,6 +208,8 @@ export function ChapterProvider({ children }: { children: ReactNode }) {
     sessionChapterId,
     storageKey,
     retry,
+    pathname,
+    replace,
   ]);
 
   // Derive the public value from the current URL/actor before effects run.

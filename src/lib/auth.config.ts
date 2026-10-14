@@ -117,9 +117,14 @@ export const authConfig: NextAuthConfig = {
       const { pathname } = request.nextUrl;
 
       // Authenticated users hitting the public home or /dashboard go straight to the app.
-      // Super admins land on chapter Traffic Lights (same as chapter users) — Admin
-      // Dashboard stays reachable via sidebar, not as the default login destination.
+      // Super Admin selection is validated by the traffic-lights landing page;
+      // middleware cannot read the actor-scoped browser selection or chapter status.
       if ((pathname === "/" || pathname === "/dashboard") && isLoggedIn) {
+        if (auth?.user?.role === "SUPER_ADMIN") {
+          const target = new URL("/traffic-lights", request.nextUrl);
+          target.search = request.nextUrl.search;
+          return Response.redirect(target, 307);
+        }
         const slug = auth?.user?.chapterSlug;
         const ltAllowed = (auth?.user as any)?.allowedPages;
         const defaultPage = (auth?.user?.role === "LT_MEMBER" && Array.isArray(ltAllowed) && ltAllowed.length > 0)
@@ -212,7 +217,10 @@ export const authConfig: NextAuthConfig = {
         "upload",
         "summary",
       ];
-      if (parts.length >= 2 && parts[1] && CHAPTER_DASHBOARD_ROUTES.includes(parts[1])) {
+      // Let the Super Admin landing page resolve an active chapter instead of
+      // redirecting back to the stale session slug at this second intercept.
+      const isSuperAdminLanding = pathname === "/traffic-lights" && auth?.user?.role === "SUPER_ADMIN";
+      if (!isSuperAdminLanding && parts.length >= 2 && parts[1] && CHAPTER_DASHBOARD_ROUTES.includes(parts[1])) {
         if (auth?.user?.chapterSlug) {
           const rest = parts.slice(1).join("/");
           return Response.redirect(new URL(`/${auth.user.chapterSlug}/${rest}`, request.nextUrl), 307);
