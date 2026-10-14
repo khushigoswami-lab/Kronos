@@ -195,7 +195,7 @@ describe("PptDownloadHeaderButton", () => {
     const actual = await vi.importActual<typeof import("@/hooks/usePptAutoGenerate")>("@/hooks/usePptAutoGenerate");
     mockUsePptAutoGenerate.mockImplementation(actual.usePptAutoGenerate);
     mockUseSession.mockReturnValue({ data: { user: {
-      role: "LT_MEMBER", designations: ["president"], planKeys: ["ppt"],
+      role: "LT_MEMBER", memberId: "member-1", designations: ["showrunner"], planKeys: ["ppt"],
     } } });
     const jobId = "11111111-1111-4111-8111-111111111111";
     const downloadUrl = `/api/ppt/jobs/${jobId}/download?chapterId=chapter-1`;
@@ -262,27 +262,13 @@ describe("PptDownloadHeaderButton", () => {
     expect(screen.queryByTitle("Download Chapter Meeting PPT")).not.toBeInTheDocument();
   });
 
-  it("does not render for Showrunner-only user even if ppt plan exists", () => {
+  it("K1.2 SC2: renders for a Showrunner (the server allows ppt.generate for them)", () => {
     mockUseSession.mockReturnValue({
       data: {
         user: {
           role: "LT_MEMBER",
+          memberId: "member-1",
           designations: ["showrunner"],
-          planKeys: ["ppt"],
-        },
-      },
-    });
-
-    render(<PptDownloadHeaderButton />);
-    expect(screen.queryByTitle("Download Chapter Meeting PPT")).not.toBeInTheDocument();
-  });
-
-  it("renders and opens modal for President when ppt plan exists", () => {
-    mockUseSession.mockReturnValue({
-      data: {
-        user: {
-          role: "LT_MEMBER",
-          designations: ["president"],
           planKeys: ["ppt"],
         },
       },
@@ -294,6 +280,66 @@ describe("PptDownloadHeaderButton", () => {
 
     fireEvent.click(button);
     expect(screen.getByText("Download Meeting Presentation")).toBeInTheDocument();
+  });
+
+  it("K1.2 SC2: renders for a Chapter Admin", () => {
+    mockUseSession.mockReturnValue({
+      data: { user: { role: "CHAPTER_ADMIN", designations: [], planKeys: ["ppt"] } },
+    });
+
+    render(<PptDownloadHeaderButton />);
+    expect(screen.getByTitle("Download Chapter Meeting PPT")).toBeInTheDocument();
+  });
+
+  it("K1.2 SC2: renders for an LT member granted the /showrunner page", () => {
+    mockUseSession.mockReturnValue({
+      data: {
+        user: {
+          role: "LT_MEMBER",
+          memberId: "member-1",
+          designations: [],
+          allowedPages: ["/showrunner"],
+          planKeys: ["ppt"],
+        },
+      },
+    });
+
+    render(<PptDownloadHeaderButton />);
+    expect(screen.getByTitle("Download Chapter Meeting PPT")).toBeInTheDocument();
+  });
+
+  it("K1.2 SC1: hides for an LT member without generate rights (President/VP only)", () => {
+    mockUseSession.mockReturnValue({
+      data: {
+        user: {
+          role: "LT_MEMBER",
+          memberId: "member-1",
+          designations: ["president", "vice-president"],
+          planKeys: ["ppt"],
+        },
+      },
+    });
+
+    render(<PptDownloadHeaderButton />);
+    expect(screen.queryByTitle("Download Chapter Meeting PPT")).not.toBeInTheDocument();
+  });
+
+  it("K1.2 SC1: hides for an LT member with no designations at all", () => {
+    mockUseSession.mockReturnValue({
+      data: { user: { role: "LT_MEMBER", memberId: "member-1", designations: [], planKeys: ["ppt"] } },
+    });
+
+    render(<PptDownloadHeaderButton />);
+    expect(screen.queryByTitle("Download Chapter Meeting PPT")).not.toBeInTheDocument();
+  });
+
+  it("K1.2: hides for a Showrunner account with no linked member (server grants it no write rights)", () => {
+    mockUseSession.mockReturnValue({
+      data: { user: { role: "LT_MEMBER", memberId: null, designations: ["showrunner"], planKeys: ["ppt"] } },
+    });
+
+    render(<PptDownloadHeaderButton />);
+    expect(screen.queryByTitle("Download Chapter Meeting PPT")).not.toBeInTheDocument();
   });
 
   it("renders for Super Admin when ppt plan exists", () => {

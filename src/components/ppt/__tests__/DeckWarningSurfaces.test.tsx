@@ -14,7 +14,7 @@ function progress() {
     slidesCount: 2, error: null, jobId: "fixture", statusUrl: "/api/ppt/jobs/fixture" };
 }
 vi.mock("next/navigation", () => ({ usePathname: () => "/fixture/showrunner", useParams: () => ({ chapterSlug: "fixture" }) }));
-vi.mock("next-auth/react", () => ({ useSession: () => ({ data: { user: { role: "LT_MEMBER", planKeys: ["ppt"], designations: ["president"] } } }) }));
+vi.mock("next-auth/react", () => ({ useSession: () => ({ data: { user: { role: "LT_MEMBER", memberId: "member-1", planKeys: ["ppt"], designations: ["showrunner"] } } }) }));
 vi.mock("@/contexts/ChapterContext", () => ({ useChapterContext: () => ({ selectedChapterId: "fixture" }) }));
 vi.mock("@/hooks/usePptAutoGenerate", () => ({ usePptAutoGenerate: () => ({ progress: progress(), isGenerating: false, generate: mocks.generate, resume: mocks.resume, reset: mocks.reset }) }));
 vi.mock("@/hooks/usePptGenerationJob", () => ({ usePptGenerationJob: () => ({ progress: progress(), isGenerating: false, submit: mocks.generate, resume: vi.fn(), reset: vi.fn() }) }));
