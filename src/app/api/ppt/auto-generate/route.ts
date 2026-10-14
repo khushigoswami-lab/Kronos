@@ -19,6 +19,7 @@ import { collectSkipSafeAttachments } from "@/lib/ppt/jobs/attachments";
 import { slideWarning } from "@/lib/ppt/jobs/warnings";
 import { applySlideStyleOverrides } from "@/lib/ppt/slide-style-overrides";
 import { buildEnabledDict } from "@/lib/ppt/build-enabled-dict";
+import { isEmptyDesignationSlide } from "@/lib/ppt/generators/designation-core.mjs";
 import {
   slideHasMissingRequiredAsset,
   isInterleaveOnlySlide,
@@ -587,6 +588,8 @@ export async function POST(request: NextRequest) {
     // 5. Merge with any manual overrides from the request body
     const manualSlides = body.slides || {};
     for (const [slideId, data] of Object.entries(manualSlides)) {
+      // Stale client content follows the same ownership rule as saved config.
+      if (isEmptyDesignationSlide(slides, slideId)) continue;
       if (data && Object.keys(data as Record<string, unknown>).length > 0) {
         // Merge on top of generator output so callers can override a single
         // field (e.g. title) without wiping members/photo payloads.
@@ -639,7 +642,8 @@ export async function POST(request: NextRequest) {
         slideKey: def.slideKey,
         isEnabled: applyAutoGeneratePayloadVisibility(
           effectiveDef?.slideKey ?? def.slideKey,
-          def.isEnabled && !def.isArchived && Boolean(effectiveDef) && !skipFromDeck && deckAllowed,
+          def.isEnabled && !def.isArchived && Boolean(effectiveDef) && !skipFromDeck && deckAllowed &&
+            !isEmptyDesignationSlide(slides, effectiveDef?.slideKey ?? def.slideKey),
           finalSlideData,
         ),
       };
