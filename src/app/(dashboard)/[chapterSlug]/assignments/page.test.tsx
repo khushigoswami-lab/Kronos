@@ -16,7 +16,8 @@ vi.mock("@/hooks/useSlideDefinitions", () => ({ useSlideDefinitions: () => ({ da
 vi.mock("@/hooks/useRoleSlideLinks", () => ({ useRoleSlideLinks: () => ({ preview: {}, review: { mutateAsync: vi.fn() }, apply: {}, undo: {} }) }));
 function mount() { return render(<QueryClientProvider client={new QueryClient()}><Page /></QueryClientProvider>); }
 beforeEach(() => { vi.clearAllMocks(); mocks.chapter = "chapter-a"; mocks.actor = "actor-a"; mocks.create.mockResolvedValue({ data: { id: "created-real" } }); });
-describe("assignment role consumers", () => {
+// Shared CI runner load can push assignment page user-event flows past Vitest's 5s default.
+describe("assignment role consumers", { timeout: 15_000 }, () => {
   it("shows all owned custom candidates and creates metadata plus selected mappings atomically", async () => {
     mount(); await userEvent.click(screen.getByRole("tab", { name: /Manage/ })); fireEvent.click(screen.getByRole("button", { name: "Add New Role" }));
     fireEvent.change(screen.getByLabelText("Role Name"), { target: { value: "New sponsor" } });

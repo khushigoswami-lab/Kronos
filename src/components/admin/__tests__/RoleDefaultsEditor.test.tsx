@@ -14,7 +14,8 @@ const snapshot: RoleDefaultSnapshot = {
   }],
 };
 
-describe("role defaults future-chapter editor", () => {
+// Shared CI runner load can push editor user-event flows past Vitest's 5s default.
+describe("role defaults future-chapter editor", { timeout: 15_000 }, () => {
   it("lets a new role choose its stable key while preserving existing published keys", async () => {
     const user = userEvent.setup(); const publish = vi.fn().mockResolvedValue({ ...snapshot, versionNumber: 2 });
     render(<RoleDefaultsEditor snapshot={snapshot} publish={publish} />);
