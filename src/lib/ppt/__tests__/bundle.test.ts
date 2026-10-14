@@ -1,4 +1,4 @@
-import { describe, test, expect } from "vitest";
+import { describe, test, expect, vi } from "vitest";
 import path from "path";
 import { mkdir, rm, writeFile } from "fs/promises";
 import {
@@ -120,6 +120,47 @@ describe("prepareExternalPptxPayload — deck visibility", () => {
     expect(payload.slides.slide_enabled.pptx_rel_target)
       .toBe("./presentations/slide_enabled.pptx");
     expect(payload.slides.slide_disabled).not.toHaveProperty("pptx_rel_target");
+  });
+
+  test("does not set pptx_rel_target when source path is not .pptx and logs missing", () => {
+    const consoleSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+    const payload = {
+      slides: {
+        slide_bad_ext: {
+          pptx_path: "/uploads/chapter/document.pdf",
+          pptx_rel_target: "./presentations/stale.pptx",
+        },
+      },
+    };
+
+    const external = prepareExternalPptxPayload(payload);
+
+    expect(external).toEqual({});
+    expect(payload.slides.slide_bad_ext).not.toHaveProperty("pptx_rel_target");
+    expect(consoleSpy).toHaveBeenCalledWith(
+      "[ppt] external presentation missing for slide_bad_ext",
+    );
+    consoleSpy.mockRestore();
+  });
+
+  test("does not set pptx_rel_target when external_pptx slide has no pptx_path", () => {
+    const consoleSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+    const payload = {
+      slides: {
+        slide_62b_presentation_1: {
+          templateKey: "external_pptx",
+        },
+      },
+    };
+
+    const external = prepareExternalPptxPayload(payload);
+
+    expect(external).toEqual({});
+    expect(payload.slides.slide_62b_presentation_1).not.toHaveProperty("pptx_rel_target");
+    expect(consoleSpy).toHaveBeenCalledWith(
+      "[ppt] external presentation missing for slide_62b_presentation_1",
+    );
+    consoleSpy.mockRestore();
   });
 });
 
