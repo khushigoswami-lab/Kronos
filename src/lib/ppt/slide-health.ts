@@ -19,6 +19,7 @@ export interface SlideStatusInput {
   type: SlideHealthRow["type"];
   mappings?: Array<{ roleId: string; roleName: string; memberCount: number }>;
   rulesBasedCounts?: Partial<RulesBasedCounts>;
+  isCustom?: boolean;
 }
 
 export type SlideStatusResult = Pick<SlideHealthRow, "status" | "linkedRole" | "issue">;
