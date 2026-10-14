@@ -191,6 +191,24 @@ function SortableSlide({ slide, onToggle, onDelete, onClone, onEditContent, onPr
     if (health && health.status !== "OK") {
       return <SlideHealthPill status={health.status} issue={health.issue} />;
     }
+    if (slide.isCustom && linkedRole) {
+      return (
+        <Link
+          href={`/assignments?highlight=${linkedRole.id}`}
+          aria-label={`Go to role ${linkedRole.name} in Assignments`}
+          className="block min-w-0 max-w-full cursor-pointer rounded-md focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+        >
+          <Badge
+            variant="secondary"
+            className="h-6 max-w-full gap-1 font-medium hover:bg-secondary/60 transition-colors duration-200 whitespace-nowrap"
+          >
+            <Users className="h-3 w-3 shrink-0" aria-hidden="true" />
+            <span className="truncate min-w-0">{linkedRole.name}</span>
+            <span className="text-muted-foreground shrink-0">· {linkedRole.memberCount}</span>
+          </Badge>
+        </Link>
+      );
+    }
     switch (slide.slideType) {
       case "DATA_DRIVEN":
         return hasContent ? (
