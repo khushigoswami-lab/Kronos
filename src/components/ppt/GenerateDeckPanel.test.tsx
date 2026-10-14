@@ -1,6 +1,7 @@
 import { createContext, useContext, type ReactNode } from "react";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { nextWednesday } from "date-fns";
+import { defaultMeetingDate } from "@/lib/ppt/default-meeting-date";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
@@ -167,9 +168,9 @@ describe("GenerateDeckPanel", () => {
   });
 
   it("defaults the date picker to next Wednesday", () => {
-    const date = nextWednesday(new Date());
+    const [year, mNum, day] = defaultMeetingDate(new Date(), null).split("-");
     const month = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-    const expected = `${String(date.getDate()).padStart(2, "0")}-${month[date.getMonth()]}-${date.getFullYear()}`;
+    const expected = `${day}-${month[parseInt(mNum, 10) - 1]}-${year}`;
 
     render(<GenerateDeckPanel />);
     expect(screen.getByText(expected)).toBeInTheDocument();
@@ -295,16 +296,27 @@ describe("GenerateDeckPanel", () => {
       expect(JSON.parse(String(fetchSpy.mock.calls[0][1]?.body))).not.toHaveProperty("sequenceId");
     });
 
-    it("defaults to the chapter default deck and generates from it", async () => {
+    it("K1.1: preselects Current slide order even when a default deck exists, and sends sequenceId null", async () => {
       mocks.sequences = decks;
       const fetchSpy = mockReadyFetch();
       render(<GenerateDeckPanel />);
 
       expect(screen.getByText("Saved deck")).toBeInTheDocument();
-      expect(screen.getByTestId("deck-select")).toHaveAttribute("data-value", "deck-weekly");
+      expect(screen.getByTestId("deck-select")).toHaveAttribute("data-value", "current");
       expect(screen.getByRole("option", { name: "Current slide order" })).toBeInTheDocument();
       expect(screen.getByRole("option", { name: /Weekly deck/ })).toBeInTheDocument();
 
+      fireEvent.click(screen.getByRole("button", { name: /auto generate ppt/i }));
+      await screen.findByRole("link", { name: "Download" });
+      expect(JSON.parse(String(fetchSpy.mock.calls[0][1]?.body)).sequenceId).toBeNull();
+    });
+
+    it("K1.1 SC2: generates from the saved default deck when the user explicitly picks it", async () => {
+      mocks.sequences = decks;
+      const fetchSpy = mockReadyFetch();
+      render(<GenerateDeckPanel />);
+
+      fireEvent.click(screen.getByRole("option", { name: /Weekly deck/ }));
       fireEvent.click(screen.getByRole("button", { name: /auto generate ppt/i }));
       await screen.findByRole("link", { name: "Download" });
       expect(JSON.parse(String(fetchSpy.mock.calls[0][1]?.body)).sequenceId).toBe("deck-weekly");
@@ -444,6 +456,7 @@ describe("GenerateDeckPanel", () => {
       render(<GenerateDeckPanel />);
 
       fireEvent.click(within(themeSelect()).getByRole("option", { name: /LT20/ }));
+      fireEvent.click(screen.getByRole("option", { name: /Weekly deck/ }));
       fireEvent.click(screen.getByRole("button", { name: /auto generate ppt/i }));
       await screen.findByRole("link", { name: "Download" });
       expect(JSON.parse(String(fetchSpy.mock.calls[0][1]?.body))).toMatchObject({

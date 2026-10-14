@@ -270,7 +270,7 @@ describe("POST /api/ppt/auto-generate saved deck selection", () => {
       definition(SLIDE_C, 'unused_copy', copyEnabled, { copyOfSlideId: SLIDE_B }),
     ]);
     mocks.prisma.pptSequence.findFirst.mockResolvedValue({ orderedSlideDefinitionIds: selected ? [SLIDE_A, SLIDE_B] : [SLIDE_A], updatedAt: new Date('2026-10-08'), deckType: 'DEFAULT_MEETING_SEQUENCE' });
-    expect((await POST(validRequest())).status).toBe(202);
+    expect((await POST(validRequest({ sequenceId: SEQUENCE_ID }))).status).toBe(202);
     const payload = submittedPayload();
     expect(payload).toStrictEqual(expectedPayload);
     expect(payload.slides.unused_root).toBeUndefined();
@@ -444,7 +444,7 @@ describe("POST /api/ppt/auto-generate saved deck selection", () => {
     expect(mocks.submitPptJob).not.toHaveBeenCalled();
   });
 
-  it("uses the chapter default deck when sequenceId is omitted", async () => {
+  it("K1.1: follows the live Slide Manager order when sequenceId is omitted, even if a default deck exists", async () => {
     mocks.prisma.pptSequence.findFirst.mockResolvedValue({
       orderedSlideDefinitionIds: [SLIDE_B, SLIDE_A],
       deckType: "DEFAULT_MEETING_SEQUENCE",
@@ -453,11 +453,9 @@ describe("POST /api/ppt/auto-generate saved deck selection", () => {
     const response = await POST(validRequest());
 
     expect(response.status).toBe(202);
-    expect(mocks.prisma.pptSequence.findFirst).toHaveBeenCalledWith(expect.objectContaining({
-      where: { chapterId: CHAPTER_ID, isDefault: true },
-    }));
+    expect(mocks.prisma.pptSequence.findFirst).not.toHaveBeenCalled();
     const payload = submittedPayload();
-    expect(payload.slide_order).toEqual(["slide_b", "slide_a"]);
+    expect(payload.slide_order).toEqual(["slide_a", "slide_b", "slide_c"]);
     expect(payload.enabled).toMatchObject({ slide_a: true, slide_b: true, slide_c: false });
   });
 
@@ -468,7 +466,7 @@ describe("POST /api/ppt/auto-generate saved deck selection", () => {
       updatedAt: new Date("2026-10-06T08:00:00.000Z"),
     });
 
-    const response = await POST(validRequest());
+    const response = await POST(validRequest({ sequenceId: SEQUENCE_ID }));
 
     expect(response.status).toBe(202);
     expect(mocks.prisma.slideDefinition.findMany).toHaveBeenNthCalledWith(2, expect.objectContaining({
@@ -482,7 +480,7 @@ describe("POST /api/ppt/auto-generate saved deck selection", () => {
     expect(payload.enabled).toMatchObject({ slide_a: true, slide_b: false, slide_c: false });
   });
 
-  it("merges enabled custom external and designation slides missing from the default deck", async () => {
+  it("merges enabled custom external and designation slides missing from an explicitly chosen deck", async () => {
     mocks.prisma.slideDefinition.findMany.mockResolvedValue([
       definition(SLIDE_A, "slide_success_story"),
       definition(SLIDE_B, "slide_custom_external", true, {
@@ -505,7 +503,7 @@ describe("POST /api/ppt/auto-generate saved deck selection", () => {
       deckType: "DEFAULT_MEETING_SEQUENCE",
     });
 
-    const response = await POST(validRequest());
+    const response = await POST(validRequest({ sequenceId: SEQUENCE_ID }));
 
     expect(response.status).toBe(202);
     const payload = mocks.submitPptJob.mock.calls[0][0].payload as {
@@ -526,7 +524,7 @@ describe("POST /api/ppt/auto-generate saved deck selection", () => {
       }));
   });
 
-  it("falls back to all enabled slides by display order when the chapter has no default deck", async () => {
+  it("K1.1: SC1 with no saved deck chosen, uses all slides in displayOrder", async () => {
     mocks.prisma.pptSequence.findFirst.mockResolvedValue(null);
 
     const response = await POST(validRequest());

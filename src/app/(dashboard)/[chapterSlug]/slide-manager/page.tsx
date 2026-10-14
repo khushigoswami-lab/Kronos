@@ -161,10 +161,11 @@ interface SortableSlideProps {
   isCloning: boolean;
   health?: SlideHealthRow;
   range?: SlideRange;
+  numberingStale?: boolean;
   chapterId: string;
 }
 
-function SortableSlide({ slide, onToggle, onDelete, onClone, onEditContent, onPreviewContent, onMoveToSection, onAddLayout, allSections, orphanSections, isPending, isCloning, health, range, chapterId }: SortableSlideProps) {
+function SortableSlide({ slide, onToggle, onDelete, onClone, onEditContent, onPreviewContent, onMoveToSection, onAddLayout, allSections, orphanSections, isPending, isCloning, health, range, numberingStale = false, chapterId }: SortableSlideProps) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: slide.id,
     data: { section: slide.section },
@@ -348,13 +349,15 @@ function SortableSlide({ slide, onToggle, onDelete, onClone, onEditContent, onPr
 
       {/* Rendered slide position indicator */}
       {(() => {
-        const display = resolveSlideRangeDisplay(range, slide.isEnabled);
+        const display = resolveSlideRangeDisplay(range, slide.isEnabled, numberingStale);
         return (
           <span
             aria-hidden={display.isPlaceholder ? "true" : undefined}
+            data-numbering-stale={display.isStale ? "true" : undefined}
             className={cn(
               "hidden md:inline-block shrink-0 text-[11px] tabular-nums text-right px-1 w-9",
               display.isPlaceholder ? "text-muted-foreground/50" : "text-muted-foreground",
+              display.isStale && "text-amber-600 dark:text-amber-400 italic",
             )}
             title={display.tooltip}
           >
@@ -596,6 +599,7 @@ interface SectionGroupProps {
   isCloning: boolean;
   healthBySlide: Map<string, SlideHealthRow>;
   numbering: Record<string, SlideRange>;
+  numberingStale?: boolean;
   chapterId: string;
 }
 
@@ -620,6 +624,7 @@ function SectionGroup({
   isCloning,
   healthBySlide,
   numbering,
+  numberingStale = false,
   chapterId,
 }: SectionGroupProps) {
   const [collapsed, setCollapsed] = useState(false);
@@ -735,6 +740,7 @@ function SectionGroup({
                       isCloning={isCloning}
                       health={healthBySlide.get(slide.slideKey)}
                       range={baseRange}
+                      numberingStale={numberingStale}
                       chapterId={chapterId}
                     />
                     {overflowRows.map(({ key, range }) => (
@@ -894,6 +900,8 @@ export default function SlideManagerPage() {
   // position, not a guess.
   const numberingGeneratedAt = data?.numberingGeneratedAt ?? null;
   const numberingSlidesCount = data?.numberingSlidesCount ?? null;
+  // K1.1: the order changed since the last generation, so the numbers are old.
+  const numberingStale = data?.numberingStale === true;
 
   // Filtered and grouped slides
   const filteredSlides = useMemo(() => {
@@ -1236,7 +1244,16 @@ export default function SlideManagerPage() {
         {/* Deck-position freshness indicator. The "Slide N" badges below
             are sourced from the LAST regenerated deck — surfaced here so
             the user can tell whether they're looking at fresh numbers. */}
-        {numberingGeneratedAt ? (
+        {numberingGeneratedAt && numberingStale ? (
+          <div
+            className="flex items-center gap-1.5 text-xs text-amber-600 dark:text-amber-400 ml-auto"
+            data-testid="numbering-stale-indicator"
+            title={`Slide positions come from the deck generated at ${new Date(numberingGeneratedAt).toLocaleString()} (${numberingSlidesCount} slides). The order has changed since, so they are out of date.`}
+          >
+            <Database className="h-3 w-3" />
+            <span>Out of date, generate to refresh</span>
+          </div>
+        ) : numberingGeneratedAt ? (
           <div
             className="flex items-center gap-1.5 text-xs text-muted-foreground ml-auto"
             title={`Slide positions reflect the deck generated at ${new Date(numberingGeneratedAt).toLocaleString()} (${numberingSlidesCount} slides). Regenerate to refresh after changes.`}
@@ -1347,6 +1364,7 @@ export default function SlideManagerPage() {
                   isCloning={cloneSlide.isPending}
                   healthBySlide={healthBySlide}
                   numbering={numbering}
+                  numberingStale={numberingStale}
                   chapterId={selectedChapterId ?? ""}
                 />
               ))}
