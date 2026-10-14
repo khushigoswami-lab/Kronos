@@ -295,16 +295,27 @@ describe("GenerateDeckPanel", () => {
       expect(JSON.parse(String(fetchSpy.mock.calls[0][1]?.body))).not.toHaveProperty("sequenceId");
     });
 
-    it("defaults to the chapter default deck and generates from it", async () => {
+    it("K1.1: preselects Current slide order even when a default deck exists, and sends sequenceId null", async () => {
       mocks.sequences = decks;
       const fetchSpy = mockReadyFetch();
       render(<GenerateDeckPanel />);
 
       expect(screen.getByText("Saved deck")).toBeInTheDocument();
-      expect(screen.getByTestId("deck-select")).toHaveAttribute("data-value", "deck-weekly");
+      expect(screen.getByTestId("deck-select")).toHaveAttribute("data-value", "current");
       expect(screen.getByRole("option", { name: "Current slide order" })).toBeInTheDocument();
       expect(screen.getByRole("option", { name: /Weekly deck/ })).toBeInTheDocument();
 
+      fireEvent.click(screen.getByRole("button", { name: /auto generate ppt/i }));
+      await screen.findByRole("link", { name: "Download" });
+      expect(JSON.parse(String(fetchSpy.mock.calls[0][1]?.body)).sequenceId).toBeNull();
+    });
+
+    it("K1.1 SC2: generates from the saved default deck when the user explicitly picks it", async () => {
+      mocks.sequences = decks;
+      const fetchSpy = mockReadyFetch();
+      render(<GenerateDeckPanel />);
+
+      fireEvent.click(screen.getByRole("option", { name: /Weekly deck/ }));
       fireEvent.click(screen.getByRole("button", { name: /auto generate ppt/i }));
       await screen.findByRole("link", { name: "Download" });
       expect(JSON.parse(String(fetchSpy.mock.calls[0][1]?.body)).sequenceId).toBe("deck-weekly");
@@ -444,6 +455,7 @@ describe("GenerateDeckPanel", () => {
       render(<GenerateDeckPanel />);
 
       fireEvent.click(within(themeSelect()).getByRole("option", { name: /LT20/ }));
+      fireEvent.click(screen.getByRole("option", { name: /Weekly deck/ }));
       fireEvent.click(screen.getByRole("button", { name: /auto generate ppt/i }));
       await screen.findByRole("link", { name: "Download" });
       expect(JSON.parse(String(fetchSpy.mock.calls[0][1]?.body))).toMatchObject({

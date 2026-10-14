@@ -62,6 +62,10 @@ export interface SlideDefinitionsResponse {
   numberingGeneratedAt?: string | null;
   /** Total slides in the deck the cache was captured from. */
   numberingSlidesCount?: number | null;
+  /** K1.1: true when the Slide Manager order changed since the deck that
+   *  `numbering` was captured from. The numbers show "Out of date, generate
+   *  to refresh" until the next generation. */
+  numberingStale?: boolean;
 }
 
 export function useSlideDefinitions(chapterId: string | null, enabledOnly = false, includeCopies = false) {

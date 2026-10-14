@@ -84,15 +84,15 @@ export function GenerateDeckPanel({
     return "";
   }, [meetingDate]);
   const { progress, isGenerating, generate, resume, reset } = usePptAutoGenerate();
-  const { sequences, defaultSequence } = usePptSequences(selectedChapterId);
+  const { sequences } = usePptSequences(selectedChapterId);
   const [deckChoice, setDeckChoice] = useState<string | null>(null);
-  // The user's pick wins while it is still a valid option; otherwise the
-  // chapter default deck, otherwise the current slide order.
+  // K1.1: the user's pick wins while it is still a valid option; otherwise the
+  // live Slide Manager order ("Current slide order"), never the default deck.
   const selectedDeck =
     deckChoice !== null &&
     (deckChoice === CURRENT_SLIDE_ORDER || sequences.some((sequence) => sequence.id === deckChoice))
       ? deckChoice
-      : (defaultSequence?.id ?? CURRENT_SLIDE_ORDER);
+      : CURRENT_SLIDE_ORDER;
   const hasSavedDecks = sequences.length > 0;
   const { presets: themePresets, activePreset: activeTheme } = useThemePresets(selectedChapterId);
   const otherThemes = themePresets.filter((preset) => !preset.isActive);

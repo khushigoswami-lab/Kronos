@@ -14,19 +14,25 @@ const EN_DASH = "–";
  *
  * Four cases:
  *   1. range yields a real label    → "Slide N" / "Slides N-M"  (real)
+ *      K1.1: when the order changed since the last generation the label stays
+ *      but is flagged stale, with the tooltip "Out of date, generate to refresh"
  *   2. range exists but start === 0 → em-dash placeholder       (empty data)
  *   3. range absent + slide enabled → em-dash placeholder       (not yet computed)
  *   4. range absent + slide off     → em-dash placeholder       (disabled — was the bug)
  */
+export const STALE_NUMBERING_TOOLTIP = "Out of date, generate to refresh";
+
 export interface SlideRangeDisplay {
   label: string;
   isPlaceholder: boolean;
+  isStale: boolean;
   tooltip: string;
 }
 
 export function resolveSlideRangeDisplay(
   range: SlideRange | undefined,
   isEnabled: boolean,
+  numberingStale = false,
 ): SlideRangeDisplay {
   if (range && range.start > 0) {
     const label =
@@ -36,13 +42,17 @@ export function resolveSlideRangeDisplay(
     return {
       label,
       isPlaceholder: false,
-      tooltip: `Position in generated PPT: ${label}`,
+      isStale: numberingStale,
+      tooltip: numberingStale
+        ? `${STALE_NUMBERING_TOOLTIP} (last generated deck: ${label})`
+        : `Position in generated PPT: ${label}`,
     };
   }
   if (!isEnabled) {
     return {
       label: EM_DASH,
       isPlaceholder: true,
+      isStale: false,
       tooltip: "Disabled — not rendered",
     };
   }
@@ -50,12 +60,15 @@ export function resolveSlideRangeDisplay(
     return {
       label: EM_DASH,
       isPlaceholder: true,
+      isStale: false,
       tooltip: "No rendered slides (empty data)",
     };
   }
   return {
     label: EM_DASH,
     isPlaceholder: true,
-    tooltip: "Position not yet computed — save the slide order to update",
+    isStale: false,
+    // Saving the order does not compute positions; generating a deck does.
+    tooltip: "Position not yet computed — generate a deck to update",
   };
 }

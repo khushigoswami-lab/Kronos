@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { SLIDE_SECTIONS } from "@/lib/ppt-slides";
+import { flattenIntoSectionBlocks } from "@/lib/slide-manager/section-flatten";
 import { authorizePptChapterAction, pptAuthErrorResponse } from "@/lib/ppt/jobs/authorization";
 import { z } from "zod";
 
@@ -179,15 +180,41 @@ export async function PATCH(req: NextRequest, { params }: RouteParams): Promise<
 
   if (parsed.data.action === "reorder") {
     const { orderedSections } = parsed.data;
-    await prisma.chapter.update({
-      where: { id: chapterId },
-      data: {
-        settings: {
-          ...currentSettings,
-          slideSections: orderedSections,
-        },
-      },
+
+    // K1.1 SC4: the deck is generated in SlideDefinition.displayOrder, so a
+    // section move must renumber the slides too, not only the settings list.
+    // Re-emit a contiguous displayOrder with the section blocks in the new
+    // order (slides keep their order inside a section) and write only the
+    // rows whose position actually changes.
+    const slideRows = await prisma.slideDefinition.findMany({
+      where: { chapterId },
+      orderBy: { displayOrder: "asc" },
+      select: { id: true, section: true, displayOrder: true },
     });
+    const flattened = flattenIntoSectionBlocks(slideRows, orderedSections);
+    const displayOrderUpdates = flattened.flatMap((slide, index) =>
+      slide.displayOrder === index + 1
+        ? []
+        : [
+            prisma.slideDefinition.update({
+              where: { id: slide.id },
+              data: { displayOrder: index + 1 },
+            }),
+          ],
+    );
+
+    await prisma.$transaction([
+      prisma.chapter.update({
+        where: { id: chapterId },
+        data: {
+          settings: {
+            ...currentSettings,
+            slideSections: orderedSections,
+          },
+        },
+      }),
+      ...displayOrderUpdates,
+    ]);
 
     return NextResponse.json({ sections: orderedSections });
   }

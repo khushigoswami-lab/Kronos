@@ -17,6 +17,8 @@ vi.mock("@/lib/prisma", () => ({
     slideDefinition: {
       count: vi.fn(),
       updateMany: vi.fn(),
+      findMany: vi.fn(),
+      update: vi.fn((args) => args),
     },
     $transaction: vi.fn((promises) => Promise.all(promises)),
   },
@@ -113,6 +115,64 @@ describe("API /api/chapters/[chapterId]/slide-sections", () => {
     expect(prisma.slideDefinition.updateMany).toHaveBeenCalledWith({
       where: { chapterId: "ch-1", section: "Networking" },
       data: { section: "Open Networking" },
+    });
+  });
+
+  describe("PATCH reorder (K1.1 SC4)", () => {
+    const rows = [
+      { id: "s1", section: "Opening", displayOrder: 1 },
+      { id: "s2", section: "Opening", displayOrder: 2 },
+      { id: "s3", section: "Networking", displayOrder: 3 },
+      { id: "s4", section: "Closing", displayOrder: 4 },
+    ];
+
+    beforeEach(() => {
+      vi.mocked(auth).mockResolvedValue({ user: { role: "CHAPTER_ADMIN", chapterId: "ch-1" } } as never);
+      vi.mocked(prisma.chapter.findUnique).mockResolvedValue({
+        id: "ch-1",
+        settings: { slideSections: ["Opening", "Networking", "Closing"] },
+      } as never);
+      vi.mocked(prisma.chapter.update).mockResolvedValue({} as never);
+      vi.mocked(prisma.slideDefinition.findMany).mockResolvedValue(rows as never);
+      vi.mocked(prisma.slideDefinition.update).mockImplementation(((args: unknown) => args) as never);
+      vi.mocked(prisma.$transaction).mockImplementation(((ops: unknown[]) => Promise.all(ops)) as never);
+    });
+
+    it("renumbers slide displayOrder so the moved section's slides follow the new section order", async () => {
+      const res = await PATCH(
+        makeReq("PATCH", { action: "reorder", orderedSections: ["Closing", "Opening", "Networking"] }),
+        params()
+      );
+
+      expect(res.status).toBe(200);
+      expect((await res.json()).sections).toEqual(["Closing", "Opening", "Networking"]);
+      expect(prisma.slideDefinition.findMany).toHaveBeenCalledWith(expect.objectContaining({
+        where: { chapterId: "ch-1" },
+        orderBy: { displayOrder: "asc" },
+      }));
+      const updates = vi.mocked(prisma.slideDefinition.update).mock.calls.map(([args]) => args);
+      expect(updates).toEqual([
+        { where: { id: "s4" }, data: { displayOrder: 1 } },
+        { where: { id: "s1" }, data: { displayOrder: 2 } },
+        { where: { id: "s2" }, data: { displayOrder: 3 } },
+        { where: { id: "s3" }, data: { displayOrder: 4 } },
+      ]);
+      expect(prisma.chapter.update).toHaveBeenCalledWith({
+        where: { id: "ch-1" },
+        data: { settings: { slideSections: ["Closing", "Opening", "Networking"] } },
+      });
+      expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+    });
+
+    it("writes no slide rows when the section order already matches displayOrder", async () => {
+      const res = await PATCH(
+        makeReq("PATCH", { action: "reorder", orderedSections: ["Opening", "Networking", "Closing"] }),
+        params()
+      );
+
+      expect(res.status).toBe(200);
+      expect(prisma.slideDefinition.update).not.toHaveBeenCalled();
+      expect(prisma.chapter.update).toHaveBeenCalled();
     });
   });
 

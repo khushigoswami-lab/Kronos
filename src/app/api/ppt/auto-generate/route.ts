@@ -490,30 +490,24 @@ export async function POST(request: NextRequest) {
     let slideOrder = allSlideDefs.map((d) => d.slideKey);
     let sequenceKeySet: Set<string> | null = null;
     const requestedSequenceId = parsedBody.data.sequenceId;
-    const requestedDeckType = parsedBody.data.deckType ?? "DEFAULT_MEETING_SEQUENCE";
-    // An explicit id must be one of this chapter's decks. When the caller says
-    // nothing, the full meeting deck falls back to the chapter's default saved
-    // deck; Welcome/Intro keep their section-based slide sets. `null` opts out.
-    const useDefaultSequence =
-      requestedSequenceId === undefined && requestedDeckType === "DEFAULT_MEETING_SEQUENCE";
-    if (typeof requestedSequenceId === "string" || useDefaultSequence) {
+    // K1.1 (Fix C): the deck follows the live Slide Manager order
+    // (SlideDefinition.displayOrder) unless the caller explicitly names one of
+    // this chapter's saved decks. Omitted or `null` sequenceId never falls back
+    // to the chapter's default saved deck; Welcome/Intro keep their
+    // section-based slide sets.
+    if (typeof requestedSequenceId === "string") {
       const sequence = await prisma.pptSequence.findFirst({
-        where:
-          typeof requestedSequenceId === "string"
-            ? { id: requestedSequenceId, chapterId }
-            : { chapterId, isDefault: true },
+        where: { id: requestedSequenceId, chapterId },
         select: { orderedSlideDefinitionIds: true, deckType: true, updatedAt: true },
       });
-      if (!sequence && typeof requestedSequenceId === "string") {
+      if (!sequence) {
         return errorResponse("Sequence not found", 404);
       }
-      if (sequence) {
-        const orderedIds = Array.isArray(sequence.orderedSlideDefinitionIds)
-          ? (sequence.orderedSlideDefinitionIds as string[])
-          : [];
-        slideOrder = resolveDeckSlideOrder(orderedIds, allSlideDefs, sequence.updatedAt);
-        sequenceKeySet = new Set(slideOrder);
-      }
+      const orderedIds = Array.isArray(sequence.orderedSlideDefinitionIds)
+        ? (sequence.orderedSlideDefinitionIds as string[])
+        : [];
+      slideOrder = resolveDeckSlideOrder(orderedIds, allSlideDefs, sequence.updatedAt);
+      sequenceKeySet = new Set(slideOrder);
     }
 
     // Custom slides (created via slide-manager UI) aren't in MEETING_SLIDES

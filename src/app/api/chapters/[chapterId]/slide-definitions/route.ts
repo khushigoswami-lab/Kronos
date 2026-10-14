@@ -6,6 +6,7 @@ import { prisma } from "@/lib/prisma";
 import { seedDefaultSlides } from "@/lib/seedRoleDefaults";
 import {
   buildNumberingFromCache,
+  isDeckNumberingStale,
   parseCachedDeckNumbering,
 } from "@/lib/ppt/deck-numbering-from-cache";
 import { SLIDE_SECTIONS, SLIDE_TEMPLATE_MAP } from "@/lib/ppt-slides";
@@ -243,6 +244,14 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
     });
     const cache = parseCachedDeckNumbering(chapterRow?.lastDeckNumbering);
     const numbering = buildNumberingFromCache(cache);
+    // K1.1: after a move (or section move) the cached "Slide N" numbers no
+    // longer match the live order. Judge against ALL chapter slides, never the
+    // query-filtered list, so section/type/enabled filters can't skew it.
+    const liveRenderableKeys = [...copyDefinitions]
+      .filter((s) => s.isEnabled && !s.isArchived)
+      .sort((a, b) => a.displayOrder - b.displayOrder)
+      .map((s) => s.slideKey);
+    const numberingStale = isDeckNumberingStale(cache, liveRenderableKeys);
 
     return NextResponse.json({
       data: slidesWithHistory,
@@ -252,6 +261,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
       // until the first regen completes.
       numberingGeneratedAt: cache?.generatedAt ?? null,
       numberingSlidesCount: cache?.slidesCount ?? null,
+      numberingStale,
     });
   } catch (error) {
     console.error("Error fetching slide definitions:", error);
