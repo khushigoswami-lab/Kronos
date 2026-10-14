@@ -30,7 +30,7 @@ import {
   readRetainedLifetimeSponsorships,
 } from "@/lib/import/retained-lifetime-sponsorships";
 import { assertRtLockAllowsImport } from "@/lib/bni-automation/rt-lock-guard";
-import { shouldSkipDeactivation } from "@/lib/import/roster-sync";
+import { shouldSkipDeactivation, syncRosterMember } from "@/lib/import/roster-sync";
 
 const WORKER_API_KEY = process.env.WORKER_API_KEY;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -350,7 +350,7 @@ async function processPalmsHtml(
   // Get ALL chapter members for matching (not just active)
   const members = await tx.member.findMany({
     where: { chapterId },
-    select: { id: true, firstName: true, lastName: true, status: true, waitingForBni: true },
+    select: { id: true, firstName: true, lastName: true, status: true, waitingForBni: true, removedByAdminAt: true },
   });
 
   const matcher = new MemberMatcher(members);
@@ -577,28 +577,11 @@ async function processPalmsHtml(
     }
 
     for (const member of members) {
-      if (reportMemberIds.has(member.id)) {
-        const updateData: { status?: "ACTIVE"; waitingForBni?: boolean } = {};
-        if (member.status !== "ACTIVE") {
-          updateData.status = "ACTIVE";
-          activatedCount++;
-        }
-        if (member.waitingForBni) {
-          updateData.waitingForBni = false;
-        }
-        if (Object.keys(updateData).length > 0) {
-          await tx.member.update({
-            where: { id: member.id },
-            data: updateData,
-          });
-        }
-      } else if (!skipDeactivation && member.status === "ACTIVE" && !member.waitingForBni) {
-        await tx.member.update({
-          where: { id: member.id },
-          data: { status: "INACTIVE" },
-        });
-        deactivatedCount++;
-      }
+      const transition = await syncRosterMember(tx, member, {
+        chapterId, isMatched: reportMemberIds.has(member.id), skipDeactivation,
+      });
+      if (transition === "activated") activatedCount++;
+      if (transition === "deactivated") deactivatedCount++;
     }
 
     if (activatedCount > 0 || deactivatedCount > 0) {
@@ -947,7 +930,7 @@ async function processSlipsAuditHtml(
   // Match against ALL members (not just active) since slips audit defines the active roster
   const allMembers = await tx.member.findMany({
     where: { chapterId },
-    select: { id: true, firstName: true, lastName: true, status: true, waitingForBni: true },
+    select: { id: true, firstName: true, lastName: true, status: true, waitingForBni: true, removedByAdminAt: true },
   });
 
   const matcher = new MemberMatcher(allMembers);
@@ -1032,28 +1015,11 @@ async function processSlipsAuditHtml(
   }
 
   for (const member of allMembers) {
-    if (matchedMemberIds.has(member.id)) {
-      const updateData: { status?: "ACTIVE"; waitingForBni?: boolean } = {};
-      if (member.status !== "ACTIVE") {
-        updateData.status = "ACTIVE";
-        activatedCount++;
-      }
-      if (member.waitingForBni) {
-        updateData.waitingForBni = false;
-      }
-      if (Object.keys(updateData).length > 0) {
-        await tx.member.update({
-          where: { id: member.id },
-          data: updateData,
-        });
-      }
-    } else if (!skipDeactivation && member.status === "ACTIVE" && !member.waitingForBni) {
-      await tx.member.update({
-        where: { id: member.id },
-        data: { status: "INACTIVE" },
-      });
-      deactivatedCount++;
-    }
+    const transition = await syncRosterMember(tx, member, {
+      chapterId, isMatched: matchedMemberIds.has(member.id), skipDeactivation,
+    });
+    if (transition === "activated") activatedCount++;
+    if (transition === "deactivated") deactivatedCount++;
   }
 
   // Create import batch

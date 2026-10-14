@@ -6,7 +6,7 @@ export const resolvedOrderInclude = {
   assignments: {
     orderBy: { seatNumber: "asc" },
     include: {
-      member: { select: { id: true, firstName: true, lastName: true, status: true } },
+      member: { select: { id: true, firstName: true, lastName: true, status: true, removedByAdminAt: true } },
       roleDefinition: { select: { id: true, name: true, slug: true } },
     },
   },
@@ -24,9 +24,12 @@ export function mapSeatingOrder(order: ResolvedOrder): SeatingOrder {
     updatedAt: order.updatedAt.toISOString(),
     assignments: order.assignments.map((assignment) => ({
       seatNumber: assignment.seatNumber,
-      assignmentType: assignment.assignmentType,
-      member: assignment.member ?? null,
-      role: assignment.roleDefinition ?? null,
+      assignmentType: assignment.member?.removedByAdminAt ? "EMPTY" : assignment.assignmentType,
+      // Keep the stored assignment for history/Undo, but never present an
+      // admin-removed member as a seat holder. Other inactive holders retain
+      // the existing replacement-warning behavior.
+      member: assignment.member?.removedByAdminAt ? null : assignment.member ?? null,
+      role: assignment.member?.removedByAdminAt ? null : assignment.roleDefinition ?? null,
       isVisitorAnchor: false,
     })),
   };
