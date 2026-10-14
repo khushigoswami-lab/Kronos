@@ -68,7 +68,7 @@ CROSSFADE_MAX = 0.3
 SLIDESHOW_FPS = 30
 FILL_TOLERANCE = 0.02
 FFMPEG_TIMEOUT = 180
-CACHE_FORMAT_VERSION = "v6"
+CACHE_FORMAT_VERSION = "v7"
 
 _SCALE_PAD = (
     f"scale={PANEL_W}:{PANEL_H}:force_original_aspect_ratio=decrease,"
@@ -410,7 +410,11 @@ def _stitch_photos(photos: list, timer: int, out: Path, width: int, height: int,
             prev = nxt
     else:
         joined = "".join(f"[v{i}]" for i in range(n))
-        chains.append(f"{joined}concat=n={n}:v=1:a=0[vout]")
+        # Concat derives each segment's length from its final timestamp. For
+        # fractional frame counts (e.g. 30 s / 8 photos) this can end early.
+        # Clone the last frame through that rounding gap; output -t still pins
+        # the timer exactly and leaves the photos' cut points unchanged.
+        chains.append(f"{joined}concat=n={n}:v=1:a=0,fps={SLIDESHOW_FPS},tpad=stop_mode=clone:stop_duration=1[vout]")
 
     cmd.extend([
         "-filter_complex", ";".join(chains),

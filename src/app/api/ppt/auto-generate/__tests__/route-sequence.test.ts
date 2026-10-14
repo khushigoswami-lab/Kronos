@@ -272,7 +272,10 @@ describe("POST /api/ppt/auto-generate saved deck selection", () => {
     mocks.prisma.pptSequence.findFirst.mockResolvedValue({ orderedSlideDefinitionIds: selected ? [SLIDE_A, SLIDE_B] : [SLIDE_A], updatedAt: new Date('2026-10-08'), deckType: 'DEFAULT_MEETING_SEQUENCE' });
     expect((await POST(validRequest({ sequenceId: SEQUENCE_ID }))).status).toBe(202);
     const payload = submittedPayload();
-    expect(payload).toStrictEqual(expectedPayload);
+    expect(payload).toStrictEqual({ ...expectedPayload,
+      report_cutoff: '2026-08-25T16:00:00.000Z',
+      warnings: expectedPayload.warnings.map(warning => ({ ...warning, cutoffDate: '2026-08-25T16:00:00.000Z' })),
+    });
     expect(payload.slides.unused_root).toBeUndefined();
     expect(payload.slides.unused_copy).toBeUndefined();
     expect(mocks.submitPptJob.mock.calls[0][0].attachments).toEqual([]);
@@ -326,6 +329,7 @@ describe("POST /api/ppt/auto-generate saved deck selection", () => {
     expect(submittedPayload().warnings).toEqual([{
       code: 'SLIDE_OMITTED', slideKey: 'broken', label: 'Unavailable Repeat',
       reason: 'Its original slide is unavailable.',
+      cutoffDate: '2026-08-25T16:00:00.000Z',
     }]);
     expect(submittedPayload().enabled.broken).toBe(false);
     expect(JSON.stringify(submittedPayload().warnings)).not.toContain('private-foreign-id');
@@ -342,6 +346,7 @@ describe("POST /api/ppt/auto-generate saved deck selection", () => {
     expect(submittedPayload().warnings).toEqual([{
       code: 'SLIDE_SKIPPED_MISSING_MEDIA', slideKey: 'repeat', label: 'Video Again',
       reason: 'Its required media is missing.',
+      cutoffDate: '2026-08-25T16:00:00.000Z',
     }]);
     expect(submittedPayload().enabled).toMatchObject({ slide_a: false, repeat: false });
   });
@@ -412,8 +417,8 @@ describe("POST /api/ppt/auto-generate saved deck selection", () => {
     ]);
     expect((await POST(validRequest({ slides: { slide_a: { pptx_path: '/uploads/synthetic-linked.pptx' } } }))).status).toBe(202);
     expect(submittedPayload().warnings).toEqual([
-      { code: 'ATTACHMENT_MISSING', slideKey: 'slide_a', label: 'Linked Original', reason: 'Its linked PowerPoint file is missing.' },
-      { code: 'ATTACHMENT_MISSING', slideKey: active, label, reason: 'Its linked PowerPoint file is missing.' },
+      { code: 'ATTACHMENT_MISSING', slideKey: 'slide_a', label: 'Linked Original', reason: 'Its linked PowerPoint file is missing.', cutoffDate: '2026-08-25T16:00:00.000Z' },
+      { code: 'ATTACHMENT_MISSING', slideKey: active, label, reason: 'Its linked PowerPoint file is missing.', cutoffDate: '2026-08-25T16:00:00.000Z' },
     ]);
     expect(submittedPayload().enabled).toMatchObject({ slide_a: false, repeat: false, nested: false });
   });

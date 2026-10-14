@@ -443,7 +443,8 @@ class PptJobManager:
             record.slide_keys = list(result.slide_keys)
             record.warnings.extend(
                 JobWarning(code="SLIDE_OMITTED", slide_key=omitted["slide_key"],
-                           label=omitted["label"], reason=omitted["reason"])
+                           label=omitted["label"], reason=omitted["reason"],
+                           cutoff_date=render_payload.get("report_cutoff"))
                 for omitted in result.omitted
             )
             record.phase = "packaging"

@@ -220,12 +220,16 @@ function parseWarnings(value: unknown): PptJobWarning[] {
     const record = requireRecord(warning);
     const code = requireString(record.code, `warnings[${index}].code`);
     if (PPT_SLIDE_WARNING_CODES.has(code)) {
-      requireExactKeys(record, ["code", "slideKey", "label", "reason"]);
+      requireExactKeys(record, ["code", "slideKey", "label", "reason",
+        ...(Object.hasOwn(record, "cutoffDate") ? ["cutoffDate"] : [])]);
       return {
         code: code as PptSlideWarningCode,
         slideKey: requireString(record.slideKey, `warnings[${index}].slideKey`),
         label: requireString(record.label, `warnings[${index}].label`),
         reason: requireString(record.reason, `warnings[${index}].reason`),
+        ...(Object.hasOwn(record, "cutoffDate")
+          ? { cutoffDate: requireString(record.cutoffDate, `warnings[${index}].cutoffDate`) }
+          : {}),
       };
     }
     if (code !== "CHAMPION_PAGE_CAP_EXCEEDED") {

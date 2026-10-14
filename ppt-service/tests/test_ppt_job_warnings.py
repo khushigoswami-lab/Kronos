@@ -142,13 +142,16 @@ def test_warning_with_report_cutoff_date_round_trips():
     assert JobWarning.from_dict(warning.to_dict()) == warning
 
 
-def test_renderer_exception_fixture_skips_slide_and_builds_rest_of_deck(tmp_path):
+@pytest.mark.parametrize("cutoff", [None, "2026-12-31T16:00:00.000Z", "2026-12-31T16:11:00.000Z"])
+def test_renderer_exception_fixture_skips_slide_and_builds_rest_of_deck(tmp_path, cutoff):
     """SC2: A renderer exception on one slide skips that slide and the rest of the deck is built (proved with fixture)."""
     import json
     fixture_path = os.path.join(os.path.dirname(__file__), "fixtures", "renderer_exception_fixture.json")
     assert os.path.isfile(fixture_path), "Fixture must exist on disk"
     with open(fixture_path, "r", encoding="utf-8") as f:
         payload = json.load(f)
+    if cutoff is not None:
+        payload["report_cutoff"] = cutoff
 
     store = JobStore(tmp_path / "jobs")
     record, _ = store.create_or_get(JobRequest("d" * 64, "chapter", "deck.zip", payload, []))
@@ -160,7 +163,26 @@ def test_renderer_exception_fixture_skips_slide_and_builds_rest_of_deck(tmp_path
     # Failing slide 'fixture_exception' is safely skipped; 'fixture_before' and 'fixture_after' are preserved
     assert ready.slide_keys == ["fixture_before", "fixture_after"]
     warnings = [w.to_public_dict() for w in ready.warnings]
-    assert any(w["code"] == "SLIDE_OMITTED" and w["slideKey"] == "fixture_exception" for w in warnings)
+    expected = {
+        "code": "SLIDE_OMITTED", "slideKey": "fixture_exception",
+        "label": "Broken Slide With Exception", "reason": "The slide could not be built.",
+        **({"cutoffDate": cutoff} if cutoff is not None else {}),
+    }
+    assert warnings == [expected]
+    assert ready.warnings[0].cutoff_date == cutoff
+
+    # Read the actual durable record using a new manager, then the real status
+    # route. Runtime omissions must retain the effective cutoff across restart.
+    reloaded = PptJobManager(JobStore(tmp_path / "jobs"), tmp_path / "downloads",
+                             allowed_attachment_roots=[], min_free_bytes=0)
+    app = Flask(__name__)
+    app.register_blueprint(create_jobs_blueprint(reloaded))
+    with app.test_client() as client:
+        status = client.get(f"/jobs/{record.job_id}")
+        assert status.status_code == 200
+        assert status.json["status"] == "READY"
+        assert status.json["slideKeys"] == ["fixture_before", "fixture_after"]
+        assert status.json["warnings"] == [expected]
 
     with ZipFile(ready.artifact_path) as archive:
         import io

@@ -17,6 +17,66 @@ from member_intro_media import (
 from templates_weekly import _resolve_intro_pad_color
 
 
+@pytest.mark.parametrize("entrypoint", ["weekly_fallback", "rt_fallback", "weekly_linked", "weekly_bound"])
+def test_every_photo_video_entrypoint_uses_nonblack_theme(tmp_path, monkeypatch, entrypoint):
+    import io
+    import subprocess
+    import zipfile
+    import templates_weekly
+    from member_intro_media import FFMPEG
+
+    photo = tmp_path / "portrait.png"
+    Image.new("RGB", (60, 120), "red").save(photo)
+    monkeypatch.setattr(templates_weekly, "_INTRO_CACHE_DIR", str(tmp_path / "cache"))
+    template = "referrals_testimonials" if entrypoint == "rt_fallback" else "weekly_presentation"
+    document = {
+        "version": 1, "templateKey": template,
+        "background": {"type": "theme"}, "elements": [],
+        "slots": [
+            {"name": name, "kind": kind, "bbox": box}
+            for name, kind, box in [
+                ("title", "title", {"x": .5, "y": .2, "w": 12, "h": .8}),
+                ("photo", "photo_grid", {"x": .8, "y": 1.5, "w": 3, "h": 3}),
+                ("name", "names", {"x": 4, "y": 1.5, "w": 4, "h": .8}),
+                ("product_media", "photo_grid", {"x": 8, "y": 2, "w": 4, "h": 3}),
+            ]
+        ],
+    }
+    from pptx import Presentation
+    from theme import THEME_PATH
+    from theme_runtime import theme_build_context
+    data = {"name": "Theme Member", "productPhotos": [str(photo)], "timer": 1}
+    theme = {"chromeMode": "BASE_LAYOUT", "palette": {"background": "#123456"}}
+    prs = Presentation(THEME_PATH)
+    with theme_build_context(theme):
+        if entrypoint == "weekly_bound":
+            document["slots"].extend([
+                {"name": name, "kind": "body", "bbox": {"x": 4, "y": 3, "w": 4, "h": .5}}
+                for name in ("business_type", "company", "next_presenter", "timer")
+            ])
+            document["slots"][3]["name"] = "member_intro_media"
+            assert templates_weekly.render_selected_member_master(prs, template, data, document)
+        elif entrypoint == "weekly_linked":
+            templates_weekly.build_weekly_presentation_slide(prs, data, resolved_layout=document)
+        elif entrypoint == "weekly_fallback":
+            templates_weekly.build_weekly_presentation_slide(prs, data)
+        else:
+            templates_weekly.build_referrals_testimonials_slide(prs, data)
+    stream = io.BytesIO()
+    prs.save(stream)
+    raw = stream.getvalue()
+    with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+        clips = [n for n in archive.namelist() if n.startswith("ppt/media/") and n.endswith(".mp4")]
+        assert len(clips) == 1
+        clip = tmp_path / "embedded.mp4"
+        clip.write_bytes(archive.read(clips[0]))
+    frame = tmp_path / "frame.png"
+    subprocess.run([FFMPEG, "-y", "-i", str(clip), "-frames:v", "1", str(frame)], check=True, capture_output=True)
+    with Image.open(frame) as decoded:
+        pixel = decoded.convert("RGB").getpixel((5, decoded.height // 2))
+    assert pixel == pytest.approx((18, 52, 86), abs=5)
+
+
 def test_fit_filter_contains_pad_color():
     ff = _fit_filter(1280, 720, "contain", pad_color="#FFFFFF")
     assert "color=#FFFFFF" in ff

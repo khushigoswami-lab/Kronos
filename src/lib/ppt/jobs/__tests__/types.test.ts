@@ -10,6 +10,14 @@ const status = {
 };
 
 describe("PPT warning union", () => {
+  it.each(["2026-12-31", "2026-12-31T16:11:00.000Z"])("retains the server cutoff %s", (cutoffDate) => {
+    const warning = { code: "SLIDE_OMITTED", slideKey: "bad", label: "Test Slide",
+      reason: "The slide could not be built.", cutoffDate };
+    expect(parsePptJobStatus({ ...status, warnings: [warning] }).warnings).toEqual([warning]);
+    for (const invalid of [null, 42, {}, ""]) {
+      expect(() => parsePptJobStatus({ ...status, warnings: [{ ...warning, cutoffDate: invalid }] })).toThrow();
+    }
+  });
   it.each(["SLIDE_OMITTED", "SLIDE_SKIPPED_MISSING_MEDIA", "SLIDE_NOT_IN_DECK_ORDER", "ATTACHMENT_MISSING"])(
     "preserves %s with its label and reason", (code) => {
       const warning = { code, slideKey: "bad", label: "Test Slide", reason: "Its layout is missing." };

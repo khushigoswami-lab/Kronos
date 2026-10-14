@@ -28,6 +28,66 @@ import templates_weekly  # noqa: E402
 from theme import SLIDE_H, SLIDE_W, Inches  # noqa: E402
 
 
+@pytest.mark.parametrize("failure", ["corrupt_poster", "add_movie"])
+@pytest.mark.parametrize("entrypoint", ["weekly_fallback", "rt_fallback", "weekly_linked", "weekly_bound"])
+def test_weekly_poster_or_movie_failure_preserves_member_and_following_slide(tmp_path, monkeypatch, failure, entrypoint):
+    from pptx.shapes.shapetree import SlideShapes
+    video = _make_test_video(tmp_path / "member.mp4")
+    poster = tmp_path / "poster.png"
+    if failure == "corrupt_poster":
+        poster.write_bytes(b"existing corrupt poster")
+    else:
+        Image.new("RGB", (160, 90), "blue").save(poster)
+        def fail_movie(*args, **kwargs):
+            raise ValueError("renderer add_movie failure")
+        monkeypatch.setattr(SlideShapes, "add_movie", fail_movie)
+    monkeypatch.setattr(templates_weekly, "prepare_intro_poster", lambda *args: poster)
+    document = {
+        "version": 1, "templateKey": "weekly_presentation",
+        "background": {"type": "color", "value": "#123456"}, "elements": [],
+        "slots": [
+            {"name": "name", "kind": "names", "bbox": {"x": 4, "y": 1.5, "w": 4, "h": 1}},
+            {"name": "photo", "kind": "photo_grid", "bbox": {"x": .5, "y": 1.5, "w": 3, "h": 4}},
+            {"name": "product_media", "kind": "photo_grid", "bbox": {"x": 8, "y": 2, "w": 4, "h": 3}},
+        ],
+    }
+    from theme import THEME_PATH
+    from theme_runtime import theme_build_context
+    prs = Presentation(THEME_PATH)
+    data = {"name": "Preserved Member", "video_path": video}
+    with theme_build_context({"chromeMode": "BASE_LAYOUT", "palette": {"background": "#123456"}}):
+        if entrypoint == "weekly_bound":
+            document["slots"].extend([
+                {"name": "title", "kind": "title", "bbox": {"x": .5, "y": .2, "w": 12, "h": .8}},
+                *[{"name": name, "kind": "body", "bbox": {"x": 4, "y": 3, "w": 4, "h": .5}}
+                  for name in ("business_type", "company", "next_presenter", "timer")],
+            ])
+            document["slots"][2]["name"] = "member_intro_media"
+            assert templates_weekly.render_selected_member_master(prs, "weekly_presentation", data, document)
+        elif entrypoint == "weekly_linked":
+            templates_weekly.build_weekly_presentation_slide(prs, data, resolved_layout=document)
+        elif entrypoint == "weekly_fallback":
+            templates_weekly.build_weekly_presentation_slide(prs, data)
+        else:
+            templates_weekly.build_referrals_testimonials_slide(prs, data)
+    from templates_misc import build_title_only_slide
+    build_title_only_slide(prs, {"title": "Following Slide"})
+    stream = io.BytesIO()
+    prs.save(stream)
+    raw = stream.getvalue()
+    prs = Presentation(io.BytesIO(raw))
+    assert len(prs.slides) == 2
+    assert any(s.has_text_frame and "Preserved Member" in s.text for s in prs.slides[0].shapes)
+    assert any(s.has_text_frame and "Following Slide" in s.text for s in prs.slides[1].shapes)
+    movies = [s for s in prs.slides[0].shapes if s._element.xpath(".//a:videoFile")]
+    assert len(movies) == (0 if failure == "add_movie" else 1)
+    with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+        for name in archive.namelist():
+            if name.startswith("ppt/media/image"):
+                with Image.open(io.BytesIO(archive.read(name))) as image:
+                    image.load()
+
+
 def _make_test_video(path: Path, width: int = 160, height: int = 90, duration: float = 1.0) -> str:
     """Generate a minimal real MP4 video with ffmpeg."""
     subprocess.run(

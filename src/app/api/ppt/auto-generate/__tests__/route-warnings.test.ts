@@ -74,6 +74,7 @@ vi.mock("@/lib/ppt/clone-title-helper", () => ({
 }));
 
 import { POST } from "../route";
+import { resolveDeckCutoff } from "../cutoff";
 
 function chapterAdminSession(chapterId: string) {
   return {
@@ -210,6 +211,7 @@ describe("POST /api/ppt/auto-generate skip-safe warnings", () => {
     expect(submittedPayload().warnings).toEqual([{
       code: "SLIDE_SKIPPED_MISSING_MEDIA", slideKey: "slide_a", label: "Test Image",
       reason: "Its required media is missing.",
+      cutoffDate: "2026-08-25T16:00:00.000Z",
     }]);
     expect(submittedPayload().enabled).toMatchObject({ slide_a: false, slide_b: false, slide_c: false });
     expect(mocks.submitPptJob.mock.calls[0][0].payload.slide_labels.slide_a).toBe("Test Image");
@@ -221,6 +223,7 @@ describe("POST /api/ppt/auto-generate skip-safe warnings", () => {
     expect(submittedPayload().warnings).toEqual([{
       code: "SLIDE_NOT_IN_DECK_ORDER", slideKey: "slide_b", label: "slide_b",
       reason: "It is not in the selected deck order.",
+      cutoffDate: "2026-08-25T16:00:00.000Z",
     }]);
   });
 
@@ -238,6 +241,7 @@ describe("POST /api/ppt/auto-generate skip-safe warnings", () => {
     expect(submittedPayload().warnings).toEqual([{
       code: "ATTACHMENT_MISSING", slideKey: "slide_a", label: "Test Linked Deck",
       reason: "Its linked PowerPoint file is missing.",
+      cutoffDate: "2026-08-25T16:00:00.000Z",
     }]);
     expect(submittedPayload().enabled.slide_a).toBe(false);
     expect(mocks.submitPptJob.mock.calls[0][0].attachments).toEqual([]);
@@ -250,6 +254,49 @@ describe("POST /api/ppt/auto-generate skip-safe warnings", () => {
     mocks.prisma.slideDefinition.findMany.mockResolvedValue([definition(SLIDE_A, "slide_a", true, { templateKey: "video", config: {} })]);
     expect((await POST(validRequest())).status).toBe(202);
     expect(submittedPayload().warnings).toEqual([champion, expect.objectContaining({ code: "SLIDE_SKIPPED_MISSING_MEDIA" })]);
+  });
+
+  it.each([
+    ["2027-01-01", "Asia/Kolkata", "2026-12-31T16:00:00.000Z"],
+    ["2026-03-01T12:00:00-05:00", "America/New_York", "2026-03-01T02:30:00.000Z"],
+    ["2026-03-01", "America/New_York", "2026-02-28T02:30:00.000Z"],
+  ])("uses the real computed cutoff across calendar boundaries: %s", async (meetingDate, timezone, expected) => {
+    const config = { ...chapter(), timezone };
+    mocks.prisma.chapter.findUnique.mockResolvedValue(config);
+    mocks.prisma.slideDefinition.findMany.mockResolvedValue([
+      definition(SLIDE_A, "slide_a", true, { templateKey: "image_slide", config: {} }),
+    ]);
+    const resolved = await resolveDeckCutoff({ meetingDate }, config as never, mocks.prisma as never);
+    expect(resolved.cutoff?.toISOString()).toBe(expected);
+    expect((await POST(validRequest({ meetingDate }))).status).toBe(202);
+    expect(submittedPayload().warnings[0].cutoffDate).toBe(expected);
+    expect(mocks.submitPptJob.mock.calls[0][0].payload.report_cutoff).toBe(expected);
+    expect(mocks.buildChapterGeneratedSlides.mock.calls[0][2]?.toISOString()).toBe(expected);
+  });
+
+  it("warns with the effective R&T lock completion, rather than meeting or computed date", async () => {
+    const receipt = { v: 1, payloadHash: "fixture", result: { success: true } };
+    mocks.prisma.bniFetchJob.findMany.mockResolvedValue([{
+      id: "fixture-lock", chapterId: CHAPTER_ID, status: "COMPLETED", triggerType: "RT_LOCK",
+      completedAt: new Date("2026-08-26T00:11:00Z"), resultData: {
+        rtLock: { v: 1, meetingDate: "2026-08-26", role: "LOCK", seq: 1, slipsMeetingDate: "2026-08-26", slipsOutcome: "IMPORTED" },
+        bniWorkerSubmissionReceipts: { PALMS: receipt, SLIPS_AUDIT: receipt },
+      },
+    }]);
+    mocks.prisma.slideDefinition.findMany.mockResolvedValue([
+      definition(SLIDE_A, "slide_a", true, { templateKey: "image_slide", config: {} }),
+    ]);
+    expect((await POST(validRequest())).status).toBe(202);
+    expect(submittedPayload().warnings[0].cutoffDate).toBe("2026-08-26T00:11:00.000Z");
+  });
+
+  it("legacy request without a meeting date does not fabricate a report cutoff", async () => {
+    mocks.prisma.slideDefinition.findMany.mockResolvedValue([
+      definition(SLIDE_A, "slide_a", true, { templateKey: "image_slide", config: {} }),
+    ]);
+    expect((await POST(validRequest({ meetingDate: undefined }))).status).toBe(202);
+    expect(submittedPayload().warnings[0]).not.toHaveProperty("cutoffDate");
+    expect(mocks.submitPptJob.mock.calls[0][0].payload).not.toHaveProperty("report_cutoff");
   });
 
   it.each([401, 403])("retains authorization status %s without preparing assets", async (status) => {
