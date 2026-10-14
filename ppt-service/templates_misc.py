@@ -390,17 +390,10 @@ def build_speaker_rotation_slide(prs, data=None):
     slots_raw = data.get('slot_list') or data.get('slots') or ''
     slots = []
     import sys
-    # Warn on silent truncation — 4-slot grid is the hard UI limit
-    _over = 0
+    # K2.1: no slot is ever dropped. Up to 4 slots keep the original 2x2 grid;
+    # more than 4 shrink into a denser grid on the same slide.
     if isinstance(slots_raw, list):
-        _over = max(0, len(slots_raw) - 4)
-    elif isinstance(slots_raw, str) and slots_raw.strip():
-        _over = max(0, len([l for l in slots_raw.strip().split('\n') if l.strip()]) - 4)
-    if _over:
-        print(f'[speaker_rotation] truncating {_over} extra slot(s) beyond the 4-slot grid',
-              file=sys.stderr, flush=True)
-    if isinstance(slots_raw, list):
-        for s in slots_raw[:4]:
+        for s in slots_raw:
             # team_label is no longer rendered (C7); legacy keys in stored data are ignored.
             slots.append({
                 'date': str(s.get('date', '')).strip(),
@@ -430,30 +423,50 @@ def build_speaker_rotation_slide(prs, data=None):
             else:
                 slots.append({'date': '', 'names': line})
 
-    # Layout: 2x2 grid. Slide is 13.333" wide; columns are 6.0" wide so
+    # Layout: 2x2 grid for <=4 slots. Slide is 13.333" wide; columns are 6.0" wide so
     # long names ("Dr. Vishwanath Krishnamurthy & ...") never overlap.
     # Left column at 0.333", right column at 7.0" → gap of 0.667" between
     # the right edge of the left box (6.333") and the left edge of right box.
-    positions = [
-        (Inches(0.333), Inches(1.5)),   # top-left
-        (Inches(7.0), Inches(1.5)),     # top-right
-        (Inches(0.333), Inches(4.0)),   # bottom-left
-        (Inches(7.0), Inches(4.0)),     # bottom-right
-    ]
-    box_w = Inches(6.0)
+    compact = len(slots) > 4
+    if not compact:
+        positions = [
+            (Inches(0.333), Inches(1.5)),   # top-left
+            (Inches(7.0), Inches(1.5)),     # top-right
+            (Inches(0.333), Inches(4.0)),   # bottom-left
+            (Inches(7.0), Inches(4.0)),     # bottom-right
+        ]
+        box_w = Inches(6.0)
+        badge_w_in, badge_h_in, names_off_in, names_h_in = 3.5, 0.6, 0.8, 1.5
+        names_max_pt = 28
+    else:
+        # K2.1: every slot is kept. 2 columns up to 8 slots, 3 beyond.
+        cols = 2 if len(slots) <= 8 else 3
+        rows = -(-len(slots) // cols)
+        region_top, region_bottom = 1.2, 6.85
+        pitch = (region_bottom - region_top) / rows
+        col_w = 6.0 if cols == 2 else 4.1
+        col_lefts = [0.333, 7.0] if cols == 2 else [0.333, 4.62, 8.9]
+        badge_h_in = min(0.6, pitch * 0.3)
+        badge_w_in = min(3.5, col_w - 0.5)
+        names_off_in = badge_h_in + 0.05
+        names_h_in = max(0.3, pitch - names_off_in - 0.05)
+        box_w = Inches(col_w)
+        names_max_pt = 24
+        positions = [
+            (Inches(col_lefts[i % cols]), Inches(region_top + (i // cols) * pitch))
+            for i in range(len(slots))
+        ]
 
     slot_shapes = []
-    for i, slot in enumerate(slots[:4]):
-        if i >= len(positions):
-            break
+    for i, slot in enumerate(slots):
         left, top = positions[i]
 
         # Date badge — sized to fit the larger 24pt font.
         if slot['date']:
             date_box = slide.shapes.add_shape(
                 MSO_SHAPE.ROUNDED_RECTANGLE,
-                left=int(left + Inches(1.25)), top=int(top),
-                width=int(Inches(3.5)), height=int(Inches(0.6)),
+                left=int(left + (box_w - Inches(badge_w_in)) // 2), top=int(top),
+                width=int(Inches(badge_w_in)), height=int(Inches(badge_h_in)),
             )
             slot_shapes.append(date_box)
             date_box.fill.solid()
@@ -465,9 +478,10 @@ def build_speaker_rotation_slide(prs, data=None):
             p.text = date_text
             # Measured fit: a long free-typed date shrinks, it is never clipped.
             p.font.size = Pt(_fit_member_size(
-                date_text, 24, 3.5, 'date', 'speaker_rotation',
+                date_text, 24, badge_w_in, 'date', 'speaker_rotation',
                 font_family='Arial', bold=True,
                 text_frame={'unit': 'in', 'marginLeft': 0.1, 'marginRight': 0.1},
+                slot_height_in=badge_h_in if compact else None,
             ))
             p.font.color.rgb = WHITE
             p.font.bold = True
@@ -475,15 +489,22 @@ def build_speaker_rotation_slide(prs, data=None):
 
         # Names — 28pt (was 20pt), 6.0" wide (was 5.0") so longer names fit.
         names_box = slide.shapes.add_textbox(
-            left=int(left), top=int(top + Inches(0.8)),
-            width=int(box_w), height=int(Inches(1.5)),
+            left=int(left), top=int(top + Inches(names_off_in)),
+            width=int(box_w), height=int(Inches(names_h_in)),
         )
         slot_shapes.append(names_box)
         tf = names_box.text_frame
         tf.word_wrap = True
         p = tf.paragraphs[0]
         p.text = slot['names']
-        p.font.size = Pt(28)
+        if compact:
+            # Shrink, never cut: measured fit within this row's box.
+            p.font.size = Pt(_fit_member_size(
+                slot['names'], names_max_pt, col_w, 'names', 'speaker_rotation',
+                font_family='Arial', bold=False, slot_height_in=names_h_in,
+            ))
+        else:
+            p.font.size = Pt(names_max_pt)
         p.font.color.rgb = BLACK
         p.font.bold = False
         p.alignment = PP_ALIGN.CENTER
@@ -496,7 +517,8 @@ def build_speaker_rotation_slide(prs, data=None):
     launchpad = data.get('launchpad', '')
     if launchpad:
         lp_box = slide.shapes.add_textbox(
-            left=Inches(5.5), top=Inches(3.5),
+            left=Inches(3.667) if compact else Inches(5.5),
+            top=Inches(6.9) if compact else Inches(3.5),
             width=Inches(6.0), height=Inches(0.5),
         )
         register_shape(slide, "launchpad", lp_box)

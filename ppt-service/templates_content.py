@@ -309,8 +309,24 @@ def build_stats_slide(prs, data=None):
     if not stats:
         return slide
 
-    for idx, stat in enumerate(stats[:len(_STATS_SLOTS)]):
-        pos = _stat_geometry(_STATS_SLOTS[idx])
+    # K2.1: no stat is dropped. Beyond the 6 designed slots, rebuild a denser
+    # 2-column grid that fits every stat on this slide.
+    if len(stats) <= len(_STATS_SLOTS):
+        slots = _STATS_SLOTS
+    else:
+        rows = -(-len(stats) // 2)
+        pitch = (7.2 - 1.15) / rows
+        value_pt = max(10, min(40, int((pitch - 0.4) * 40)))
+        label_pt = max(8, value_pt // 2)
+        icon_size = max(0.3, min(1.0, pitch * 0.6))
+        slots = tuple(
+            dict(icon_left=1.5 if i % 2 == 0 else 7.5, icon_size=icon_size, text_w=3.5,
+                 top=1.15 + (i // 2) * pitch, value_pt=value_pt, label_pt=label_pt)
+            for i in range(len(stats))
+        )
+
+    for idx, stat in enumerate(stats):
+        pos = _stat_geometry(slots[idx])
         stat_start = len(slide.shapes)
 
         # Icon: strict lookup by explicit `icon` key. If missing or not found,
@@ -428,8 +444,16 @@ def build_person_stats_slide(prs, data=None):
     box_w = Inches(4.5)
     box_h = Inches(1.2)
     gap = Inches(0.3)
+    # K2.1: no stat is dropped. More than 4 stats scale the boxes down so all
+    # of them fit between the title and the slide bottom.
+    scale = 1.0
+    if len(stats) > 4:
+        pitch = (7.2 - 1.5) / len(stats)
+        scale = min(1.0, pitch / 1.5)
+        box_h = Inches(1.2 * scale)
+        gap = Inches(0.3 * scale)
 
-    for idx, stat in enumerate(stats[:4]):
+    for idx, stat in enumerate(stats):
         top = Inches(1.5) + idx * (box_h + gap)
         stat_start = len(slide.shapes)
 
@@ -447,16 +471,16 @@ def build_person_stats_slide(prs, data=None):
         # older boxes overlapped by 0.10 in, which put the number on the label
         # on slide 45 when PowerPoint used its actual line metrics.
         value_width = (box_w - Inches(0.6)) / Inches(1)
-        value_height = 0.55
-        label_height = 0.35
+        value_height = 0.55 * scale
+        label_height = 0.35 * scale
         value_text = str(stat.get('value', ''))
         label_text = str(stat.get('label', ''))
-        value_pt = _fit_member_size(value_text, 32, value_width, 'value', 'person_stats',
+        value_pt = _fit_member_size(value_text, 32 * scale, value_width, 'value', 'person_stats',
                                     font_family='Arial', bold=True, slot_height_in=value_height)
-        label_pt = _fit_member_size(label_text, 18, value_width, 'label', 'person_stats',
+        label_pt = _fit_member_size(label_text, 18 * scale, value_width, 'label', 'person_stats',
                                     font_family='Arial', bold=False, slot_height_in=label_height)
         val_box = slide.shapes.add_textbox(
-            left=int(box_left + Inches(0.3)), top=int(top + Inches(0.1)),
+            left=int(box_left + Inches(0.3)), top=int(top + Inches(0.1 * scale)),
             width=int(box_w - Inches(0.6)), height=Inches(value_height),
         )
         tf = val_box.text_frame
@@ -471,7 +495,7 @@ def build_person_stats_slide(prs, data=None):
         p.alignment = PP_ALIGN.CENTER
 
         lbl_box = slide.shapes.add_textbox(
-            left=int(box_left + Inches(0.3)), top=int(top + Inches(0.75)),
+            left=int(box_left + Inches(0.3)), top=int(top + Inches(0.75 * scale)),
             width=int(box_w - Inches(0.6)), height=Inches(label_height),
         )
         tf2 = lbl_box.text_frame
