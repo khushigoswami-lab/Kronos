@@ -153,12 +153,7 @@ export function buildDesignationSlidesCore(slides, groups, deps) {
           ? clampChampionPageCapacity(role.maxPerSlide)
           : role.maxPerSlide;
         if (roleMembers.length > capacity) {
-          const chunkSizes = templateKey === "champions_auto"
-            ? Array.from(
-                { length: Math.ceil(roleMembers.length / capacity) },
-                (_, index) => Math.min(capacity, roleMembers.length - index * capacity),
-              )
-            : distributeEvenly(roleMembers.length, capacity);
+          const chunkSizes = distributeEvenly(roleMembers.length, capacity);
           let offset = 0;
           chunkSizes.forEach((size, index) => {
             const chunk = roleMembers.slice(offset, offset + size);

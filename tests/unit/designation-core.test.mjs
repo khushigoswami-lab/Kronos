@@ -298,8 +298,49 @@ test("champions_auto renders every winner beyond an advisory two-page cap", () =
     Object.keys(slides).sort(),
     ["slide_37_champions", "slide_37_champions__2", "slide_37_champions__3", "slide_37_champions__4"].sort()
   );
-  assert.deepEqual(Object.values(slides).map(slide => slide.memberCount), [6, 6, 6, 2]);
+  assert.deepEqual(Object.values(slides).map(slide => slide.memberCount), [5, 5, 5, 5]);
   assert.deepEqual(Object.values(slides).flatMap(slide => slide.memberNames), members.map(member => `${member.firstName} ${member.lastName}`));
+});
+
+test("champions_auto splits role members evenly (1-8 members)", () => {
+  // Test cases: [totalMembers, maxPerSlide, expectedChunkSizes]
+  const cases = [
+    [1, 6, [1]],
+    [2, 6, [2]],
+    [3, 6, [3]],
+    [4, 6, [4]],
+    [4, 2, [2, 2]],
+    [5, 6, [5]],
+    [6, 6, [6]],
+    [7, 6, [4, 3]],
+    [8, 6, [4, 4]],
+  ];
+
+  for (const [totalMembers, maxPerSlide, expectedChunks] of cases) {
+    const slides = {};
+    const members = Array.from({ length: totalMembers }, (_, i) => mkMember(`M${i}`, `Last${i}`));
+    const groups = [
+      mkGroup({
+        name: "Test Role",
+        maxPerSlide,
+        slideMappings: [{ slideId: "slide_test", templateKey: "champions_auto" }],
+        members,
+      }),
+    ];
+
+    buildDesignationSlidesCore(slides, groups, {
+      buildSlideData: mockBuildSlideData,
+      resolveUploadPath: mockResolveUploadPath,
+      lookupCatalogTemplateKey: () => undefined,
+    });
+
+    const chunkSizes = Object.values(slides).map(s => s.memberCount);
+    assert.deepEqual(
+      chunkSizes,
+      expectedChunks,
+      `Expected ${totalMembers} members with capacity ${maxPerSlide} to split as ${JSON.stringify(expectedChunks)}, got ${JSON.stringify(chunkSizes)}`
+    );
+  }
 });
 
 test("champions_auto needs three complete pages for eighteen winners", () => {

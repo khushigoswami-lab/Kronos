@@ -148,9 +148,9 @@ describe("real designation wrapper retains legacy and independent generators", (
       name: `Alex Reed ${index + 1}`, role: "Acorn Studio", company: "Acorn Studio", photo: "", ...crop,
     }));
     expect(slides).toEqual({
-      champions: { members: members.slice(0, 6), _template_key: "champions_auto" },
-      champions__2: { members: members.slice(6, 12), _template_key: "champions_auto" },
-      champions__3: { members: members.slice(12, 14), _template_key: "champions_auto" },
+      champions: { members: members.slice(0, 5), _template_key: "champions_auto" },
+      champions__2: { members: members.slice(5, 10), _template_key: "champions_auto" },
+      champions__3: { members: members.slice(10, 14), _template_key: "champions_auto" },
     });
   });
 
