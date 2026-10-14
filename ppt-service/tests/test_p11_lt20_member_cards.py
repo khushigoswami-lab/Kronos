@@ -354,16 +354,22 @@ def test_a_long_caption_shrinks_to_fit_one_line_before_anything_else_changes():
 
 def test_a_caption_at_the_floor_keeps_the_fixed_photo_and_full_value():
     people = _people(6)
-    people[1]["company"] = "Extraordinarily Long Company Name Private Limited " * 4
+    full_value = ("Extraordinarily Long Company Name Private Limited " * 4).strip()
+    people[1]["company"] = full_value
+    reference = _deck(RECT_THEME, _people(6)).slides[0]
     slide = _deck(RECT_THEME, people).slides[0]
     holders = _holders(slide)
     long_company = next(s for s in slide.shapes if s.has_text_frame and s.text_frame.text.startswith("Extraordinarily"))
     short_company = _text(slide, "Company 1")
-    assert _size_pt(long_company) == 8
+    # The old 8pt floor still overflows the fixed 14.4pt caption box.
+    # The pre-existing row policy chooses a uniform 8pt company size first;
+    # only the still-overflowing long value may shrink below that native size.
+    _assert_card_caption_contract(reference, slide, {
+        f"Company {i}": (full_value if i == 2 else f"Company {i}", 8) for i in range(1, 7)})
     assert len({h.height for h in holders}) == 1  # uniform
     assert holders[0].height / EMU == pytest.approx(SIZES_FIXED[6][1], abs=2e-3)
     assert long_company.height == short_company.height
-    assert long_company.text_frame.text == people[1]["company"]  # whole value kept
+    assert long_company.text_frame.text == full_value  # captured before the builder can mutate input
     assert long_company.text_frame.text == long_company.text_frame.text.strip()
 
 
@@ -375,7 +381,17 @@ def test_hero_slide_uses_the_hero_sizes_and_ignores_the_slot_caption_size():
     assert holder.height / EMU == pytest.approx(3.979, abs=2e-3)
     assert holder.width / holder.height == pytest.approx(0.817, abs=1e-3)
     name, company = _text(slide, "Member 1"), _text(slide, "Company 1")
-    assert _size_pt(name) == 45 and _size_pt(company) == 30
+    from typography_contract import assert_typography_transition, clone_shape
+    from pptx.util import Pt
+    native = clone_shape(name)
+    native.text_frame.paragraphs[0].font.size = Pt(45)
+    # Native PowerPoint: Arial 45pt is 54pt high in this 52.48795pt frame.
+    # The independent oracle requires a fit and rejects gratuitous shrinking.
+    assert_typography_transition(native, name)
+    assert _size_pt(company) == 30
+    reference = _deck(RECT_THEME, _people(1), slot_extra={
+        "nameFont": {"family": "Arial", "size": 28, "weight": 700, "color": "#C8102E"}}).slides[0]
+    _assert_card_caption_contract(reference, slide, {"Member 1": ("Member 1", 45)})
     assert str(name.text_frame.paragraphs[0].font.color.rgb) == "595959"
     assert str(company.text_frame.paragraphs[0].font.color.rgb) == "C8102E"
     assert name.left == company.left and name.left / EMU == pytest.approx(
@@ -443,3 +459,67 @@ def test_base_layout_without_photo_shape_keeps_the_reference_grid(count):
         return sorted((s.text_frame.text, s.left, s.top, s.width, s.height)
                       for s in slide.shapes if s.has_text_frame and s.text_frame.text.startswith(("Member", "Company", "No Photo")))
     assert geometry(BASE_THEME) == geometry(None)
+
+
+def _assert_card_caption_contract(reference, actual, changed):
+    """Exact saved shape/media identity except independently bounded caption fit."""
+    from typography_contract import assert_typography_transition, clone_shape
+    from pptx.util import Pt
+    assert len(reference.shapes) == len(actual.shapes)
+    found = set()
+    for before, after in zip(reference.shapes, actual.shapes):
+        if before.has_text_frame and before.text in changed:
+            found.add(before.text)
+            full_value, native_size = changed[before.text]
+            native = clone_shape(before)
+            paragraph = native.text_frame.paragraphs[0]
+            assert len(native.text_frame.paragraphs) == len(paragraph.runs) == 1
+            paragraph.runs[0].text = full_value
+            paragraph.font.size = Pt(native_size)
+            assert_typography_transition(native, after)
+        else:
+            assert before._element.xml == after._element.xml
+        if before.shape_type == MSO_SHAPE_TYPE.PICTURE:
+            assert before.image.blob == after.image.blob
+    assert found == set(changed)
+
+
+@pytest.mark.parametrize("mutation", ["text", "small", "overflow", "photo", "geometry", "margins", "ignored_controls"])
+def test_fixed_card_contract_rejects_lost_content_geometry_or_controls(mutation):
+    from pptx.util import Pt
+    reference = _deck(RECT_THEME, _people(6)).slides[0]
+    people = _people(6)
+    full_value = ("Extraordinarily Long Company Name Private Limited " * 4).strip()
+    people[1]["company"] = full_value
+    actual = _deck(RECT_THEME, people).slides[0]
+    changed = {f"Company {i}": (full_value if i == 2 else f"Company {i}", 8) for i in range(1, 7)}
+    _assert_card_caption_contract(reference, actual, changed)
+    company = _text(actual, full_value)
+    if mutation == "text":
+        company.text_frame.paragraphs[0].runs[0].text = full_value[:-1]
+    elif mutation in ("small", "overflow"):
+        company.text_frame.paragraphs[0].font.size = Pt(2 if mutation == "small" else 8)
+    elif mutation == "photo":
+        _holders(actual)[0].width -= 91440
+    elif mutation == "geometry":
+        company.height += 91440
+    elif mutation == "margins":
+        company.text_frame.margin_left = 12700
+    else:
+        # Company 1 already fits at its native row-policy 8pt. Ignoring that control
+        # and choosing any other fitting size must fail exact native identity.
+        _text(actual, "Company 1").text_frame.paragraphs[0].font.size = Pt(10)
+    with pytest.raises(AssertionError):
+        _assert_card_caption_contract(reference, actual, changed)
+
+
+def test_fitting_slot_caption_controls_keep_exact_native_typography():
+    slide = _deck(RECT_THEME, _people(6), slot_extra={
+        "nameFont": {"family": "Arial", "size": 15, "weight": 700, "color": "#C8102E"},
+        "detailFont": {"family": "Arial", "size": 10, "weight": 400, "color": "#222222"}}).slides[0]
+    from typography_contract import assert_fit
+    for i in range(1, 7):
+        name, company = _text(slide, f"Member {i}"), _text(slide, f"Company {i}")
+        assert (_size_pt(name), _size_pt(company)) == (15, 10)
+        assert_fit(name)
+        assert_fit(company)

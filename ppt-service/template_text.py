@@ -221,7 +221,11 @@ def _fit_overflowing_frame(shape):
                      else maximum * scale * max(1.2, spacing or 1.2) / 72)
             total += lines * pitch
             total += sum(v.pt * scale / 72 for v in (p.space_before, p.space_after) if v is not None)
-        return total <= height
+        # Reference geometry rounds inches to five decimals, then truncates
+        # to integer EMU. Compare the required height through that same path,
+        # retaining exact unrounded fits too. No box or margin is changed.
+        return (total <= height or
+                Inches(round(total, 5)) <= shape.height - frame.margin_top - frame.margin_bottom)
 
     if fits(1, frame.word_wrap is not False):
         return
