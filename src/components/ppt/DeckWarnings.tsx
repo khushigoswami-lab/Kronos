@@ -31,7 +31,7 @@ export function DeckWarnings({
           </p>
           <ul className="list-disc pl-5 space-y-1">
             {omissions.map((warning, index) => {
-              const effectiveCutoff = warning.cutoffDate || cutoffDate;
+              const effectiveCutoff = publicText(warning.cutoffDate || cutoffDate, "");
               return (
                 <li key={`${warning.code}:${warning.slideKey}:${index}`}>
                   <span className="font-medium">{publicText(warning.label, publicText(warning.slideKey, "Slide"))}</span>

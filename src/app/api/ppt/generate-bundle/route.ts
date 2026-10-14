@@ -23,7 +23,7 @@ import { PptJobHttpError, PptJobTimeoutError, submitPptJob } from "@/lib/ppt/job
 import { createPptJobFingerprint } from "@/lib/ppt/jobs/fingerprint";
 import { addPublicPptJobUrls, type PptJobWarning } from "@/lib/ppt/jobs/types";
 import { collectSkipSafeAttachments } from "@/lib/ppt/jobs/attachments";
-import { slideWarning } from "@/lib/ppt/jobs/warnings";
+import { reportCutoffFromPayload, slideWarning } from "@/lib/ppt/jobs/warnings";
 import { buildZipDownloadFilename } from "../auto-generate/cutoff";
 import {
   expandLinkedLayoutKeys,
@@ -136,6 +136,8 @@ export async function POST(request: NextRequest) {
     // chapterId selects the authorized data boundary; it is not renderer data.
     const payload: Record<string, unknown> = { ...incoming };
     delete payload.chapterId;
+    const reportCutoff = reportCutoffFromPayload(payload);
+    if (payload.report_cutoff != null && !reportCutoff) delete payload.report_cutoff;
     const generationWarnings: PptJobWarning[] = Array.isArray(payload.warnings)
       ? [...payload.warnings] : [];
 
@@ -174,7 +176,7 @@ export async function POST(request: NextRequest) {
         );
         if (definition.isEnabled && skipFromDeck && !isInterleaveOnlySlide(definition.slideKey, definition.templateKey)) {
           generationWarnings.push(slideWarning("SLIDE_SKIPPED_MISSING_MEDIA", definition.slideKey,
-            definition.label, "Its required media is missing."));
+            definition.label, "Its required media is missing.", reportCutoff));
         }
         return {
           slideKey: definition.slideKey,
