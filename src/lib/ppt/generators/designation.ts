@@ -32,11 +32,15 @@ export async function buildDesignationSlides(
   chapterId: string
 ): Promise<string[]> {
   const roleDesignations = await prisma.chapterDesignation.findMany({
-    where: { chapterId },
+    where: {
+      chapterId,
+      member: { status: "ACTIVE" },
+    },
     include: {
       member: {
         select: {
           id: true,
+          status: true,
           firstName: true, lastName: true, company: true, category: true,
           profile: {
             select: {

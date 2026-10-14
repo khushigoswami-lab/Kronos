@@ -131,7 +131,13 @@ export async function fetchSlideNumbering(
         select: {
           maxPerSlide: true,
           maxSlidePages: true,
-          _count: { select: { designations: true } },
+          _count: {
+            select: {
+              designations: {
+                where: { member: { status: "ACTIVE" } },
+              },
+            },
+          },
         },
       },
     },
@@ -147,7 +153,11 @@ export async function fetchSlideNumbering(
   const videoCountsByRoleId = new Map<string, number>();
   if (sponsorRoleIds.length > 0) {
     const sponsorDesignations = await prisma.chapterDesignation.findMany({
-      where: { chapterId, roleDefinitionId: { in: sponsorRoleIds } },
+      where: {
+        chapterId,
+        roleDefinitionId: { in: sponsorRoleIds },
+        member: { status: "ACTIVE" },
+      },
       select: {
         roleDefinitionId: true,
         member: { select: { profile: { select: { productServiceVideo: true } } } },

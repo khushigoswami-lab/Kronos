@@ -22,6 +22,7 @@ function mkMember(first, last, extras = {}) {
   return {
     firstName: first,
     lastName: last,
+    status: extras.status,
     company: extras.company || `${first} Co`,
     category: extras.category || "Generic",
     subRoleTitle: extras.subRoleTitle ?? null,
@@ -572,3 +573,54 @@ test("every emitted slide carries _template_key matching the mapping's templateK
   assert.equal(slides.s_sponsor__2._template_key, "sponsor_video_sequence");
   assert.equal(slides.s_sponsor__2.__unit, "video");
 });
+
+test("K3.2 SC1: an inactive role holder never appears on a role slide or a sponsor slide", () => {
+  const slides = {};
+  const activeMember = mkMember("Active", "Person", { status: "ACTIVE" });
+  const inactiveMember = mkMember("Inactive", "Departed", { status: "INACTIVE" });
+
+  const groups = [
+    mkGroup({
+      name: "Single Role",
+      displayMode: "COMPANY_INFO",
+      maxPerSlide: 1,
+      slideMappings: [{ slideId: "s_single_active", templateKey: "single_person" }],
+      members: [inactiveMember, activeMember],
+    }),
+    mkGroup({
+      name: "Multi Role",
+      displayMode: "COMPANY_INFO",
+      maxPerSlide: 8,
+      slideMappings: [{ slideId: "s_multi_active", templateKey: "multi_person" }],
+      members: [activeMember, inactiveMember],
+    }),
+    mkGroup({
+      name: "Sponsor Role",
+      displayMode: "COMPANY_INFO",
+      maxPerSlide: 8,
+      slideMappings: [{ slideId: "s_sponsor_active", templateKey: "sponsor_video_sequence" }],
+      members: [inactiveMember, activeMember],
+    }),
+  ];
+
+  buildDesignationSlidesCore(slides, groups, {
+    buildSlideData: mockBuildSlideData,
+    resolveUploadPath: mockResolveUploadPath,
+    lookupCatalogTemplateKey: () => undefined,
+  });
+
+  // Single-member slide: only 1 slide emitted for the 1 active member (no __2)
+  assert.ok(slides.s_single_active);
+  assert.equal(slides.s_single_active__2, undefined);
+  assert.deepEqual(slides.s_single_active.memberNames, ["Active Person"]);
+
+  // Multi-member slide: only active member in memberNames
+  assert.ok(slides.s_multi_active);
+  assert.deepEqual(slides.s_multi_active.memberNames, ["Active Person"]);
+
+  // Sponsor slide: only active member unit emitted
+  assert.ok(slides.s_sponsor_active);
+  assert.equal(slides.s_sponsor_active.name, "Active Person");
+  assert.equal(slides.s_sponsor_active__2, undefined);
+});
+
