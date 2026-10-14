@@ -5,6 +5,9 @@ import { PublicPinGate } from "@/components/public/PublicPinGate";
 import { PublicHeader } from "@/components/public/PublicHeader";
 import { PublicFooter } from "@/components/public/PublicFooter";
 
+import { cookies } from "next/headers";
+import { getChapterPin, isPublicPinVerified } from "@/lib/public-pin";
+
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
@@ -19,8 +22,10 @@ export default async function PublicLayout({
 }) {
   const { token } = await params;
   const chapter = await resolveChapterByToken(token);
-  const settings = chapter?.settings as Record<string, any> | undefined;
-  const pinRequired = Boolean(settings?.publicPin);
+  const pinConfigured = Boolean(getChapterPin(chapter?.settings));
+  const cookieStore = await cookies();
+  const isVerified = chapter ? isPublicPinVerified(cookieStore, chapter.id) : false;
+  const pinRequired = pinConfigured && !isVerified;
 
   const chapterLogoUrl = chapter
     ? await resolveChapterPublicLogoUrl({

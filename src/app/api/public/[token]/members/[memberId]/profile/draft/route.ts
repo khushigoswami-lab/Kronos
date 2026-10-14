@@ -13,6 +13,8 @@ import {
   readCanonicalProfileConsolidationContext,
 } from "@/lib/profile-consolidation";
 
+import { requirePublicPin } from "@/lib/public-pin";
+
 type RouteParams = { params: Promise<{ token: string; memberId: string }> };
 
 function payloadsDiffer(canonicalPayload: unknown, sourcePayload: unknown): boolean {
@@ -37,6 +39,9 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
   if (!chapter) {
     return NextResponse.json({ error: "Invalid token" }, { status: 404 });
   }
+
+  const pinCheck = await requirePublicPin(request, chapter);
+  if (pinCheck) return pinCheck;
 
   const member = await prisma.member.findFirst({
     where: { id: memberId, chapterId: chapter.id },
@@ -139,6 +144,9 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
   if (!chapter) {
     return NextResponse.json({ error: "Invalid token" }, { status: 404 });
   }
+
+  const pinCheck = await requirePublicPin(request, chapter);
+  if (pinCheck) return pinCheck;
 
   const member = await prisma.member.findFirst({
     where: { id: memberId, chapterId: chapter.id },

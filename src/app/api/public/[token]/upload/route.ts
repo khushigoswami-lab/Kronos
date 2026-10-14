@@ -52,6 +52,8 @@ async function startSourceBoundTranscode(input: {
   }
 }
 
+import { requirePublicPin } from "@/lib/public-pin";
+
 export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ token: string }> }
@@ -61,6 +63,9 @@ export async function POST(
   if (!chapter) {
     return NextResponse.json({ error: "Invalid token" }, { status: 404 });
   }
+
+  const pinCheck = await requirePublicPin(request, chapter);
+  if (pinCheck) return pinCheck;
 
   const formData = await request.formData();
   const file = formData.get("file") as File | null;

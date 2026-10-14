@@ -14,6 +14,7 @@ import {
   resolveChapterFromRouteParam,
 } from "@/lib/chapter-api-access";
 import { authorizeChapterAction } from "@/lib/authorization/chapter-action";
+import { encryptPin, decryptPin } from "@/lib/public-pin";
 
 type RouteParams = { params: Promise<{ chapterId: string }> };
 
@@ -34,9 +35,11 @@ function displayMeetingDay(day: string | null | undefined): string {
 
 function pinLabel(settings: unknown): string {
   if (settings && typeof settings === "object" && "publicPin" in settings) {
-    const pin = String(
+    const raw = String(
       (settings as Record<string, unknown>).publicPin ?? "",
     ).trim();
+    if (!raw) return "None";
+    const pin = decryptPin(raw).trim();
     return pin ? "•••• (set)" : "None";
   }
   return "None";
@@ -95,6 +98,17 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
     const access = await assertChapterRouteAccess(session.user, chapter.id);
     if (access instanceof NextResponse) {
       return access;
+    }
+
+    if (
+      chapter.settings &&
+      typeof chapter.settings === "object" &&
+      "publicPin" in (chapter.settings as Record<string, unknown>)
+    ) {
+      const raw = (chapter.settings as Record<string, unknown>).publicPin;
+      if (typeof raw === "string") {
+        (chapter.settings as Record<string, unknown>).publicPin = decryptPin(raw);
+      }
     }
 
     return NextResponse.json({ data: chapter });
@@ -169,7 +183,9 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
           settings: {
             ...(typeof existingChapter.settings === "object" && existingChapter.settings ? existingChapter.settings : {}),
             ...(isSuperAdmin && typeof data.settings === "object" && data.settings ? data.settings : {}),
-            ...(data.publicPin !== undefined ? { publicPin: data.publicPin } : {})
+            ...(data.publicPin !== undefined ? {
+              publicPin: data.publicPin?.trim() ? encryptPin(data.publicPin.trim()) : null
+            } : {})
           } as Prisma.InputJsonValue
         } : {}),
         ...(isSuperAdmin && data.isReferenceChapter !== undefined && {
