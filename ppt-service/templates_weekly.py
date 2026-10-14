@@ -881,12 +881,18 @@ def _add_slot_movie(slide, path, bbox, poster_path, pad_color=None):
         bbox["x"], bbox["y"], bbox["w"], bbox["h"],
         *(_video_display_size(path) or (0, 0)),
     )
+    resolved_poster = poster_path
+    if not resolved_poster or not os.path.isfile(str(resolved_poster)):
+        from theme import _video_poster_dimensions, _generate_black_poster
+        pw, ph = _video_poster_dimensions(movie_w, movie_h)
+        resolved_poster = _generate_black_poster(pw, ph)
+
     movie = slide.shapes.add_movie(
         path,
         left=Inches(movie_x), top=Inches(movie_y),
         width=Inches(movie_w), height=Inches(movie_h),
         mime_type="video/mp4",
-        poster_frame_image=str(poster_path) if poster_path else None,
+        poster_frame_image=str(resolved_poster) if resolved_poster else None,
     )
     _set_autoplay_without_replacing_existing_timing(slide, movie)
     return movie
