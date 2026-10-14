@@ -75,7 +75,7 @@ async function rebuildRecognitionFallback(
     select: {
       roleDefinition: { select: { maxPerSlide: true } },
       member: { select: {
-        id: true, firstName: true, lastName: true,
+        id: true, status: true, firstName: true, lastName: true,
         profile: { select: {
           memberPhotoUrl: true, photoCropX: true, photoCropY: true, photoCropZoom: true,
           displayFirstName: true, displayLastName: true,
@@ -84,14 +84,26 @@ async function rebuildRecognitionFallback(
     },
     orderBy: [{ order: "asc" }, { id: "asc" }],
   });
+  const activeAssignments = assignments.filter((a) => !a.member?.status || a.member.status === "ACTIVE");
   clearRecognitionPages(slides, slideKey);
-  const people = assignments.map(({ member }) => ({
+  const people = activeAssignments.map(({ member }) => ({
     memberId: member.id, name: fullName(member).trim(),
     photo: resolvePhotoPath(member.profile?.memberPhotoUrl),
     photo_crop_x: member.profile?.photoCropX ?? null,
     photo_crop_y: member.profile?.photoCropY ?? null,
     photo_crop_zoom: member.profile?.photoCropZoom ?? null,
   })).sort(compareRecognitionMembers);
+  if (people.length === 0) {
+    slides[slideKey] = {
+      ...existing,
+      _template_key: "multi_person",
+      roleDisplayMode: "MEMBER_NAME",
+      memberFields: { role: false, category: false, company: false },
+      people: [],
+      memberCardFacts: [],
+    };
+    return;
+  }
   const configuredSize = assignments[0]?.roleDefinition.maxPerSlide;
   const capacity = typeof configuredSize === "number" && Number.isSafeInteger(configuredSize) && configuredSize > 0
     ? configuredSize : 8;
@@ -654,8 +666,14 @@ export async function buildRulesBasedSlides(
       rawRowData: true,
       member: {
         select: {
+          id: true,
+          status: true,
           firstName: true, lastName: true, company: true, category: true,
-          profile: { select: { memberPhotoUrl: true, companyName: true, presentingCategory: true, bniCategory: true, displayFirstName: true, displayLastName: true } },
+          profile: { select: {
+            memberPhotoUrl: true, photoCropX: true, photoCropY: true, photoCropZoom: true,
+            companyName: true, presentingCategory: true, bniCategory: true,
+            displayFirstName: true, displayLastName: true
+          } },
         },
       },
     },
@@ -666,12 +684,16 @@ export async function buildRulesBasedSlides(
     name: string;
     count: number;
     photo: string;
+    photo_crop_x?: number | null;
+    photo_crop_y?: number | null;
+    photo_crop_zoom?: number | null;
   };
 
   // Build lifetime count per member
   const memberLifetimeCounts: ClubMember[] = [];
 
   for (const row of latestRawData) {
+    if (!row.member || (row.member.status && row.member.status !== "ACTIVE")) continue;
     const rawData = row.rawRowData as Record<string, unknown> | null;
     const lifetime = parseLifetimeSponsorships(rawData?.lifetimeSponsorships);
     if (lifetime === null || !classifyClubTier(lifetime)) continue;
@@ -681,6 +703,9 @@ export async function buildRulesBasedSlides(
       name: fullName(row.member).trim(),
       count: lifetime,
       photo: resolvePhotoPath(row.member.profile?.memberPhotoUrl),
+      photo_crop_x: row.member.profile?.photoCropX ?? null,
+      photo_crop_y: row.member.profile?.photoCropY ?? null,
+      photo_crop_zoom: row.member.profile?.photoCropZoom ?? null,
     });
   }
 
@@ -711,14 +736,22 @@ export async function buildRulesBasedSlides(
       continue;
     }
     clearRecognitionPages(slides, tier.slideKey);
+    const sortedPeople = tierMembersList
+      .sort(compareRecognitionMembers)
+      .map((member) => ({
+        name: member.name,
+        photo: member.photo,
+        ...(member.photo_crop_x != null ? { photo_crop_x: member.photo_crop_x } : {}),
+        ...(member.photo_crop_y != null ? { photo_crop_y: member.photo_crop_y } : {}),
+        ...(member.photo_crop_zoom != null ? { photo_crop_zoom: member.photo_crop_zoom } : {}),
+      }));
     slides[tier.slideKey] = {
       title: tier.renderTitle,
-      people: tierMembersList
-        .sort(compareRecognitionMembers)
-        .map((member) => ({
-          name: member.name,
-          photo: member.photo,
-        })),
+      _template_key: "multi_person",
+      roleDisplayMode: "MEMBER_NAME",
+      memberFields: { role: false, category: false, company: false },
+      people: sortedPeople,
+      memberCardFacts: sortedPeople.map(() => ({ assignment: "", category: "", company: "" })),
     };
   }
 
@@ -752,10 +785,13 @@ async function buildConsecutiveGreenSlide(
       totalScore: true,
       member: {
         select: {
+          id: true,
+          status: true,
           firstName: true, lastName: true, company: true, category: true,
           profile: {
             select: {
-              memberPhotoUrl: true, companyName: true, presentingCategory: true,
+              memberPhotoUrl: true, photoCropX: true, photoCropY: true, photoCropZoom: true,
+              companyName: true, presentingCategory: true,
               bniCategory: true, displayFirstName: true, displayLastName: true,
             },
           },
@@ -764,8 +800,9 @@ async function buildConsecutiveGreenSlide(
     },
   });
 
+  const activeGreenRows = greenRows.filter((r) => !r.member?.status || r.member.status === "ACTIVE");
   const qualifying = filterConsecutiveGreenMembers(
-    greenRows.map((r) => ({
+    activeGreenRows.map((r) => ({
       memberId: r.memberId,
       totalScore: r.totalScore,
       member: r.member,
@@ -781,11 +818,20 @@ async function buildConsecutiveGreenSlide(
   ));
 
   clearRecognitionPages(slides, opts.slideKey);
+  const sortedGreenPeople = qualifying.map((q) => ({
+    name: fullName(q.member).trim(),
+    photo: resolvePhotoPath(q.member.profile?.memberPhotoUrl),
+    ...(q.member.profile?.photoCropX != null ? { photo_crop_x: q.member.profile.photoCropX } : {}),
+    ...(q.member.profile?.photoCropY != null ? { photo_crop_y: q.member.profile.photoCropY } : {}),
+    ...(q.member.profile?.photoCropZoom != null ? { photo_crop_zoom: q.member.profile.photoCropZoom } : {}),
+  }));
   slides[opts.slideKey] = {
-    people: qualifying.map((q) => ({
-      name: fullName(q.member).trim(),
-      photo: resolvePhotoPath(q.member.profile?.memberPhotoUrl),
-    })),
+    title: "Green Smiley Members",
+    _template_key: "multi_person",
+    roleDisplayMode: "MEMBER_NAME",
+    memberFields: { role: false, category: false, company: false },
+    people: sortedGreenPeople,
+    memberCardFacts: sortedGreenPeople.map(() => ({ assignment: "", category: "", company: "" })),
   };
   return true;
 }
