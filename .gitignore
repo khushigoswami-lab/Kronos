@@ -157,3 +157,6 @@ UNIVERSAL_MULTI_AGENT_ORCHESTRATION.md
 query_history.ts
 test-schema.ts
 uploads/
+
+# Private acceptance receipts, downloaded decks and temporary proof outputs
+/artifacts/

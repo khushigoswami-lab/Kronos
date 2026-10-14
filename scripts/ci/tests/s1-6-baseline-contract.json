@@ -1,0 +1,163 @@
+{
+  "ci_sha256": "32bcd6be3927954d3ef099ef40276fcd2877ca8916753a33d0d7c702a668156c",
+  "preserved_hashes": {
+    "include": "906d583e71cf580bc0f8302b745a71b27fdf9aac7899b1403350e770d5488fd3",
+    "semgrep-sast": "9a0f871efa932633f9f95398a486ccf21dbb4176597c1947148aa0370409d216",
+    "secret_detection": "9a0f871efa932633f9f95398a486ccf21dbb4176597c1947148aa0370409d216",
+    "stages": "431785928c7f0c99b68377455e3f65ef03f824aebc4cebe4e7eb06f16f6af7f1",
+    "unit-tests": "360bde8875597208e792bf73431821fb95629dde6eb2dfad05972f3cb85026b7",
+    "variables": "216b63ee1e40871e36fa7542c39dca4cad70d7c6724f9e28a5fa2fe272e70c7c",
+    ".node-setup": "daa5e75beaa1c2df89ef8e2507eb98b2635ae8d3e0d5d00257aadfbb392da63e",
+    "lint-and-typecheck": "9c23c13773cf55642fe377e0826e3c9a009f11e721d00d844901f78ac3aac58f",
+    "deploy-helpers-test": "43a7b7b1391a916159ff5dfc0549f1160ddcee8d6f18ca64ae5ef334368a992f",
+    "ppt-service-pytest": "0ccef502af699765ab35ea1d5df3d32216e06e692d312338861bd679f5fc697e",
+    "build-verify": "0485b934b6da75d8612279bde04fd05441ddf048c48db445ba999931167e656e",
+    "build": "ca8b789b0eef543abc5b81218e82a4f4903b8413f203fc99084a20cb45913c71",
+    "build-next": "7d7f374d7c0f9cceed2b498bc9aef45b6c032ddbe29d449095cfd797016d5be3",
+    "ai-code-review": "05ff84e7d22751e197babe07dc73fc4ce247af86248a322c1204902695d41c36",
+    "deploy": "dda05220c7e52f14adc21bbd1c66c6a571cab82a2bf19729c2c21f544d045e85",
+    "cleanup-next-disk": "3d9d6cd1e02d881c964ea2ccebc0026cc11572c3aafe2804bcef25d77b5e5054",
+    "deploy-next": "8f08ff08bd34a58d6e21d564408f57dc3350c2df3f3b9ecc63d44249f04591c7",
+    "rollback": "2ccd3ded5ea4cb4a14a9e16c6e242fc8bd99d9d84322c3a862298a20248ce291",
+    "seed-modules-next": "cbcaf7038047938761399606ead9a21822692ce2a833eb24ef53658dbd4913c7"
+  },
+  "workflow_rules": [
+    {
+      "if": "$CI_MERGE_REQUEST_SOURCE_BRANCH_NAME == \"next\" || $CI_MERGE_REQUEST_SOURCE_BRANCH_NAME == \"main\"",
+      "when": "never"
+    },
+    {
+      "if": "$CI_COMMIT_BRANCH == \"main\""
+    },
+    {
+      "if": "$CI_COMMIT_BRANCH == \"next\""
+    },
+    {
+      "if": "$CI_PIPELINE_SOURCE == \"merge_request_event\"",
+      "auto_cancel": {
+        "on_new_commit": "interruptible"
+      }
+    },
+    {
+      "if": "$CI_COMMIT_TAG"
+    }
+  ],
+  "workflow_settings_sha256": "6d10358c52801d6f03d785a720bd0776eed59cc90b9cc08e0edaf0b81acc524e",
+  "check_rules": {
+    "unit-tests": [
+      {
+        "if": "$CI_PIPELINE_SOURCE == \"merge_request_event\""
+      },
+      {
+        "if": "$CI_COMMIT_BRANCH == \"next\" && $CI_PIPELINE_SOURCE != \"schedule\""
+      },
+      {
+        "if": "$CI_COMMIT_BRANCH == \"main\" && $CI_PIPELINE_SOURCE != \"schedule\""
+      }
+    ],
+    "lint-and-typecheck": [
+      {
+        "if": "$CI_PIPELINE_SOURCE == \"merge_request_event\""
+      }
+    ],
+    "deploy-helpers-test": [
+      {
+        "if": "$CI_PIPELINE_SOURCE == \"merge_request_event\"",
+        "changes": [
+          "scripts/deploy-zero-downtime.sh",
+          "scripts/rollback.sh",
+          "scripts/deploy-next-remote.sh",
+          "scripts/release-bootstrap.sh",
+          "scripts/release-catalog-seed.sh",
+          "scripts/lib/release-safety.sh",
+          "scripts/tests/test-release-failure-paths.sh",
+          "scripts/tests/test-deploy-helpers.sh",
+          ".gitlab-ci.yml"
+        ]
+      }
+    ],
+    "ppt-service-pytest": [
+      {
+        "if": "$CI_PIPELINE_SOURCE == \"merge_request_event\"",
+        "changes": [
+          "ppt-service/**/*",
+          "scripts/ci/check-deselect-growth.sh",
+          ".gitlab-ci.yml"
+        ]
+      },
+      {
+        "if": "$CI_COMMIT_BRANCH == \"next\""
+      }
+    ],
+    "build-verify": [
+      {
+        "if": "$CI_PIPELINE_SOURCE == \"merge_request_event\""
+      }
+    ]
+  },
+  "matrix": {
+    "main:push:armed=false:docs/DEPLOYMENT.md": "9aef88f2e282b73d2ee7914182eb7557838dabcecfa0034ee19976bf48407eb9",
+    "main:push:armed=false:.gitlab-ci.yml": "9aef88f2e282b73d2ee7914182eb7557838dabcecfa0034ee19976bf48407eb9",
+    "main:push:armed=true:docs/DEPLOYMENT.md": "2af59435c200007455082aa15d608218b2c59e6e45dc70348c4b3c2bdc91329f",
+    "main:push:armed=true:.gitlab-ci.yml": "2af59435c200007455082aa15d608218b2c59e6e45dc70348c4b3c2bdc91329f",
+    "main:web:armed=false:docs/DEPLOYMENT.md": "9aef88f2e282b73d2ee7914182eb7557838dabcecfa0034ee19976bf48407eb9",
+    "main:web:armed=false:.gitlab-ci.yml": "9aef88f2e282b73d2ee7914182eb7557838dabcecfa0034ee19976bf48407eb9",
+    "main:web:armed=true:docs/DEPLOYMENT.md": "2af59435c200007455082aa15d608218b2c59e6e45dc70348c4b3c2bdc91329f",
+    "main:web:armed=true:.gitlab-ci.yml": "2af59435c200007455082aa15d608218b2c59e6e45dc70348c4b3c2bdc91329f",
+    "main:api:armed=false:docs/DEPLOYMENT.md": "9aef88f2e282b73d2ee7914182eb7557838dabcecfa0034ee19976bf48407eb9",
+    "main:api:armed=false:.gitlab-ci.yml": "9aef88f2e282b73d2ee7914182eb7557838dabcecfa0034ee19976bf48407eb9",
+    "main:api:armed=true:docs/DEPLOYMENT.md": "2af59435c200007455082aa15d608218b2c59e6e45dc70348c4b3c2bdc91329f",
+    "main:api:armed=true:.gitlab-ci.yml": "2af59435c200007455082aa15d608218b2c59e6e45dc70348c4b3c2bdc91329f",
+    "main:schedule:armed=false:docs/DEPLOYMENT.md": "a7387637dd34b086a2499069405386df417d5bca79a2bbed4e76af824f3e245e",
+    "main:schedule:armed=false:.gitlab-ci.yml": "a7387637dd34b086a2499069405386df417d5bca79a2bbed4e76af824f3e245e",
+    "main:schedule:armed=true:docs/DEPLOYMENT.md": "a7387637dd34b086a2499069405386df417d5bca79a2bbed4e76af824f3e245e",
+    "main:schedule:armed=true:.gitlab-ci.yml": "a7387637dd34b086a2499069405386df417d5bca79a2bbed4e76af824f3e245e",
+    "main:merge_request_event:armed=false:docs/DEPLOYMENT.md": "d3ce5a1de06c848072a2b2cf65f7540ce43acc1b2c3d12ac916f44dd91337740",
+    "main:merge_request_event:armed=false:.gitlab-ci.yml": "d3ce5a1de06c848072a2b2cf65f7540ce43acc1b2c3d12ac916f44dd91337740",
+    "main:merge_request_event:armed=true:docs/DEPLOYMENT.md": "d3ce5a1de06c848072a2b2cf65f7540ce43acc1b2c3d12ac916f44dd91337740",
+    "main:merge_request_event:armed=true:.gitlab-ci.yml": "d3ce5a1de06c848072a2b2cf65f7540ce43acc1b2c3d12ac916f44dd91337740",
+    "next:push:armed=false:docs/DEPLOYMENT.md": "f2e41ed045ba47e32f3729e5bbfbcadca71432d193a27be766220a972f1901a9",
+    "next:push:armed=false:.gitlab-ci.yml": "f2e41ed045ba47e32f3729e5bbfbcadca71432d193a27be766220a972f1901a9",
+    "next:push:armed=true:docs/DEPLOYMENT.md": "f2e41ed045ba47e32f3729e5bbfbcadca71432d193a27be766220a972f1901a9",
+    "next:push:armed=true:.gitlab-ci.yml": "f2e41ed045ba47e32f3729e5bbfbcadca71432d193a27be766220a972f1901a9",
+    "next:web:armed=false:docs/DEPLOYMENT.md": "f2e41ed045ba47e32f3729e5bbfbcadca71432d193a27be766220a972f1901a9",
+    "next:web:armed=false:.gitlab-ci.yml": "f2e41ed045ba47e32f3729e5bbfbcadca71432d193a27be766220a972f1901a9",
+    "next:web:armed=true:docs/DEPLOYMENT.md": "f2e41ed045ba47e32f3729e5bbfbcadca71432d193a27be766220a972f1901a9",
+    "next:web:armed=true:.gitlab-ci.yml": "f2e41ed045ba47e32f3729e5bbfbcadca71432d193a27be766220a972f1901a9",
+    "next:api:armed=false:docs/DEPLOYMENT.md": "f2e41ed045ba47e32f3729e5bbfbcadca71432d193a27be766220a972f1901a9",
+    "next:api:armed=false:.gitlab-ci.yml": "f2e41ed045ba47e32f3729e5bbfbcadca71432d193a27be766220a972f1901a9",
+    "next:api:armed=true:docs/DEPLOYMENT.md": "f2e41ed045ba47e32f3729e5bbfbcadca71432d193a27be766220a972f1901a9",
+    "next:api:armed=true:.gitlab-ci.yml": "f2e41ed045ba47e32f3729e5bbfbcadca71432d193a27be766220a972f1901a9",
+    "next:schedule:armed=false:docs/DEPLOYMENT.md": "9b608f479988901ece946fb37cc62a30e4a6b386c3c488a15df44e92025423cd",
+    "next:schedule:armed=false:.gitlab-ci.yml": "9b608f479988901ece946fb37cc62a30e4a6b386c3c488a15df44e92025423cd",
+    "next:schedule:armed=true:docs/DEPLOYMENT.md": "9b608f479988901ece946fb37cc62a30e4a6b386c3c488a15df44e92025423cd",
+    "next:schedule:armed=true:.gitlab-ci.yml": "9b608f479988901ece946fb37cc62a30e4a6b386c3c488a15df44e92025423cd",
+    "next:merge_request_event:armed=false:docs/DEPLOYMENT.md": "d3ce5a1de06c848072a2b2cf65f7540ce43acc1b2c3d12ac916f44dd91337740",
+    "next:merge_request_event:armed=false:.gitlab-ci.yml": "d3ce5a1de06c848072a2b2cf65f7540ce43acc1b2c3d12ac916f44dd91337740",
+    "next:merge_request_event:armed=true:docs/DEPLOYMENT.md": "d3ce5a1de06c848072a2b2cf65f7540ce43acc1b2c3d12ac916f44dd91337740",
+    "next:merge_request_event:armed=true:.gitlab-ci.yml": "d3ce5a1de06c848072a2b2cf65f7540ce43acc1b2c3d12ac916f44dd91337740",
+    "feature/ordinary:push:armed=false:docs/DEPLOYMENT.md": "d3ce5a1de06c848072a2b2cf65f7540ce43acc1b2c3d12ac916f44dd91337740",
+    "feature/ordinary:push:armed=false:.gitlab-ci.yml": "d3ce5a1de06c848072a2b2cf65f7540ce43acc1b2c3d12ac916f44dd91337740",
+    "feature/ordinary:push:armed=true:docs/DEPLOYMENT.md": "d3ce5a1de06c848072a2b2cf65f7540ce43acc1b2c3d12ac916f44dd91337740",
+    "feature/ordinary:push:armed=true:.gitlab-ci.yml": "d3ce5a1de06c848072a2b2cf65f7540ce43acc1b2c3d12ac916f44dd91337740",
+    "feature/ordinary:web:armed=false:docs/DEPLOYMENT.md": "d3ce5a1de06c848072a2b2cf65f7540ce43acc1b2c3d12ac916f44dd91337740",
+    "feature/ordinary:web:armed=false:.gitlab-ci.yml": "d3ce5a1de06c848072a2b2cf65f7540ce43acc1b2c3d12ac916f44dd91337740",
+    "feature/ordinary:web:armed=true:docs/DEPLOYMENT.md": "d3ce5a1de06c848072a2b2cf65f7540ce43acc1b2c3d12ac916f44dd91337740",
+    "feature/ordinary:web:armed=true:.gitlab-ci.yml": "d3ce5a1de06c848072a2b2cf65f7540ce43acc1b2c3d12ac916f44dd91337740",
+    "feature/ordinary:api:armed=false:docs/DEPLOYMENT.md": "d3ce5a1de06c848072a2b2cf65f7540ce43acc1b2c3d12ac916f44dd91337740",
+    "feature/ordinary:api:armed=false:.gitlab-ci.yml": "d3ce5a1de06c848072a2b2cf65f7540ce43acc1b2c3d12ac916f44dd91337740",
+    "feature/ordinary:api:armed=true:docs/DEPLOYMENT.md": "d3ce5a1de06c848072a2b2cf65f7540ce43acc1b2c3d12ac916f44dd91337740",
+    "feature/ordinary:api:armed=true:.gitlab-ci.yml": "d3ce5a1de06c848072a2b2cf65f7540ce43acc1b2c3d12ac916f44dd91337740",
+    "feature/ordinary:schedule:armed=false:docs/DEPLOYMENT.md": "d3ce5a1de06c848072a2b2cf65f7540ce43acc1b2c3d12ac916f44dd91337740",
+    "feature/ordinary:schedule:armed=false:.gitlab-ci.yml": "d3ce5a1de06c848072a2b2cf65f7540ce43acc1b2c3d12ac916f44dd91337740",
+    "feature/ordinary:schedule:armed=true:docs/DEPLOYMENT.md": "d3ce5a1de06c848072a2b2cf65f7540ce43acc1b2c3d12ac916f44dd91337740",
+    "feature/ordinary:schedule:armed=true:.gitlab-ci.yml": "d3ce5a1de06c848072a2b2cf65f7540ce43acc1b2c3d12ac916f44dd91337740",
+    "feature/ordinary:merge_request_event:armed=false:docs/DEPLOYMENT.md": "16677d815bd92c878beb7b7c8bebb2a07d5ce6d84fc851d660a1f31ec2ca17a7",
+    "feature/ordinary:merge_request_event:armed=false:.gitlab-ci.yml": "861adc09f4256f40b5155e22254d95ae5f3a7267c973b5e50f1adfcedeecdbfb",
+    "feature/ordinary:merge_request_event:armed=true:docs/DEPLOYMENT.md": "16677d815bd92c878beb7b7c8bebb2a07d5ce6d84fc851d660a1f31ec2ca17a7",
+    "feature/ordinary:merge_request_event:armed=true:.gitlab-ci.yml": "861adc09f4256f40b5155e22254d95ae5f3a7267c973b5e50f1adfcedeecdbfb",
+    "tag:push": "a7387637dd34b086a2499069405386df417d5bca79a2bbed4e76af824f3e245e",
+    "tag:schedule": "a7387637dd34b086a2499069405386df417d5bca79a2bbed4e76af824f3e245e",
+    "tag:web": "a7387637dd34b086a2499069405386df417d5bca79a2bbed4e76af824f3e245e"
+  }
+}

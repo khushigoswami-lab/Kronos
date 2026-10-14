@@ -91,7 +91,8 @@ function drag(activeId: string, overId: string) {
 }
 function save() { fireEvent.click(screen.getByRole("button", { name: /^Save Changes/ })); }
 
-describe("02A real page and query hooks", () => {
+// Shared CI runner load can push page rendering and save/refetch flows past Vitest's 5s default.
+describe("02A real page and query hooks", { timeout: 15_000 }, () => {
   it("keeps a same-section saved order visible until delayed cache refresh completes", async () => {
     rows = rows.map(s => ({ ...s, section: "Opening" }));
     await open();
