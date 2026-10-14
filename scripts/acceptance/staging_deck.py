@@ -4,7 +4,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from deck_client import DeckClient, credentials, deck_arguments, sequence_argument
+from deck_client import DeckClient, credentials, deck_arguments, sequence_argument, validate_generation
 from proof_common import LOCKS, STAGING, cli_entry, exclusive_lock, guard_url, local_path
 from staging_lease import LeaseManager
 
@@ -14,15 +14,20 @@ def run(args):
     args.output = local_path(args.output)
     manager = LeaseManager()
     guard = lambda: manager.assert_held(args.lane, args.lease_id)
-    guard()
-    with exclusive_lock(LOCKS / 'staging-generation.lock'):
-        client = DeckClient(STAGING, args.chapter_id, guard)
-        try:
-            client.login(credentials('staging'))
-            receipt = client.generate(args.output, args.meeting, sequence_argument(args.sequence), args.timeout)
+    client = DeckClient(STAGING, args.chapter_id, guard)
+    try:
+        sequence = sequence_argument(args.sequence)
+        args.output = validate_generation(args.output, args.meeting, sequence, args.timeout)
+        pair = credentials('staging')
+        manager.assert_held(args.lane, args.lease_id, check_health=False)
+        # Only fully preflighted inputs may reach health/auth or acquire a lock.
+        guard()
+        with exclusive_lock(LOCKS / 'staging-generation.lock'):
+            client.login(pair)
+            receipt = client.generate(args.output, args.meeting, sequence, args.timeout)
             print({'job_id': receipt['job_id'], 'origin': receipt['request_origin'], 'version': receipt['version_after'], 'evidence_valid': receipt['evidence_valid']})
-        finally:
-            client.close()
+    finally:
+        client.close()
 
 
 def main():

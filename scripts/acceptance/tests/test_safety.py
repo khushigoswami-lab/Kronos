@@ -4,6 +4,7 @@ import io
 import os
 import sys
 import unittest
+from contextlib import nullcontext
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
@@ -33,6 +34,102 @@ DENIED = (
 
 
 class Safety(unittest.TestCase):
+    def test_deck_preflights_every_local_input_before_health_login_or_lock(self):
+        invalid = [
+            {'chapter_id': 'https://bni.letsdoitsmartly.com'},
+            {'sequence': 'https://bni.letsdoitsmartly.com'},
+            {'output': Path('https://bni.letsdoitsmartly.com/deck')},
+            {'meeting': '   '}, {'timeout': 0}, {'timeout': 1501},
+            {'existing': True}, {'missing_credentials': True},
+            {'lease_id': 'different-lease'}, {'expired': True},
+        ]
+        # No real lease/lock is read or acquired. Transport stops at a spy.
+        for case in invalid:
+            with self.subTest(case=case):
+                args = SimpleNamespace(chapter_id='chapter-a', sequence='default',
+                    output=Path('fixture-fresh-deck'), meeting='14 October 2026',
+                    timeout=900, lane='S', lease_id='fixture-lease')
+                for key, value in case.items():
+                    if hasattr(args, key):
+                        setattr(args, key, value)
+                health = Mock(return_value='12345678')
+                manager = staging_lease.LeaseManager('fixture-unused-lock-root', health=health, now=lambda: 100)
+                state = {'lane': 'S', 'lease_id': 'fixture-lease',
+                    'expires_at': 99 if case.get('expired') else 200, 'version_before': '12345678'}
+                env = {} if case.get('missing_credentials') else {
+                    'STAGING_CA_EMAIL': 'fixture@example.invalid', 'STAGING_CA_PASSWORD': 'fixture-only'}
+                with patch.dict(os.environ, env, clear=True), \
+                        patch.object(manager, 'status', return_value=state), \
+                        patch.object(staging_deck, 'LeaseManager', return_value=manager), \
+                        patch.object(staging_deck, 'exclusive_lock', return_value=nullcontext()) as lock, \
+                        patch.object(Path, 'exists', return_value=case.get('existing', False)), \
+                        patch('requests.Session') as session:
+                    session.return_value.request.side_effect = proof_common.ProofError('Offline transport sentinel')
+                    with self.assertRaises(proof_common.ProofError):
+                        staging_deck.run(args)
+                    health.assert_not_called()
+                    session.return_value.request.assert_not_called()
+                    lock.assert_not_called()
+
+    def test_generate_revalidates_saved_sequence_before_health(self):
+        session, guard = Mock(), Mock()
+        client = deck_client.DeckClient('http://localhost:43173', 'chapter-a', guard, session=session)
+        session.request.side_effect = proof_common.ProofError('Offline transport sentinel')
+        with patch.object(Path, 'exists', return_value=False):
+            with self.assertRaises(proof_common.ProofError):
+                client.generate('fixture-fresh-deck', '14 October 2026', 'https://bni.letsdoitsmartly.com')
+        session.request.assert_not_called()
+        guard.assert_not_called()
+
+    def test_render_validates_all_raw_file_args_before_resolution(self):
+        denied = r'\\bni.letsdoitsmartly.com\share\fixture'
+        for field in ('path', 'output', 'lock_path'):
+            values = dict(path='fixture.pptx', output='fixture-png', lock_path='fixture.lock')
+            values[field] = denied
+            with self.subTest(field=field), \
+                    patch.object(Path, 'resolve', return_value=Path('fixture.pptx')) as resolve, \
+                    patch.object(Path, 'is_file') as is_file, patch.object(Path, 'exists') as exists:
+                dispatch = Mock()
+                with self.assertRaises(proof_common.ProofError):
+                    render_slides.render(**values, indices=[1], dispatch=dispatch)
+                resolve.assert_not_called()
+                is_file.assert_not_called()
+                exists.assert_not_called()
+                dispatch.assert_not_called()
+
+    def test_render_rejects_resolved_unc_before_file_or_com_access(self):
+        # Simulated symlink resolution: never resolve or open a real UNC target.
+        with patch.object(Path, 'resolve', return_value=Path(r'\\bni.letsdoitsmartly.com\share\fixture.pptx')), \
+                patch.object(Path, 'is_file', return_value=True) as is_file, \
+                patch.object(Path, 'exists', return_value=False) as exists, \
+                patch.object(Path, 'mkdir') as mkdir, \
+                patch.object(render_slides, 'exclusive_lock', return_value=nullcontext()) as lock:
+            dispatch = Mock(side_effect=RuntimeError('Fake COM sentinel'))
+            with self.assertRaises(proof_common.ProofError):
+                render_slides.render('fixture-local-link.pptx', 'fixture-png', [1], lock_path='fixture.lock', dispatch=dispatch)
+            is_file.assert_not_called()
+            exists.assert_not_called()
+            mkdir.assert_not_called()
+            lock.assert_not_called()
+            dispatch.assert_not_called()
+
+    def test_facts_cli_validates_every_file_arg_before_any_read(self):
+        denied = r'\\bni.letsdoitsmartly.com\share\fixture'
+        for field in ('pptx', 'output', 'card_manifest'):
+            values = dict(pptx='fixture.pptx', output='fixture-facts.json', card_manifest='fixture-cards.json')
+            values[field] = denied
+            argv = ['pptx_facts.py', values['pptx'], '--output', values['output'], '--card-manifest', values['card_manifest']]
+            with self.subTest(field=field), patch.object(sys, 'argv', argv), \
+                    patch.object(pptx_facts, 'read_json', side_effect=proof_common.ProofError('Fake file read sentinel')) as read, \
+                    patch.object(pptx_facts, 'read_facts', side_effect=proof_common.ProofError('Fake deck read sentinel')) as facts, \
+                    patch.object(Path, 'exists') as exists, patch.object(Path, 'resolve') as resolve:
+                with self.assertRaises(proof_common.ProofError):
+                    pptx_facts.main()
+                read.assert_not_called()
+                facts.assert_not_called()
+                exists.assert_not_called()
+                resolve.assert_not_called()
+
     def test_client_rejects_forbidden_origin_before_transport_or_lease(self):
         for origin in DENIED:
             with self.subTest(origin=origin):

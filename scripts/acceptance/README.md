@@ -43,15 +43,22 @@ saved storage state, cookies, tokens or credentials are copied or written.
 Have the owner populate those variables securely in the current shell; never
 paste their values into a command, source file, screenshot, transcript or receipt.
 
-All repo copies on a machine share `%TEMP%\gogreen-acceptance-locks` by default.
-Before starting tools, the controller may set `GG_PROOF_LOCK_ROOT` to one shared
-absolute local directory. All worktrees and both pathways on that machine must
-use the same root. Keep one lease and one native PowerPoint driver at a time.
+The fallback is `%TEMP%\gogreen-acceptance-locks`; TEMP may be per-user or
+per-session, so it does not guarantee coordination across users/worktrees.
+Before starting tools, operators must set `GG_PROOF_LOCK_ROOT` to the same
+absolute local shared path across all users, worktrees and both pathways on that
+machine. Keep one lease and one native PowerPoint driver at a time.
 Never reclaim stale locks automatically. COM cleanup failure writes a persistent
 blocker and invalidates partial PNGs.
 
-Legacy campaign tools use a different lock root. Quiesce them before switching,
-or set the repo's `GG_PROOF_LOCK_ROOT` to the legacy root for the transition;
+For this PC's legacy transition, every operator must use:
+
+```powershell
+$env:GG_PROOF_LOCK_ROOT = 'G:/Projects/GoGreen/artifacts/ppt-tuesday-20261013/tools/.locks'
+```
+
+On Khushi's PC, choose one absolute local shared path and use it across all users
+and worktrees there. Quiesce any legacy tools using a different root before switching;
 the builder does not inspect or modify existing locks. These are local filesystem
 locks, not a distributed lock across Windows PCs. The controller must coordinate
 one staging generation globally when Khushi and the owner use different PCs.
@@ -113,6 +120,8 @@ python -I scripts/acceptance/staging_lease.py status
 the lease before each request, generate exactly one job, poll READY and download
 the pinned job. Do not automatically resubmit. `--sequence default` omits the
 sequence ID; `current` sends null; an explicit saved deck ID is also supported.
+Chapter, sequence, fresh output, meeting, timeout, credential availability and
+local lease ownership are validated before any health/login/network call.
 
 ```powershell
 python -I scripts/acceptance/staging_deck.py --lane S-S1-3 --lease-id <lease-id> --chapter-id <Test-chapter-id> --meeting '14 October 2026' --sequence default --output artifacts/pathway-S/S1.3/live-new/deck
@@ -126,10 +135,14 @@ the output cannot be accepted as proof. Open the real deck in PowerPoint F5 for
 Khushi's manual check; native export does not prove moving timers.
 
 `staging_login.ts`: a separate live smoke login; it verifies the expected Test
-chapter admin and closes the browser without saving auth state.
+chapter admin and closes the browser without saving auth state. Configuration
+is environment-only; all CLI arguments (including `--help`) are rejected before
+browser launch. Set compiler options through the environment so the command
+works in Windows PowerShell 5.1 as well as PowerShell 7.
 
 ```powershell
-npx ts-node --compiler-options '{"module":"CommonJS","moduleResolution":"node"}' scripts/acceptance/staging_login.ts
+$env:TS_NODE_COMPILER_OPTIONS = '{"module":"CommonJS","moduleResolution":"node"}'
+npx ts-node scripts/acceptance/staging_login.ts
 ```
 
 For a browser proof script, import `stagingLogin`, call it with your browser and
