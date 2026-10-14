@@ -112,8 +112,8 @@ test("champions_auto designation fallback emits every member despite an advisory
   );
 
   assert.deepEqual(Object.keys(slides), ["slide_37_champions", "slide_37_champions__2"]);
-  assert.deepEqual(slides.slide_37_champions.members.map((member) => member.id), members.slice(0, 6).map((member) => member.id));
-  assert.deepEqual(slides.slide_37_champions__2.members.map((member) => member.id), members.slice(6).map((member) => member.id));
+  assert.deepEqual(slides.slide_37_champions.members.map((member) => member.id), members.slice(0, 4).map((member) => member.id));
+  assert.deepEqual(slides.slide_37_champions__2.members.map((member) => member.id), members.slice(4).map((member) => member.id));
 });
 
 test("multi_person: maxSlidePages=2 caps 15/5 from 3 → 2", () => {
