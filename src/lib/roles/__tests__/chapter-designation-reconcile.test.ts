@@ -119,6 +119,60 @@ describe("chapter designation reconciliation", () => {
     })).toThrow(/new assignment member must be active/i);
   });
 
+  describe("K3.1: a departed (inactive) holder does not block the Assignments page", () => {
+    const departed = { id: "designation-departed", chapterId: "chapter-a", memberId: "member-departed", roleDefinitionId: "role-president", title: null, isPrimary: true, order: 0 } as const;
+    const departedKeep = { id: departed.id, memberId: departed.memberId, roleDefinitionId: departed.roleDefinitionId, title: null, isPrimary: true, order: 0 };
+    const owned = { ownedMemberIds: ["member-departed", "member-a", "member-b"], activeOwnedMemberIds: ["member-a", "member-b"] };
+
+    it("SC2 remove: an admin can remove the inactive holder, with a REMOVE event", () => {
+      const plan = reconcileChapterDesignations({
+        scope: { kind: "CHAPTER", chapterId: "chapter-a" },
+        existing: [departed],
+        desired: [],
+        ...owned,
+        roles,
+      });
+
+      expect(plan.removals).toEqual([departed]);
+      expect(plan.events).toEqual([expect.objectContaining({ type: "REMOVE", designationId: departed.id, memberId: "member-departed" })]);
+    });
+
+    it("SC2 replace: the inactive holder can be replaced by an active member in one save", () => {
+      const plan = reconcileChapterDesignations({
+        scope: { kind: "CHAPTER", chapterId: "chapter-a" },
+        existing: [departed],
+        desired: [{ memberId: "member-a", roleDefinitionId: "role-president", title: null, isPrimary: true, order: 0 }],
+        ...owned,
+        roles,
+      });
+
+      expect(plan.removals).toEqual([departed]);
+      expect(plan.creates).toEqual([expect.objectContaining({ memberId: "member-a", roleDefinitionId: "role-president" })]);
+      expect(plan.events.map((event) => [event.type, event.memberId]).sort()).toEqual([
+        ["ADD", "member-a"],
+        ["REMOVE", "member-departed"],
+      ]);
+    });
+
+    it("SC1/SC3: saving other roles with the inactive holder unchanged succeeds and leaves that row alone", () => {
+      const plan = reconcileChapterDesignations({
+        scope: { kind: "CHAPTER", chapterId: "chapter-a" },
+        existing: [departed, rows[1]],
+        desired: [
+          departedKeep,
+          { id: rows[1].id, memberId: rows[1].memberId, roleDefinitionId: rows[1].roleDefinitionId, title: "Growth and Retention", isPrimary: false, order: 0 },
+        ],
+        ...owned,
+        roles,
+      });
+
+      expect(plan.unchanged).toEqual([departed]);
+      expect(plan.updates.map((update) => update.id)).toEqual([rows[1].id]);
+      expect(plan.events).toHaveLength(1);
+      expect(plan.events[0]).toMatchObject({ type: "UPDATE", designationId: rows[1].id });
+    });
+  });
+
   it("keeps the chapter membership guard for an unchanged assignment", () => {
     const foreignHolder = { id: "designation-foreign-holder", chapterId: "chapter-a", memberId: "member-foreign", roleDefinitionId: "role-president", title: null, isPrimary: true, order: 0 } as const;
 
