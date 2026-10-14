@@ -11,6 +11,7 @@ import {
   useReorderSlides,
   useCreateSlide,
   useDeleteSlide,
+  useRestoreSlides,
   useCloneSlide,
   type SlideDefinition,
   type SlideRange,
@@ -190,6 +191,24 @@ function SortableSlide({ slide, onToggle, onDelete, onClone, onEditContent, onPr
     if (slide.copyOfSlideId) return <span className="text-xs text-muted-foreground">Follows Original</span>;
     if (health && health.status !== "OK") {
       return <SlideHealthPill status={health.status} issue={health.issue} />;
+    }
+    if (slide.isCustom && linkedRole) {
+      return (
+        <Link
+          href={`/assignments?highlight=${linkedRole.id}`}
+          aria-label={`Go to role ${linkedRole.name} in Assignments`}
+          className="block min-w-0 max-w-full cursor-pointer rounded-md focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+        >
+          <Badge
+            variant="secondary"
+            className="h-6 max-w-full gap-1 font-medium hover:bg-secondary/60 transition-colors duration-200 whitespace-nowrap"
+          >
+            <Users className="h-3 w-3 shrink-0" aria-hidden="true" />
+            <span className="truncate min-w-0">{linkedRole.name}</span>
+            <span className="text-muted-foreground shrink-0">· {linkedRole.memberCount}</span>
+          </Badge>
+        </Link>
+      );
     }
     switch (slide.slideType) {
       case "DATA_DRIVEN":
@@ -800,9 +819,11 @@ export default function SlideManagerPage() {
   const reorderSlides = useReorderSlides(selectedChapterId);
   const createSlide = useCreateSlide(selectedChapterId);
   const deleteSlide = useDeleteSlide(selectedChapterId);
+  const restoreSlides = useRestoreSlides(selectedChapterId);
+  const [deletingWithCopiesSlide, setDeletingWithCopiesSlide] = useState<{ id: string; label: string; copies: Array<{ id: string; label: string }> } | null>(null);
   const cloneSlide = useCloneSlide(selectedChapterId);
   const [isSavingOrder, setIsSavingOrder] = useState(false);
-  const isPending = isSavingOrder || updateSlide.isPending || reorderSlides.isPending || deleteSlide.isPending;
+  const isPending = isSavingOrder || updateSlide.isPending || reorderSlides.isPending || deleteSlide.isPending || restoreSlides.isPending;
   const isSaving = isSavingOrder || updateSlide.isPending || reorderSlides.isPending;
 
   const healthBySlide = useMemo(
@@ -1005,13 +1026,77 @@ export default function SlideManagerPage() {
   });
 
   const handleDelete = async (slideId: string) => {
+    const targetSlide = (localSlides ?? serverSlides)?.find((s) => s.id === slideId);
+    if (targetSlide?.copies && targetSlide.copies.length > 0) {
+      setDeletingWithCopiesSlide({
+        id: slideId,
+        label: targetSlide.label,
+        copies: targetSlide.copies,
+      });
+      return;
+    }
+
     try {
-      await deleteSlide.mutateAsync(slideId);
+      const result = await deleteSlide.mutateAsync(slideId);
       if (localSlides) {
         setLocalSlides(localSlides.filter((s) => s.id !== slideId));
       }
+      const deletedIds: string[] = result?.deletedSlideIds || [slideId];
+      toast.success(`Deleted slide "${targetSlide?.label || 'Slide'}".`, {
+        action: {
+          label: "Undo",
+          onClick: async () => {
+            try {
+              await restoreSlides.mutateAsync(deletedIds);
+              toast.success(`Restored slide "${targetSlide?.label || 'Slide'}".`);
+            } catch {
+              toast.error("Failed to restore slide.");
+            }
+          },
+        },
+        duration: 8000,
+      });
+    } catch (error: unknown) {
+      const err = error as { code?: string; copies?: Array<{ id: string; label: string }>; message?: string };
+      if (err?.code === "HAS_COPIES" && err?.copies) {
+        setDeletingWithCopiesSlide({
+          id: slideId,
+          label: targetSlide?.label || "Slide",
+          copies: err.copies,
+        });
+      } else {
+        toast.error(err?.message || "This slide could not be deleted.");
+      }
+    }
+  };
+
+  const handleConfirmDeleteAllCopies = async () => {
+    if (!deletingWithCopiesSlide) return;
+    const { id: slideId, label, copies } = deletingWithCopiesSlide;
+    try {
+      const result = await deleteSlide.mutateAsync({ slideId, deleteAllCopies: true });
+      const copyIds = new Set([slideId, ...copies.map((c) => c.id)]);
+      if (localSlides) {
+        setLocalSlides(localSlides.filter((s) => !copyIds.has(s.id)));
+      }
+      setDeletingWithCopiesSlide(null);
+      const deletedIds: string[] = result?.deletedSlideIds || [slideId, ...copies.map((c) => c.id)];
+      toast.success(`Deleted "${label}" and ${copies.length} ${copies.length === 1 ? "copy" : "copies"}.`, {
+        action: {
+          label: "Undo",
+          onClick: async () => {
+            try {
+              await restoreSlides.mutateAsync(deletedIds);
+              toast.success(`Restored "${label}" and its copies.`);
+            } catch {
+              toast.error("Failed to restore slides.");
+            }
+          },
+        },
+        duration: 8000,
+      });
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'This slide could not be deleted.');
+      toast.error(error instanceof Error ? error.message : "Failed to delete slide and copies.");
     }
   };
 
@@ -1615,6 +1700,43 @@ export default function SlideManagerPage() {
           </div>
         </DialogContent>
       </Dialog>
+
+      {deletingWithCopiesSlide && (
+        <Dialog open={Boolean(deletingWithCopiesSlide)} onOpenChange={(open) => !open && setDeletingWithCopiesSlide(null)}>
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>
+                Delete this slide and its {deletingWithCopiesSlide.copies.length} {deletingWithCopiesSlide.copies.length === 1 ? "copy" : "copies"}?
+              </DialogTitle>
+              <DialogDescription>
+                This slide is reused across your deck. Deleting it will also delete:
+              </DialogDescription>
+            </DialogHeader>
+            <ul className="list-disc pl-5 my-2 space-y-1 text-sm text-muted-foreground max-h-40 overflow-y-auto">
+              {deletingWithCopiesSlide.copies.map((c) => (
+                <li key={c.id} className="font-medium text-foreground">
+                  {c.label}
+                </li>
+              ))}
+            </ul>
+            <p className="text-xs text-muted-foreground">
+              You can undo this action immediately after deleting.
+            </p>
+            <DialogFooter className="gap-2 sm:gap-0">
+              <Button variant="outline" onClick={() => setDeletingWithCopiesSlide(null)}>
+                Cancel
+              </Button>
+              <Button
+                variant="destructive"
+                onClick={handleConfirmDeleteAllCopies}
+                disabled={deleteSlide.isPending}
+              >
+                {deleteSlide.isPending ? "Deleting..." : "Delete Slide & All Copies"}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      )}
     </div>
   );
 }

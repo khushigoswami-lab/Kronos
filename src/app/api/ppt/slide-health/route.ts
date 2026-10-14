@@ -75,6 +75,23 @@ export async function GET(request: NextRequest) {
       ? await loadMemberCardRosterPreflight(chapterId)
       : null;
 
+    const customDefinitions = await prisma.slideDefinition.findMany({
+      where: {
+        chapterId,
+        isCustom: true,
+        isArchived: false,
+      },
+      select: {
+        id: true,
+        slideKey: true,
+        label: true,
+        slideType: true,
+        section: true,
+        copyOfSlideId: true,
+      },
+      orderBy: { displayOrder: "asc" },
+    });
+
     const rows: SlideHealthRow[] = SLIDE_CATALOG.map((spec) => {
       if (copyKeys.has(spec.id)) return { slideId: spec.id, label: spec.label, type: spec.type, section: spec.section, status: 'OK' };
       if (
@@ -99,6 +116,36 @@ export async function GET(request: NextRequest) {
         status, issue, linkedRole,
       };
     });
+
+    for (const custom of customDefinitions) {
+      if (copyKeys.has(custom.slideKey) || custom.copyOfSlideId) {
+        rows.push({
+          slideId: custom.slideKey,
+          label: custom.label,
+          type: custom.slideType,
+          section: custom.section,
+          status: "OK",
+        });
+        continue;
+      }
+      const mappingInfos = bySlide.get(custom.slideKey) ?? bySlide.get(custom.id) ?? [];
+      const { status, issue, linkedRole } = computeSlideStatus({
+        slideId: custom.slideKey,
+        type: custom.slideType,
+        mappings: mappingInfos,
+        rulesBasedCounts,
+        isCustom: true,
+      });
+      rows.push({
+        slideId: custom.slideKey,
+        label: custom.label,
+        type: custom.slideType,
+        section: custom.section,
+        status,
+        issue,
+        linkedRole,
+      });
+    }
 
     return NextResponse.json({ rows, rulesBasedCounts });
   } catch (e) {

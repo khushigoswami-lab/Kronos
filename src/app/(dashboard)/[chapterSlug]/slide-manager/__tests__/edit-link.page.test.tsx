@@ -11,6 +11,7 @@ vi.mock("@/hooks/useSlideDefinitions", () => ({
   useSlideDefinitions: () => ({ data: state.definitions, isLoading: !state.definitions }),
   useUpdateSlide: () => mutation, useReorderSlides: () => mutation,
   useCreateSlide: () => mutation, useDeleteSlide: () => mutation, useCloneSlide: () => mutation,
+  useRestoreSlides: () => mutation,
 }));
 vi.mock("@/contexts/ChapterContext", () => ({ useChapterContext: () => ({ selectedChapterId: state.chapterId }) }));
 vi.mock("next-auth/react", () => ({ useSession: () => ({ data: { user: { role: "CHAPTER_ADMIN" } } }) }));

@@ -141,18 +141,51 @@ export function useUpdateSlide(chapterId: string | null) {
 export function useDeleteSlide(chapterId: string | null) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async (slideId: string) => {
-      const res = await fetch(`/api/chapters/${chapterId}/slide-definitions/${slideId}`, {
+    mutationFn: async (args: string | { slideId: string; deleteAllCopies?: boolean }) => {
+      const slideId = typeof args === "string" ? args : args.slideId;
+      const deleteAllCopies = typeof args === "object" && args.deleteAllCopies;
+      const url = `/api/chapters/${chapterId}/slide-definitions/${slideId}${deleteAllCopies ? "?deleteAllCopies=true" : ""}`;
+      const res = await fetch(url, {
         method: "DELETE",
       });
+      const body = await res.json().catch(() => ({}));
       if (!res.ok) {
-        const body = await res.json();
-        throw new Error(body.error || "Failed to delete slide");
+        const error = new Error(body.error || "Failed to delete slide") as Error & { code?: string; copies?: Array<{ id: string; label: string }> };
+        error.code = body.code;
+        error.copies = body.copies;
+        throw error;
       }
-      return res.json();
+      return body;
     },
     onSuccess: () => {
-      return queryClient.invalidateQueries({ queryKey: ["slide-definitions", chapterId] });
+      return Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["slide-definitions", chapterId] }),
+        queryClient.invalidateQueries({ queryKey: [SLIDE_PREVIEW_QUERY_KEY, chapterId] }),
+      ]);
+    },
+  });
+}
+
+export function useRestoreSlides(chapterId: string | null) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (slideIds: string[]) => {
+      const res = await fetch(`/api/chapters/${chapterId}/slide-definitions/restore`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ slideIds }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(body.error || "Failed to restore slides");
+      }
+      return body;
+    },
+    onSuccess: () => {
+      return Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["slide-definitions", chapterId] }),
+        queryClient.invalidateQueries({ queryKey: [SLIDE_PREVIEW_QUERY_KEY, chapterId] }),
+      ]);
     },
   });
 }

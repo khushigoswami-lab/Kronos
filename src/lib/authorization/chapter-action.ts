@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { designationCanApproveProfile } from "./profile-review-policy";
 import { enforceChapterModulePolicy } from "./chapter-module-action";
+import { hasShowrunnerGrant as sharedHasShowrunnerGrant } from "./ppt-generate-access";
 
 export const CHAPTER_ACTIONS = [
   "member.read",
@@ -638,13 +639,13 @@ async function resolveChapterActionAuthority(
           .sort()
           .join(",");
 
-        const hasShowrunnerGrant =
-          user.allowedPages.includes("/showrunner") ||
-          designations.some(
-            (designation) =>
-              designation.roleDefinition.isActive &&
-              designation.roleDefinition.slug === "showrunner",
-          );
+        // K1.2: same predicate the header Download PPT button uses.
+        const hasShowrunnerGrant = sharedHasShowrunnerGrant(
+          user.allowedPages,
+          designations
+            .filter((designation) => designation.roleDefinition.isActive)
+            .map((designation) => designation.roleDefinition.slug),
+        );
         const hasProfileReviewGrant = designationCanApproveProfile(
           chapter.settings,
           designations
