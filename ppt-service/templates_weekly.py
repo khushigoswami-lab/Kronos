@@ -782,7 +782,7 @@ def render_selected_member_master(prs, template_key, data, document, asset_looku
     if media_slot and has_requested_media and not is_fff:
         media_box = media_slot["bbox"]
         timer = int(data.get("timer", 30 if template_key == "weekly_presentation" else 15))
-        prepared = _resolve_intro(data, timer, media_box, media_slot["mediaFit"], pad_color=pad_color)
+        prepared = _resolve_intro(data, timer, media_box, media_slot["mediaFit"], pad_color)
         video_path = prepared or data.get("video_path", "")
     has_media = bool(video_path and os.path.isfile(video_path))
 
@@ -834,7 +834,7 @@ def render_selected_member_master(prs, template_key, data, document, asset_looku
 
     if has_media:
         media_start = len(slide.shapes)
-        _add_slot_movie(slide, video_path, media_box, prepare_intro_poster(video_path, _INTRO_CACHE_DIR), pad_color=pad_color)
+        _add_slot_movie(slide, video_path, media_box, prepare_intro_poster(video_path, _INTRO_CACHE_DIR), pad_color)
         bind_new_shapes(slide, "member_intro_media" if prepared else "video_path", media_start)
     # Product media is optional. A stale upload reference must not add an
     # ``Image not found`` card beside an otherwise valid member slide.
@@ -859,10 +859,6 @@ def _resolve_intro_pad_color(media_slot=None, document=None):
         return media_slot["mediaBackground"]
     if document and isinstance(document.get("background"), dict) and document["background"].get("type") == "color" and document["background"].get("value"):
         return document["background"]["value"]
-    theme = current_chapter_theme() or {}
-    palette = theme.get("palette") or {}
-    if palette.get("background"):
-        return palette["background"]
     return "black"
 
 
@@ -950,10 +946,10 @@ def _render_linked_weekly_slide(prs, data, document, asset_lookup):
     timer = int(data.get("timer", 30))
     media_bbox, fit = _weekly_media_bbox(document, slots)
     pad_color = _resolve_intro_pad_color(slots.get("member_intro_media") or slots.get("video_path"), document)
-    intro_path = _resolve_intro(data, timer, media_bbox, fit, pad_color=pad_color) if media_bbox else None
+    intro_path = _resolve_intro(data, timer, media_bbox, fit, pad_color) if media_bbox else None
     video_path = str(intro_path) if intro_path else data.get("video_path", "")
     if media_bbox and video_path and os.path.isfile(video_path):
-        _add_slot_movie(slide, video_path, media_bbox, prepare_intro_poster(video_path, _INTRO_CACHE_DIR), pad_color=pad_color)
+        _add_slot_movie(slide, video_path, media_bbox, prepare_intro_poster(video_path, _INTRO_CACHE_DIR), pad_color)
     # Product media is optional. Do not make a stale upload reference look
     # like a broken member card; the explicit portrait No Photo fallback stays
     # visible through _add_rounded_photo.

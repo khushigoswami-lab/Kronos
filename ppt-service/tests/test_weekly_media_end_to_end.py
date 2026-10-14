@@ -127,7 +127,7 @@ def test_weekly_cards_embed_timer_length_media_with_correct_orientation_and_soun
     mean_y = sum(p[1] for p in red) / len(red)
     # Upright portrait is centred (x 400-880): marker in its top-right.
     assert 640 < mean_x < 880 and mean_y < 192, (mean_x, mean_y)
-    assert max(frame.getpixel((20, 192))) < 20, "portrait photo must be pillarboxed on black"
+    assert min(frame.getpixel((20, 192))) > 235, "portrait photo must match slide background colour"
 
     # 40 s video with an audio track -> cut to the first 30 s, sound kept
     video = tmp_path / "long.mp4"
