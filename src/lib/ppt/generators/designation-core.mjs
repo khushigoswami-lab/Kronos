@@ -86,7 +86,13 @@ export function buildDesignationSlidesCore(slides, groups, deps) {
   } = deps;
   const autoFilledRoles = [];
 
-  for (const { role, members: roleMembers } of groups) {
+  for (const { role, members: rawMembers } of groups) {
+    // K3.2: Role and sponsor slides use ACTIVE members only.
+    // Inactive/departed role holders never appear on slides.
+    const roleMembers = (rawMembers || []).filter(
+      (m) => !m || !m.status || m.status === "ACTIVE"
+    );
+
     if (role.slideMappings.length > 0) {
       autoFilledRoles.push(role.name);
     }
@@ -144,11 +150,20 @@ export function buildDesignationSlidesCore(slides, groups, deps) {
       // Champions capacity is always 1..6; its page cap is advisory and must
       // not suppress a designation winner.
       if (MULTI_MEMBER_TEMPLATES.has(templateKey)) {
-        if (roleMembers.length === 0) continue;
         const defaultHeading = DEFAULT_ROLE_SLIDE_HEADINGS.get(mapping.slideId);
         const headingOverride = defaultHeading && role.name.trim() === defaultHeading.roleName
           ? { title: defaultHeading.title }
           : {};
+        if (roleMembers.length === 0) {
+          if (rawMembers && rawMembers.length > 0) {
+            slides[mapping.slideId] = {
+              ...buildSlideData(templateKey, [], role.name, displayMode, role.fieldsUnderPhoto),
+              ...headingOverride,
+              _template_key: templateKey,
+            };
+          }
+          continue;
+        }
         const capacity = templateKey === "champions_auto"
           ? clampChampionPageCapacity(role.maxPerSlide)
           : role.maxPerSlide;
