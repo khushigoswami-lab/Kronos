@@ -45,6 +45,7 @@ export interface PptSlideWarning {
   slideKey: string;
   label: string;
   reason: string;
+  cutoffDate?: string;
 }
 
 export interface PptFutureWarning {

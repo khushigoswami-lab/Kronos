@@ -7,7 +7,13 @@ export function publicWarningText(value: unknown, fallback: string): string {
 
 /** Public warning text comes from definitions and fixed reasons, never exceptions. */
 export function slideWarning(
-  code: PptSlideWarningCode, slideKey: string, label: unknown, reason: string,
+  code: PptSlideWarningCode, slideKey: string, label: unknown, reason: string, cutoffDate?: string,
 ): PptSlideWarning {
-  return { code, slideKey, label: publicWarningText(label, slideKey), reason };
+  return {
+    code,
+    slideKey,
+    label: publicWarningText(label, slideKey),
+    reason,
+    ...(cutoffDate ? { cutoffDate } : {}),
+  };
 }

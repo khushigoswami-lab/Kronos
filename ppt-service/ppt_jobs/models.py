@@ -195,6 +195,7 @@ class JobWarning:
     required_pages: int | None = None
     label: str | None = None
     reason: str | None = None
+    cutoff_date: str | None = None
 
     SLIDE_CODES: ClassVar[frozenset[str]] = frozenset({
         "SLIDE_OMITTED", "SLIDE_SKIPPED_MISSING_MEDIA",
@@ -207,12 +208,14 @@ class JobWarning:
         if self.code in self.SLIDE_CODES:
             _require_string(self.label, "warning label")
             _require_string(self.reason, "warning reason")
+            if self.cutoff_date is not None and not isinstance(self.cutoff_date, str):
+                raise ValueError("warning cutoff_date must be a string")
             if self.configured_cap is not None or self.required_pages is not None:
                 raise ValueError("slide warning has an invalid schema")
             return
         if self.code != "CHAMPION_PAGE_CAP_EXCEEDED":
             raise ValueError("warning code is not recognized")
-        if self.label is not None or self.reason is not None:
+        if self.label is not None or self.reason is not None or self.cutoff_date is not None:
             raise ValueError("champion warning has an invalid schema")
         _require_non_negative_int(self.configured_cap, "warning configured_cap")
         _require_non_negative_int(self.required_pages, "warning required_pages")
@@ -224,8 +227,13 @@ class JobWarning:
     def to_dict(self) -> dict[str, Any]:
         self.__post_init__()
         if self.code in self.SLIDE_CODES:
-            return {"code": self.code, "slide_key": self.slide_key,
-                    "label": self.label, "reason": self.reason}
+            res: dict[str, Any] = {
+                "code": self.code, "slide_key": self.slide_key,
+                "label": self.label, "reason": self.reason,
+            }
+            if self.cutoff_date is not None:
+                res["cutoff_date"] = self.cutoff_date
+            return res
         return {
             "code": self.code,
             "slide_key": self.slide_key,
@@ -236,8 +244,13 @@ class JobWarning:
     def to_public_dict(self) -> dict[str, Any]:
         self.__post_init__()
         if self.code in self.SLIDE_CODES:
-            return {"code": self.code, "slideKey": self.slide_key,
-                    "label": self.label, "reason": self.reason}
+            res: dict[str, Any] = {
+                "code": self.code, "slideKey": self.slide_key,
+                "label": self.label, "reason": self.reason,
+            }
+            if self.cutoff_date is not None:
+                res["cutoffDate"] = self.cutoff_date
+            return res
         return {
             "code": self.code,
             "slideKey": self.slide_key,
@@ -250,12 +263,12 @@ class JobWarning:
         if not isinstance(value, dict):
             raise ValueError("warning must be an object")
         _require_string(value.get("code"), "warning code")
-        _require_keys(
-            value,
-            ({"code", "slide_key", "label", "reason"} if value.get("code") in cls.SLIDE_CODES
-             else {"code", "slide_key", "configured_cap", "required_pages"}),
-            "warning",
-        )
+        if value.get("code") in cls.SLIDE_CODES:
+            actual = set(value)
+            if not (actual == {"code", "slide_key", "label", "reason"} or actual == {"code", "slide_key", "label", "reason", "cutoff_date"}):
+                raise ValueError("warning has an invalid schema")
+        else:
+            _require_keys(value, {"code", "slide_key", "configured_cap", "required_pages"}, "warning")
         return cls(**value)
 
     @classmethod
@@ -263,15 +276,14 @@ class JobWarning:
         if not isinstance(value, dict):
             raise ValueError("public warning must be an object")
         _require_string(value.get("code"), "warning code")
-        _require_keys(
-            value,
-            ({"code", "slideKey", "label", "reason"} if value.get("code") in cls.SLIDE_CODES
-             else {"code", "slideKey", "configuredCap", "requiredPages"}),
-            "public warning",
-        )
         if value.get("code") in cls.SLIDE_CODES:
+            actual = set(value)
+            if not (actual == {"code", "slideKey", "label", "reason"} or actual == {"code", "slideKey", "label", "reason", "cutoffDate"}):
+                raise ValueError("public warning has an invalid schema")
             return cls(code=value["code"], slide_key=value["slideKey"],
-                       label=value["label"], reason=value["reason"])
+                       label=value["label"], reason=value["reason"],
+                       cutoff_date=value.get("cutoffDate"))
+        _require_keys(value, {"code", "slideKey", "configuredCap", "requiredPages"}, "public warning")
         return cls(
             code=value["code"],
             slide_key=value["slideKey"],
