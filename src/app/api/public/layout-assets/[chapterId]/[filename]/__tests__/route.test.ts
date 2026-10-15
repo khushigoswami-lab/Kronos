@@ -6,11 +6,12 @@ import { NextRequest } from "next/server";
 
 const mocks = vi.hoisted(() => ({
   layoutAssetFindFirst: vi.fn(),
+  chapterFindUnique: vi.fn(),
   resolvePublicLayoutAssetPath: vi.fn(),
 }));
 
 vi.mock("@/lib/prisma", () => ({
-  prisma: { layoutAsset: { findFirst: mocks.layoutAssetFindFirst } },
+  prisma: { layoutAsset: { findFirst: mocks.layoutAssetFindFirst }, chapter: { findUnique: mocks.chapterFindUnique } },
 }));
 vi.mock("@/lib/ppt/public-layout-assets", () => ({
   resolvePublicLayoutAssetPath: mocks.resolvePublicLayoutAssetPath,
@@ -42,6 +43,13 @@ beforeEach(() => {
 });
 
 describe("GET public legacy layout URL", () => {
+  it("does not serve approved member media without chapter PIN authorization", async () => {
+    mocks.layoutAssetFindFirst.mockResolvedValue({ chapterId, filename, publishingScope: "PUBLIC_APPROVED_MEDIA", sha256: packageSha, mimeType: "image/png" });
+    mocks.chapterFindUnique.mockResolvedValue({ id: chapterId, settings: { publicPin: "1234" } });
+    const response = await GET(new NextRequest("http://localhost/uploads/layouts"), params());
+    expect(response.status).toBe(401);
+    expect(mocks.resolvePublicLayoutAssetPath).not.toHaveBeenCalled();
+  });
   it("serves an old public URL only when the exact record has a server-owned public scope and a matching hash", async () => {
     const response = await GET(new NextRequest("http://localhost/uploads/layouts"), params());
 

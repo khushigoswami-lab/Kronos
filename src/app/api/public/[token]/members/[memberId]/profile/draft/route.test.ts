@@ -1,3 +1,4 @@
+import { publicPinTestRequest, withTestPublicPin } from "@/test/public-pin-fixture";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest, NextResponse } from "next/server";
 
@@ -49,7 +50,8 @@ import {
 import { GET, PUT } from "./route";
 
 const params = { params: Promise.resolve({ token: "token", memberId: "member-1" }) };
-const request = (body?: unknown) => new NextRequest("http://localhost/draft", {
+const AuthorizedNextRequest = publicPinTestRequest("chapter-1");
+const request = (body?: unknown) => new AuthorizedNextRequest("http://localhost/draft", {
   method: body === undefined ? "GET" : "PUT",
   headers: { "content-type": "application/json" },
   body: body === undefined ? undefined : JSON.stringify(body),
@@ -58,7 +60,7 @@ const saved = { ok: true as const, entityId: "draft-1", revision: 1, replayed: f
 
 beforeEach(() => {
   vi.clearAllMocks();
-  vi.mocked(resolveChapterByToken).mockResolvedValue({ id: "chapter-1", status: "ACTIVE", settings: {} } as never);
+  vi.mocked(resolveChapterByToken).mockResolvedValue(withTestPublicPin({ id: "chapter-1", status: "ACTIVE", settings: {} } as never));
   vi.mocked(prisma.member.findFirst).mockResolvedValue({ id: "member-1", email: "sasha@example.com", status: "ACTIVE" } as never);
   vi.mocked(prisma.memberProfile.findFirst).mockResolvedValue({ id: "profile-1" } as never);
   vi.mocked(readCanonicalProfileConsolidationContext).mockResolvedValue({ kind: "NO_ALIAS" } as never);
@@ -116,9 +118,9 @@ describe("profile draft preservation adapter", () => {
   });
 
   it("rejects foreign tokens and missing active members before access", async () => {
-    vi.mocked(resolveChapterByToken).mockResolvedValue(null);
+    vi.mocked(resolveChapterByToken).mockResolvedValue(withTestPublicPin(null));
     expect((await PUT(request({ draftData: {} }), params)).status).toBe(404);
-    vi.mocked(resolveChapterByToken).mockResolvedValue({ id: "chapter-1", status: "ACTIVE", settings: {} } as never);
+    vi.mocked(resolveChapterByToken).mockResolvedValue(withTestPublicPin({ id: "chapter-1", status: "ACTIVE", settings: {} } as never));
     vi.mocked(prisma.member.findFirst).mockResolvedValue(null);
     expect((await PUT(request({ draftData: {} }), params)).status).toBe(404);
     expect(requireProfileAccess).not.toHaveBeenCalled();
@@ -377,7 +379,7 @@ describe("profile draft preservation adapter", () => {
     expect(prisma.memberProfile.findFirst).not.toHaveBeenCalled();
 
     // 4. Foreign token
-    vi.mocked(resolveChapterByToken).mockResolvedValueOnce(null);
+    vi.mocked(resolveChapterByToken).mockResolvedValueOnce(withTestPublicPin(null));
     const foreignRes = await GET(request(), params);
     expect(foreignRes.status).toBe(404);
     expect(readCanonicalProfileConsolidationContext).not.toHaveBeenCalled();

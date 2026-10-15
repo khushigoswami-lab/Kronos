@@ -45,6 +45,14 @@ describe("/api/chapters platform authorization", () => {
     mockProvision.mockResolvedValue({ state: "CREATED", result: { chapterId: "chapter-1" } });
     mockPrisma.chapter.findUnique.mockResolvedValue({ id: "chapter-1", settings: { chapterLabel: "approved", requireProfileOtp: true }, _count: { members: 0, users: 0 } });
   });
+  it("refuses a PIN in the provisioning settings so randomized encryption cannot alter receipt replay identity", async () => {
+    vi.stubEnv("APP_SECRET", "synthetic-k4-only-0123456789abcdef0123456789");
+    try {
+      const response = await POST(new NextRequest("http://localhost/api/chapters", { method: "POST", body: JSON.stringify({ name: "Synthetic Chapter", memberBandId: "31-40", settings: { publicPin: "1234" } }) }));
+      expect(response.status).toBe(400);
+      expect(mockProvision).not.toHaveBeenCalled();
+    } finally { vi.unstubAllEnvs(); }
+  });
 
   it("returns the live guard denial without listing chapter metadata", async () => {
     mockAuthorizePlatformAction.mockResolvedValue({

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import fs from "fs";
 import path from "path";
 import mime from "mime-types";
+import { mayReadUploadedMedia } from "@/lib/public-upload-access";
 
 /**
  * GET /api/uploads/[...path]
@@ -41,9 +42,13 @@ export async function GET(
   // LayoutAsset bytes are private PPT media. Their legacy public URL is
   // handled separately by the publishing-scope route during the migration;
   // this generic upload fallback must never become a bypass.
-  if (segments[0] === "layouts") {
+  if (["layouts", "rnt-swap"].includes(segments[0]?.toLowerCase())) {
     return new NextResponse("Not found", { status: 404 });
   }
+  if (segments.some(segment => !segment || segment === "." || segment === ".." || /[\\/\x00]/.test(segment))) {
+    return new NextResponse("Forbidden", { status: 403 });
+  }
+  if (!await mayReadUploadedMedia(request, segments)) return new NextResponse("PIN authentication required", { status: 401 });
   const relativePath = segments.join("/");
 
   let resolvedFile: string | null = null;
@@ -51,13 +56,20 @@ export async function GET(
 
   for (const { root } of getRoots()) {
     const candidate = path.resolve(root, relativePath);
-    if (!candidate.startsWith(root)) {
+    const relative = path.relative(root, candidate);
+    if (relative === ".." || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) {
       // Out-of-root for this candidate. Track it so an attacker still gets
       // a 403 if the path also doesn't match anywhere legitimately.
       traversalRejected = true;
       continue;
     }
     if (fs.existsSync(candidate) && !fs.statSync(candidate).isDirectory()) {
+      const physicalRelative = path.relative(fs.realpathSync(root), fs.realpathSync(candidate));
+      const expectedRelative = path.normalize(relativePath);
+      const samePath = process.platform === "win32"
+        ? physicalRelative.toLowerCase() === expectedRelative.toLowerCase()
+        : physicalRelative === expectedRelative;
+      if (!samePath) { traversalRejected = true; continue; }
       resolvedFile = candidate;
       break;
     }
@@ -77,7 +89,7 @@ export async function GET(
     status: 200,
     headers: {
       "Content-Type": contentType,
-      "Cache-Control": "public, max-age=31536000, immutable",
+      "Cache-Control": "private, no-store",
     },
   });
 }

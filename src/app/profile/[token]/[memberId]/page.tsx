@@ -1,3 +1,6 @@
+import { cookies } from "next/headers";
+import { canAccessPublicChapter } from "@/lib/public-pin";
+import { PublicPinGate } from "@/components/public/PublicPinGate";
 import { notFound, redirect } from "next/navigation";
 import { resolveChapterByToken } from "@/lib/public-token";
 import { resolveChapterProfileLogoUrl } from "@/lib/chapter-public-logo";
@@ -20,6 +23,9 @@ export default async function ProfileFormPage({
   const { token, memberId } = await params;
   const chapter = await resolveChapterByToken(token);
   if (!chapter) notFound();
+  if (!canAccessPublicChapter(await cookies(), chapter)) {
+    return <PublicPinGate pinRequired={true} token={token} chapterName={chapter.name}>{null}</PublicPinGate>;
+  }
 
   // Resolve an immutable source-to-canonical link before the source member's
   // status check. A source chapter can later be archived, but only the exact

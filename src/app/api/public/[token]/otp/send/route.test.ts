@@ -1,3 +1,4 @@
+import { publicPinTestRequest, withTestPublicPin } from "@/test/public-pin-fixture";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
@@ -17,8 +18,10 @@ const CHAPTER_ID = "chapter-aaaaa";
 const MEMBER_ID = "member-bbbbb";
 const params = { params: Promise.resolve({ token: TOKEN }) };
 
+const AuthorizedNextRequest = publicPinTestRequest(CHAPTER_ID);
+
 function makeRequest(body: unknown): NextRequest {
-  return new NextRequest(`http://localhost/api/public/${TOKEN}/otp/send`, {
+  return new AuthorizedNextRequest(`http://localhost/api/public/${TOKEN}/otp/send`, {
     method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
   });
 }
@@ -30,7 +33,7 @@ const member = {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  vi.mocked(resolveChapterByToken).mockResolvedValue({ id: CHAPTER_ID, name: "Kronos", settings: { requireProfileOtp: true } } as never);
+  vi.mocked(resolveChapterByToken).mockResolvedValue(withTestPublicPin({ id: CHAPTER_ID, name: "Kronos", settings: { requireProfileOtp: true } } as never));
   vi.mocked(prisma.member.findFirst).mockResolvedValue(member as never);
   vi.mocked(resolvePublicProfileAliasForScopedMember).mockResolvedValue({ kind: "RETAIN_SOURCE" });
 });
@@ -62,7 +65,7 @@ describe("POST /api/public/:token/otp/send", () => {
 
   it("keeps missing or explicit OFF chapters compatible and ignores global bypass", async () => {
     vi.stubEnv("BYPASS_PROFILE_OTP", "true");
-    vi.mocked(resolveChapterByToken).mockResolvedValue({ id: CHAPTER_ID, settings: {} } as never);
+    vi.mocked(resolveChapterByToken).mockResolvedValue(withTestPublicPin({ id: CHAPTER_ID, settings: {} } as never));
 
     const res = await POST(makeRequest({ memberId: MEMBER_ID }), params);
 

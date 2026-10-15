@@ -1,3 +1,4 @@
+import { installPublicPinFixture, publicPinTestCookies, withTestPublicPin } from "@/test/public-pin-fixture";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import ProfileTokenPage from "./page";
@@ -13,6 +14,7 @@ const mocks = vi.hoisted(() => ({
   queryRaw: vi.fn(),
 }));
 
+vi.mock("next/headers", () => ({ cookies: async () => publicPinTestCookies() }));
 vi.mock("@/lib/public-token", () => ({
   resolveChapterByToken: mocks.resolveChapterByToken,
 }));
@@ -72,7 +74,7 @@ const VALID_ALIAS_LINK = {
 describe("ProfileTokenPage", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mocks.resolveChapterByToken.mockResolvedValue(KRONOS);
+    mocks.resolveChapterByToken.mockResolvedValue(withTestPublicPin(KRONOS));
     mocks.findMany.mockResolvedValue([]);
     mocks.findTheme.mockResolvedValue({ logoAssetId: "kronos1-logo", logos: [] });
     mocks.findLayoutAsset.mockResolvedValue({
@@ -91,12 +93,12 @@ describe("ProfileTokenPage", () => {
   });
 
   it("keeps a real kronos1 chapter's configured mark", async () => {
-    mocks.resolveChapterByToken.mockResolvedValue({
+    mocks.resolveChapterByToken.mockResolvedValue(withTestPublicPin({
       ...KRONOS,
       id: "chapter-kronos1",
       name: "BNI Kronos One",
       slug: "kronos1",
-    });
+    }));
 
     render(await ProfileTokenPage({ params: Promise.resolve({ token: "kronos1" }) }));
 
@@ -107,7 +109,7 @@ describe("ProfileTokenPage", () => {
   });
 
   it("redirects an opaque chapter token to its canonical chapter URL", async () => {
-    mocks.resolveChapterByToken.mockResolvedValue({ ...KRONOS, matchedBy: "token" });
+    mocks.resolveChapterByToken.mockResolvedValue(withTestPublicPin({ ...KRONOS, matchedBy: "token" }));
 
     await expect(
       ProfileTokenPage({ params: Promise.resolve({ token: "opaque-kronos-token" }) }),
@@ -119,13 +121,13 @@ describe("ProfileTokenPage", () => {
   });
 
   it("redirects a valid source chapter slug directly to canonical URL with zero source roster/logo reads", async () => {
-    mocks.resolveChapterByToken.mockResolvedValue({
+    mocks.resolveChapterByToken.mockResolvedValue(withTestPublicPin({
       ...KRONOS,
       id: "chapter-source-test",
       name: "BNI Source Test",
       slug: "test-kronos",
       matchedBy: "slug",
-    });
+    }));
     mocks.queryRaw.mockResolvedValue([VALID_ALIAS_LINK]);
 
     await expect(
@@ -140,13 +142,13 @@ describe("ProfileTokenPage", () => {
   });
 
   it("redirects a valid source opaque token directly to canonical URL with zero source roster/logo reads", async () => {
-    mocks.resolveChapterByToken.mockResolvedValue({
+    mocks.resolveChapterByToken.mockResolvedValue(withTestPublicPin({
       ...KRONOS,
       id: "chapter-source-test",
       name: "BNI Source Test",
       slug: "test-kronos",
       matchedBy: "token",
-    });
+    }));
     mocks.queryRaw.mockResolvedValue([VALID_ALIAS_LINK]);
 
     await expect(
@@ -171,12 +173,12 @@ describe("Kronos landing consolidation", () => {
     expect(() => ProfileRootPage()).toThrow(expect.objectContaining({ digest: "NEXT_REDIRECT;replace;/profile/kronos;307;" }));
   });
   it("retains a duplicate chapter selector until an exact linked member/profile route is available", async () => {
-    mocks.resolveChapterByToken.mockResolvedValue({
+    mocks.resolveChapterByToken.mockResolvedValue(withTestPublicPin({
       ...KRONOS,
       id: "199125fb-203f-43b3-bdd9-6dec7ff78a3e",
       slug: "test-kronos",
       matchedBy: "slug",
-    });
+    }));
 
     render(await ProfileTokenPage({ params: Promise.resolve({ token: "test-kronos" }) }));
 
@@ -187,7 +189,7 @@ describe("Kronos landing consolidation", () => {
     expect(mocks.findCanonical).not.toHaveBeenCalled();
   });
   it("does not redirect another real chapter with a similar slug", async () => {
-    mocks.resolveChapterByToken.mockResolvedValue({ ...KRONOS, id: "other-real-chapter", slug: "test-kronos", name: "Real Chapter" });
+    mocks.resolveChapterByToken.mockResolvedValue(withTestPublicPin({ ...KRONOS, id: "other-real-chapter", slug: "test-kronos", name: "Real Chapter" }));
     render(await ProfileTokenPage({ params: Promise.resolve({ token: "test-kronos" }) }));
     expect(screen.getByRole("status")).toHaveAttribute("data-chapter-name", "Real Chapter");
     expect(mocks.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { chapterId: "other-real-chapter", status: "ACTIVE" } }));
@@ -374,7 +376,7 @@ describe("resolvePublicProfileChapterAlias boundary tests", () => {
 describe("ProfileTokenPage route regressions with chapter alias", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mocks.resolveChapterByToken.mockResolvedValue(KRONOS);
+    mocks.resolveChapterByToken.mockResolvedValue(withTestPublicPin(KRONOS));
     mocks.findMany.mockResolvedValue([]);
     mocks.findTheme.mockResolvedValue({ logoAssetId: "kronos1-logo", logos: [] });
     mocks.findLayoutAsset.mockResolvedValue({
@@ -385,13 +387,13 @@ describe("ProfileTokenPage route regressions with chapter alias", () => {
   });
 
   it("redirects soft-archived source slug when valid authority exists", async () => {
-    mocks.resolveChapterByToken.mockResolvedValue({
+    mocks.resolveChapterByToken.mockResolvedValue(withTestPublicPin({
       ...KRONOS,
       id: "chapter-source-test",
       name: "BNI Archived Source",
       slug: "test-kronos",
       matchedBy: "slug",
-    });
+    }));
     mocks.queryRaw.mockResolvedValue([VALID_ALIAS_LINK]);
 
     await expect(
@@ -405,13 +407,13 @@ describe("ProfileTokenPage route regressions with chapter alias", () => {
   });
 
   it("redirects soft-archived source opaque token when valid authority exists", async () => {
-    mocks.resolveChapterByToken.mockResolvedValue({
+    mocks.resolveChapterByToken.mockResolvedValue(withTestPublicPin({
       ...KRONOS,
       id: "chapter-source-test",
       name: "BNI Archived Source",
       slug: "test-kronos",
       matchedBy: "token",
-    });
+    }));
     mocks.queryRaw.mockResolvedValue([VALID_ALIAS_LINK]);
 
     await expect(
@@ -425,13 +427,13 @@ describe("ProfileTokenPage route regressions with chapter alias", () => {
   });
 
   it("retains source selector when chapter alias authority is absent or invalid", async () => {
-    mocks.resolveChapterByToken.mockResolvedValue({
+    mocks.resolveChapterByToken.mockResolvedValue(withTestPublicPin({
       ...KRONOS,
       id: "chapter-source-test",
       name: "BNI Source Chapter",
       slug: "test-kronos",
       matchedBy: "slug",
-    });
+    }));
     // Inactive target in link -> RETAIN_SOURCE
     mocks.queryRaw.mockResolvedValue([
       { ...VALID_ALIAS_LINK, canonicalChapterStatus: "INACTIVE" },
@@ -447,12 +449,12 @@ describe("ProfileTokenPage route regressions with chapter alias", () => {
   });
 
   it("propagates SQL errors during page load without silencing", async () => {
-    mocks.resolveChapterByToken.mockResolvedValue({
+    mocks.resolveChapterByToken.mockResolvedValue(withTestPublicPin({
       ...KRONOS,
       id: "chapter-source-test",
       slug: "test-kronos",
       matchedBy: "slug",
-    });
+    }));
     mocks.queryRaw.mockRejectedValue(new Error("Relation ProfileConsolidationChapterLink does not exist"));
 
     await expect(
@@ -460,3 +462,4 @@ describe("ProfileTokenPage route regressions with chapter alias", () => {
     ).rejects.toThrow("Relation ProfileConsolidationChapterLink does not exist");
   });
 });
+installPublicPinFixture();

@@ -18,7 +18,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Mapping
 
-from flask import Flask, request, render_template, jsonify, send_file
+from flask import Flask, Request as FlaskRequest, request, render_template, jsonify, send_file
 from slide_templates import build_full_presentation, TEMPLATE_MAP
 from meeting_config import MEETING_SLIDES
 from full_generation import NoRenderableSlidesError, generate_full_deck, generation_warnings
@@ -40,8 +40,30 @@ _preview_cache: dict[str, bytes] = {}
 _preview_cache_lock = threading.Lock()
 _PREVIEW_CACHE_MAX = 80
 
+class _PresentationRequest(FlaskRequest):
+    @property
+    def max_content_length(self):
+        # Flask 3.0 has no per-request setter. Bound multipart overhead separately
+        # so the R&T file itself can use the full 100 MB allowance.
+        if self.path == '/rnt-swap':
+            return 101 * 1024 * 1024
+        return super().max_content_length
+
+
 app = Flask(__name__)
+app.request_class = _PresentationRequest
 app.config['MAX_CONTENT_LENGTH'] = 100 * 1024 * 1024  # 100MB
+
+
+@app.before_request
+def _deny_legacy_public_rnt_results():
+    # Old deployments wrote R&T results to Flask's unprotected static folder.
+    # Existing files must not bypass chapter ownership or createdAt expiry.
+    if request.endpoint == 'static':
+        filename = (request.view_args or {}).get('filename', '')
+        basename = os.path.basename(filename.replace('\\', '/')).casefold()
+        if basename.startswith('rnt_swapped'):
+            return jsonify({'error': 'Not found'}), 404
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DOWNLOADS_DIR = os.path.join(BASE_DIR, 'static', 'downloads')
@@ -1256,6 +1278,49 @@ def _resolve_media_paths_deep(obj):
     if isinstance(obj, dict):
         return {k: _resolve_media_paths_deep(v) for k, v in obj.items()}
     return obj
+
+
+@app.route('/rnt-swap', methods=['POST'])
+def rnt_swap():
+    """Internal multipart-only swap; artifacts never enter public static storage."""
+    from io import BytesIO
+    from rnt_package import MAX_UPLOAD
+    from rnt_swap import swap_rnt_numbers
+    from werkzeug.exceptions import RequestEntityTooLarge
+
+    try:
+        if request.is_json or 'file' not in request.files:
+            return jsonify({'error': 'A multipart .pptx presentation is required'}), 400
+        uploaded = request.files['file']
+        if not uploaded.filename or not uploaded.filename.lower().endswith('.pptx'):
+            return jsonify({'error': 'Only .pptx files are supported'}), 400
+        raw = uploaded.read(MAX_UPLOAD + 1)
+        if len(raw) > MAX_UPLOAD:
+            return jsonify({'error': 'Presentation exceeds 100 MB'}), 413
+        raw_stats = request.form.get('stats', '')
+        if not raw_stats or len(raw_stats.encode('utf-8')) > 1024 * 1024:
+            return jsonify({'error': 'A bounded stats JSON object is required'}), 400
+        member_stats = json.loads(raw_stats)
+        output = BytesIO()
+        summary = swap_rnt_numbers(BytesIO(raw), member_stats, output_path=output)
+        header = json.dumps(summary, ensure_ascii=True, separators=(',', ':'))
+        if len(header) > 16000:
+            return jsonify({'error': 'Swap summary exceeds the response limit'}), 422
+        output.seek(0)
+        response = send_file(output,
+            mimetype='application/vnd.openxmlformats-officedocument.presentationml.presentation',
+            as_attachment=True, download_name='RNT_Swapped.pptx')
+        response.headers['X-Rnt-Swap-Summary'] = header
+        response.headers['Cache-Control'] = 'private, no-store'
+        return response
+    except RequestEntityTooLarge:
+        return jsonify({'error': 'Presentation exceeds 100 MB'}), 413
+    except (ValueError, TypeError, AttributeError):
+        return jsonify({'error': 'Invalid or unsafe presentation or stats payload'}), 400
+    except Exception:
+        # Never log payloads, member names, local paths or exception contents.
+        log.error('rnt-swap failed')
+        return jsonify({'error': 'R&T swap failed'}), 500
 
 
 @app.route('/preview-slide', methods=['POST'])

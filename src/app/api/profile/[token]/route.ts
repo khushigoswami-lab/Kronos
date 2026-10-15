@@ -7,9 +7,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
+import { requirePublicProfilePin } from "@/lib/public-pin";
 import { profileSubmissionSchema } from "@/lib/validations/profile";
 import { appendProfileRevision, canonicalJsonSha256, submitProfileRevision } from "@/lib/profile-preservation";
 import { requireProfileAccess } from "@/lib/profile-access";
+import { consumeProfileAccessGrantForSubmission } from "@/lib/profile-access-grant-service";
 import { resolveTrustedProfileOtpRecipient } from "@/lib/profile-otp-policy";
 import {
   preparePublicProfileAliasMutationConflictWithPrisma,
@@ -24,6 +26,9 @@ export async function GET(
   try {
     const { token } = await params;
 
+    const pinBlock = await requirePublicProfilePin(request, token, prisma);
+    if (pinBlock) return pinBlock;
+
     const profile = await prisma.memberProfile.findUnique({
       where: { profileToken: token },
       include: {
@@ -37,6 +42,8 @@ export async function GET(
             company: true,
             category: true,
             joinDate: true,
+            status: true,
+            chapter: { select: { settings: true, status: true } },
           },
         },
       },
@@ -58,6 +65,17 @@ export async function GET(
       return NextResponse.redirect(new URL(alias.canonicalUrl, request.url), 307);
     }
 
+    // Legacy profile tokens retain historical read access for inactive members
+    // and chapters. Chapter PIN and configured member OTP still authorize GET;
+    // POST, uploads and draft/form routes keep their inactive-status denials.
+    const access = await requireProfileAccess(request, {
+      chapterSettings: profile.member.chapter.settings,
+      chapterId: profile.member.chapterId,
+      memberId: profile.member.id,
+      recipient: resolveTrustedProfileOtpRecipient(profile.member.email),
+    });
+    if (!access.ok) return access.response;
+
     // Fetch all active members in the same chapter for the dropdown
     const chapterMembers = await prisma.member.findMany({
       where: { chapterId: profile.member.chapterId, status: "ACTIVE" },
@@ -65,7 +83,14 @@ export async function GET(
       orderBy: { firstName: "asc" },
     });
 
-    return NextResponse.json({ data: profile, members: chapterMembers });
+    // Chapter settings were loaded solely for authorization. Keep the original
+    // public member projection and never serialize PIN/OTP policy metadata.
+    const member = profile.member;
+    return NextResponse.json({ data: { ...profile, member: {
+      id: member.id, chapterId: member.chapterId,
+      firstName: member.firstName, lastName: member.lastName, email: member.email,
+      company: member.company, category: member.category, joinDate: member.joinDate,
+    } }, members: chapterMembers });
   } catch (error) {
     console.error("Error fetching profile:", error);
     return NextResponse.json(
@@ -82,6 +107,9 @@ export async function POST(
 ) {
   try {
     const { token } = await params;
+
+    const pinBlock = await requirePublicProfilePin(request, token, prisma);
+    if (pinBlock) return pinBlock;
 
     const profile = await prisma.memberProfile.findUnique({
       where: { profileToken: token },
@@ -149,6 +177,16 @@ export async function POST(
       return NextResponse.json({ error: "Profile not found" }, { status: 404 });
     }
 
+    const recipient = resolveTrustedProfileOtpRecipient(profile.member.email);
+    const access = await requireProfileAccess(request, {
+      chapterSettings: profile.member.chapter.settings,
+      chapterId: profile.member.chapterId,
+      memberId: profile.memberId,
+      recipient,
+      allowConsumed: true,
+    });
+    if (!access.ok) return access.response;
+
     const body = await request.json();
     const { requestId: bodyRequestId, draftId, expectedDraftRevision, ...profileData } = body;
     const data = profileSubmissionSchema.parse(profileData);
@@ -158,15 +196,40 @@ export async function POST(
     const requestId = clientRequestId
       ? clientRequestId
       : `legacy:profile-token-submit:${canonicalJsonSha256(data)}`;
-    const write = await prisma.$transaction((tx) => submitProfileRevision(tx, {
-      chapterId: profile.member.chapterId,
-      memberId: profile.memberId,
-      profileData: data,
-      requestId,
-      draftId: typeof draftId === "string" ? draftId : undefined,
-      expectedDraftRevision: typeof expectedDraftRevision === "number" ? expectedDraftRevision : undefined,
-      legacy: !clientRequestId,
-    }));
+    const result = await prisma.$transaction(async (tx) => {
+      const submit = () => submitProfileRevision(tx, {
+        chapterId: profile.member.chapterId,
+        memberId: profile.memberId,
+        profileData: data,
+        requestId,
+        draftId: typeof draftId === "string" ? draftId : undefined,
+        expectedDraftRevision: typeof expectedDraftRevision === "number" ? expectedDraftRevision : undefined,
+        legacy: !clientRequestId,
+      });
+      if (!access.required) return { kind: "write" as const, write: await submit() };
+      if (!access.grant || !access.nonce || !recipient) return { kind: "denied" as const };
+      return { kind: "grant" as const, result: await consumeProfileAccessGrantForSubmission(tx, {
+        grantId: access.grant.id,
+        nonce: access.nonce,
+        chapterId: profile.member.chapterId,
+        memberId: profile.memberId,
+        recipient,
+        requestId,
+        payloadHash: canonicalJsonSha256(data),
+        submit,
+      }) };
+    });
+    if (result.kind === "denied") {
+      return NextResponse.json({ error: "Profile verification is required" }, { status: 401 });
+    }
+    if (result.kind === "grant" && !result.result.ok) {
+      const conflict = result.result.reason === "CONFLICT";
+      return NextResponse.json({ error: conflict
+        ? "This submission conflicts with an already-used verification"
+        : "Profile verification is required" }, { status: conflict ? 409 : 401 });
+    }
+    const write = result.kind === "write" ? result.write : result.result.ok ? result.result.write : null;
+    if (!write) return NextResponse.json({ error: "Profile verification is required" }, { status: 401 });
     if (!write.ok) {
       return NextResponse.json({ error: "Draft revision conflict", ...write }, { status: write.status });
     }

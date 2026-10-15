@@ -14,6 +14,7 @@ import {
   resolveChapterFromRouteParam,
 } from "@/lib/chapter-api-access";
 import { authorizeChapterAction } from "@/lib/authorization/chapter-action";
+import { preparePublicPinSettings, decryptPin } from "@/lib/public-pin";
 
 type RouteParams = { params: Promise<{ chapterId: string }> };
 
@@ -34,12 +35,31 @@ function displayMeetingDay(day: string | null | undefined): string {
 
 function pinLabel(settings: unknown): string {
   if (settings && typeof settings === "object" && "publicPin" in settings) {
-    const pin = String(
+    const raw = String(
       (settings as Record<string, unknown>).publicPin ?? "",
     ).trim();
+    if (!raw) return "None";
+    const pin = decryptPin(raw).trim();
     return pin ? "•••• (set)" : "None";
   }
   return "None";
+}
+
+// Call only after the handler's existing chapter authorization. Never replace
+// the encrypted PIN on the persistence result or its settings object.
+function chapterDisplayCopy<T extends { settings: unknown }>(chapter: T) {
+  const settings = chapter.settings;
+  if (!settings || typeof settings !== "object" || Array.isArray(settings) || !("publicPin" in settings)) {
+    return { ...chapter };
+  }
+  const raw = settings.publicPin;
+  if (raw != null && typeof raw !== "string") {
+    throw new Error("Invalid public PIN setting");
+  }
+  return {
+    ...chapter,
+    settings: { ...settings, publicPin: typeof raw === "string" ? decryptPin(raw) : raw },
+  };
 }
 
 function isRetainedPermissionAuditConstraint(error: unknown): boolean {
@@ -97,7 +117,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
       return access;
     }
 
-    return NextResponse.json({ data: chapter });
+    return NextResponse.json({ data: chapterDisplayCopy(chapter) });
   } catch (error) {
     console.error("Error fetching chapter:", error);
     return NextResponse.json(
@@ -166,11 +186,7 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
         ...(data.tagline !== undefined && { tagline: data.tagline }),
         ...(isSuperAdmin && data.status && { status: data.status }),
         ...(data.publicPin !== undefined || (isSuperAdmin && data.settings) ? {
-          settings: {
-            ...(typeof existingChapter.settings === "object" && existingChapter.settings ? existingChapter.settings : {}),
-            ...(isSuperAdmin && typeof data.settings === "object" && data.settings ? data.settings : {}),
-            ...(data.publicPin !== undefined ? { publicPin: data.publicPin } : {})
-          } as Prisma.InputJsonValue
+          settings: preparePublicPinSettings(existingChapter.settings, isSuperAdmin ? data.settings : undefined, data.publicPin) as Prisma.InputJsonValue
         } : {}),
         ...(isSuperAdmin && data.isReferenceChapter !== undefined && {
           isReferenceChapter: data.isReferenceChapter,
@@ -246,7 +262,7 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
       );
     }
 
-    return NextResponse.json({ data: chapter });
+    return NextResponse.json({ data: chapterDisplayCopy(chapter) });
   } catch (error) {
     if (error instanceof Error && error.name === "ZodError") {
       console.log("Zod error:", error);

@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { encryptPin } from "@/lib/public-pin";
+import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/authorization/chapter-action", () => ({ authorizeChapterAction: vi.fn() }));
 vi.mock("@/lib/auth", () => ({ auth: vi.fn() }));
@@ -53,11 +54,22 @@ function paramsFor(chapterId: string) {
 
 describe("GET /api/chapters/[chapterId]", () => {
   beforeEach(() => {
+    vi.stubEnv("APP_SECRET", "synthetic-k4-only-0123456789abcdef0123456789");
     vi.resetAllMocks();
     vi.mocked(authorizeChapterAction).mockResolvedValue({ ok: true, actor: { userId: "super-admin", chapterId: actualKronos.id } } as never);
     vi.mocked(auth).mockResolvedValue({
       user: { id: "super-admin", role: "SUPER_ADMIN" },
     } as never);
+  });
+
+  afterEach(() => vi.unstubAllEnvs());
+  it("authorized chapter read still returns the decrypted PIN used by Traffic Lights", async () => {
+    const encrypted = encryptPin("7890");
+    vi.mocked(prisma.chapter.findFirst).mockResolvedValue(actualKronos as never);
+    vi.mocked(prisma.chapter.findUnique).mockResolvedValue({ ...actualKronos, settings: { publicPin: encrypted } } as never);
+    const response = await GET(requestFor(actualKronos.id), paramsFor(actualKronos.id));
+    expect(response.status).toBe(200);
+    expect((await response.json()).data.settings.publicPin).toBe("7890");
   });
 
   it("returns the exact kronos chapter when the reference chapter is also present", async () => {

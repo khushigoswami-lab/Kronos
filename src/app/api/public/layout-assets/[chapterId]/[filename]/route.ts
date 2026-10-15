@@ -2,6 +2,7 @@
 import { readFile } from "node:fs/promises";
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { requirePublicPin } from "@/lib/public-pin";
 import {
   PublicLayoutAssetPathError,
   resolvePublicLayoutAssetPath,
@@ -14,7 +15,7 @@ type RouteParams = { params: Promise<{ chapterId: string; filename: string }> };
  * It exists solely to keep approved public branding URLs byte-identical while
  * private PPT assets use the authenticated chapter asset route.
  */
-export async function GET(_request: NextRequest, { params }: RouteParams) {
+export async function GET(request: NextRequest, { params }: RouteParams) {
   const { chapterId, filename } = await params;
   const asset = await prisma.layoutAsset.findFirst({
     where: {
@@ -34,6 +35,13 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
     },
   });
   if (!asset) return new NextResponse(null, { status: 404 });
+  const memberMedia = asset.publishingScope === "PUBLIC_APPROVED_MEDIA";
+  if (memberMedia) {
+    const chapter = await prisma.chapter.findUnique({ where: { id: chapterId }, select: { id: true, settings: true } });
+    if (!chapter) return new NextResponse(null, { status: 404 });
+    const blocked = await requirePublicPin(request, chapter);
+    if (blocked) return blocked;
+  }
 
   try {
     const filePath = resolvePublicLayoutAssetPath(chapterId, filename);
@@ -44,7 +52,7 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
       status: 200,
       headers: {
         "Content-Type": asset.mimeType || "application/octet-stream",
-        "Cache-Control": "public, max-age=31536000, immutable",
+        "Cache-Control": memberMedia ? "private, no-store" : "public, max-age=31536000, immutable",
         "X-Content-Type-Options": "nosniff",
       },
     });

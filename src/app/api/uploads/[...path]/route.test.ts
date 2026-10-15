@@ -16,7 +16,9 @@
 // The route MUST search both roots transparently, validate path traversal in
 // each, and return 404 only if the file is missing from BOTH.
 
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+// Filesystem regressions run as an authorized reader; separate K4 tests exercise the real authorization boundary.
+vi.mock("@/lib/public-upload-access", () => ({ mayReadUploadedMedia: vi.fn(async () => true) }));
 import fs from "fs";
 import os from "os";
 import path from "path";
@@ -56,6 +58,14 @@ function makeParams(segments: string[]) {
 }
 
 describe("GET /api/uploads/[...path] — root-1 (new uploads)", () => {
+  it("refuses a member-path symlink that resolves to another chapter's bytes", async () => {
+    fs.mkdirSync(path.join(newRoot, "c", "m"), { recursive: true });
+    fs.mkdirSync(path.join(newRoot, "foreign"), { recursive: true });
+    const target = path.join(newRoot, "foreign", "private.jpg");
+    fs.writeFileSync(target, "synthetic foreign media");
+    fs.symlinkSync(target, path.join(newRoot, "c", "m", "linked.jpg"), "file");
+    expect((await GET(makeRequest(["c", "m", "linked.jpg"]), makeParams(["c", "m", "linked.jpg"]))).status).toBe(403);
+  });
   it("serves a file from UPLOAD_DIR with the right content-type", async () => {
     const subdir = path.join(newRoot, "c", "m");
     fs.mkdirSync(subdir, { recursive: true });
@@ -68,7 +78,7 @@ describe("GET /api/uploads/[...path] — root-1 (new uploads)", () => {
 
     expect(res.status).toBe(200);
     expect(res.headers.get("Content-Type")).toBe("image/jpeg");
-    expect(res.headers.get("Cache-Control")).toContain("immutable");
+    expect(res.headers.get("Cache-Control")).toBe("private, no-store");
   });
 });
 

@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { resolveChapterByToken } from "@/lib/public-token";
 
+import { requirePublicPin } from "@/lib/public-pin";
+
 interface RouteParams {
   params: Promise<{ token: string; memberId: string }>;
 }
@@ -13,6 +15,9 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
   if (!chapter) {
     return NextResponse.json({ error: "Not found" }, { status: 404 });
   }
+
+  const pinCheck = await requirePublicPin(request, chapter);
+  if (pinCheck) return pinCheck;
 
   const member = await prisma.member.findFirst({
     where: { id: memberId, chapterId: chapter.id },

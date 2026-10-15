@@ -7,8 +7,9 @@ import { NextRequest, NextResponse } from "next/server";
 import { writeFile, mkdir } from "fs/promises";
 import path from "path";
 import { randomUUID } from "crypto";
-import { profileUploadConfig, type ProfileUploadKind } from "@/lib/validations/profile-uploads";
+import { memberImageSvgError, profileUploadConfig, type ProfileUploadKind } from "@/lib/validations/profile-uploads";
 import { prisma } from "@/lib/prisma";
+import { requirePublicProfilePin } from "@/lib/public-pin";
 import { requireProfileAccess } from "@/lib/profile-access";
 import { resolveTrustedProfileOtpRecipient } from "@/lib/profile-otp-policy";
 import { resolvePublicProfileAliasWithPrisma } from "@/lib/profile-consolidation-route-adapter";
@@ -34,6 +35,12 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Invalid upload type" }, { status: 400 });
     }
 
+    const isMemberImage = type === "member-photo" || type === "company-logo";
+    if (isMemberImage) {
+      const svgError = memberImageSvgError(file);
+      if (svgError) return NextResponse.json({ error: svgError }, { status: 400 });
+    }
+
     // Validate file extension
     const ext = file.name.split(".").pop()?.toLowerCase();
     if (!ext || !config.allowedExts.includes(ext)) {
@@ -52,6 +59,8 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    const pinBlock = await requirePublicProfilePin(request, token, prisma);
+    if (pinBlock) return pinBlock;
     const profile = await prisma.memberProfile.findUnique({
       where: { profileToken: token },
       include: {
@@ -95,17 +104,22 @@ export async function POST(request: NextRequest) {
     });
     if (!access.ok) return access.response;
 
+    const bytes = Buffer.from(await file.arrayBuffer());
+    if (isMemberImage) {
+      const svgError = memberImageSvgError(file, bytes);
+      if (svgError) return NextResponse.json({ error: svgError }, { status: 400 });
+    }
+
     // Create upload directory only after stored identity and access checks.
-    const uploadDir = path.join(process.cwd(), "public", "uploads", config.folder);
+    const uploadDir = path.join(process.cwd(), "uploads", profile.member.chapterId, profile.member.id);
     await mkdir(uploadDir, { recursive: true });
 
     // Save file with unique name
     const filename = `${randomUUID()}.${ext}`;
     const filePath = path.join(uploadDir, filename);
-    const bytes = await file.arrayBuffer();
-    await writeFile(filePath, Buffer.from(bytes));
+    await writeFile(filePath, bytes);
 
-    const fileUrl = `/uploads/${config.folder}/${filename}`;
+    const fileUrl = `/uploads/${profile.member.chapterId}/${profile.member.id}/${filename}`;
     return NextResponse.json({ fileUrl, filename });
   } catch (error) {
     console.error("Error uploading file:", error);

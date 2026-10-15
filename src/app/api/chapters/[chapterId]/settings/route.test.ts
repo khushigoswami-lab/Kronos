@@ -1,4 +1,6 @@
-﻿import { beforeEach, describe, expect, it, vi } from "vitest";
+import { prisma } from "@/lib/prisma";
+import { encryptPin } from "@/lib/public-pin";
+import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
 vi.mock("@/lib/auth", () => ({ auth: vi.fn() }));
@@ -180,4 +182,16 @@ describe("PATCH chapter profile OTP policy", () => {
       profileReviewApprovalRoles: ["vp"],
     });
   });
+});
+
+
+afterEach(() => vi.unstubAllEnvs());
+it("authorized settings read displays a stored encrypted public PIN", async () => {
+  vi.stubEnv("APP_SECRET", "synthetic-k4-only-0123456789abcdef0123456789");
+  vi.mocked(auth).mockResolvedValue({ user: { id: "synthetic-admin" } } as never);
+  vi.mocked(authorizeChapterAction).mockResolvedValue({ ok: true, actor: { userId: "synthetic-admin" } } as never);
+  vi.mocked(prisma.chapter.findUnique).mockResolvedValue({ settings: { publicPin: encryptPin("7890") } } as never);
+  const result = await GET(new NextRequest("http://localhost/settings"), params);
+  expect(result.status).toBe(200);
+  expect((await result.json()).data.publicPin).toBe("7890");
 });

@@ -1,3 +1,4 @@
+import { publicPinTestRequest, withTestPublicPin } from "@/test/public-pin-fixture";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createHash } from "node:crypto";
 import { mkdir, realpath, rm, symlink, writeFile } from "node:fs/promises";
@@ -29,8 +30,10 @@ let sourcePath = "";
 
 const sha256 = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 
+const AuthorizedNextRequest = publicPinTestRequest(CHAPTER_ID);
+
 function request(sourceUrl = SOURCE_URL): NextRequest {
-  return new NextRequest(
+  return new AuthorizedNextRequest(
     `http://localhost/api/public/${TOKEN}/upload/transcodes/${JOB_ID}?memberId=${MEMBER_ID}&sourceUrl=${encodeURIComponent(sourceUrl)}`,
   );
 }
@@ -52,7 +55,7 @@ describe("GET public video transcode status", () => {
   beforeEach(async () => {
     vi.clearAllMocks();
     vi.mocked(requireProfileAccess).mockResolvedValue({ ok: true, required: false } as never);
-    vi.mocked(resolveChapterByToken).mockResolvedValue({ id: CHAPTER_ID } as never);
+    vi.mocked(resolveChapterByToken).mockResolvedValue(withTestPublicPin({ id: CHAPTER_ID } as never));
     vi.mocked(prisma.member.findFirst).mockResolvedValue({ id: MEMBER_ID } as never);
     sourcePath = path.join(uploadRoot, CHAPTER_ID, MEMBER_ID, "video-v1.mp4");
     await mkdir(path.dirname(sourcePath), { recursive: true });

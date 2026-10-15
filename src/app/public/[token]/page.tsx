@@ -1,4 +1,6 @@
 import { Suspense } from "react";
+import { cookies } from "next/headers";
+import { canAccessPublicChapter } from "@/lib/public-pin";
 import { notFound, redirect } from "next/navigation";
 import { resolveChapterByToken } from "@/lib/public-token";
 import { prisma } from "@/lib/prisma";
@@ -41,6 +43,7 @@ export default async function PublicScoreBoardPage({
   const { period: requestedPeriod } = await searchParams;
   const chapter = await resolveChapterByToken(token);
   if (!chapter) notFound();
+  if (!canAccessPublicChapter(await cookies(), chapter)) return null;
   // Old opaque-token URLs get redirected to the friendly slug URL so the
   // address bar matches what's shared going forward. Bookmarks keep working.
   if (chapter.matchedBy === "token") {

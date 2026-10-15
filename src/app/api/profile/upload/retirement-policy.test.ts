@@ -1,6 +1,7 @@
 // @vitest-environment node
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
 import { NextRequest, NextResponse } from "next/server";
+import { createSignedPublicPinCookie, getPublicPinCookieName } from "@/lib/public-pin";
 
 vi.mock("fs/promises", () => {
   const mkdir = vi.fn().mockResolvedValue(undefined);
@@ -42,10 +43,10 @@ const EMAIL = "member@example.com";
 
 const mockActiveProfile = {
   id: P_ID, profileToken: VALID_TOKEN, memberId: M_ID,
-  member: { id: M_ID, chapterId: C_ID, email: EMAIL, status: "ACTIVE", chapter: { status: "ACTIVE", settings: { requireProfileOtp: false } } },
+  member: { id: M_ID, chapterId: C_ID, email: EMAIL, status: "ACTIVE", chapter: { id: C_ID, status: "ACTIVE", settings: { publicPin: "1234", requireProfileOtp: false } } },
 };
-const mockOtpProfile = { ...mockActiveProfile, member: { ...mockActiveProfile.member, chapter: { status: "ACTIVE", settings: { requireProfileOtp: true } } } };
-const mockIncChapProfile = { ...mockActiveProfile, member: { ...mockActiveProfile.member, chapter: { status: "INACTIVE", settings: {} } } };
+const mockOtpProfile = { ...mockActiveProfile, member: { ...mockActiveProfile.member, chapter: { id: C_ID, status: "ACTIVE", settings: { publicPin: "1234", requireProfileOtp: true } } } };
+const mockIncChapProfile = { ...mockActiveProfile, member: { ...mockActiveProfile.member, chapter: { id: C_ID, status: "INACTIVE", settings: { publicPin: "1234" } } } };
 const mockIncMemProfile = { ...mockActiveProfile, member: { ...mockActiveProfile.member, status: "INACTIVE" } };
 
 const makeFile = (name: string, type: string, size = 100) => new File([new Uint8Array(size)], name, { type });
@@ -55,15 +56,18 @@ const uploadReq = (file?: File | null, type: string | null = "member-photo", tok
   if (file != null) d.append("file", file);
   if (type != null) d.append("type", type);
   if (token != null) d.append("token", token);
-  return new NextRequest("http://localhost/api/profile/upload", { method: "POST", body: d });
+  return new NextRequest("http://localhost/api/profile/upload", { method: "POST", body: d, headers: { cookie: `${getPublicPinCookieName(C_ID)}=${createSignedPublicPinCookie(C_ID)}` } });
 };
 
 beforeEach(() => {
+  vi.stubEnv("APP_SECRET", "synthetic-k4-only-0123456789abcdef0123456789");
   vi.clearAllMocks();
   vi.mocked(prisma.memberProfile.findUnique).mockResolvedValue(mockActiveProfile as never);
   vi.mocked(resolvePublicProfileAliasWithPrisma).mockResolvedValue({ kind: "RETAIN_SOURCE" });
   vi.mocked(requireProfileAccess).mockResolvedValue({ ok: true, required: false } as never);
 });
+
+afterEach(() => vi.unstubAllEnvs());
 
 describe("POST /api/profile/upload retirement policy", () => {
   it("returns 404 and no FS when profileToken is unknown", async () => {
@@ -72,9 +76,7 @@ describe("POST /api/profile/upload retirement policy", () => {
     expect(res.status).toBe(404);
     expect(prisma.memberProfile.findUnique).toHaveBeenCalledWith({
       where: { profileToken: "unknown-token" },
-      include: {
-        member: { select: { id: true, chapterId: true, email: true, status: true, chapter: { select: { status: true, settings: true } } } },
-      },
+      select: { member: { select: { chapter: { select: { id: true, settings: true } } } } },
     });
     expect(mkdir).not.toHaveBeenCalled();
     expect(writeFile).not.toHaveBeenCalled();
@@ -157,7 +159,7 @@ describe("POST /api/profile/upload retirement policy", () => {
     expect(res.status).toBe(200);
     expect(requireProfileAccess).toHaveBeenCalledWith(
       expect.anything(),
-      expect.objectContaining({ chapterId: C_ID, memberId: M_ID, recipient: EMAIL, chapterSettings: { requireProfileOtp: true } }),
+      expect.objectContaining({ chapterId: C_ID, memberId: M_ID, recipient: EMAIL, chapterSettings: { publicPin: "1234", requireProfileOtp: true } }),
     );
     expect(mkdir).toHaveBeenCalled();
     expect(writeFile).toHaveBeenCalled();

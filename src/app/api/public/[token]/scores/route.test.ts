@@ -1,3 +1,4 @@
+import { publicPinTestRequest, withTestPublicPin } from "@/test/public-pin-fixture";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
@@ -30,15 +31,17 @@ const chapter = {
 };
 const params = { params: Promise.resolve({ token: "chapter-a" }) };
 
+const AuthorizedNextRequest = publicPinTestRequest("chapter-a");
+
 function makeRequest(query = "") {
-  return new NextRequest(`http://localhost/api/public/chapter-a/scores${query}`);
+  return new AuthorizedNextRequest(`http://localhost/api/public/chapter-a/scores${query}`);
 }
 
 beforeEach(() => {
   vi.clearAllMocks();
   vi.useFakeTimers();
   vi.setSystemTime(new Date("2026-10-01T12:00:00Z"));
-  vi.mocked(resolveChapterByToken).mockResolvedValue(chapter as never);
+  vi.mocked(resolveChapterByToken).mockResolvedValue(withTestPublicPin(chapter as never));
   vi.mocked(getScoringRules).mockResolvedValue({} as never);
   vi.mocked(ensureProjectedScores).mockResolvedValue(undefined);
   mockPrisma.monthlyScore.findMany.mockResolvedValue([]);

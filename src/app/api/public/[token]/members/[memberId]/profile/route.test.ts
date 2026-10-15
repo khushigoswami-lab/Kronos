@@ -1,3 +1,4 @@
+import { publicPinTestRequest, withTestPublicPin } from "@/test/public-pin-fixture";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest, NextResponse } from "next/server";
 
@@ -37,8 +38,10 @@ const payload = {
   otpCode: "123456", requestId: "submit-1", draftId: "draft-1", expectedDraftRevision: 2,
   displayFirstName: "Sasha", displayLastName: "Patel", companyName: "Example", presentingCategory: "Software",
 };
+const AuthorizedNextRequest = publicPinTestRequest("chapter-1");
+
 function request(body: unknown) {
-  return new NextRequest("http://localhost/profile", {
+  return new AuthorizedNextRequest("http://localhost/profile", {
     method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
   });
 }
@@ -46,7 +49,7 @@ const write = { ok: true as const, created: true, replayed: false, submission: {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  vi.mocked(resolveChapterByToken).mockResolvedValue({ id: "chapter-1", name: "Kronos", status: "ACTIVE", settings: {} } as never);
+  vi.mocked(resolveChapterByToken).mockResolvedValue(withTestPublicPin({ id: "chapter-1", name: "Kronos", status: "ACTIVE", settings: {} } as never));
   vi.mocked(prisma.member.findFirst).mockResolvedValue({
   id: "member-1", chapterId: "chapter-1", firstName: "Sasha", lastName: "Patel", email: "sasha@example.com",
   status: "ACTIVE",
@@ -62,7 +65,7 @@ describe("profile submission preservation adapter", () => {
     vi.mocked(resolvePublicProfileAliasForScopedMember).mockResolvedValue({
       kind: "CANONICAL_REDIRECT", canonicalUrl: "/profile/canonical/member", sourceProfileId: "source-profile",
     });
-    const response = await GET(new NextRequest("http://localhost/profile"), params);
+    const response = await GET(new AuthorizedNextRequest("http://localhost/profile"), params);
     expect(response.status).toBe(307);
     expect(response.headers.get("location")).toContain("/profile/canonical/member");
   });
@@ -90,7 +93,7 @@ describe("profile submission preservation adapter", () => {
   });
 
   it.each([
-    ["invalid token", () => vi.mocked(resolveChapterByToken).mockResolvedValue(null), payload, 404],
+    ["invalid token", () => vi.mocked(resolveChapterByToken).mockResolvedValue(withTestPublicPin(null)), payload, 404],
     ["missing member", () => vi.mocked(prisma.member.findFirst).mockResolvedValue(null), payload, 404],
     ["invalid payload", () => undefined, { displayFirstName: "Sasha" }, 400],
   ])("rejects %s before a submission write", async (_label, prepare, body, status) => {

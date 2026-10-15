@@ -1,5 +1,6 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest, NextResponse } from "next/server";
+import { SYNTHETIC_AUTH_SECRET, SYNTHETIC_PIN_SETTINGS, syntheticPinCookie, syntheticProfileGrant } from "@/test/synthetic-public-auth";
 
 vi.mock("@/lib/prisma", () => ({
   prisma: {
@@ -7,14 +8,14 @@ vi.mock("@/lib/prisma", () => ({
     chapter: { findFirst: vi.fn(), findUnique: vi.fn() },
     memberProfile: { findFirst: vi.fn(), findUnique: vi.fn() },
     profileSubmission: { findFirst: vi.fn(), findMany: vi.fn(), updateMany: vi.fn() },
+    profileAccessGrant: { findUnique: vi.fn() },
     $transaction: vi.fn(async (cb: (tx: unknown) => unknown) => cb({})),
   },
 }));
 vi.mock("@/lib/public-token", () => ({ resolveChapterByToken: vi.fn() }));
-vi.mock("@/lib/profile-access", () => ({ requireProfileAccess: vi.fn() }));
-vi.mock("@/lib/profile-otp-policy", () => ({
-  resolveTrustedProfileOtpRecipient: vi.fn((e: string | null) => e),
-  getProfileOtpPolicy: vi.fn((s?: { requireProfileOtp?: boolean }) => ({ required: s?.requireProfileOtp === true })),
+vi.mock("@/lib/profile-access", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@/lib/profile-access")>(),
+  requireProfileAccess: vi.fn((await importOriginal<typeof import("@/lib/profile-access")>()).requireProfileAccess),
 }));
 vi.mock("@/lib/profile-consolidation-route-adapter", () => ({
   resolvePublicProfileAliasForScopedMember: vi.fn(),
@@ -39,8 +40,9 @@ const C_ACTIVE = "c-active";
 const M_ID = "m-1";
 const S_ID = "s-1";
 
-const incChap = { id: C_INACTIVE, name: "I", slug: "i", status: "INACTIVE", settings: {} };
-const actChap = { id: C_ACTIVE, name: "A", slug: "a", status: "ACTIVE", settings: {} };
+const settings = { ...SYNTHETIC_PIN_SETTINGS, requireProfileOtp: true };
+const incChap = { id: C_INACTIVE, name: "I", slug: "i", status: "INACTIVE", settings };
+const actChap = { id: C_ACTIVE, name: "A", slug: "a", status: "ACTIVE", settings };
 const inMem = { id: M_ID, chapterId: C_INACTIVE, email: "m@e.com", status: "ACTIVE", chapter: { status: "INACTIVE", settings: {} } };
 const actMem = { id: M_ID, chapterId: C_ACTIVE, email: "m@e.com", status: "ACTIVE", chapter: { status: "ACTIVE", settings: {} } };
 const canonAlias = { kind: "CANONICAL_REDIRECT" as const, canonicalUrl: "/profile/canon/mem", sourceProfileId: "prof-1" };
@@ -48,21 +50,28 @@ const otpDenial = { ok: false as const, response: NextResponse.json({ error: "Ve
 
 const sParams = { params: Promise.resolve({ token: TOKEN, memberId: M_ID }) };
 const aParams = { params: Promise.resolve({ token: TOKEN, memberId: M_ID, submissionId: S_ID }) };
-const sReq = () => new NextRequest(`http://localhost/api/public/${TOKEN}/members/${M_ID}/profile/status`);
-const aReq = () => new NextRequest(`http://localhost/api/public/${TOKEN}/members/${M_ID}/profile/review-decision/${S_ID}/ack`, { method: "PATCH" });
+let requestCookie = "";
+const sReq = () => new NextRequest(`http://localhost/api/public/${TOKEN}/members/${M_ID}/profile/status`, { headers: { cookie: requestCookie } });
+const aReq = () => new NextRequest(`http://localhost/api/public/${TOKEN}/members/${M_ID}/profile/review-decision/${S_ID}/ack`, { method: "PATCH", headers: { cookie: requestCookie } });
 
 const setRouteContext = (chap: any, mem: any, alias: any = { kind: "RETAIN_SOURCE" }, access: any = { ok: true, required: false }) => {
   vi.mocked(resolveChapterByToken).mockResolvedValue(chap);
   vi.mocked(prisma.member.findFirst).mockResolvedValue(mem);
   vi.mocked(resolvePublicProfileAliasForScopedMember).mockResolvedValue(alias);
-  vi.mocked(requireProfileAccess).mockResolvedValue(access as never);
+  const grant = syntheticProfileGrant(chap.id, mem.id, mem.email);
+  requestCookie = `${syntheticPinCookie(chap.id)}; ${grant.cookie}`;
+  vi.mocked(prisma.profileAccessGrant.findUnique).mockResolvedValue(grant.record as never);
+  if (!access.ok) vi.mocked(requireProfileAccess).mockResolvedValueOnce(access as never);
 };
 
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.stubEnv("APP_SECRET", SYNTHETIC_AUTH_SECRET);
+  vi.stubEnv("PROFILE_ACCESS_SIGNING_KEY", SYNTHETIC_AUTH_SECRET);
   vi.mocked(prisma.profileSubmission.findMany).mockResolvedValue([]);
   vi.mocked(prisma.profileSubmission.updateMany).mockResolvedValue({ count: 1 });
 });
+afterEach(() => vi.unstubAllEnvs());
 
 describe("StatusGET retired chapter policy", () => {
   it("returns 404 before access check or reading submissions when chapter is INACTIVE and unlinked", async () => {

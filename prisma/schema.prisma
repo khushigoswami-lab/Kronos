@@ -145,6 +145,7 @@ model Chapter {
   seatingOrders                SeatingOrder[]
   seatingPowerTeam             SeatingPowerTeamMember[]
   slideDefinitions             SlideDefinition[]
+  rntUploadLogs                RntUploadLog[]
   users                        User[]
   userChapterAccesses          UserChapterAccess[]
   visitors                     Visitor[]
@@ -2093,4 +2094,25 @@ model SubscriptionEntitlementAudit {
 
   @@index([chapterId, moduleId, createdAt])
   @@index([manifestHash])
+}
+
+model RntUploadLog {
+  id                 String    @id @default(uuid())
+  chapterId          String
+  ip                 String
+  fileName           String
+  fileSize           Int
+  downloadId         String?   @unique
+  meetingDate        String?
+  lockedAt           DateTime?
+  swappedCount       Int       @default(0)
+  notFoundCount      Int       @default(0)
+  unchangedCount     Int       @default(0)
+  duplicatesCount    Int       @default(0)
+  slidesSkippedCount Int       @default(0)
+  createdAt          DateTime  @default(now())
+  chapter            Chapter   @relation(fields: [chapterId], references: [id], onDelete: Cascade)
+
+  @@index([chapterId])
+  @@index([createdAt])
 }

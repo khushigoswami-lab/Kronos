@@ -1,3 +1,4 @@
+import { installPublicPinFixture, publicPinTestCookies, withTestPublicPin } from "@/test/public-pin-fixture";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import ProfileFormPage from "./page";
@@ -11,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   findLayoutAsset: vi.fn(),
 }));
 
+vi.mock("next/headers", () => ({ cookies: async () => publicPinTestCookies() }));
 vi.mock("@/lib/public-token", () => ({
   resolveChapterByToken: mocks.resolveChapterByToken,
 }));
@@ -67,7 +69,7 @@ const KRONOS = {
 describe("ProfileFormPage", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mocks.resolveChapterByToken.mockResolvedValue(KRONOS);
+    mocks.resolveChapterByToken.mockResolvedValue(withTestPublicPin(KRONOS));
     mocks.findFirst.mockResolvedValue({ id: "member-a" });
     mocks.findProfile.mockResolvedValue({ id: "profile-a" });
     mocks.resolveAlias.mockResolvedValue({ kind: "RETAIN_SOURCE" });
@@ -92,12 +94,12 @@ describe("ProfileFormPage", () => {
   });
 
   it("keeps a real kronos1 member form on its configured mark", async () => {
-    mocks.resolveChapterByToken.mockResolvedValue({
+    mocks.resolveChapterByToken.mockResolvedValue(withTestPublicPin({
       ...KRONOS,
       id: "chapter-kronos1",
       name: "BNI Kronos One",
       slug: "kronos1",
-    });
+    }));
 
     render(
       await ProfileFormPage({
@@ -112,7 +114,7 @@ describe("ProfileFormPage", () => {
   });
 
   it("passes an explicit chapter OTP policy to the member form", async () => {
-    mocks.resolveChapterByToken.mockResolvedValue({ ...KRONOS, settings: { requireProfileOtp: true } });
+    mocks.resolveChapterByToken.mockResolvedValue(withTestPublicPin({ ...KRONOS, settings: { requireProfileOtp: true } }));
 
     render(
       await ProfileFormPage({
@@ -124,7 +126,7 @@ describe("ProfileFormPage", () => {
   });
 
   it("redirects an opaque token without changing the member identity", async () => {
-    mocks.resolveChapterByToken.mockResolvedValue({ ...KRONOS, matchedBy: "token" });
+    mocks.resolveChapterByToken.mockResolvedValue(withTestPublicPin({ ...KRONOS, matchedBy: "token" }));
 
     await expect(
       ProfileFormPage({
@@ -138,11 +140,11 @@ describe("ProfileFormPage", () => {
   });
 
   it("redirects an exact mapped legacy member before the source inactive-member guard", async () => {
-    mocks.resolveChapterByToken.mockResolvedValue({
+    mocks.resolveChapterByToken.mockResolvedValue(withTestPublicPin({
       ...KRONOS,
       id: "source-chapter",
       slug: "test-kronos",
-    });
+    }));
     mocks.findProfile.mockResolvedValue({ id: "source-profile" });
     mocks.resolveAlias.mockResolvedValue({
       kind: "CANONICAL_REDIRECT",
@@ -178,3 +180,5 @@ describe("ProfileFormPage", () => {
     expect(mocks.findLayoutAsset).not.toHaveBeenCalled();
   });
 });
+
+installPublicPinFixture();
