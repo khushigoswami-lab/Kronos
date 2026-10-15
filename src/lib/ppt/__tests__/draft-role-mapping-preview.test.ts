@@ -223,6 +223,20 @@ function database(overrides: Record<string, unknown> = {}) {
 }
 
 describe("buildReviewedDraftRoleMappingSlides", () => {
+  it("loads status so a departed reviewed holder cannot reappear in the draft", async () => {
+    const { db, tx } = database();
+    tx.chapterDesignation.findMany.mockImplementation(async (...args: unknown[]) => {
+      const query = args[0] as { include: { member: { select: { status?: boolean } } } };
+      return [{ title: null, member: { ...member, chapterId: "chapter-a",
+        ...(query.include.member.select.status ? { status: "INACTIVE" } : {}) } }];
+    });
+    const slides = await buildReviewedDraftRoleMappingSlides({ chapterId: "chapter-a", actor,
+      routeSlide: { slideKey: operation.mappings[0].slideId, slideType: "DESIGNATION", isArchived: false, config: {} },
+      proposedRoleMapping: reviewedProposal(),
+    }, db as never, 1_000);
+    expect(Object.keys(slides)).toEqual([]);
+  });
+
   beforeEach(() => {
     process.env.AUTH_SECRET = reviewSecret;
   });

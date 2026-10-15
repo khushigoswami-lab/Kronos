@@ -52,6 +52,7 @@ import {
 import { RoleSlideLinkError } from "@/lib/ppt/role-slide-link-preview";
 import { proposedNewRoleSchema, validateNewRoleTemplatePreview } from "@/lib/ppt/new-role-template-preview";
 import { buildCopyIndex } from '@/lib/ppt/copy-follows-original.mjs';
+import { isEmptyDesignationSlide } from "@/lib/ppt/generators/designation-core.mjs";
 
 const PPT_SERVICE_URL =
   process.env.PPT_SERVICE_URL ||
@@ -173,6 +174,9 @@ export async function GET(
     try {
       const generated = await buildChapterGeneratedSlides(chapterId, {});
       applyGeneratedSlideDefinitionConfig(generated.slides, [slide]);
+      if (isEmptyDesignationSlide(generated.slides, slideKey)) {
+        return NextResponse.json({ error: "No active role holders" }, { status: 404 });
+      }
       const slideEntry = selectGeneratedPreviewPage(generated.slides, slideKey, page);
       if (isPresentationPreviewLane(slideKey) && !slideEntry) {
         return NextResponse.json({ error: "Preview page not found" }, { status: 404 });
@@ -584,6 +588,9 @@ export async function POST(
         }),
       };
       applyGeneratedSlideDefinitionConfig(generated.slides, [slide]);
+      if (isEmptyDesignationSlide(generated.slides, slideKey)) {
+        return NextResponse.json({ error: "No active role holders" }, { status: 404 });
+      }
       const generatedData = generated.slides[slideKey];
       if (generatedData && typeof generatedData === "object") data = generatedData;
     } catch (error) {
@@ -599,15 +606,21 @@ export async function POST(
         { status: 500 },
       );
     }
-  } else if (slide.isCustom && slide.templateKey) {
+  } else if (slide.isCustom && slide.slideType !== "DESIGNATION" && slide.templateKey) {
     customSlideDef = { template: slide.templateKey, label: slide.label, fields: [] };
     data = (slide.config ?? {}) as Record<string, unknown>;
   } else {
     // A draft changes layout only. Its content must be the same factual,
     // chapter-scoped data path as a normal preview and a generated export.
+    if (slide.isCustom && slide.templateKey) {
+      customSlideDef = { template: slide.templateKey, label: slide.label, fields: [] };
+    }
     try {
       const generated = await buildChapterGeneratedSlides(chapterId, {});
       applyGeneratedSlideDefinitionConfig(generated.slides, [slide]);
+      if (isEmptyDesignationSlide(generated.slides, slideKey)) {
+        return NextResponse.json({ error: "No active role holders" }, { status: 404 });
+      }
       const generatedData = generated.slides[slideKey];
       if (generatedData && typeof generatedData === "object") data = generatedData;
     } catch {

@@ -29,7 +29,9 @@ export async function GET(request: NextRequest) {
       where: { chapterId },
       include: {
         roleDefinition: {
-          include: { _count: { select: { designations: { where: { chapterId } } } } },
+          include: { _count: { select: { designations: {
+            where: { chapterId, member: { chapterId, status: "ACTIVE" } },
+          } } } },
         },
       },
     });

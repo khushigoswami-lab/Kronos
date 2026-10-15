@@ -5,7 +5,9 @@ import { computeSlideNumberingPure as _computeSlideNumberingPure } from "./slide
 import {
   computeDesignationSlideCount,
   SPONSOR_SEQUENCE_TEMPLATES,
+  MULTI_MEMBER_TEMPLATES,
 } from "./designation-slide-count.mjs";
+import { designationRolePageSizes, resolveSponsorVideoUrl } from "./generators/designation-core.mjs";
 import { resolveMaxSlidePages } from "./resolve-max-slide-pages.mjs";
 import { slideHasMissingRequiredAsset } from "./slide-asset-check.mjs";
 import {
@@ -13,6 +15,9 @@ import {
   type MemberCardRosterRequest,
 } from "./seating-members";
 import { countChampionPages } from "./champion-pages.mjs";
+import { buildRecognitionSlides, RECOGNITION_SLIDE_KEYS } from "./generators/rules-based";
+import { buildChapterThemePayload, resolveEffectiveChapterTheme } from "./chapter-theme-payload";
+import type { SlideData } from "./types";
 
 // Shape of each entry in RULES_BASED_MAP (imported from slide-health.mjs, which
 // is authored as a .mjs so node:test can consume it without TS tooling).
@@ -75,16 +80,15 @@ const PER_ACTIVE_MEMBER_SLIDES = new Set<string>([
 /**
  * Estimate how many rendered slides each SlideDefinition will produce, then
  * assign cumulative positions. Reads current DB state — the result is an
- * estimate: if the user has unsaved designation changes or if the PPT
- * pipeline behaves differently at generation time (e.g. inactive members
- * are filtered), the counts may drift by ±1 per row.
+ * estimate of the current persisted chapter state, rather than a frozen
+ * generation snapshot.
  *
  * For RULES_BASED slides (and any DATA_DRIVEN slide whose slideKey is covered
  * by `RULES_BASED_MAP` in `slide-health.mjs`) we consult the same per-chapter
- * counts the slide-health endpoint uses. If a rule produces 0 rows — e.g. no
- * Green Smiley qualifiers, no PALMS data for champions — the slide reports
- * count=0 and the pure numbering function hands back `{start: 0, end: 0}`
- * rather than burning a position on a slide the generator won't emit.
+ * counts the slide-health endpoint uses. Recognition instead uses the actual
+ * ACTIVE rules selection and chapter theme's native grid capacity. Recognition
+ * and Champions fall back to mapped holders when their rules are empty; any
+ * mapped role with no ACTIVE holders contributes zero positions.
  */
 export async function fetchSlideNumbering(
   chapterId: string,
@@ -134,42 +138,70 @@ export async function fetchSlideNumbering(
         select: {
           maxPerSlide: true,
           maxSlidePages: true,
-          _count: { select: { designations: true } },
+          _count: {
+            select: {
+              designations: {
+                where: { member: { status: "ACTIVE" } },
+              },
+            },
+          },
         },
       },
     },
   });
   const mappingBySlideKey = new Map(mappings.map((m) => [m.slideId, m]));
+  const emptyMappedKeys = new Set(mappings.filter(m => m.roleDefinition._count.designations === 0)
+    .map(m => m.slideId));
 
-  // For sponsor_video_sequence mappings we need per-role video counts (how
-  // many assigned members have a non-empty productServiceVideo). Load once
-  // up-front so the counts loop below stays sync/cheap.
-  const sponsorRoleIds = mappings
-    .filter((m) => SPONSOR_SEQUENCE_TEMPLATES.has((m.templateKey ?? "") as string))
-    .map((m) => m.roleDefinitionId);
-  const videoCountsByRoleId = new Map<string, number>();
-  if (sponsorRoleIds.length > 0) {
+  // Video overrides belong to a mapping's slide, so count per slide rather
+  // than per role. Use exactly the generator's slot/profile source resolver.
+  const sponsorMappings = mappings.filter((m) => SPONSOR_SEQUENCE_TEMPLATES.has(
+    m.templateKey ?? defs.find((def) => def.slideKey === m.slideId)?.templateKey ?? "",
+  ));
+  const sponsorRoleIds = [...new Set(sponsorMappings.map((m) => m.roleDefinitionId))];
+  const videoCountsBySlideKey = new Map<string, number>();
+  if (sponsorMappings.length > 0) {
     const sponsorDesignations = await prisma.chapterDesignation.findMany({
-      where: { chapterId, roleDefinitionId: { in: sponsorRoleIds } },
+      where: {
+        chapterId,
+        roleDefinitionId: { in: sponsorRoleIds },
+        member: { status: "ACTIVE" },
+      },
       select: {
         roleDefinitionId: true,
-        member: { select: { profile: { select: { productServiceVideo: true } } } },
+        member: { select: { id: true, profile: { select: { productServiceVideo: true } } } },
       },
     });
-    for (const d of sponsorDesignations) {
-      const video = d.member?.profile?.productServiceVideo;
-      if (video && video.trim()) {
-        videoCountsByRoleId.set(
-          d.roleDefinitionId,
-          (videoCountsByRoleId.get(d.roleDefinitionId) ?? 0) + 1
-        );
-      }
+    const sponsorConfigs = await prisma.slideDefinition.findMany({
+      where: { chapterId, slideKey: { in: sponsorMappings.map((m) => m.slideId) } },
+      select: { slideKey: true, config: true },
+    });
+    const configBySlideKey = new Map(sponsorConfigs.map((row) => [row.slideKey, row.config]));
+    for (const mapping of sponsorMappings) {
+      const videoCount = sponsorDesignations.filter((d) =>
+        d.roleDefinitionId === mapping.roleDefinitionId
+        && resolveSponsorVideoUrl(d.member, configBySlideKey.get(mapping.slideId)),
+      ).length;
+      videoCountsBySlideKey.set(mapping.slideId, videoCount);
     }
   }
 
   // Rules-based per-slide counts (Green Smiley, club tiers, champions, weekly
   // SLIPS totals, PALMS referrals). Same loader as the slide-health endpoint.
   const rulesBasedCounts = await loadRulesBasedCounts(chapterId);
+
+  // Count the actual ACTIVE recognition selection, not the health loader's
+  // raw club-row count (which also includes inactive rows). This is the same
+  // rules pass used after designation generation, independent of slideType.
+  const recognitionSlides: Record<string, SlideData> = {};
+  let recognitionCapacity = 10; // Python multi_person's legacy circle grid.
+  if (rulesBasedCounts.latestMonth && defs.some(def => def.isEnabled && !def.isArchived
+    && RECOGNITION_SLIDE_KEYS.has(def.slideKey)
+    && !emptyMappedKeys.has(def.slideKey))) {
+    await buildRecognitionSlides(recognitionSlides, chapterId, rulesBasedCounts.latestMonth);
+    const theme = buildChapterThemePayload(await resolveEffectiveChapterTheme(prisma, chapterId));
+    if (theme.chromeMode === "BASE_LAYOUT" && theme.photoShape === "rect") recognitionCapacity = 8;
+  }
 
   // M12 (C25/C26): asset-required DATA_DRIVEN slides (image_slide, video) that
   // have no uploaded asset are skipped from generation. Mirror that here so
@@ -206,6 +238,28 @@ export async function fetchSlideNumbering(
       continue;
     }
 
+    // A mapped role with no ACTIVE holders is omitted even when a later rule
+    // has qualifying PALMS/score data. Preview/export use this same authority.
+    const mapping = mappingBySlideKey.get(def.slideKey);
+    if (emptyMappedKeys.has(def.slideKey)) {
+      counts[def.slideKey] = 0;
+      continue;
+    }
+
+    if (RECOGNITION_SLIDE_KEYS.has(def.slideKey)) {
+      const people = recognitionSlides[def.slideKey]?.people;
+      if (Array.isArray(people) && people.length > 0) {
+        counts[def.slideKey] = Math.ceil(people.length / recognitionCapacity);
+      } else {
+        // Empty rules rebuild recognition holders as multi_person, regardless
+        // of the mapping's former template. Its pages are safe in both themes.
+        counts[def.slideKey] = mapping ? designationRolePageSizes(
+          mapping.roleDefinition._count.designations, "multi_person", mapping.roleDefinition.maxPerSlide,
+        ).length : 0;
+      }
+      continue;
+    }
+
     // Per-member slides are checked first — before the RULES_BASED type gate —
     // because slide_46_weekly_presentation carries slideType=RULES_BASED in the
     // DB even though it generates one rendered slide per seated member.
@@ -230,26 +284,21 @@ export async function fetchSlideNumbering(
         counts[def.slideKey] = palmsPageCount;
         continue;
       }
-      // PALMS has no positive champion. A DESIGNATION champions slide must
-      // proceed to its mapping below so every manual fallback page is counted.
-      if (def.slideType === "DESIGNATION") {
+      // No positive PALMS champion: count every mapped fallback page for either
+      // stored slideType, retaining the legacy unmapped DESIGNATION fallback.
+      if (def.slideType === "DESIGNATION" || mapping) {
         // Fall through to the DESIGNATION accounting block.
       } else if (rulesEntry) {
         counts[def.slideKey] = 0;
         continue;
       }
     }
-    if (def.slideType === "RULES_BASED" || (rulesEntry && def.slideType !== "DESIGNATION")) {
+    if ((def.slideType === "RULES_BASED" || (rulesEntry && def.slideType !== "DESIGNATION"))
+      && !(def.slideKey === "slide_37_champions" && mapping)) {
       if (rulesEntry) {
-        // For RULES_BASED slides, rawCount is a data quantity (e.g. referral
-        // count, member count for a tier, sum of champion winners across
-        // categories) — the generator emits exactly 1 slide when data is
-        // present and 0 when it isn't. R11 M35: slide_37_champions used to
-        // render one slide per category, but champions_auto now puts ALL
-        // winners on a single grid slide regardless of count, so numbering
-        // matches every other RULES_BASED slide here.
-        // C20: slide_03a_birthdays is the lone exception — paginates at 8
-        // per page → ceil(count/8) slides.
+        // Remaining rules use raw data quantities, not physical page counts.
+        // Recognition and Champions were handled above. Birthday announcements
+        // paginate at eight per page; stat-style rules contribute at most one.
         const isBirthdays = def.slideKey === "slide_03a_birthdays";
         const rawCount = rulesEntry(rulesBasedCounts).count;
         if (isBirthdays) {
@@ -266,8 +315,7 @@ export async function fetchSlideNumbering(
       continue;
     }
 
-    if (def.slideType === "DESIGNATION") {
-      const mapping = mappingBySlideKey.get(def.slideKey);
+    if (def.slideType === "DESIGNATION" || (def.slideKey === "slide_37_champions" && mapping)) {
       if (!mapping) {
         // R11 M33: Phantom DESIGNATION (no RoleSlideMapping) renders as a
         // placeholder slide regardless. Python's slide_templates.py emits a
@@ -282,8 +330,12 @@ export async function fetchSlideNumbering(
       const memberCount = mapping.roleDefinition._count.designations;
       const templateKey = (mapping.templateKey ?? def.templateKey) as string;
       const videoCount = SPONSOR_SEQUENCE_TEMPLATES.has(templateKey)
-        ? videoCountsByRoleId.get(mapping.roleDefinitionId) ?? 0
+        ? videoCountsBySlideKey.get(def.slideKey) ?? 0
         : 0;
+      if (MULTI_MEMBER_TEMPLATES.has(templateKey)) {
+        counts[def.slideKey] = designationRolePageSizes(memberCount, templateKey, mapping.roleDefinition.maxPerSlide).length;
+        continue;
+      }
       counts[def.slideKey] = computeDesignationSlideCount({
         templateKey,
         memberCount,

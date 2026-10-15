@@ -12,6 +12,8 @@ interface MemberInfo {
   lastName: string;
   company: string;
   category: string;
+  /** BNI roster status (ACTIVE / INACTIVE / ON_LEAVE). Absent on older responses. */
+  status?: string;
 }
 
 export interface Designation {

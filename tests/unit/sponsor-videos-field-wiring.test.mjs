@@ -7,6 +7,7 @@
 
 import ts from "typescript";
 import { SLIDE_SPEC_MAP } from "../../src/lib/ppt-slides.ts";
+import * as designationCore from "../../src/lib/ppt/generators/designation-core.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -73,6 +74,7 @@ test("auto-generate uses the shared merge and its actual payload excludes sponso
   const forbiddenIo = new Proxy({}, { get() { throw Error("config merge attempted I/O"); } });
   new Function("require", "exports", ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText)((name) => {
     if (name === "@/lib/ppt-slides") return { SLIDE_SPEC_MAP };
+    if (name === "./generators/designation-core.mjs") return designationCore;
     if (["@/lib/prisma", "@/lib/ppt", "@/lib/ppt/seating-members"].includes(name)) return forbiddenIo;
     throw Error("Unexpected config dependency");
   }, exports);

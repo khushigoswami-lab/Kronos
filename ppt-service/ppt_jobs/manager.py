@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Callable, Iterable
 from zipfile import ZIP_STORED, BadZipFile, ZipFile
 
-from full_generation import GenerationResult, generate_full_deck
+from full_generation import GenerationResult, generate_full_deck, generation_warnings
 
 from .assets import AssetValidationError, validate_renderer_asset_paths
 from .bundle import ArtifactTooLargeError, BundleValidationError, PublishedArtifact, publish_bundle
@@ -442,9 +442,7 @@ class PptJobManager:
             record.slides_count = result.slides_count
             record.slide_keys = list(result.slide_keys)
             record.warnings.extend(
-                JobWarning(code="SLIDE_OMITTED", slide_key=omitted["slide_key"],
-                           label=omitted["label"], reason=omitted["reason"])
-                for omitted in result.omitted
+                JobWarning.from_public_dict(warning) for warning in generation_warnings(result)
             )
             record.phase = "packaging"
             self.store.save(record)
