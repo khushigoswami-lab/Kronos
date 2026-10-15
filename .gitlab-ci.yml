@@ -199,14 +199,24 @@ ppt-service-pytest:
         - "scripts/ci/check-deselect-growth.sh"
         - "scripts/ci/install-ppt-test-node.py"
         - "scripts/ci/tests/test_ppt_node_runtime.py"
+        - "package.json"
+        - "package-lock.json"
+        - "vitest.config.ts"
+        - "vitest.shared.ts"
+        - "vitest.setup.node.ts"
+        - "src/lib/ppt/**/*"
         - ".gitlab-ci.yml"
     - if: $CI_COMMIT_BRANCH == "next"
     - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH =~ /^hotfix\/.+/'
   before_script:
     # Metric-compatible Arial/Calibri faces; matches the runtime Dockerfile.
-    - apt-get update && apt-get install -y --no-install-recommends ffmpeg git fonts-liberation fonts-crosextra-carlito
+    - apt-get update && apt-get install -y --no-install-recommends ffmpeg git fonts-liberation fonts-crosextra-carlito npm
     # Verified official glibc Node 24 for the real JS/TS geometry tests.
     - python scripts/ci/install-ppt-test-node.py
+    # The real Python recognition fixtures invoke root Vitest and its TS plugins.
+    # Skip lifecycle scripts: these fixtures mock Prisma and need no browser/native builds.
+    - npm ci --include=dev --ignore-scripts --cache .npm --prefer-offline --no-audit --no-fund
+    - node node_modules/vitest/vitest.mjs --version
     - python scripts/ci/tests/test_ppt_node_runtime.py
     - git fetch --unshallow || true
     - pip install --no-cache-dir pytest -r ppt-service/requirements.txt
