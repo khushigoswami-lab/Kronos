@@ -44,6 +44,9 @@ import { processJob } from "../queue/processor";
 import type { ClaimedJob } from "../queue/poller";
 import type { BrowserManager } from "../browser/manager";
 
+// Retry fixtures must include the app's durable accepted-import envelope.
+function acceptedReceipt(type: string) { return { v: 1, payloadHash: 'a'.repeat(64), result: { success: true, recalculate: type, response: { success: true }, alert: { chapterId: 'chapter-1', reportType: type } } }; }
+
 const M = "2026-10-07";
 const browserManager = { getPage: vi.fn(async () => ({})) } as unknown as BrowserManager;
 
@@ -174,6 +177,7 @@ describe("processJob — persisting what Slips Audit read", () => {
     // First read (start of the attempt): nothing submitted yet. Later reads (the stamp): the receipt of
     // this attempt's own PALMS submit is there.
     vi.mocked(prisma.bniFetchJob.findUnique).mockResolvedValueOnce({ resultData: { rtLock: { v: 1, meetingDate: M, role: "LOCK", seq: 1 } } } as never);
+    vi.mocked(prisma.bniFetchJob.findUnique).mockResolvedValueOnce({ resultData: { rtLock: { v: 1, meetingDate: M, role: "LOCK", seq: 1 } } } as never);
     vi.mocked(prisma.bniFetchJob.findUnique).mockResolvedValue({
       resultData: {
         rtLock: { v: 1, meetingDate: M, role: "LOCK", seq: 1 },
@@ -218,6 +222,7 @@ describe("processJob — persisting what Slips Audit read", () => {
   });
 
   test("a retry that skips Slips Audit as already fetched does not touch the persisted stamp", async () => {
+    vi.mocked(prisma.bniFetchJob.findUnique).mockResolvedValue({ resultData: { rtLock: { v: 1, meetingDate: M, role: 'LOCK' }, bniWorkerSubmissionReceipts: { SLIPS_AUDIT: acceptedReceipt('SLIPS_AUDIT') } } } as never);
     // the earlier read began after the cutoff (16:00:00Z), so it may be carried over
     vi.mocked(prisma.bniFetchHistory.findMany).mockResolvedValue([{ reportType: "SLIPS_AUDIT", success: true, startedAt: new Date("2026-10-06T16:00:30Z") }] as never);
 
@@ -351,11 +356,12 @@ describe("processJob - a read from before the cutoff is not carried over to a lo
     });
   const rowAt = (reportType: string, success: boolean, startedAt: string | null) =>
     ({ reportType, success, startedAt: startedAt === null ? null : new Date(startedAt) });
-  const oldReceipt = (hash: string) => ({ v: 1, payloadHash: hash, result: { success: true } });
+  const oldReceipt = (hash: string) => ({ ...acceptedReceipt(hash === 'sponsor' ? 'SPONSOR' : 'PALMS') });
   const downloaded = (type: string) => vi.mocked(downloadReport).mock.calls.some((c) => c[1] === type);
   const claimWriteCalls = () => vi.mocked(claimWrites).mock.calls.map((c) => c[0] as ClaimWriteArgs);
   const receiptsWritten = (call: ClaimWriteArgs) =>
-    (call.data.resultData as { bniWorkerSubmissionReceipts?: unknown }).bniWorkerSubmissionReceipts !== undefined;
+    // A stamp preserves receipts verbatim; detect only a receipt-discard write.
+    (call.data.resultData as { bniWorkerSubmissionReceipts?: unknown }).bniWorkerSubmissionReceipts !== undefined && !call.data.resultData.rtLock?.slipsMeetingDate;
 
   beforeEach(() => {
     // every type of the candidate downloads fine, so a failed run can only come from the lock logic
@@ -417,6 +423,7 @@ describe("processJob - a read from before the cutoff is not carried over to a lo
   });
 
   test("a PALMS read that began at or after the cutoff is still carried over, and the placeholder says when it began", async () => {
+    vi.mocked(prisma.bniFetchJob.findUnique).mockResolvedValue({ resultData: { rtLock: { v: 1, meetingDate: M, role: 'LOCK' }, bniWorkerSubmissionReceipts: { PALMS: acceptedReceipt('PALMS') } } } as never);
     vi.mocked(prisma.bniFetchHistory.findMany).mockResolvedValue([rowAt("PALMS", true, "2026-10-06T16:00:00.000Z")] as never);
 
     const out = await processJob(candidate({ attempts: 2 }), browserManager);
@@ -445,6 +452,7 @@ describe("processJob - a read from before the cutoff is not carried over to a lo
   });
 
   test("Slips Audit gets the same rule: a pre-cutoff read is re-read (strictly, for M) while a fresh PALMS is carried over", async () => {
+    vi.mocked(prisma.bniFetchJob.findUnique).mockResolvedValue({ resultData: { rtLock: { v: 1, meetingDate: M, role: 'LOCK' }, bniWorkerSubmissionReceipts: { PALMS: acceptedReceipt('PALMS'), SLIPS_AUDIT: acceptedReceipt('SLIPS_AUDIT') } } } as never);
     vi.mocked(prisma.bniFetchHistory.findMany).mockResolvedValue([
       rowAt("SLIPS_AUDIT", true, "2026-10-06T15:45:00Z"),
       rowAt("PALMS", true, "2026-10-06T16:20:00Z"),
@@ -521,6 +529,7 @@ describe("processJob - a read from before the cutoff is not carried over to a lo
   });
 
   test("an RT_LOCK job follows the same rule (its reads are after the cutoff by construction, so a normal retry is unaffected)", async () => {
+    vi.mocked(prisma.bniFetchJob.findUnique).mockResolvedValue({ resultData: { rtLock: { v: 1, meetingDate: M, role: 'LOCK' }, bniWorkerSubmissionReceipts: { PALMS: acceptedReceipt('PALMS') } } } as never);
     vi.mocked(prisma.bniFetchHistory.findMany).mockResolvedValue([rowAt("PALMS", true, "2026-10-06T16:00:20Z")] as never);
 
     await processJob(makeJob({ attempts: 2 }), browserManager);

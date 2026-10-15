@@ -100,7 +100,7 @@ beforeEach(() => {
     submissions.push(body.htmlContent);
     const row = fakeDb.state.jobs[0];
     row.resultData = { ...row.resultData, bniWorkerSubmissionReceipts: {
-      ...row.resultData?.bniWorkerSubmissionReceipts, [body.reportType]: { result: { success: true }, payload: body.htmlContent },
+      ...row.resultData?.bniWorkerSubmissionReceipts, [body.reportType]: { v: 1, payloadHash: "a".repeat(64), result: { success: true, recalculate: body.reportType, response: { success: true }, alert: { chapterId: row.chapterId, reportType: body.reportType } }, payload: body.htmlContent },
     } };
     // The application's import history is a different row from worker scrape history.
     history.push({ id: `import-${++seq}`, seq, createdAt: new Date(), jobId: row.id, chapterId: row.chapterId,

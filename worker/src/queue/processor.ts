@@ -51,6 +51,20 @@ function hasSuccessfulSponsorImportReceipt(resultData: unknown, chapterId: strin
     record(alert) && alert.reportType === "SPONSOR" && alert.chapterId === chapterId;
 }
 
+/** PALMS/Slips scrape history, including history from older workers, is not import proof. */
+function hasSuccessfulReportImportReceipt(resultData: unknown, chapterId: string, type: "PALMS" | "SLIPS_AUDIT"): boolean {
+  const record = (value: unknown): value is Record<string, unknown> =>
+    value !== null && typeof value === "object" && !Array.isArray(value);
+  if (!record(resultData) || !record(resultData.bniWorkerSubmissionReceipts)) return false;
+  const receipt = resultData.bniWorkerSubmissionReceipts[type];
+  if (!record(receipt) || receipt.v !== 1 || typeof receipt.payloadHash !== "string" ||
+    !/^[a-f0-9]{64}$/.test(receipt.payloadHash) || !record(receipt.result)) return false;
+  const result = receipt.result;
+  return result.success === true && result.recalculate === type &&
+    record(result.response) && result.response.success === true &&
+    record(result.alert) && result.alert.reportType === type && result.alert.chapterId === chapterId;
+}
+
 export async function processJob(
   job: ClaimedJob,
   browserManager: BrowserManager
@@ -358,7 +372,7 @@ export async function processJob(
           // R&T lock: persist which meeting Slips Audit read BEFORE submitting, so a retry that
           // skips the report as already fetched (or a submit whose response was lost) still has
           // the proof the lock needs.
-          if (rtLockTarget && reportType === "SLIPS_AUDIT") {
+          if (reportType === "SLIPS_AUDIT" && (rtLockTarget || downloadResult.slipsOutcome === "MEETING_COMPLETE")) {
             const stamp = slipsStampFromResults(new Map([[reportType, downloadResult]]));
             const persisted = stamp ? await persistRtLockSlipsStamp(job, stamp) : false;
             if (!persisted) {
@@ -548,8 +562,12 @@ export async function loadCompletedReports(job: ClaimedJob, cutoffAt?: Date) {
     select: { reportType: true, success: true, startedAt: true, metadata: true },
   });
   const latestByType = new Map<string, { success: boolean; startedAt: Date | null }>();
+  const successfulReadStartedAt = new Map<string, Date | null>();
   const acceptedProfiles = new Map<string, { success: boolean; startedAt: Date | null }>();
   for (const row of historyRows) {
+    if (row.success && !successfulReadStartedAt.has(row.reportType)) {
+      successfulReadStartedAt.set(row.reportType, row.startedAt ?? null);
+    }
     if (!latestByType.has(row.reportType)) {
       latestByType.set(row.reportType, { success: row.success, startedAt: row.startedAt ?? null });
     }
@@ -563,7 +581,7 @@ export async function loadCompletedReports(job: ClaimedJob, cutoffAt?: Date) {
     }
   }
   for (const [type, acceptance] of acceptedProfiles) latestByType.set(type, acceptance);
-  if (job.reportTypes.includes("SPONSOR")) {
+  if (job.reportTypes.some(type => type === "SPONSOR" || RT_LOCKED_TYPES.includes(type))) {
     // Scrape/diagnostic history cannot prove import acceptance. Read the current
     // persisted receipt so committed response loss survives both later failure
     // history and the stale claimed-job snapshot. Failed receipts stay retryable.
@@ -573,6 +591,23 @@ export async function loadCompletedReports(job: ClaimedJob, cutoffAt?: Date) {
     latestByType.delete("SPONSOR");
     if (hasSuccessfulSponsorImportReceipt(persisted?.resultData, job.chapterId)) {
       latestByType.set("SPONSOR", { success: true, startedAt: null });
+    }
+    for (const type of ["PALMS", "SLIPS_AUDIT"] as const) {
+      const latest = latestByType.get(type);
+      latestByType.delete(type);
+      const data = persisted?.resultData;
+      const marker = data && typeof data === "object" && !Array.isArray(data) ? data.rtLock : null;
+      const target = job.triggerType === RT_LOCK_TRIGGER ? rtLockMeetingDateOf(data) : job.rtLockTarget;
+      const terminalSlips = type === "SLIPS_AUDIT" && latest?.success === true &&
+        marker && typeof marker === "object" && !Array.isArray(marker) && marker.v === 1 &&
+        marker.slipsOutcome === "MEETING_COMPLETE" && typeof marker.slipsMeetingDate === "string" &&
+        /^\d{4}-\d{2}-\d{2}$/.test(marker.slipsMeetingDate) &&
+        (!target || marker.slipsMeetingDate === target);
+      if (hasSuccessfulReportImportReceipt(data, job.chapterId, type) || terminalSlips) {
+        // Only a successful read can prove the cutoff; later failure/pending
+        // histories must never redate an older committed import.
+        latestByType.set(type, { success: true, startedAt: successfulReadStartedAt.get(type) ?? null });
+      }
     }
   }
   const completedReportTypes = new Set<BniReportType>();

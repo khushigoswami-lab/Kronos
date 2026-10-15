@@ -37,6 +37,7 @@ import type { BrowserManager } from "../browser/manager";
 
 type HistoryRow = Pick<BniFetchHistory, "id" | "reportType" | "success" | "startedAt" | "errorMessage" | "createdAt">;
 let history: HistoryRow[];
+let persistedData: Record<string, unknown>;
 const fetchStub = vi.fn<typeof fetch>();
 const browserManager = { getPage: vi.fn(async () => ({})) } as unknown as BrowserManager;
 
@@ -61,9 +62,9 @@ function accepted(): Response {
 
 beforeEach(() => {
   vi.resetAllMocks();
-  vi.mocked(withClaimedJob).mockImplementation(mockClaimApi(prisma).withClaimedJob);
-  history = [];
-  vi.mocked(prisma.bniFetchJob.findUnique).mockResolvedValue({ resultData: null } as never);
+  vi.mocked(withClaimedJob).mockImplementation(async (job, build) => { const data = await build({ ...job, resultData: persistedData } as never, prisma as never); if (data.resultData) persistedData = data.resultData as Record<string, unknown>; });
+  history = []; persistedData = {};
+  vi.mocked<(...args: Parameters<typeof prisma.bniFetchJob.findUnique>) => Promise<Awaited<ReturnType<typeof prisma.bniFetchJob.findUnique>>>>(prisma.bniFetchJob.findUnique).mockImplementation(async () => ({ resultData: persistedData }) as never);
   vi.mocked(prisma.bniCredential.findUnique).mockResolvedValue({
     id: "s31-credential", encryptedUsername: "dummy", encryptedPassword: "dummy",
     iv: "dummy", bniConnectChapterName: null,
@@ -92,7 +93,8 @@ beforeEach(() => {
     success: true, reportType, htmlContent: `<report type="${reportType}"/>`,
   }));
   vi.mocked(browserManager.getPage).mockResolvedValue({} as never);
-  fetchStub.mockImplementation(async () => accepted());
+  // Durable app acceptance is now required; a successful transport response alone is insufficient.
+  fetchStub.mockImplementation(async (_url, init) => { const body = JSON.parse(init!.body as string); if (body.reportType) persistedData.bniWorkerSubmissionReceipts = { ...(persistedData.bniWorkerSubmissionReceipts as object), [body.reportType]: { v: 1, payloadHash: 'a'.repeat(64), result: { success: true, recalculate: body.reportType, response: { success: true }, alert: { chapterId: "s31-chapter", reportType: body.reportType } } } }; return accepted(); });
   vi.stubGlobal("fetch", fetchStub);
 });
 
@@ -131,7 +133,7 @@ describe("processJob submit history on retry", () => {
   });
 
   test("preserves completed reports while re-downloading only the rejected report", async () => {
-    fetchStub.mockResolvedValueOnce(accepted());
+    fetchStub.mockImplementationOnce(async (_url, init) => { const body = JSON.parse(init!.body as string); persistedData.bniWorkerSubmissionReceipts = { [body.reportType]: { v: 1, payloadHash: 'a'.repeat(64), result: { success: true, recalculate: body.reportType, response: { success: true }, alert: { chapterId: "s31-chapter", reportType: body.reportType } } } }; return accepted(); });
     fetchStub.mockResolvedValueOnce(new Response("sponsor rejected", { status: 422 }));
     const job = makeJob(["SPONSOR", "PALMS"]);
     expect((await processJob(job, browserManager)).success).toBe(false);
@@ -186,7 +188,7 @@ describe("processJob submit history on retry", () => {
       }
       return updateHistory(args);
     });
-    fetchStub.mockResolvedValueOnce(accepted());
+    fetchStub.mockImplementationOnce(async (_url, init) => { const body = JSON.parse(init!.body as string); persistedData.bniWorkerSubmissionReceipts = { [body.reportType]: { v: 1, payloadHash: 'a'.repeat(64), result: { success: true, recalculate: body.reportType, response: { success: true }, alert: { chapterId: "s31-chapter", reportType: body.reportType } } } }; return accepted(); });
     fetchStub.mockResolvedValueOnce(new Response("profile rejected", { status: 422 }));
     const job = makeJob(["PALMS", "CHAPTER_ROSTER", "MEMBER_TRAINING"]);
 

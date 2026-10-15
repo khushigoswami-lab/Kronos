@@ -83,9 +83,10 @@ function fakeAppSubmit() {
       return { ok: true, status: 200, json: async () => previous.result };
     }
     const result = { success: true, membersProcessed: 3, membersMatched: 3 };
+    const receiptResult = { success: true, recalculate: body.reportType, response: result, alert: { chapterId: row.chapterId, reportType: body.reportType } };
     row.resultData = {
       ...(row.resultData ?? {}),
-      bniWorkerSubmissionReceipts: { ...receipts, [body.reportType]: { v: 1, payloadHash: hash, result } },
+      bniWorkerSubmissionReceipts: { ...receipts, [body.reportType]: { v: 1, payloadHash: hash, result: receiptResult } },
     };
     submits.push({ reportType: body.reportType, html: body.htmlContent, status: 200 });
     return { ok: true, status: 200, json: async () => result };
