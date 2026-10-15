@@ -97,6 +97,7 @@ const SHOWRUNNER_CAPABILITIES: ChapterAction[] = [
   "ppt.edit",
   "ppt.generate",
   "seating.edit",
+  "roles.manage",
 ];
 
 // These list/read contracts predate designation-backed permissions. An active

@@ -194,10 +194,37 @@ describe("authorizeChapterAction", () => {
       },
     ]);
 
-    const result = await authorizeChapterAction(session(), CHAPTER_A, "roles.manage");
+    const result = await authorizeChapterAction(session(), CHAPTER_A, "chapter.manage");
 
     expect(result.ok).toBe(false);
     if (!result.ok) expect(result.response.status).toBe(403);
+  });
+
+  it("allows an active current showrunner to manage roles and assignments in the owning chapter", async () => {
+    mockPrisma.user.findUnique.mockResolvedValue({
+      ...activeAdmin,
+      role: "LT_MEMBER",
+      memberId: "member-a",
+    });
+    mockPrisma.member.findFirst.mockResolvedValue({
+      id: "member-a",
+      chapterId: CHAPTER_A,
+      status: "ACTIVE",
+    });
+    mockPrisma.chapterDesignation.findMany.mockResolvedValue([
+      {
+        updatedAt: new Date("2026-10-03T00:01:00.000Z"),
+        roleDefinition: {
+          slug: "showrunner",
+          isActive: true,
+          updatedAt: new Date("2026-10-03T00:01:00.000Z"),
+        },
+      },
+    ]);
+
+    const result = await authorizeChapterAction(session(), CHAPTER_A, "roles.manage");
+
+    expect(result.ok).toBe(true);
   });
 
   it("allows an active current showrunner to edit seating in the owning chapter", async () => {

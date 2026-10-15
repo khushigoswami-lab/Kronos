@@ -196,7 +196,7 @@ export async function resolveChapterUserPermissions(
   return {
     canManageChapter: false,
     canManageLtUsers: false,
-    canManageRoles: false,
+    canManageRoles: canManageShowrunner || (hasPagePermissions ? allowedPages.includes("/assignments") : false),
     canReviewProfiles,
     canManageAttendance,
     canCompleteMeeting,
