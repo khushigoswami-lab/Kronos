@@ -401,7 +401,7 @@ def _build_full_presentation(slides_config, output_path=None, chapter_id=None,
                     add_membership_tenure(prs.slides[before], data, prs.slide_width, prs.slide_height)
                     prs._generation_diagnostics.extend({
                         **diagnostic, 'origin_id': origin_id, 'template': template_name,
-                        'slide_index': before,
+                        'slide_index': before, 'member_name': data.get('name'),
                     } for diagnostic in getattr(prs.slides[before], '_membership_tenure_diagnostics', []))
 
                 for _ in range(after - before):
