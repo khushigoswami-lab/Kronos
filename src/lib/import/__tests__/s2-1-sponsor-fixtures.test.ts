@@ -5,6 +5,8 @@ import { load } from "cheerio";
 import { parseHtmlSponsorReport } from "../html-parser";
 
 const html = readFileSync(resolve("src/lib/import/__tests__/fixtures/s2-1/browser-reference.html"), "utf8");
+// Full 537-row DOM visibility validation exceeds Vitest's 5s default in CI.
+const FULL_REFERENCE_DOM_TIMEOUT_MS = 30_000;
 
 describe("S2.1 anonymized owner browser reference", () => {
   it("recognizes 148 unambiguous sponsors and preserves all 537 detail rows", () => {
@@ -12,7 +14,7 @@ describe("S2.1 anonymized owner browser reference", () => {
     expect(parsed.success).toBe(true);
     expect(parsed.data?.aggregatedByMember).toHaveLength(148);
     expect(parsed.data?.records).toHaveLength(537);
-  });
+  }, FULL_REFERENCE_DOM_TIMEOUT_MS);
 
   it("reads each sponsor's displayed Total Members Sponsored rather than counting detail rows", () => {
     // Independent DOM read of the displayed second physical cell. The parser
@@ -32,7 +34,7 @@ describe("S2.1 anonymized owner browser reference", () => {
     expect(displayed[0]).toEqual({ sponsorName: "Person0002 Example", totalSponsored: 2 });
     const parsed = parseHtmlSponsorReport(html);
     expect(parsed.data?.aggregatedByMember.map(({ sponsorName, totalSponsored }) => ({ sponsorName, totalSponsored }))).toEqual(displayed);
-  });
+  }, FULL_REFERENCE_DOM_TIMEOUT_MS);
 
   it("contains only fake free-text values and retains TOC and colspan structure", () => {
     const $ = load(html);

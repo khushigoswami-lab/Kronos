@@ -244,6 +244,8 @@ it.each(['style="opacity:.75; display:table; visibility:visible"', 'aria-hidden=
     expect(facts).toEqual({lifetime:1, monthly:[0,0,0,0,0,0]});
     expect(retention).not.toHaveBeenCalled();
   });
+// Full 537-row DOM validation plus route execution exceeded 5s in CI2453.
+const FULL_REFERENCE_DOM_TIMEOUT_MS = 30_000;
 it('FIX3 actual route accepts the visible 537-detail reference with current lifetime parameters', async () => {
   const reference = readFileSync(resolve('src/lib/import/__tests__/fixtures/s2-1/browser-reference.html'),'utf8');
   const parameters = completeLifetimeHtml(1).split('<table id="__bookmark_1">')[0];
@@ -254,7 +256,7 @@ it('FIX3 actual route accepts the visible 537-detail reference with current life
   expect(facts).toEqual({lifetime:2, monthly:[0,0,0,0,0,0]});
   expect(body.warnings).toContain('Ambiguous sponsor total: Person0442 Example');
   expect(retention).not.toHaveBeenCalled();
-});
+}, FULL_REFERENCE_DOM_TIMEOUT_MS);
 it.each(hiddenSources)('actual route preserves six monthly values and lifetime 9 for direct %s content', async (_name, wrap) => {
   const facts = persistedSponsorFacts();
   const source = wrap(completeLifetimeHtml(1));
