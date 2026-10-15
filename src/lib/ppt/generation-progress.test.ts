@@ -3,6 +3,9 @@ import { describeGeneration, generationElapsed, isPptMeetingDate, type Generatio
 
 const view: GenerationView = { phase: "rendering", phaseLabel: "Rendering" };
 describe("actual generation timing", () => {
+  it("shows reconnecting ahead of the initial resume placeholder", () => {
+    expect(describeGeneration({ ...view, phaseLabel: "Reconnecting", isResuming: true }, 0).headline).toBe("Reconnecting...");
+  });
   it.each(["", "Invalid Date", "2026-02-30", "2026-02-29", "2026-13-01", "2026-04-31", "2026-8-26"])("rejects invalid meeting scope %s", (value) => {
     expect(isPptMeetingDate(value)).toBe(false);
   });

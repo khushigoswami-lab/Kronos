@@ -237,7 +237,7 @@ export default function PPTBuilderPage() {
       meetingDate,
       "auto",
     );
-    persistPptBuilderJobPointer(pointer);
+    const pointerIntent = persistPptBuilderJobPointer(pointer);
     try {
       const result = await pptJob.submit({
         url: "/api/ppt/auto-generate",
@@ -256,7 +256,7 @@ export default function PPTBuilderPage() {
       });
       toast.success(`ZIP ready with ${result.slidesCount} slides`);
     } catch (e) {
-      clearPptBuilderJobPointer(selectedChapterId, pointer.storageKey);
+      clearPptBuilderJobPointer(selectedChapterId, pointer.storageKey, pointerIntent);
       toast.error("Error: " + (e instanceof Error ? e.message : "Auto-generation failed"));
     }
   };
@@ -445,7 +445,7 @@ export default function PPTBuilderPage() {
       meetingDate,
       "manual",
     );
-    persistPptBuilderJobPointer(pointer);
+    const pointerIntent = persistPptBuilderJobPointer(pointer);
     try {
       const result = await pptJob.submit({
         url: "/api/ppt/generate-bundle",
@@ -456,7 +456,7 @@ export default function PPTBuilderPage() {
       });
       toast.success(`ZIP ready with ${result.slidesCount} slides`);
     } catch (e) {
-      clearPptBuilderJobPointer(selectedChapterId, pointer.storageKey);
+      clearPptBuilderJobPointer(selectedChapterId, pointer.storageKey, pointerIntent);
       toast.error("Error: " + (e instanceof Error ? e.message : "Generation failed"));
     }
   };

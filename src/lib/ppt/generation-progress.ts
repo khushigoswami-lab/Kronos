@@ -32,13 +32,13 @@ export function describeGeneration(view: GenerationView, elapsedMs: number) {
     return { headline: "We Couldn't Finish Your Deck", detail: view.error || "Something went wrong while building your deck. Try Again." };
   }
   if (view.phase === "done") return { headline: "Your Deck Is Ready", detail: "" };
-  if (view.isResuming) return {
-    headline: "Checking Your Deck",
-    detail: "Getting the latest status and build time from the server.",
-  };
   if (/reconnect/i.test(view.phaseLabel)) return {
     headline: "Reconnecting...",
     detail: "We lost contact with the server. Your deck is still being built here.",
+  };
+  if (view.isResuming) return {
+    headline: "Checking Your Deck",
+    detail: "Getting the latest status and build time from the server.",
   };
   if (elapsedMs > 360_000) return {
     headline: "Taking Longer Than Usual",

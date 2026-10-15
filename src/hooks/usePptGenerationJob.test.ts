@@ -2,6 +2,7 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { usePptGenerationJob } from "./usePptGenerationJob";
+import { describeGeneration } from "@/lib/ppt/generation-progress";
 
 const JOB_ID = "11111111-1111-4111-8111-111111111111";
 const CHAPTER_ID = "chapter-1";
@@ -74,6 +75,48 @@ afterEach(() => {
 });
 
 describe("usePptGenerationJob", () => {
+  it.each(["network", 502, 503, 504, 522, 523, 524])("shows reconnecting during initial resume blip %s and recovers", async (failure) => {
+    localStorage.setItem("ppt:key", JSON.stringify({ jobId: JOB_ID, chapterId: CHAPTER_ID, meetingDate: "2026-08-26", statusUrl: STATUS_URL, downloadUrl: DOWNLOAD_URL }));
+    let release!: (response: Response) => void;
+    const fetchMock = vi.spyOn(globalThis, "fetch");
+    if (failure === "network") fetchMock.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    else fetchMock.mockResolvedValueOnce(jsonResponse({}, failure as number));
+    fetchMock.mockImplementationOnce(() => new Promise<Response>((resolve) => { release = resolve; }));
+    const { result } = renderHook(() => usePptGenerationJob({ pollDelaysMs: [0] }));
+    let pending!: ReturnType<typeof result.current.resume>;
+    act(() => { pending = result.current.resume("ppt:key"); });
+    await waitFor(() => expect(release).toBeTypeOf("function"));
+    expect(describeGeneration(result.current.progress, 0).headline).toBe("Reconnecting...");
+    expect(result.current.progress.error).toBeNull();
+    await act(async () => { release(jsonResponse(job("READY"))); await pending; });
+    expect(result.current.progress.phase).toBe("done");
+    expect(result.current.progress.isResuming).toBeFalsy();
+  });
+
+  it("clears the resume placeholder and stale expiry code on an uncoded terminal poll error", async () => {
+    localStorage.setItem("ppt:key", JSON.stringify({ jobId: JOB_ID, chapterId: CHAPTER_ID, meetingDate: "2026-08-26", statusUrl: STATUS_URL, downloadUrl: DOWNLOAD_URL }));
+    let release!: (response: Response) => void;
+    vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(jsonResponse(job("RUNNING", { error: { code: "EXPIRED", message: "old", diagnosticId: JOB_ID } })))
+      .mockImplementationOnce(() => new Promise<Response>((resolve) => { release = resolve; }));
+    const { result } = renderHook(() => usePptGenerationJob({ pollDelaysMs: [0] }));
+    let pending!: ReturnType<typeof result.current.resume>;
+    act(() => { pending = result.current.resume("ppt:key"); });
+    await waitFor(() => expect(release).toBeTypeOf("function"));
+    expect(result.current.progress.errorCode).toBe("EXPIRED");
+    await act(async () => { release(jsonResponse({}, 401)); await expect(pending).rejects.toThrow(); });
+    expect(result.current.progress.errorCode).toBeUndefined();
+    expect(result.current.progress.isResuming).toBeFalsy();
+    expect(describeGeneration(result.current.progress, 0).headline).toBe("We Couldn't Finish Your Deck");
+  });
+
+  it("clears isResuming on a terminal initial status error", async () => {
+    localStorage.setItem("ppt:key", JSON.stringify({ jobId: JOB_ID, chapterId: CHAPTER_ID, meetingDate: "2026-08-26", statusUrl: STATUS_URL, downloadUrl: DOWNLOAD_URL }));
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(jsonResponse({}, 401));
+    const { result } = renderHook(() => usePptGenerationJob());
+    await act(async () => { await expect(result.current.resume("ppt:key")).rejects.toThrow(); });
+    expect(result.current.progress.isResuming).toBeFalsy();
+  });
   it("checks a resumed pointer without claiming queue state or a new start time before server metadata", async () => {
     localStorage.setItem("resume-key", JSON.stringify({ jobId: JOB_ID, chapterId: CHAPTER_ID, meetingDate: "2026-08-26", statusUrl: STATUS_URL, downloadUrl: DOWNLOAD_URL }));
     let resolveStatus!: (response: Response) => void;

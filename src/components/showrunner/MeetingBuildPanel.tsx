@@ -17,6 +17,7 @@ import {
 } from "@/hooks/useShowrunner";
 import { usePptAutoGenerate } from "@/hooks/usePptAutoGenerate";
 import { PptGenerationProgress } from "@/components/ppt/PptGenerationProgress";
+import { isPptMeetingDate } from "@/lib/ppt/generation-progress";
 
 const STATUS_META: Record<MeetingBuildStatus, { label: string; variant: "outline" | "green" | "orange" | "secondary" }> = {
   PLANNED: { label: "Planned", variant: "outline" },
@@ -40,6 +41,7 @@ export function MeetingBuildPanel({ chapterId }: { chapterId: string }) {
   const resumedScopeRef = useRef<string | null>(null);
   const activeDateRef = useRef<string | null>(null);
   const activeChapterRef = useRef(chapterId);
+  const observedPickerRef = useRef("");
 
   const [meetingDate, setMeetingDate] = useState<string>("");
   const [lastGeneratedMeetingDate, setLastGeneratedMeetingDate] = useState<string | null>(null);
@@ -57,10 +59,11 @@ export function MeetingBuildPanel({ chapterId }: { chapterId: string }) {
       activeDateRef.current = null;
       resumedScopeRef.current = null;
     }
-    let date = meetingDate;
-    if (!date) {
-      date = activeDateRef.current ?? "";
-    }
+    // Only a changed picker expresses new intent. A builds refetch must keep
+    // the row date chosen by generateForMeetingDate ahead of an older picker.
+    const pickerChanged = observedPickerRef.current !== meetingDate;
+    observedPickerRef.current = meetingDate;
+    let date = pickerChanged ? meetingDate : activeDateRef.current ?? meetingDate;
     if (!date) {
       try {
         const storedBuilds = builds.filter((build) => localStorage.getItem(`ppt-generation:${chapterId}:${build.meetingDate}`));
@@ -93,8 +96,8 @@ export function MeetingBuildPanel({ chapterId }: { chapterId: string }) {
   };
 
   const handleStart = async () => {
-    if (!meetingDate) {
-      toast.error("Pick a meeting date first");
+    if (!isPptMeetingDate(meetingDate)) {
+      toast.error("Pick a valid meeting date first");
       return;
     }
     try {

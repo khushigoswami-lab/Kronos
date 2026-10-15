@@ -407,8 +407,9 @@ export function usePptGenerationJob(options: UsePptGenerationJobOptions = {}) {
       phase: "error",
       phaseLabel: "Error",
       error: message,
-      ...(code ? { errorCode: code } : {}),
+      errorCode: code,
       isPreparing: false,
+      isResuming: false,
     }));
   }, [isCurrent]);
 
