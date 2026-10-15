@@ -6,6 +6,7 @@ import { createChapterSchema, chapterQuerySchema } from "@/lib/validations/chapt
 import { authorizePlatformAction } from "@/lib/authorization/chapter-action";
 import { parseChapterProvisioningCommand } from "@/lib/roles/chapter-provisioning-contract";
 import { ChapterProvisioningError, provisionChapterOnce } from "@/lib/roles/chapter-provisioning";
+import { RoleDefaultError } from "@/lib/roles/role-default-versions";
 
 export async function GET(request: NextRequest) {
   try {
@@ -30,7 +31,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ data: chapter }, { status: outcome.state === "CREATED" ? 201 : 200 });
   } catch (error) {
     if (error instanceof Error && error.name === "ZodError") return NextResponse.json({ error: "Validation error", details: error }, { status: 400 });
-    if (error instanceof ChapterProvisioningError) return NextResponse.json({ error: error.message }, { status: error.status });
+    if (error instanceof ChapterProvisioningError || error instanceof RoleDefaultError) return NextResponse.json({ error: error.message }, { status: error.status });
     console.error("Error creating chapter:", error); return NextResponse.json({ error: "Internal server error" }, { status: 500 });
   }
 }
