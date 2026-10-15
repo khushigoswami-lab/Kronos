@@ -799,12 +799,12 @@ function readSponsorReportDocument(input: { generation: string; dialogs?: boolea
     const cached = visibility.get(element);
     if (cached !== undefined) return cached;
     const view = element.ownerDocument.defaultView;
-    if (!view || element.hasAttribute("hidden") || element.getAttribute("aria-hidden")?.toLowerCase() === "true") {
+    if (!view || element.hasAttribute("hidden") || element.getAttribute("aria-hidden")?.trim().toLowerCase() === "true") {
       visibility.set(element, false); return false;
     }
     const style = view.getComputedStyle(element);
     const result = style.display !== "none" && !/^(hidden|collapse)$/.test(style.visibility) &&
-      style.contentVisibility !== "hidden" && style.opacity !== "0" && (!element.parentElement || visible(element.parentElement));
+      style.contentVisibility !== "hidden" && (style.opacity === "" || Number(style.opacity) > 0) && (!element.parentElement || visible(element.parentElement));
     visibility.set(element, result);
     return result;
   };
@@ -856,10 +856,10 @@ export async function extractSponsorReportHtml(page: Page, binding?: SponsorResu
     const containerVisible = await iframe.evaluate(element => {
       for (let node: Element | null = element; node; node = node.parentElement) {
         const view = node.ownerDocument.defaultView;
-        if (!view || node.hasAttribute("hidden") || node.getAttribute("aria-hidden")?.toLowerCase() === "true") return false;
+        if (!view || node.hasAttribute("hidden") || node.getAttribute("aria-hidden")?.trim().toLowerCase() === "true") return false;
         const style = view.getComputedStyle(node);
         if (style.display === "none" || /^(hidden|collapse)$/.test(style.visibility) ||
-            style.contentVisibility === "hidden" || style.opacity === "0") return false;
+            style.contentVisibility === "hidden" || (style.opacity !== "" && !(Number(style.opacity) > 0))) return false;
       }
       return true;
     }).catch(() => false);

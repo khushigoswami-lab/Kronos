@@ -50,6 +50,10 @@ describe("S21 Astra intended fresh extraction", () => {
     await expect(extract(pageWithFrames([{html:html(1),containerStyle}]),binding)).rejects.toHaveProperty('diagnosticHtml');
   });
   it.each([
+    ['FIX3 trimmed ARIA ancestor', (body: string) => `<div aria-hidden=" True ">${body}</div>`],
+    ['FIX3 uppercase ARIA ancestor', (body: string) => `<div aria-hidden="TRUE">${body}</div>`],
+    ['FIX3 decimal opacity ancestor', (body: string) => `<div style="opacity:0.0">${body}</div>`],
+    ['FIX3 important opacity ancestor', (body: string) => `<div style="opacity:0 !important">${body}</div>`],
     ['ancestor display', (body: string) => `<div style="display:none">${body}</div>`],
     ['ancestor visibility', (body: string) => `<div style="visibility:hidden">${body}</div>`],
     ['stylesheet table', (body: string) => `<style>#__bookmark_1 { display:none }</style>${body}`],

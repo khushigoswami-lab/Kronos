@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import type { Page } from "playwright";
 vi.mock("../../../../../../../worker/src/config", () => ({ config: {} }));
 vi.mock("../../../../../../../worker/src/utils/logger", () => ({ logger: {debug:vi.fn(), info:vi.fn(), warn:vi.fn(), error:vi.fn()} }));
@@ -147,6 +149,47 @@ const hiddenSources = [
   ['stylesheet ancestor', (body: string) => `<style>.concealed { display:none }</style><div class="concealed">${body}</div>`],
   ['stylesheet table', (body: string) => `<style>#__bookmark_1 { visibility:hidden }</style>${body}`],
 ] as const;
+const invisibleAuthorities = [
+  'style="opacity:0"', 'style="opacity:0.0"', 'style="OPACITY : +0.000 !IMPORTANT"',
+  'style="opacity:0%"', 'style="opacity:0e0"', 'style="opacity:-1"',
+  'style="opacity:1; opacity:0"', 'style="opacity:0!important; opacity:1"',
+  'style="opac/**/ity:0"', 'style="opac\\69ty:0"', 'style="opacity:calc(0)"',
+  'style="opacity:var(--invisible)"', 'style="content-visibility:hidden"',
+  'aria-hidden="TRUE"', 'aria-hidden=" True "', 'aria-hidden="true"',
+  'aria-hidden="\tTrUe\n"',
+] as const;
+it.each(invisibleAuthorities)('FIX3 actual route preserves ALL stored values and captures invisible wrapper %s', async attribute => {
+  const facts = persistedSponsorFacts();
+  const source = `<div ${attribute}>${completeLifetimeHtml(1)}</div>`;
+  const response = await (await submit(source)).json();
+  console.info('FIX3_ROUTE_OBSERVATION', JSON.stringify({attribute, facts, response, captures:retention.mock.calls.length}));
+  expect.soft(facts.monthly).toEqual([6,5,4,3,2,1]);
+  expect.soft(facts.lifetime).toBe(9);
+  expect.soft(response).toMatchObject({success:false, membersUpdated:0});
+  expect(retention).toHaveBeenCalledWith(jobId, source);
+  expect(tx.bniFetchHistory.create).toHaveBeenCalledWith(expect.objectContaining({data:expect.objectContaining({success:false, metadata:expect.objectContaining({failedSponsorPayload:capture})})}));
+  expect(tx.rawActivityData.updateMany).not.toHaveBeenCalled();
+  expect(tx.rawActivityData.update).not.toHaveBeenCalled();
+  expect(tx.rawActivityData.create).not.toHaveBeenCalled();
+});
+it.each(['style="opacity:.75; display:table; visibility:visible"', 'aria-hidden=" FALSE "', 'style="--opacity:0; opacity:1"'])(
+  'FIX3 actual route accepts a visible complete current report %s', async attribute => {
+    const facts = persistedSponsorFacts();
+    expect(await (await submit(`<div ${attribute}>${completeLifetimeHtml(1)}</div>`)).json()).toMatchObject({success:true, membersUpdated:1});
+    expect(facts).toEqual({lifetime:1, monthly:[0,0,0,0,0,0]});
+    expect(retention).not.toHaveBeenCalled();
+  });
+it('FIX3 actual route accepts the visible 537-detail reference with current lifetime parameters', async () => {
+  const reference = readFileSync(resolve('src/lib/import/__tests__/fixtures/s2-1/browser-reference.html'),'utf8');
+  const parameters = completeLifetimeHtml(1).split('<table id="__bookmark_1">')[0];
+  tx.member.findMany.mockResolvedValue([{id:'member-1', firstName:'Person0002', lastName:'Example'}]);
+  const facts = persistedSponsorFacts();
+  const body = await (await submit(parameters+reference)).json();
+  expect(body).toMatchObject({success:true, sponsorsProcessed:148, membersUpdated:1});
+  expect(facts).toEqual({lifetime:2, monthly:[0,0,0,0,0,0]});
+  expect(body.warnings).toContain('Ambiguous sponsor total: Person0442 Example');
+  expect(retention).not.toHaveBeenCalled();
+});
 it.each(hiddenSources)('actual route preserves six monthly values and lifetime 9 for direct %s content', async (_name, wrap) => {
   const facts = persistedSponsorFacts();
   const source = wrap(completeLifetimeHtml(1));

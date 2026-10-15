@@ -7,6 +7,7 @@ import { join, posix } from "node:path";
 
 const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
 const SWEEP_INTERVAL_MS = 60 * 60 * 1000;
+const STARTUP_RETRY_MS = 60 * 1000;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const CAPTURE_FILE = /^(\d{13})-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}-[0-9a-f]{64}\.html$/i;
 
@@ -22,18 +23,39 @@ export type SponsorFailureCapture = {
 export class SponsorFailureRetention {
   private timer: ReturnType<typeof setTimeout> | undefined;
   private sweeping: Promise<void> | undefined;
+  private started = false;
+  private stopped = false;
 
   constructor(private readonly directory: string) {
     if (typeof window !== "undefined") throw new Error("Sponsor capture is server-only");
   }
 
-  private schedule(delay = SWEEP_INTERVAL_MS) {
+  start(): void {
+    if (this.started || this.stopped) return;
+    this.started = true;
+    void this.sweep().catch(() => {
+      console.error("S2.1 sponsor capture startup sweep failed");
+      this.schedule(STARTUP_RETRY_MS);
+    });
+  }
+
+  stop(): void {
+    this.stopped = true;
     if (this.timer) clearTimeout(this.timer);
-    this.timer = setTimeout(() => this.sweep().catch(() => {
-      // Never log the HTML, names, file paths or arbitrary filesystem errors.
-      console.error("S2.1 sponsor capture expiry sweep failed");
-      this.schedule();
-    }), Math.max(1, delay));
+    this.timer = undefined;
+  }
+
+  private schedule(delay = SWEEP_INTERVAL_MS) {
+    if (this.stopped) return;
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = setTimeout(() => {
+      this.timer = undefined;
+      void this.sweep().catch(() => {
+        // Never log the HTML, names, file paths or arbitrary filesystem errors.
+        console.error("S2.1 sponsor capture expiry sweep failed");
+        this.schedule();
+      });
+    }, Math.max(1, delay));
     this.timer.unref?.();
   }
 
@@ -143,9 +165,7 @@ export class SponsorFailureRetention {
 
 const retention = new SponsorFailureRetention(join(tmpdir(), "gogreen-s2-1-sponsor-failures"));
 // Recover expiry scheduling after an app restart, even when no further fetches arrive.
-if (process.platform === "linux") void retention.sweep().catch(() => {
-  console.error("S2.1 sponsor capture startup sweep failed");
-});
+if (process.platform === "linux") retention.start();
 
 export async function retainFailedSponsorHtml(jobId: string, html: string): Promise<SponsorFailureCapture> {
   return retention.retain(jobId, html);

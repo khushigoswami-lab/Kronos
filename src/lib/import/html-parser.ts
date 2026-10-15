@@ -569,6 +569,41 @@ export function isHtmlContent(buffer: ArrayBuffer): boolean {
  * - Sponsor row (with __TOC_X id): Contains sponsor name and total count
  * - Sponsored member rows: Contains sponsored person's details
  */
+// A static parser can verify simple inline visibility declarations, but cannot
+// resolve CSS expressions, escapes, comments or a cascade of duplicate values.
+// Unknown context must never turn into downward-correction authority.
+function sponsorInlineVisibility(style: string): "visible" | "hidden" | "unknown" {
+  if (/[\\{}]|\/\*|\*\//.test(style)) return "unknown";
+  let hidden = false;
+  const seen = new Set<string>();
+  for (const declaration of style.split(";")) {
+    if (!declaration.trim()) continue;
+    const match = /^\s*(--[\w-]+|[a-z-]+)\s*:\s*(.*?)\s*$/i.exec(declaration);
+    if (!match) return "unknown";
+    const property = match[1].toLowerCase();
+    if (!["display", "visibility", "content-visibility", "opacity", "all"].includes(property)) continue;
+    if (seen.has(property) || property === "all") return "unknown";
+    seen.add(property);
+    const value = match[2].replace(/\s*!\s*important\s*$/i, "").trim().toLowerCase();
+    if (property === "opacity") {
+      if (!/^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?%?$/.test(value)) return "unknown";
+      const opacity = Number(value.replace(/%$/, ""));
+      if (!Number.isFinite(opacity)) return "unknown";
+      hidden ||= opacity <= 0;
+    } else if (property === "display") {
+      if (value === "none") hidden = true;
+      else if (!/^(?:block|inline|inline-block|flow-root|contents|flex|inline-flex|grid|inline-grid|table|inline-table|table-row|table-cell|table-caption|table-column|table-column-group|table-row-group|table-header-group|table-footer-group|list-item)$/.test(value)) return "unknown";
+    } else if (property === "visibility") {
+      if (/^(?:hidden|collapse)$/.test(value)) hidden = true;
+      else if (value !== "visible") return "unknown";
+    } else {
+      if (value === "hidden") hidden = true;
+      else if (!/^(?:visible|auto)$/.test(value)) return "unknown";
+    }
+  }
+  return hidden ? "hidden" : "visible";
+}
+
 export function parseHtmlSponsorReport(htmlContent: string): SponsorHtmlParseResult {
   const warnings: string[] = [];
   try {
@@ -593,10 +628,17 @@ export function parseHtmlSponsorReport(htmlContent: string): SponsorHtmlParseRes
     if (structuralTables.length !== 1) return { success: false, error: structuralTables.length ? "No unique recognized sponsor groups table in the report" : "No recognized sponsor groups in the report", warnings };
     // DOM rows are the only source of values AND correction authority. Comments,
     // templates and explicitly hidden markup must never create phantom groups.
-    $("script, style, template, noscript, [hidden], [aria-hidden='true']").remove();
-    $("[style]").each((_, node) => {
-      if (/(?:display\s*:\s*none|visibility\s*:\s*(?:hidden|collapse))/i.test($(node).attr("style") || "")) $(node).remove();
+    $("script, style, template, noscript, [hidden]").remove();
+    $("[aria-hidden]").each((_, node) => {
+      if ($(node).attr("aria-hidden")?.trim().toLowerCase() === "true") $(node).remove();
     });
+    let unknownVisibility = false;
+    $("[style]").each((_, node) => {
+      const visibility = sponsorInlineVisibility($(node).attr("style") || "");
+      if (visibility === "unknown") unknownVisibility = true;
+      if (visibility === "hidden") $(node).remove();
+    });
+    if (unknownVisibility) return { success: false, error: "Sponsor report inline visibility cannot be verified", warnings };
     $("*").contents().filter((_, node) => node.type === "comment").remove();
     const stamp = htmlContent.match(VERIFIED_CHAPTER_RE)?.[0] || "";
     const chapterName = extractChapterNameFromHtml(stamp + $.html());
