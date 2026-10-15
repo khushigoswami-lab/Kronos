@@ -408,7 +408,10 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
         chapterRevision,
         accessRevision,
         designationRevision,
-        createHash("sha256").update(JSON.stringify([token.moduleEntitlements, token.services, token.referenceChapterSlugs])).digest("hex"),
+        // Member eligibility can change without a User/Chapter timestamp or a
+        // designation changing (for example, a direct Showrunner page grant).
+        // Member replacement must also detach the previous member's lifecycle.
+        createHash("sha256").update(JSON.stringify([token.moduleEntitlements, token.services, token.referenceChapterSlugs, token.memberId, token.pptMemberActive])).digest("hex"),
       ].join(":");
 
       // The map comes only from the server; session.update() must not inject a

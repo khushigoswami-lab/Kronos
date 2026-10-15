@@ -1332,7 +1332,7 @@ export default function SlideManagerPage() {
           page is the first thing the user sees. The legacy /ppt-builder
           page still loads (with a deprecation banner) but no longer hosts
           the active button. */}
-      <GenerateDeckPanel onGenerated={async () => {
+      <GenerateDeckPanel onReady={async () => {
         await queryClient.invalidateQueries({
           queryKey: ["slide-definitions", selectedChapterId],
         }, { throwOnError: true });

@@ -72,11 +72,15 @@ interface SlipsAuditInfo {
 
 export interface GenerateDeckPanelProps {
   meetingDate?: string;
+  /** Await read/refetch completion for both resumed and explicitly generated decks. */
+  onReady?: () => Promise<void> | void;
+  /** Business completion for an explicit generation submission only. */
   onGenerated?: () => Promise<void> | void;
 }
 
 export function GenerateDeckPanel({
   meetingDate: lockedMeetingDate,
+  onReady,
   onGenerated,
 }: GenerateDeckPanelProps = {}) {
   const { selectedChapter, selectedChapterId } = useChapterContext();
@@ -104,16 +108,26 @@ export function GenerateDeckPanel({
   const { progress, isGenerating, generate, resume, clearProgress } = usePptAutoGenerate();
   const submittingRef = useRef(false);
   const completionEpochRef = useRef(0);
+  const onReadyRef = useRef(onReady);
   const onGeneratedRef = useRef(onGenerated);
+  useEffect(() => { onReadyRef.current = onReady; }, [onReady]);
   useEffect(() => { onGeneratedRef.current = onGenerated; }, [onGenerated]);
-  const completeGeneration = useCallback(async (result: { slidesCount: number }, epoch: number) => {
+  const completeGeneration = useCallback(async (result: { slidesCount: number }, epoch: number, submitted = false) => {
     if (completionEpochRef.current !== epoch) return;
     try {
-      await onGeneratedRef.current?.();
+      await onReadyRef.current?.();
     } catch {
       // Refetch errors may contain private response details. Keep the READY
       // job/download, but do not claim that the page's numbering is fresh.
       throw new Error("PPT is ready, but slide numbering could not be refreshed. Reload Slide Manager to try again.");
+    }
+    if (completionEpochRef.current !== epoch) return;
+    if (submitted) {
+      try {
+        await onGeneratedRef.current?.();
+      } catch {
+        throw new Error("PPT is ready, but generation completion could not be recorded. Please try again.");
+      }
     }
     if (completionEpochRef.current === epoch) {
       toast.success(`ZIP ready with ${result.slidesCount} slides`);
@@ -220,7 +234,7 @@ export function GenerateDeckPanel({
           : {}),
         ...(selectedTheme !== ACTIVE_THEME ? { themePresetId: selectedTheme } : {}),
       });
-      await completeGeneration(result, epoch);
+      await completeGeneration(result, epoch, true);
     } catch (error) {
       if (completionEpochRef.current === epoch && !(error instanceof DOMException && error.name === "AbortError")) {
         toast.error(error instanceof Error ? error.message : "PPT generation failed. Please try again.");
