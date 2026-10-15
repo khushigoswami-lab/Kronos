@@ -8,7 +8,7 @@ from pathlib import Path
 from urllib.parse import parse_qsl, urlsplit
 
 import requests
-from proof_common import ProofError, atomic_json, extract_deck, guard_url, local_path, sha256
+from proof_common import ProofError, atomic_json, extract_deck, guard_url, invalidate_deck, local_path, sha256
 
 OMIT = object()
 
@@ -215,20 +215,21 @@ class DeckClient:
                        'evidence_valid': before == after, 'zip_sha256': zip_hash,
                        'download_bytes': count, 'files_sha256': hashes, 'completed_at': time.time()}
             atomic_json(output / 'deck-receipt.json', receipt)
+            # Cleanup is part of completion, including failures AFTER unlink.
+            Path(archive).unlink(missing_ok=True)
+            archive = None
             if self.completion_guard is not None:
                 self.completion_guard()  # Local validation after bound receipt fsync/replace.
             if before != after:
                 raise ProofError('Health version changed; deck evidence void')
             return receipt
-        except Exception:
-            if output.exists():
-                if receipt is not None:
-                    atomic_json(output / 'deck-receipt.json', receipt | {'evidence_valid': False})
-                atomic_json(output / 'INVALID.json', {'evidence_valid': False, 'reason': 'operation incomplete or version drift'})
+        except BaseException:
+            try:
+                if archive is not None:
+                    Path(archive).unlink(missing_ok=True)
+            finally:
+                invalidate_deck(output)
             raise
-        finally:
-            if archive is not None:
-                Path(archive).unlink(missing_ok=True)
 
 
 def deck_arguments(parser):

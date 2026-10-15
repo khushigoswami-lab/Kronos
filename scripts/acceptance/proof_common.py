@@ -1,11 +1,15 @@
 """Shared campaign paths, private errors, atomic files and ZIP validation."""
 import contextlib
+import ctypes
 import hashlib
 import json
+import math
+import mmap
 import os
 import re
 import shutil
 import stat
+import struct
 import tempfile
 import time
 import uuid
@@ -14,10 +18,238 @@ from pathlib import Path, PurePosixPath
 from urllib.parse import urlsplit
 
 STAGING = 'https://staging.letsdoitsmartly.com'
+_CLOCK_WITNESSES = {}
+_OPERATION_LOCKS = {}
 
 
 class ProofError(Exception):
     """Only fixed, non-sensitive diagnostic strings may reach the CLI."""
+
+
+def boot_clock():
+    """Windows boot identity and sleep-inclusive, unadjustable interrupt time.
+
+    QueryInterruptTimePrecise returns 100 ns units. No wall-derived boot ID or
+    per-process epoch fallback is safe here. API failure is an admission failure.
+    """
+    if os.name != 'nt':
+        raise ProofError('Boot-bound clock unavailable; controller inspection required')
+    try:
+        # Server 2022 build 20348 exports this from KernelBase, not Kernel32.
+        kernel = ctypes.WinDLL('kernelbase', use_last_error=True)
+        query = kernel.QueryInterruptTimePrecise
+        query.argtypes = [ctypes.POINTER(ctypes.c_ulonglong)]
+        query.restype = None
+        # SYSTEM_BOOT_ENVIRONMENT_INFORMATION begins with GUID BootIdentifier.
+        data, length = ctypes.create_string_buffer(64), ctypes.c_ulong()
+        information = ctypes.WinDLL('ntdll').NtQuerySystemInformation
+        information.argtypes = [ctypes.c_ulong, ctypes.c_void_p, ctypes.c_ulong,
+                               ctypes.POINTER(ctypes.c_ulong)]
+        information.restype = ctypes.c_long
+        if information(90, data, len(data), ctypes.byref(length)) != 0 or length.value != 32:
+            raise ValueError()
+        ticks = ctypes.c_ulonglong()
+        query(ctypes.byref(ticks))  # Last: include the boot-identity query interval.
+        return {'boot_id': data.raw[:16].hex(), 'ticks_ns': ticks.value * 100}
+    except (AttributeError, OSError, ValueError):
+        raise ProofError('Boot-bound clock unavailable; controller inspection required') from None
+
+
+class ClockWitness:
+    """Exact same-boot clock floor, coherent even after a writer process exits.
+
+    File mappings on the same local machine are coherent with other mappings.
+    VirtualLock makes this page resident before any observation is sampled.
+    A named kernel mutex serializes the tiny memory publication, never HTTP.
+    Dirty-page power-loss persistence is unnecessary: lease boot ID must match.
+    """
+    def __init__(self, path, state, *, create=False):
+        if os.name != 'nt':
+            raise ProofError('Shared clock witness requires Windows')
+        self.mapping, self.mutex, self.address = None, None, None
+        self.kernel = ctypes.WinDLL('kernel32', use_last_error=True)
+        for name, arguments, result in (
+            ('CreateMutexW', [ctypes.c_void_p, ctypes.c_int, ctypes.c_wchar_p], ctypes.c_void_p),
+            ('WaitForSingleObject', [ctypes.c_void_p, ctypes.c_ulong], ctypes.c_ulong),
+            ('ReleaseMutex', [ctypes.c_void_p], ctypes.c_int),
+            ('CloseHandle', [ctypes.c_void_p], ctypes.c_int),
+            ('VirtualLock', [ctypes.c_void_p, ctypes.c_size_t], ctypes.c_int),
+            ('VirtualUnlock', [ctypes.c_void_p, ctypes.c_size_t], ctypes.c_int),
+        ):
+            function = getattr(self.kernel, name)
+            function.argtypes, function.restype = arguments, result
+        binding = hashlib.sha256(json.dumps(state, sort_keys=True).encode('utf-8')).digest()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if not create:
+            stream = path.open('r+b')
+        else:
+            try:
+                stream = path.open('x+b')
+            except FileExistsError:
+                raise ProofError('Clock witness already exists; never replay acquisition') from None
+        try:
+            with stream:
+                if create:
+                    stream.write(b'\0' * 8 + binding + b'\0' * (4096 - 40))
+                    stream.flush()
+                    os.fsync(stream.fileno())
+                if os.fstat(stream.fileno()).st_size != 4096:
+                    raise ProofError('Clock witness incomplete; controller reconciliation required')
+                self.mapping = mmap.mmap(stream.fileno(), 4096, access=mmap.ACCESS_WRITE)
+            if self.mapping[8:40] != binding:
+                raise ProofError('Clock witness binding changed; evidence void')
+            # Fault in writable residency before pinning, before any wall sample.
+            self.mapping[40:41] = b'\0'  # Never overwrite a concurrent clock floor.
+            self.buffer = (ctypes.c_char * 4096).from_buffer(self.mapping)
+            self.address = ctypes.addressof(self.buffer)
+            if not self.kernel.VirtualLock(self.address, 4096):
+                self.address = None
+                raise ProofError('Clock witness cannot be pinned; admission refused')
+            identity = hashlib.sha256(str(path.resolve()).casefold().encode('utf-8')).hexdigest()
+            self.mutex = self.kernel.CreateMutexW(None, False, 'Global\\GGProofClock-' + identity)
+            if not self.mutex:
+                raise ProofError('Clock witness mutex unavailable; admission refused')
+        except BaseException:
+            self.close()
+            raise
+
+    def remember(self, wall):
+        if not isinstance(wall, (int, float)) or not math.isfinite(wall) or wall <= 0:
+            raise ProofError('Clock observation is invalid; evidence void')
+        result = self.kernel.WaitForSingleObject(self.mutex, 0)
+        if result != 0:
+            if result == 0x80:  # Abandoned mutex grants ownership, never acceptance.
+                self.kernel.ReleaseMutex(self.mutex)
+            raise ProofError('Clock witness occupied or abandoned; admission refused')
+        try:
+            previous = struct.unpack('<d', self.mapping[0:8])[0]
+            if not math.isfinite(previous) or previous < 0:
+                raise ProofError('Clock witness unreadable; evidence void')
+            if wall < previous:
+                raise ProofError('Staging lease clock moved backwards; evidence void')
+            self.mapping[0:8] = struct.pack('<d', wall)
+        finally:
+            if not self.kernel.ReleaseMutex(self.mutex):
+                raise ProofError('Clock witness publication uncertain; admission refused')
+
+    def close(self):
+        if self.mutex:
+            self.kernel.CloseHandle(self.mutex)
+            self.mutex = None
+        if self.address:
+            self.kernel.VirtualUnlock(self.address, 4096)
+            self.address = None
+        if hasattr(self, 'buffer'):
+            del self.buffer
+        if self.mapping is not None:
+            self.mapping.close()
+            self.mapping = None
+
+
+def clock_witness(root, state, *, create=False):
+    path = local_path(root).resolve() / 'lease-clock-floor' / (state['lease_id'] + '.bin')
+    key = str(path)
+    value = _CLOCK_WITNESSES.get(key)
+    binding = hashlib.sha256(json.dumps(state, sort_keys=True).encode('utf-8')).digest()
+    if value is None:
+        try:
+            value = ClockWitness(path, state, create=create)
+        except OSError:
+            raise ProofError('Clock witness unavailable; admission refused') from None
+        _CLOCK_WITNESSES[key] = value
+    if value.mapping[8:40] != binding:
+        raise ProofError('Clock witness binding changed; evidence void')
+    return value
+
+
+def invalidate_deck(output):
+    """Independent attempts: a failed invalid marker must not leave a valid receipt.
+
+    Retain a void receipt when possible; remove it if that publisher is broken.
+    Persistent filesystem refusal still raises; the lease operation remains
+    blocked for controller reconciliation.
+    """
+    output = local_path(output)
+    if not output.exists():
+        return
+    receipt = output / 'deck-receipt.json'
+    errors = []
+    try:
+        if receipt.exists():
+            value = read_json(receipt)
+            atomic_json(receipt, value | {'evidence_valid': False})
+    except BaseException as error:
+        errors.append(error)
+        try:
+            receipt.unlink(missing_ok=True)
+            errors.clear()
+        except BaseException:
+            pass
+    try:
+        atomic_json(output / 'INVALID.json', {'evidence_valid': False, 'reason': 'operation incomplete'})
+    except BaseException as error:
+        errors.append(error)
+    if errors:
+        raise ProofError('Evidence invalidation incomplete; controller inspection required') from errors[0]
+
+
+class OperationLock:
+    """Nonreentrant cross-process exclusion, with no file cleanup when released."""
+    def __init__(self, path):
+        if os.name != 'nt':
+            raise ProofError('Kernel operation exclusion unavailable')
+        self.kernel = ctypes.WinDLL('kernel32', use_last_error=True)
+        for name, arguments, result in (
+            ('CreateSemaphoreW', [ctypes.c_void_p, ctypes.c_long, ctypes.c_long, ctypes.c_wchar_p], ctypes.c_void_p),
+            ('WaitForSingleObject', [ctypes.c_void_p, ctypes.c_ulong], ctypes.c_ulong),
+            ('ReleaseSemaphore', [ctypes.c_void_p, ctypes.c_long, ctypes.c_void_p], ctypes.c_int),
+            ('CloseHandle', [ctypes.c_void_p], ctypes.c_int),
+        ):
+            function = getattr(self.kernel, name)
+            function.argtypes, function.restype = arguments, result
+        identity = hashlib.sha256(str(local_path(path).resolve()).casefold().encode('utf-8')).hexdigest()
+        self.handle = self.kernel.CreateSemaphoreW(None, 1, 1, 'Global\\GGProofOperation-' + identity)
+        if not self.handle:
+            raise ProofError('Kernel operation exclusion unavailable')
+
+    def acquire(self):
+        if self.kernel.WaitForSingleObject(self.handle, 0) != 0:
+            raise ProofError('Lease operation still executing; controller reconciliation required')
+
+    def release(self):
+        if not self.kernel.ReleaseSemaphore(self.handle, 1, None):
+            raise ProofError('Operation completion transition uncertain; controller reconciliation required')
+
+    def close(self):
+        if self.handle:
+            self.kernel.CloseHandle(self.handle)
+            self.handle = None
+
+
+@contextlib.contextmanager
+def operation_lock(path, *, completion_guard=None, failure_guard=None):
+    """Hold through all blocking cleanup/validation; final release does not wait.
+
+    RESERVED/FAILED records survive death independently of this semaphore. A
+    callback may use the control mutex while this separate exclusion stays held.
+    """
+    key = str(local_path(path).resolve())
+    lock = _OPERATION_LOCKS.get(key)
+    if lock is None:
+        lock = OperationLock(path)
+        _OPERATION_LOCKS[key] = lock
+    lock.acquire()
+    try:
+        try:
+            yield
+            if completion_guard is not None:
+                completion_guard()
+        except BaseException:
+            if failure_guard is not None:
+                failure_guard()
+            raise
+    finally:
+        lock.release()  # Terminal non-waiting transition; no descriptor cleanup.
 
 
 def guard_url(url, origin_only=False, *, test_only_localhost=False):

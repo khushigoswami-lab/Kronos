@@ -4,6 +4,7 @@ import json
 import os
 import sys
 import tempfile
+from offline_doubles import fixture_tempfile as tempfile
 import unittest
 import uuid
 import zipfile
@@ -47,6 +48,8 @@ class HealthAdmission(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name).resolve()
+        from offline_doubles import close_clock_witnesses
+        self.addCleanup(close_clock_witnesses, self.root)
         env = patch.dict(os.environ, {'GG_PROOF_LOCK_ROOT': str(self.root / 'locks')})
         env.start()
         self.addCleanup(env.stop)

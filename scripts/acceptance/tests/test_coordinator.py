@@ -3,6 +3,7 @@ import os
 import inspect
 import sys
 import tempfile
+from offline_doubles import fixture_tempfile as tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace, ModuleType
@@ -26,6 +27,8 @@ class Coordinator(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name).resolve()
+        from offline_doubles import close_clock_witnesses
+        self.addCleanup(close_clock_witnesses, self.root)
         self.deck = self.root / 'main.pptx'
         self.deck.write_bytes(b'fixture')
         env = patch.dict(os.environ, {'GG_PROOF_LOCK_ROOT': str(self.root / 'shared')})

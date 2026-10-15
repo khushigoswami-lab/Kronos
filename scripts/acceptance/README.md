@@ -72,6 +72,63 @@ lease window in the MR. Obtain the controller's morning handoff before generatio
 finish/release and announce completion before another PC starts. A local lease
 alone does not authorize a cross-machine generation.
 
+### Clock and whole-generation completion contract
+
+Lease admission needs both wall time before `expires_at` and Windows interrupt
+time before the boot-bound deadline recorded at acquisition. The interrupt clock
+uses `QueryInterruptTimePrecise` (100 ns units, includes sleep, independent of wall
+clock adjustment). Units do not promise 100 ns accuracy or sampling resolution.
+The boot GUID comes from `NtQuerySystemInformation` class 90, a Windows native
+ABI rather than a portable Python interface. The implementation requires success
+and the tested 32-byte structure; unavailable APIs or an unexpected ABI fail
+closed. Boot GUID changes, interrupt-clock rollback, missing/corrupt certificates
+or witnesses, and unavailable page pinning retain the lease and refuse admission.
+Do not copy leases across machines or manually reconstruct their clock files.
+
+The exact final sampled wall value is published under a separate named mutex to
+a local file-backed shared mapping prepared and pinned with `VirtualLock` before
+sampling. Same-machine mapped views are coherent. A fresh process uses the same
+mapping even after every writer view has closed; it cannot forget the final wall
+sample merely because it followed a JSON fsync. No blocking timestamp-file write
+or further wall sample follows that publication. An independent interrupt-clock
+check follows it, so publication delay cannot extend the lease. The raw Python
+float wall comparison rejects every representable observed decrease, without
+tolerance. At current epoch magnitudes float precision also limits distinguishable
+wall values; inspect the local clock probe instead of assuming nanosecond accuracy.
+
+A forward wall jump below expiry remains valid and raises the shared floor;
+later rollback below that floor fails closed. A jump to/past expiry fails even
+if the interrupt deadline has not arrived. A frozen/backward wall cannot extend
+the independent deadline. Sleep consumes that deadline. Reboot invalidates the
+old certificate rather than relying on dirty mapped-page persistence through
+power loss. No sampled-clock scheme detects a down-and-up excursion that occurs
+entirely between samples, or a decrease remaining above every observed floor.
+The offline probes validate process coherence and local API behavior; they do
+not simulate an actual reboot, suspend, power loss or hardware clock failure.
+Legacy `now=` injections still supply wall time; dual-clock tests inject boot
+identity and elapsed time independently, without deriving either from wall time.
+
+Use `staging_deck.py` for real generation. Before authentication or transport it
+reserves one immutable lease-bound operation under the same control lock used by
+release/cancellation. `lease-operations/<lease-id>/` is a persistent intent even
+if initial JSON publication fails. An operation cannot be replayed with a new
+output directory, and an abandoned reservation does not expire away. The separate
+kernel semaphore covers response parsing/close, polling, download, ZIP extraction,
+receipt publication, archive unlink, session close, generation-file-lock cleanup,
+and final completion publication/validation. HTTP callbacks can take the control
+lock; that lock is not held throughout the operation. COMPLETE is provisional
+until the terminal guard releases the semaphore. Concurrent release/cancellation
+fails closed throughout that interval, including same-thread reentry.
+
+Cleanup delay past expiry or any completion exception fails the entrypoint and
+voids/removes its deck receipt, independently attempting `INVALID.json`. FAILED
+intent blocks release/replay even if diagnostic JSON publication fails. Filesystem
+refusal preventing all invalidation writes/removals requires controller inspection;
+it never authorizes release. Preserve the operation identity, checkpoint, clock
+certificate/witness and invalid evidence for explicit controller reconciliation.
+No automatic recovery command or stale-operation timeout is provided. Standalone
+`DeckClient` tests inject guards; library use does not replace this reservation.
+
 ## Offline examples (one per non-live tool)
 
 `run_gate.py`: default offline Python and Node contracts. A receipt is optional
@@ -140,9 +197,43 @@ the lease ID, lane and acquisition time outside the unchanged lease file.
 Acquisition, authorization, release and cancellation serialize observations and
 receipt publication under `staging-lease-control.lock`. A competing process
 stops while that mutex is occupied, including during a slow health probe;
-no process reclaims it automatically. Fresh CLI managers therefore cannot
-forget a previously observed clock or accept its rollback. Keep the observation
-sidecars and receipts for controller inspection; do not delete them to recover.
+no process reclaims it automatically. The JSON observation is an audit snapshot;
+it alone cannot remember a wall sample taken after its last fsync.
+
+The exact final wall floor lives in `lease-clock-floor/<lease-id>.bin`, a coherent
+local file-backed Windows mapping bound to the complete lease snapshot. Its page
+is made writable and pinned with `VirtualLock` before time is sampled. A separate
+fail-fast named kernel mutex protects reading/updating the IEEE-754 wall floor.
+Every accepted wall observation, including the last one after blocking cleanup,
+updates this resident shared page. There is no subsequent wall-timestamp file
+write or new unrecorded wall sample. A fresh process sees the floor even after
+the writer exits and all its views close. Never delete the floor to recover.
+
+The lease also records its Windows boot GUID and an independent elapsed deadline.
+The actual implementation uses `QueryInterruptTimePrecise` from `KernelBase` on
+Server 2022; it counts sleep in 100 ns units and is independent of adjustable wall
+time. `SystemBootEnvironmentInformation` supplies the GUID; wall-minus-uptime is
+not a boot identity. After publishing to the shared page and releasing its kernel
+mutex, the guard samples only this independent clock. Delays in memory publication
+cannot extend expiry or create a forgotten later wall sample. Both wall expiry
+and elapsed expiry reject ordinary operations. Boot change and elapsed rollback
+invalidate the lease; unsupported APIs or failed pinning stop admission.
+
+There is **no rollback tolerance**: comparison of representable wall samples is
+exact. On this Python runtime wall time reports 100 ns resolution, but the float
+representation at contemporary epoch values has roughly 238 ns spacing. Sampling
+latency does not become a permitted rollback window. Forward wall jumps remain
+allowed before expiry, without extending the elapsed deadline. An excursion that
+is never sampled cannot be diagnosed as an observed rollback. Dirty mapped pages
+are coherent on this PC in the same boot; power-loss persistence of the final
+sample is not promised. A changed boot fences every old lease regardless of disk
+flush. No distributed or cross-PC guarantee is added.
+
+Keep the immutable lease, mapping, audit sidecars and receipts together for
+controller inspection. Old leases without a boot certificate cannot be upgraded
+by the live CLI. The legacy `now=` injection remains available to deterministic
+wall-clock tests; tests of elapsed time/boot also supply the separate `clock=`
+provider. Neither injection is exposed as a CLI or environment override.
 The staging entrypoint reserves each client health read with
 `LeaseManager.health_observation(lane, lease_id)` **before transport**. A numbered
 slot under `lease-health/<lease-id>/` records the full immutable lease snapshot
@@ -169,11 +260,37 @@ The journal retains at most 4096 numbered slots per lease, with fail-fast mutex
 contention and no lock stealing. Preserve slots alongside receipts during
 manual recovery. There is no health-transaction replay or generation resubmission.
 
-Release and expired cancellation recheck ownership, the clock high-water mark
+Each staging entrypoint reserves one whole generation under the control mutex
+before health/authentication transport or a generation POST. Its durable
+`lease-operations/<lease-id>/operation.json` binds an immutable operation ID and
+lease snapshot. Creating the operation directory is itself a blocker, even if
+publishing its JSON fails. Release and cancellation reject RESERVED, FAILED,
+missing or malformed operation records. An abandoned operation never expires
+away, and a completed operation cannot be replayed using a different output.
+
+The operation covers response parsing/close, checkpoints, polling, downloads,
+ZIP extraction/hashing, receipt publication, archive unlink, session close and
+generation-lock cleanup. A kernel byte lock in `executing.lock` spans that work
+and the final COMPLETE publication/clock check. Release checks that kernel lock
+as well as the record, so it cannot pass while completion is still processing.
+The control mutex is not held across client HTTP callbacks. A FAILED directory
+is an independent durable blocker if failure-diagnostic JSON publication fails.
+Only explicit controller reconciliation can resolve an abandoned/failed operation;
+ordinary expired cancellation cannot clear it.
+
+Archive cleanup runs inside guarded completion. The outer entrypoint catches
+receipt publication, archive/session/lock cleanup and finally exceptions, removes
+or voids the deck receipt, and publishes `INVALID.json`. Invalidation attempts are
+independent: failure to publish INVALID does not preserve a valid receipt. A
+persistent filesystem refusal is reported and the operation remains blocked for
+controller reconciliation. No failed entrypoint may be treated as deck evidence.
+
+Release and expired cancellation recheck ownership, the exact shared clock floor
 and expiry after each potentially blocking receipt publication, before lease
 removal. Clock observation publication itself is included: sample fresh time
-after its fsync/replace, journal and ownership reads, then validate rollback and
-expiry without another successful-path write. Authorization also samples after
+after its fsync/replace, journal and ownership reads, remember that sample in the
+resident witness, then validate elapsed expiry without another wall sample.
+Authorization also samples after
 control-lock cleanup; bound deck publication has a final admission guard.
 If release publication outlives expiry or rolls the clock back, the
 provisional valid receipt becomes the first invalid receipt and the exact lease

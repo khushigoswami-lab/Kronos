@@ -8,7 +8,7 @@ import uuid
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from proof_common import lock_root, STAGING, ProofError, atomic_json, cli_entry, exclusive_lock, guard_url, local_path, read_json, redact
+from proof_common import boot_clock, clock_witness, operation_lock, lock_root, STAGING, ProofError, atomic_json, cli_entry, exclusive_lock, guard_url, local_path, read_json, redact
 
 MAX_HEALTH_OBSERVATIONS = 4096
 
@@ -61,10 +61,146 @@ def staging_health(*, retry_guard=None, observe_health=None):
 
 
 class LeaseManager:
-    def __init__(self, root=None, health=None, now=time.time):
+    def __init__(self, root=None, health=None, now=time.time, *, clock=None):
         self.root, self.health, self.now = (lock_root() if root is None else local_path(root)), health, now
         self.state = self.root / 'staging-lease.json'
         self.guard = self.root / 'staging-lease-control.lock'
+        self.clock = clock or boot_clock
+        # A now-only injected clock retains its historical wall-only meaning.
+        # Dual-clock tests supply clock explicitly; the CLI always uses both.
+        self.require_certificate = now is time.time or clock is not None
+        self._bounds = {}
+        self._witnesses = {}
+
+    def _sample(self, state, phase):
+        witness = self._witnesses.get(state['lease_id'])
+        if witness is None:
+            path = self.root / 'lease-clock-floor' / (state['lease_id'] + '.bin')
+            witness = clock_witness(self.root, state, create=phase == 'acquisition' or (not self.require_certificate and not path.exists()))
+            self._witnesses[state['lease_id']] = witness
+        before = self.clock()
+        wall = self.now()
+        after = self.clock()
+        return {'observed_at': wall, 'clock_before': before, 'clock_after': after}
+
+    def _clock_failure(self, state, sample, previous=None, *, cancellation=False):
+        wall, current = sample['observed_at'], sample['clock_after']
+        if (sample['clock_before']['boot_id'] != current['boot_id'] or
+                current['ticks_ns'] < sample['clock_before']['ticks_ns']):
+            return 'Staging lease elapsed clock changed; evidence void'
+        birth = state.get('clock_birth')
+        if birth is None:
+            if self.require_certificate:
+                return 'Staging lease has no boot clock certificate; evidence void'
+        elif (current['boot_id'] != birth['boot_id'] or current['ticks_ns'] < birth['ticks_ns']):
+            return 'Staging lease boot or elapsed clock changed; evidence void'
+        elif not cancellation and current['ticks_ns'] >= birth['deadline_ns']:
+            return 'Staging lease expired by elapsed clock; evidence void'
+        if previous is not None:
+            if wall < previous['observed_at']:
+                return 'Staging lease clock moved backwards; evidence void'
+            old = previous.get('clock_after')
+            if old is not None:
+                if current['boot_id'] != old['boot_id'] or sample['clock_before']['ticks_ns'] < old['ticks_ns']:
+                    return 'Staging lease elapsed clock moved backwards; evidence void'
+        return None
+
+    def _remember(self, state, sample, *, cancellation=False):
+        # No filesystem operation or further wall sample here. The exact wall
+        # value is in a resident coherent page before the final elapsed check.
+        self._witnesses[state['lease_id']].remember(sample['observed_at'])
+        end = self.clock()
+        if end['boot_id'] != sample['clock_after']['boot_id'] or end['ticks_ns'] < sample['clock_after']['ticks_ns']:
+            raise ProofError('Staging lease elapsed clock changed; evidence void')
+        birth = state.get('clock_birth')
+        if birth is not None and not cancellation and end['ticks_ns'] >= birth['deadline_ns']:
+            raise ProofError('Staging lease expired by elapsed clock; evidence void')
+
+    def _final_clock(self, state, floor, phase, *, cancellation=False):
+        sample = self._sample(state, phase)
+        previous = self._bounds.get(state['lease_id'])
+        reason = self._clock_failure(state, sample, previous, cancellation=cancellation)
+        observed = sample['observed_at']
+        if observed < floor:
+            reason = 'Staging lease clock moved backwards; evidence void'
+        elif not cancellation and observed >= state['expires_at']:
+            reason = 'Staging lease expired; evidence void'
+        if not reason:
+            try:
+                self._remember(state, sample, cancellation=cancellation)
+            except ProofError as error:
+                reason = str(error)
+        if reason:
+            self._invalidate(state, reason, observed, phase)
+            raise ProofError(reason)
+        return observed
+
+    def _operation_path(self, state):
+        return self.root / 'lease-operations' / state['lease_id']
+
+    def _no_operation(self, state):
+        directory = self._operation_path(state)
+        if directory.exists():
+            if (directory / 'FAILED').exists():
+                raise ProofError('Lease operation failed; explicit controller reconciliation required')
+            record = directory / 'operation.json'
+            if not record.exists():
+                raise ProofError('Lease operation reserved; explicit controller reconciliation required')
+            operation = read_json(record)
+            if operation.get('lease') != state or operation.get('status') != 'COMPLETE':
+                raise ProofError('Lease operation reserved; explicit controller reconciliation required')
+            with operation_lock(directory / 'executing.lock'):
+                pass
+
+    def reserve_operation(self, lane, lease_id):
+        with exclusive_lock(self.guard):
+            state = self._owned(lane, lease_id)
+            self._check_held(state, 'authorization')
+            directory = self._operation_path(state)
+            directory.parent.mkdir(parents=True, exist_ok=True)
+            try:
+                directory.mkdir()  # Never reuse even a completed operation identity.
+            except FileExistsError:
+                raise ProofError('Lease generation already reserved; never replay it') from None
+            operation = {'operation_id': uuid.uuid4().hex, 'lease': state, 'status': 'RESERVED'}
+            atomic_json(directory / 'operation.json', operation)
+            end = self._check_held(state, 'authorization')
+        self._after_unlock(state, end)
+        return operation
+
+    def complete_operation(self, operation):
+        state = operation['lease']
+        path = self._operation_path(state) / 'operation.json'
+        with exclusive_lock(self.guard):
+            self._matching(state)
+            if (path.parent / 'FAILED').exists():
+                raise ProofError('Lease operation already failed; never complete it')
+            if read_json(path) != operation:
+                raise ProofError('Lease operation identity changed; controller reconciliation required')
+            self._check_held(state, 'authorization')
+            atomic_json(path, operation | {'status': 'COMPLETE'})
+            end = self._check_held(state, 'authorization')
+        self._after_unlock(state, end)
+        return end
+
+    def fail_operation(self, operation):
+        # Invalidation must survive outer cleanup failure; RESERVED is already a
+        # durable blocker even if this diagnostic publication also fails.
+        state = operation['lease']
+        path = self._operation_path(state) / 'operation.json'
+        # A diagnostic JSON write or the control lock may fail. This independent
+        # durable intent must already block an interrupted COMPLETE publication.
+        (path.parent / 'FAILED').mkdir(exist_ok=True)
+        with exclusive_lock(self.guard):
+            self._matching(state)
+            atomic_json(path, operation | {'status': 'FAILED'})
+            try:
+                self._consume_health(state, 'authorization', cancellation=True)
+            except ProofError:
+                # An unresolved earlier observation controls failure ordering;
+                # FAILED already blocks release/replay without inventing a cause.
+                return
+            self._invalidate(state, 'Staging generation incomplete; evidence void', self.now(), 'authorization')
 
     def _health(self, retry_guard=None, observe_health=None):
         if self.health is None:
@@ -189,18 +325,21 @@ class LeaseManager:
         path = self.root / 'lease-observations' / (state['lease_id'] + '.json')
         binding = {key: state.get(key) for key in ('lease_id', 'lane', 'acquired_at')}
         previous = read_json(path) if path.exists() else binding | {'observed_at': state.get('acquired_at')}
-        observed = self.now()
+        sample = self._sample(state, phase)
+        observed = sample['observed_at']
         if any(previous.get(key) != value for key, value in binding.items()):
             reason = 'Staging lease clock observation binding changed; evidence void'
-        elif previous['observed_at'] is not None and observed < previous['observed_at']:
-            reason = 'Staging lease clock moved backwards; evidence void'
+        elif previous['observed_at'] is not None and (failure := self._clock_failure(state, sample, previous, cancellation=phase == 'cancellation')):
+            reason = failure
         else:
-            atomic_json(path, binding | {'observed_at': observed})
-            fresh = self.now()
-            if fresh >= observed:
-                return fresh
-            observed = fresh
-            reason = 'Staging lease clock moved backwards; evidence void'
+            try:
+                self._remember(state, sample, cancellation=phase == 'cancellation')
+            except ProofError as error:
+                self._invalidate(state, str(error), observed, phase)
+                raise
+            self._bounds[state['lease_id']] = sample
+            atomic_json(path, binding | sample)
+            return self._final_clock(state, observed, phase, cancellation=phase == 'cancellation')
         self._invalidate(state, reason, observed, phase)
         raise ProofError(reason)
 
@@ -219,7 +358,7 @@ class LeaseManager:
         # owner reread and journal reads in the blocking interval being checked.
         self._matching(state)
         floor = max(floor, self._consume_health(state, phase))
-        observed = self.now()
+        observed = self._final_clock(state, floor, phase)
         reason = None
         if observed < floor:
             reason = 'Staging lease clock moved backwards; evidence void'
@@ -240,7 +379,7 @@ class LeaseManager:
         floor = max(health_floor, self._observe(state, 'cancellation'))
         self._matching(state)
         floor = max(floor, self._consume_health(state, 'cancellation', cancellation=True))
-        observed = self.now()
+        observed = self._final_clock(state, floor, 'cancellation', cancellation=True)
         if observed < floor:
             reason = 'Staging lease clock moved backwards; evidence void'
             self._invalidate(state, reason, observed, 'cancellation')
@@ -261,10 +400,12 @@ class LeaseManager:
                 if self.status() is not None:
                     raise ProofError('Staging lease occupied')
             version = self._health(retry_guard=vacant)
+            birth = self.clock()
             start = self.now()
+            birth = birth | {'deadline_ns': birth['ticks_ns'] + round(max_minutes * 60 * 1e9)}
             state = {'lane': lane, 'purpose': redact(purpose), 'lease_id': uuid.uuid4().hex,
                      'acquired_at': start, 'expires_at': start + max_minutes * 60,
-                     'version_before': version}
+                     'version_before': version, 'clock_birth': birth}
             self._observe(state, 'acquisition')
             atomic_json(self.state, state)
             end = self._check_held(state, 'authorization')
@@ -284,10 +425,19 @@ class LeaseManager:
     def _after_unlock(self, state, end):
         # Mutex cleanup reads/unlinks files. Never return its pre-cleanup time as
         # authorization. On failure reenter only to invalidate, never to admit.
-        observed = self.now()
-        if observed < end or observed >= state['expires_at']:
-            reason = ('Staging lease clock moved backwards; evidence void' if observed < end
-                      else 'Staging lease expired; evidence void')
+        sample = self._sample(state, 'authorization')
+        observed = sample['observed_at']
+        reason = self._clock_failure(state, sample, self._bounds.get(state['lease_id']))
+        if observed < end:
+            reason = 'Staging lease clock moved backwards; evidence void'
+        elif observed >= state['expires_at']:
+            reason = 'Staging lease expired; evidence void'
+        if not reason:
+            try:
+                self._remember(state, sample)
+            except ProofError as error:
+                reason = str(error)
+        if reason:
             path = self._reserve_health(state)
             pending = read_json(path)
             atomic_json(path, pending | {'pending': False, 'observed_at': observed, 'failure_reason': reason})
@@ -319,6 +469,7 @@ class LeaseManager:
         return state
 
     def _finish(self, state, cancelled):
+        self._no_operation(state)
         check = (lambda: self._check_cancellation(state)) if cancelled else (lambda: self._check_held(state, 'release'))
         check()
         version = self._health(retry_guard=check,
@@ -343,6 +494,7 @@ class LeaseManager:
     def release(self, lane, lease_id):
         with exclusive_lock(self.guard):
             state = self._owned(lane, lease_id)
+            self._no_operation(state)
             self._consume_health(state, 'authorization')
             path = self._receipt_path(state)
             if path.exists():

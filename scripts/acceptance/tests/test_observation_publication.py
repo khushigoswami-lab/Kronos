@@ -3,6 +3,7 @@ import io
 import os
 import sys
 import tempfile
+from offline_doubles import fixture_tempfile as tempfile
 import unittest
 import zipfile
 from contextlib import redirect_stdout
@@ -25,6 +26,8 @@ class ObservationPublication(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name).resolve()
+        from offline_doubles import close_clock_witnesses
+        self.addCleanup(close_clock_witnesses, self.root)
         self.clock = [100]
         self.health_reads = []
         self.manager = self.fresh()
