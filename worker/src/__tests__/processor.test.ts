@@ -1,3 +1,4 @@
+import { capturedClaim } from "./helpers/fake-job-db";
 // @vitest-environment node
 import { vi, describe, test, expect, beforeEach } from "vitest";
 
@@ -26,17 +27,20 @@ vi.mock("../utils/logger", () => ({
   },
 }));
 
-vi.mock("../queue/poller", () => ({
-  completeJob: vi.fn(),
-  rescheduleJob: vi.fn(),
-}));
+vi.mock("../queue/poller", async () => {
+  const { prisma } = await import("../db/prisma");
+  return (await import("./helpers/mock-claim-api")).mockClaimApi(prisma);
+});
+
+import * as pollerMock from "../queue/poller";
+const claimWrites = (pollerMock as unknown as ReturnType<typeof import("./helpers/mock-claim-api").mockClaimApi>).writes;
 
 import { prisma } from "../db/prisma";
 import { handleJobResult } from "../queue/processor";
 import type { ClaimedJob } from "../queue/poller";
 
 function makeValidationJob(overrides: Partial<ClaimedJob> = {}): ClaimedJob {
-  return {
+  return capturedClaim({
     id: "job-1",
     chapterId: "chapter-1",
     reportTypes: ["SPONSOR"],
@@ -65,7 +69,7 @@ function makeValidationJob(overrides: Partial<ClaimedJob> = {}): ClaimedJob {
       slipCutoffTimeOfDay: "21:30",
     },
     ...overrides,
-  } as ClaimedJob;
+  } as ClaimedJob);
 }
 
 describe("handleJobResult — VALIDATION success", () => {
@@ -116,14 +120,15 @@ describe("handleJobResult — VALIDATION success", () => {
     });
 
     expect(completeJob).toHaveBeenCalledWith(
-      "job-1",
+      job,
       true,
-      expect.objectContaining({
+      expect.any(Function),
+    );
+    expect(claimWrites.mock.calls.at(-1)![0].data.resultData).toEqual(expect.objectContaining({
         PALMS: { success: true, fileSize: 1, error: null },
         bniWorkerSubmissionReceipts: expect.any(Object),
         bniAutomationCommandReceipts: expect.any(Object),
-      }),
-    );
+      }));
   });
 
   test("does not erase a route receipt when a later report exhausts its retries", async () => {
@@ -139,13 +144,13 @@ describe("handleJobResult — VALIDATION success", () => {
     await handleJobResult(job, { success: false, results: new Map(), error: "second report failed" });
 
     expect(completeJob).toHaveBeenCalledWith(
-      "job-1",
+      job,
       false,
-      expect.objectContaining({
-        bniWorkerSubmissionReceipts: expect.any(Object),
-        bniAutomationCommandReceipts: expect.any(Object),
-      }),
+      expect.any(Function),
       "second report failed",
     );
+    expect(claimWrites.mock.calls.at(-1)![0].data.resultData).toEqual(expect.objectContaining({
+      bniWorkerSubmissionReceipts: expect.any(Object), bniAutomationCommandReceipts: expect.any(Object),
+    }));
   });
 });

@@ -1,3 +1,4 @@
+import { capturedClaim } from "./helpers/fake-job-db";
 // @vitest-environment node
 //
 // R&T lock - review finding: "Promotion can lock PALMS data fetched BEFORE the cutoff, because the
@@ -44,6 +45,7 @@ import { handleJobResult, processJob } from "../queue/processor";
 import { applyRtLockToClaimedJob, findEffectiveRtLock, isEffectiveRtLockRow } from "../queue/rt-lock";
 import { fakeDb, KRONOS_CHAPTER, rtLockJob } from "./helpers/fake-job-db";
 
+const LEGACY_LEASE = config.lockTimeoutMs;
 const M = "2026-10-07";
 const at = (iso: string) => new Date(iso);
 const ALL4: BniReportType[] = ["PALMS", "SPONSOR", "SLIPS_AUDIT", "VISITOR"];
@@ -144,13 +146,14 @@ function addJobAfterFirstAttempt() {
 /** What claimNextJob does for a retry, then the main loop's claim filter. */
 async function claim(row: any, nowIso: string): Promise<ClaimedJob> {
   Object.assign(row, { status: "PROCESSING", attempts: row.attempts + 1, lockedAt: at(nowIso), lockedBy: config.workerId });
-  const claimed = { ...row, chapter: KRONOS_CHAPTER } as unknown as ClaimedJob;
+  const claimed = capturedClaim({ ...row, chapter: KRONOS_CHAPTER }) as ClaimedJob;
   expect(await applyRtLockToClaimedJob(claimed, at(nowIso))).toBe("RUN");
   return claimed;
 }
 
 beforeEach(() => {
   fakeDb.reset();
+  config.lockTimeoutMs = 24 * 60 * 60_000;
   history = [];
   submits = [];
   vi.useFakeTimers();
@@ -178,6 +181,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  config.lockTimeoutMs = LEGACY_LEASE;
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });

@@ -1,3 +1,4 @@
+import { capturedClaim } from "./helpers/fake-job-db";
 // @vitest-environment node
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { BniFetchHistory, BniReportType } from "@prisma/client";
@@ -18,7 +19,7 @@ vi.mock("../config", () => ({
 vi.mock("../utils/logger", () => ({
   logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
 }));
-vi.mock("../queue/poller", () => ({ completeJob: vi.fn(), rescheduleJob: vi.fn() }));
+vi.mock("../queue/poller", async (original) => ({ ...(await original<typeof import("../queue/poller")>()), completeJob: vi.fn(), rescheduleJob: vi.fn() }));
 vi.mock("../browser/manager", () => ({ BrowserManager: class {} }));
 vi.mock("../browser/bni-login", () => ({ loginToBniConnect: vi.fn(), isSessionValid: vi.fn() }));
 vi.mock("../browser/report-download", () => ({ downloadReport: vi.fn() }));
@@ -39,7 +40,7 @@ const browserManager = { getPage: vi.fn(async () => ({})) } as unknown as Browse
 
 function makeJob(reportTypes: BniReportType[]): ClaimedJob {
   const at = new Date("2026-10-14T06:00:00Z");
-  return {
+  return capturedClaim({
     id: "s31-job", chapterId: "s31-chapter", reportTypes, reportMonth: "2026-10",
     priority: 100, status: "PROCESSING", attempts: 1, maxAttempts: 3, lastError: null,
     scheduledFor: at, startedAt: at, completedAt: null, lockedAt: at,
@@ -49,7 +50,7 @@ function makeJob(reportTypes: BniReportType[]): ClaimedJob {
       id: "s31-chapter", name: "Test Chapter", timezone: "Asia/Kolkata",
       meetingDay: "WEDNESDAY", slipCutoffDayOffset: -1, slipCutoffTimeOfDay: "21:30",
     },
-  };
+  });
 }
 
 function accepted(): Response {
@@ -67,8 +68,8 @@ beforeEach(() => {
   vi.mocked(decryptCredentials).mockReturnValue({ username: "test-user", password: "test-password" });
   vi.mocked(loginToBniConnect).mockResolvedValue({ success: true });
   vi.mocked(isSessionValid).mockResolvedValue(true);
-  vi.mocked(prisma.bniFetchHistory.findMany).mockImplementation(async () => [...history].reverse() as never);
-  vi.mocked(prisma.bniFetchHistory.create).mockImplementation(async ({ data }) => {
+  vi.mocked<(...args: Parameters<typeof prisma.bniFetchHistory.findMany>) => Promise<Awaited<ReturnType<typeof prisma.bniFetchHistory.findMany>>>>(prisma.bniFetchHistory.findMany).mockImplementation(async () => [...history].reverse() as never);
+  vi.mocked<(...args: Parameters<typeof prisma.bniFetchHistory.create>) => Promise<Awaited<ReturnType<typeof prisma.bniFetchHistory.create>>>>(prisma.bniFetchHistory.create).mockImplementation(async ({ data }) => {
     const row: HistoryRow = {
       id: `history-${history.length + 1}`, reportType: data.reportType, success: data.success,
       startedAt: data.startedAt as Date ?? null, errorMessage: data.errorMessage ?? null,
@@ -77,7 +78,7 @@ beforeEach(() => {
     history.push(row);
     return row as never;
   });
-  vi.mocked(prisma.bniFetchHistory.update).mockImplementation(async ({ where, data }) => {
+  vi.mocked<(...args: Parameters<typeof prisma.bniFetchHistory.update>) => Promise<Awaited<ReturnType<typeof prisma.bniFetchHistory.update>>>>(prisma.bniFetchHistory.update).mockImplementation(async ({ where, data }) => {
     const row = history.find((entry) => entry.id === where.id);
     if (!row) throw new Error("Unknown history row");
     Object.assign(row, data);
@@ -108,9 +109,9 @@ describe("processJob submit history on retry", () => {
       const first = await processJob(job, browserManager);
       expect(first.success).toBe(false);
       await handleJobResult(job, first);
-      expect(rescheduleJob).toHaveBeenCalledWith("s31-job", 60000, undefined);
+      expect(rescheduleJob).toHaveBeenCalledWith(job, 60000, undefined, expect.any(Function));
 
-      const retry = await processJob({ ...job, attempts: 2 }, browserManager);
+      const retry = await processJob(capturedClaim({ ...job, attempts: 2, lockedAt: new Date(job.claim.lockedAtMs + 1) }), browserManager);
       expect(retry.success).toBe(true);
       expect(downloadReport).toHaveBeenCalledTimes(2);
       expect(fetchStub).toHaveBeenCalledTimes(2);
@@ -130,7 +131,7 @@ describe("processJob submit history on retry", () => {
     fetchStub.mockResolvedValueOnce(new Response("sponsor rejected", { status: 422 }));
     const job = makeJob(["SPONSOR", "PALMS"]);
     expect((await processJob(job, browserManager)).success).toBe(false);
-    const retry = await processJob({ ...job, attempts: 2 }, browserManager);
+    const retry = await processJob(capturedClaim({ ...job, attempts: 2, lockedAt: new Date(job.claim.lockedAtMs + 1) }), browserManager);
     expect(retry.success).toBe(true);
     expect(vi.mocked(downloadReport).mock.calls.map((call) => call[1])).toEqual(["PALMS", "SPONSOR", "SPONSOR"]);
     expect(retry.results.get("PALMS")?.htmlContent).toBe("(already fetched)");
@@ -146,7 +147,7 @@ describe("processJob submit history on retry", () => {
     }
     const job = makeJob(["MEMBER_TRAINING", "CHAPTER_ROSTER"]);
     expect((await processJob(job, browserManager)).success).toBe(false);
-    expect((await processJob({ ...job, attempts: 2 }, browserManager)).success).toBe(true);
+    expect((await processJob(capturedClaim({ ...job, attempts: 2, lockedAt: new Date(job.claim.lockedAtMs + 1) }), browserManager)).success).toBe(true);
     expect(vi.mocked(downloadReport).mock.calls.map((call) => call[1])).toEqual([
       "CHAPTER_ROSTER", "MEMBER_TRAINING", "CHAPTER_ROSTER", "MEMBER_TRAINING",
     ]);
@@ -171,7 +172,7 @@ describe("processJob submit history on retry", () => {
   test.each(["first", "second"])("re-downloads rejected profiles when the %s history correction fails", async (failedRow) => {
     const updateHistory = vi.mocked(prisma.bniFetchHistory.update).getMockImplementation()!;
     if (failedRow === "second") {
-      vi.mocked(prisma.bniFetchHistory.update).mockImplementationOnce(updateHistory);
+      vi.mocked<(...args: Parameters<typeof prisma.bniFetchHistory.update>) => Promise<Awaited<ReturnType<typeof prisma.bniFetchHistory.update>>>>(prisma.bniFetchHistory.update).mockImplementationOnce(updateHistory);
     }
     vi.mocked(prisma.bniFetchHistory.update).mockRejectedValueOnce(new Error("history update unavailable"));
     fetchStub.mockResolvedValueOnce(accepted());
@@ -188,7 +189,7 @@ describe("processJob submit history on retry", () => {
       });
     }
 
-    const retry = await processJob({ ...job, attempts: 2 }, browserManager);
+    const retry = await processJob(capturedClaim({ ...job, attempts: 2, lockedAt: new Date(job.claim.lockedAtMs + 1) }), browserManager);
     expect(retry.success).toBe(true);
     expect(vi.mocked(downloadReport).mock.calls.map((call) => call[1])).toEqual([
       "PALMS", "CHAPTER_ROSTER", "MEMBER_TRAINING", "CHAPTER_ROSTER", "MEMBER_TRAINING",
@@ -200,7 +201,7 @@ describe("processJob submit history on retry", () => {
   test("does not resubmit successful profile placeholders on retry", async () => {
     const job = makeJob(["CHAPTER_ROSTER", "MEMBER_TRAINING"]);
     expect((await processJob(job, browserManager)).success).toBe(true);
-    expect((await processJob({ ...job, attempts: 2 }, browserManager)).success).toBe(true);
+    expect((await processJob(capturedClaim({ ...job, attempts: 2, lockedAt: new Date(job.claim.lockedAtMs + 1) }), browserManager)).success).toBe(true);
     expect(downloadReport).toHaveBeenCalledTimes(2);
     expect(fetchStub).toHaveBeenCalledTimes(1);
   });
@@ -210,7 +211,7 @@ describe("processJob submit history on retry", () => {
     vi.mocked(downloadReport).mockResolvedValueOnce({ success: true, reportType: "CHAPTER_ROSTER", htmlContent: "<roster/>" });
     vi.mocked(downloadReport).mockResolvedValueOnce({ success: false, reportType: "MEMBER_TRAINING", error: "training unavailable" });
     expect((await processJob(job, browserManager)).success).toBe(false);
-    expect((await processJob({ ...job, attempts: 2 }, browserManager)).success).toBe(true);
+    expect((await processJob(capturedClaim({ ...job, attempts: 2, lockedAt: new Date(job.claim.lockedAtMs + 1) }), browserManager)).success).toBe(true);
     const body = JSON.parse(fetchStub.mock.calls[1][1]!.body as string);
     expect(body).not.toHaveProperty("rosterHtml");
     expect(body.trainingHtml).toBe('<report type="MEMBER_TRAINING"/>');
@@ -240,7 +241,7 @@ describe("processJob submit history on retry", () => {
     expect((await processJob(job, browserManager)).success).toBe(false);
     expect(fetchStub).not.toHaveBeenCalled();
     expect(history.at(-1)).toMatchObject({ success: false, errorMessage: "download unavailable" });
-    expect((await processJob({ ...job, attempts: 2 }, browserManager)).success).toBe(true);
+    expect((await processJob(capturedClaim({ ...job, attempts: 2, lockedAt: new Date(job.claim.lockedAtMs + 1) }), browserManager)).success).toBe(true);
     expect(downloadReport).toHaveBeenCalledTimes(2);
     expect(fetchStub).toHaveBeenCalledTimes(1);
   });
@@ -251,7 +252,7 @@ describe("processJob submit history on retry", () => {
     });
     const job = makeJob(["SLIPS_AUDIT"]);
     expect((await processJob(job, browserManager)).success).toBe(true);
-    expect((await processJob({ ...job, attempts: 2 }, browserManager)).success).toBe(true);
+    expect((await processJob(capturedClaim({ ...job, attempts: 2, lockedAt: new Date(job.claim.lockedAtMs + 1) }), browserManager)).success).toBe(true);
     expect(downloadReport).toHaveBeenCalledTimes(1);
     expect(fetchStub).not.toHaveBeenCalled();
   });
