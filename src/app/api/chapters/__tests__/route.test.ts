@@ -80,4 +80,18 @@ describe("/api/chapters platform authorization", () => {
       },
     });
   });
+
+  it.each([
+    new Error("Synthetic internal database details"),
+    Object.assign(new Error("Synthetic untrusted status"), { status: 503 }),
+    { message: "Synthetic error-shaped object", status: 409 },
+  ])("keeps unknown provisioning errors behind a safe 500 response (%#)", async error => {
+    mockProvision.mockRejectedValueOnce(error);
+    const response = await POST(new NextRequest("http://localhost/api/chapters", {
+      method: "POST",
+      body: JSON.stringify({ name: "Approved Chapter", memberBandId: "under-30" }),
+    }));
+    expect(response.status).toBe(500);
+    expect(await response.json()).toEqual({ error: "Internal server error" });
+  });
 });
