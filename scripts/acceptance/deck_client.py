@@ -1,5 +1,6 @@
 """Narrow, non-redirecting HTTP transport and bounded deck generation."""
 import os
+from contextlib import nullcontext
 import re
 import tempfile
 import time
@@ -57,7 +58,7 @@ def validate_generation(output, meeting, sequence, timeout):
 
 
 class DeckClient:
-    def __init__(self, base, chapter, guard, session=None, expected_version=None, *, test_only_localhost=False, observe_health=None):
+    def __init__(self, base, chapter, guard, session=None, expected_version=None, *, test_only_localhost=False, observe_health=None, health_transaction=None, completion_guard=None):
         if not re.fullmatch('[A-Za-z0-9_-]{1,128}', chapter):
             raise ProofError('Chapter ID must be an explicit safe identifier')
         if test_only_localhost and session is None:
@@ -66,6 +67,8 @@ class DeckClient:
         self.chapter, self.guard = chapter, guard
         self.expected_version = expected_version
         self.observe_health = observe_health
+        self.health_transaction = health_transaction
+        self.completion_guard = completion_guard
         self.session = session or requests.Session()
         # Ignore proxy/netrc environment configuration; auth comes only from explicit env fields.
         self.session.trust_env = False
@@ -73,9 +76,10 @@ class DeckClient:
     def close(self):
         self.session.close()
 
-    def request(self, method, path, **kwargs):
+    def request(self, method, path, *, _guard=True, **kwargs):
         url = self.policy.url(method, path)
-        self.guard()  # Before every authentication, generation, poll and download call.
+        if _guard:
+            self.guard()  # Before every authentication, generation, poll and download call.
         try:
             response = self.session.request(method, url, allow_redirects=False, timeout=kwargs.pop('timeout', 30), **kwargs)
         except requests.RequestException:
@@ -104,18 +108,29 @@ class DeckClient:
             response.close()
 
     def health(self):
-        data = self.json_request('GET', '/api/health')
-        version = data.get('version')
-        if self.observe_health is not None and isinstance(version, str) and re.fullmatch('[a-f0-9]{8}', version):
-            # Persist this observation before any later guard can see a recovered
-            # SHA, even when the response also reports unhealthy status or DB.
-            self.observe_health(version)
-        if data.get('status') != 'ok' or data.get('db') != 'connected' or not re.fullmatch('[a-f0-9]{8}', data.get('version', '')):
+        self.guard()
+        transaction = self.health_transaction() if self.health_transaction else nullcontext(self.observe_health)
+        with transaction as observe:
+            response = self.request('GET', '/api/health', _guard=False)
+            try:
+                try:
+                    data = response.json()
+                    if not isinstance(data, dict):
+                        raise ValueError()
+                except ValueError:
+                    raise ProofError('HTTP response is not an object') from None
+                version = data.get('version')
+                if observe is not None and isinstance(version, str) and re.fullmatch('[a-f0-9]{8}', version):
+                    # Record before mutex contention, semantic rejection or close
+                    # can discard a response we have actually parsed.
+                    observe(version)
+            finally:
+                response.close()
+        if data.get('status') != 'ok' or data.get('db') != 'connected' or not isinstance(version, str) or not re.fullmatch('[a-f0-9]{8}', version):
             raise ProofError('Health/version validation failed')
         if self.expected_version is not None and data['version'] != self.expected_version:
             raise ProofError('Health differs from the pinned authorized version')
-        if self.observe_health is None:
-            self.guard()  # Bound observers already recheck ownership/time above.
+        self.guard()  # Includes response cleanup after the observation's write.
         return data['version']
 
     def login(self, pair):
@@ -175,6 +190,7 @@ class DeckClient:
             raise ProofError('Final READY confirmation failed')
         output.parent.mkdir(parents=True, exist_ok=True)
         archive = None
+        receipt = None
         try:
             descriptor, archive = tempfile.mkstemp(prefix='.download-', suffix='.zip', dir=output.parent)
             os.close(descriptor)
@@ -199,11 +215,15 @@ class DeckClient:
                        'evidence_valid': before == after, 'zip_sha256': zip_hash,
                        'download_bytes': count, 'files_sha256': hashes, 'completed_at': time.time()}
             atomic_json(output / 'deck-receipt.json', receipt)
+            if self.completion_guard is not None:
+                self.completion_guard()  # Local validation after bound receipt fsync/replace.
             if before != after:
                 raise ProofError('Health version changed; deck evidence void')
             return receipt
         except Exception:
             if output.exists():
+                if receipt is not None:
+                    atomic_json(output / 'deck-receipt.json', receipt | {'evidence_valid': False})
                 atomic_json(output / 'INVALID.json', {'evidence_valid': False, 'reason': 'operation incomplete or version drift'})
             raise
         finally:

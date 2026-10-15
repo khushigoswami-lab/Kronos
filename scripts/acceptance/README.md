@@ -143,19 +143,39 @@ stops while that mutex is occupied, including during a slow health probe;
 no process reclaims it automatically. Fresh CLI managers therefore cannot
 forget a previously observed clock or accept its rollback. Keep the observation
 sidecars and receipts for controller inspection; do not delete them to recover.
-The staging entrypoint binds every client health SHA to
-`LeaseManager.observe_health(lane, lease_id, version)`. Under the central mutex,
-this API checks the actual supplied SHA against the owned lease's pinned version,
-ownership, expiry and persisted clock. It never substitutes a second health fetch
-for the client's observation. Even A -> B -> A permanently invalidates evidence
-at B; a later guard at A cannot authorize another generation or valid release.
-This also applies to a well-formed SHA in an unhealthy client health response.
-Unbound library clients retain their ordinary post-probe guard; the live staging
-entrypoint always supplies the lease-bound observer.
+The staging entrypoint reserves each client health read with
+`LeaseManager.health_observation(lane, lease_id)` **before transport**. A numbered
+slot under `lease-health/<lease-id>/` records the full immutable lease snapshot
+and starts PENDING. The reservation and lease removal share the control mutex;
+admission, release and expired cancellation stop while any slot is pending.
+Thus an in-flight/late response cannot be overtaken by successful release.
+The response's actual SHA is atomically published into its slot before attempting
+the control mutex and before response cleanup. Mutex contention may stop the
+invocation, but cannot discard B: fresh managers consume the journal before
+admission/removal and persist the first invalid receipt. They never substitute
+a second fetch for the supplied observation. Even A -> B -> A permanently stops
+this lease, before POST or after download, including a well-formed B in an
+unhealthy response. Manager health probes also record drift before cleanup.
+Standalone `observe_health(lane, lease_id, version)` calls publish before trying
+the mutex; concurrent client transports must use the reservation context above.
+Unbound library clients retain their ordinary post-probe guard; the staging
+entrypoint always supplies the complete lease-bound transaction.
+
+Slot creation and pending/resolved JSON publication fail closed. A crashed,
+cancelled, malformed or incomplete health read can leave a pending slot that
+requires controller inspection; no subsequent A or expired cancellation silently
+clears it. A replacement ID/lane cannot consume another lease's observation.
+The journal retains at most 4096 numbered slots per lease, with fail-fast mutex
+contention and no lock stealing. Preserve slots alongside receipts during
+manual recovery. There is no health-transaction replay or generation resubmission.
 
 Release and expired cancellation recheck ownership, the clock high-water mark
 and expiry after each potentially blocking receipt publication, before lease
-removal. If release publication outlives expiry or rolls the clock back, the
+removal. Clock observation publication itself is included: sample fresh time
+after its fsync/replace, journal and ownership reads, then validate rollback and
+expiry without another successful-path write. Authorization also samples after
+control-lock cleanup; bound deck publication has a final admission guard.
+If release publication outlives expiry or rolls the clock back, the
 provisional valid receipt becomes the first invalid receipt and the exact lease
 bytes remain occupied. Cancellation receipts are always invalid evidence;
 publication rollback retains the lease and records the first failure, preserving

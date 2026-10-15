@@ -1,5 +1,6 @@
 """One central staging lease, max 30 minutes; drift or expiry voids evidence."""
 import argparse
+from contextlib import contextmanager
 import re
 import sys
 import time
@@ -9,8 +10,10 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from proof_common import lock_root, STAGING, ProofError, atomic_json, cli_entry, exclusive_lock, guard_url, local_path, read_json, redact
 
+MAX_HEALTH_OBSERVATIONS = 4096
 
-def staging_health(*, retry_guard=None):
+
+def staging_health(*, retry_guard=None, observe_health=None):
     lock_root()
     url = guard_url(STAGING, origin_only=True).rstrip('/') + '/api/health'
     import requests
@@ -34,6 +37,9 @@ def staging_health(*, retry_guard=None):
                 if response.status_code != 200:
                     raise ProofError('Staging health is not healthy')
                 data = response.json()
+                version = data.get('version') if isinstance(data, dict) else None
+                if observe_health is not None and isinstance(version, str) and re.fullmatch('[0-9a-f]{8}', version):
+                    observe_health(version)  # Before semantic rejection or response.close().
                 if not isinstance(data, dict) or data.get('status') != 'ok' or data.get('db') != 'connected':
                     raise ProofError('Staging health is not healthy')
                 version = data.get('version', '')
@@ -60,10 +66,22 @@ class LeaseManager:
         self.state = self.root / 'staging-lease.json'
         self.guard = self.root / 'staging-lease-control.lock'
 
-    def _health(self, retry_guard=None):
+    def _health(self, retry_guard=None, observe_health=None):
         if self.health is None:
-            return staging_health(retry_guard=retry_guard)
-        return self.health()
+            return staging_health(retry_guard=retry_guard, observe_health=observe_health)
+        version = self.health()
+        if observe_health is not None:
+            observe_health(version)
+        return version
+
+    def _record_version(self, state, version, phase, *, cancellation=False):
+        # Manager probes already hold the mutex. Record drift before transport
+        # cleanup can throw; do not reenter the health callback or control lock.
+        if isinstance(version, str) and re.fullmatch('[0-9a-f]{8}', version) and version != state['version_before']:
+            self._matching(state)
+            self._invalidate(state, 'Staging version drift; evidence void', self.now(), phase, version)
+            if not cancellation:
+                raise ProofError('Staging version drift; evidence void')
 
     def status(self):
         return read_json(self.state) if self.state.exists() else None
@@ -98,6 +116,74 @@ class LeaseManager:
         atomic_json(path, receipt)
         return receipt
 
+    def _health_slots(self, state):
+        directory = self.root / 'lease-health' / state['lease_id']
+        slots = sorted(directory.iterdir()) if directory.exists() else []
+        if len(slots) >= MAX_HEALTH_OBSERVATIONS or any(not p.is_dir() or not re.fullmatch('[0-9]{4}', p.name) for p in slots):
+            raise ProofError('Lease health journal requires controller inspection')
+        return slots
+
+    def _reserve_health(self, state):
+        # A directory is the durable fail-closed intent, even if a process dies
+        # before its initial JSON is published. Never reclaim an incomplete slot.
+        directory = self.root / 'lease-health' / state['lease_id']
+        directory.mkdir(parents=True, exist_ok=True)
+        for number in range(MAX_HEALTH_OBSERVATIONS):
+            slot = directory / f'{number:04d}'
+            try:
+                slot.mkdir()
+            except FileExistsError:
+                continue
+            path = slot / 'observation.json'
+            atomic_json(path, {'lease': state, 'pending': True, 'started_at': self.now()})
+            return path
+        raise ProofError('Lease health journal full; controller inspection required')
+
+    def _consume_health(self, state, phase, *, cancellation=False):
+        floor = state.get('acquired_at') or 0
+        for slot in self._health_slots(state):
+            path = slot / 'observation.json'
+            if not path.exists():
+                raise ProofError('Lease health observation pending; controller inspection may be required')
+            event = read_json(path)
+            if not isinstance(event, dict) or event.get('lease') != state:
+                raise ProofError('Lease health observation binding changed; lease retained')
+            if event.get('pending') is True:
+                raise ProofError('Lease health observation pending; controller inspection may be required')
+            floor = max(floor, event['started_at'], event['observed_at'])
+            reason = event.get('failure_reason')
+            if not reason and event['observed_at'] < event['started_at']:
+                reason = 'Staging lease clock moved backwards; evidence void'
+            if reason:
+                self._invalidate(state, reason, event['observed_at'], phase)
+                if not cancellation:
+                    raise ProofError(reason)
+                continue
+            version = event.get('version')
+            if not isinstance(version, str) or not re.fullmatch('[0-9a-f]{8}', version):
+                raise ProofError('Lease health observation unreadable; lease retained')
+            if version != state['version_before']:
+                self._invalidate(state, 'Staging version drift; evidence void',
+                                 event['observed_at'], phase, version)
+                if not cancellation:
+                    raise ProofError('Staging version drift; evidence void')
+        return floor
+
+    @contextmanager
+    def health_observation(self, lane, lease_id):
+        """Reserve before transport; publication of the response needs no mutex.
+
+        A pending slot blocks release/admission across threads and processes.
+        Failure, cancellation or a crash leaves that slot occupied, never replayed.
+        """
+        with exclusive_lock(self.guard):
+            state = self._owned(lane, lease_id)
+            end = self._check_held(state, 'authorization')
+            path = self._reserve_health(state)
+            self._matching(state)
+        self._after_unlock(state, end)
+        yield lambda version: self.observe_health(lane, lease_id, version, observation=(state, path))
+
     def _observe(self, state, phase):
         """Persist a lease-bound high-water clock under the same central mutex."""
         path = self.root / 'lease-observations' / (state['lease_id'] + '.json')
@@ -110,7 +196,11 @@ class LeaseManager:
             reason = 'Staging lease clock moved backwards; evidence void'
         else:
             atomic_json(path, binding | {'observed_at': observed})
-            return observed
+            fresh = self.now()
+            if fresh >= observed:
+                return fresh
+            observed = fresh
+            reason = 'Staging lease clock moved backwards; evidence void'
         self._invalidate(state, reason, observed, phase)
         raise ProofError(reason)
 
@@ -122,10 +212,18 @@ class LeaseManager:
 
     def _check_held(self, state, phase, version=None):
         self._matching(state)
+        health_floor = self._consume_health(state, phase)
         self._assert_usable(state)
-        observed = self._observe(state, phase)
+        floor = max(health_floor, self._observe(state, phase))
+        # No successful-path write follows this sample. Include observation fsync,
+        # owner reread and journal reads in the blocking interval being checked.
+        self._matching(state)
+        floor = max(floor, self._consume_health(state, phase))
+        observed = self.now()
         reason = None
-        if observed >= state['expires_at']:
+        if observed < floor:
+            reason = 'Staging lease clock moved backwards; evidence void'
+        elif observed >= state['expires_at']:
             reason = 'Staging lease expired; evidence void'
         elif version is not None and version != state['version_before']:
             reason = 'Staging version drift; evidence void'
@@ -138,7 +236,15 @@ class LeaseManager:
         # Cancellation permits invalid evidence, never active/renewed/replaced
         # ownership or a rollback. This guard must not admit generation.
         self._matching(state)
-        observed = self._observe(state, 'cancellation')
+        health_floor = self._consume_health(state, 'cancellation', cancellation=True)
+        floor = max(health_floor, self._observe(state, 'cancellation'))
+        self._matching(state)
+        floor = max(floor, self._consume_health(state, 'cancellation', cancellation=True))
+        observed = self.now()
+        if observed < floor:
+            reason = 'Staging lease clock moved backwards; evidence void'
+            self._invalidate(state, reason, observed, 'cancellation')
+            raise ProofError(reason)
         if observed < state['expires_at']:
             raise ProofError('Only ORC can cancel an expired matching lease')
         return observed
@@ -161,29 +267,62 @@ class LeaseManager:
                      'version_before': version}
             self._observe(state, 'acquisition')
             atomic_json(self.state, state)
-            return state
+            end = self._check_held(state, 'authorization')
+        self._after_unlock(state, end)
+        return state
 
     def assert_held(self, lane, lease_id, check_health=True):
         with exclusive_lock(self.guard):
             state = self._owned(lane, lease_id)
             self._check_held(state, 'authorization')
-            version = self._health(retry_guard=lambda: self._check_held(state, 'authorization')) if check_health else None
-            self._check_held(state, 'authorization', version)
-            return state
+            version = self._health(retry_guard=lambda: self._check_held(state, 'authorization'),
+                                   observe_health=lambda v: self._record_version(state, v, 'authorization')) if check_health else None
+            end = self._check_held(state, 'authorization', version)
+        self._after_unlock(state, end)
+        return state
 
-    def observe_health(self, lane, lease_id, version):
+    def _after_unlock(self, state, end):
+        # Mutex cleanup reads/unlinks files. Never return its pre-cleanup time as
+        # authorization. On failure reenter only to invalidate, never to admit.
+        observed = self.now()
+        if observed < end or observed >= state['expires_at']:
+            reason = ('Staging lease clock moved backwards; evidence void' if observed < end
+                      else 'Staging lease expired; evidence void')
+            path = self._reserve_health(state)
+            pending = read_json(path)
+            atomic_json(path, pending | {'pending': False, 'observed_at': observed, 'failure_reason': reason})
+            with exclusive_lock(self.guard):
+                self._matching(state)
+                self._invalidate(state, reason, observed, 'authorization')
+            raise ProofError(reason)
+
+    def observe_health(self, lane, lease_id, version, *, observation=None):
         """Bind the client's actual SHA to its owner; never replace it by a fetch."""
-        with exclusive_lock(self.guard):
+        if not isinstance(version, str) or not re.fullmatch('[0-9a-f]{8}', version):
+            raise ProofError('Client health has no exact eight-character version')
+        if observation is None:
+            # Supplied observations also survive an already occupied control lock.
             state = self._owned(lane, lease_id)
-            if not isinstance(version, str) or not re.fullmatch('[0-9a-f]{8}', version):
-                raise ProofError('Client health has no exact eight-character version')
-            self._check_held(state, 'authorization', version)
-            return state
+            path = self._reserve_health(state)
+        else:
+            state, path = observation
+            if state['lane'] != lane or state['lease_id'] != lease_id:
+                raise ProofError('Explicit matching central lease and lane required')
+        pending = read_json(path)
+        if pending.get('lease') != state or pending.get('pending') is not True:
+            raise ProofError('Lease health observation already completed; never replay it')
+        atomic_json(path, pending | {'pending': False, 'version': version, 'observed_at': self.now()})
+        with exclusive_lock(self.guard):
+            self._matching(state)
+            end = self._check_held(state, 'authorization', version)
+        self._after_unlock(state, end)
+        return state
 
     def _finish(self, state, cancelled):
         check = (lambda: self._check_cancellation(state)) if cancelled else (lambda: self._check_held(state, 'release'))
         check()
-        version = self._health(retry_guard=check)
+        version = self._health(retry_guard=check,
+                               observe_health=lambda v: self._record_version(state, v, 'release', cancellation=cancelled))
         end = check() if cancelled else self._check_held(state, 'release', version)
         receipt = state | {'released_at': end, 'version_after': version,
                            'cancelled': cancelled, 'evidence_valid': not cancelled}
@@ -204,6 +343,7 @@ class LeaseManager:
     def release(self, lane, lease_id):
         with exclusive_lock(self.guard):
             state = self._owned(lane, lease_id)
+            self._consume_health(state, 'authorization')
             path = self._receipt_path(state)
             if path.exists():
                 prior = read_json(path)
