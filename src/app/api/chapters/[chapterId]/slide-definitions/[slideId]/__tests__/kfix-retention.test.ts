@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest, NextResponse } from 'next/server';
+import { Prisma } from '@prisma/client';
 
 // Stateful mocks invoke real routes in sequence; restore cannot invent deleted rows.
 type Row = Record<string, unknown>;
@@ -100,6 +101,62 @@ beforeEach(() => {
   fixture.authorize.mockResolvedValue({ ok: true, actor: { userId: 'fixture-editor', chapterId } });
 });
 afterEach(() => vi.useRealTimers());
+
+describe('reorder validates the complete live inventory under the chapter lock', () => {
+  const order = (orderedIds: string[]) => reorder(new NextRequest('http://fixture.invalid/reorder', {
+    method: 'PUT', body: JSON.stringify({ orderedIds }),
+  }), { params: Promise.resolve({ chapterId }) });
+
+  it('rejects omitted live rows including disabled slides without changing any settings or positions', async () => {
+    const before = structuredClone(fixture.rows);
+    const response = await order(['root']);
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ code: 'SLIDE_ORDER_CHANGED', error: expect.stringMatching(/reload.*retry/i) });
+    expect(fixture.rows).toEqual(before);
+  });
+
+  it('rechecks membership after acquiring the lock so a newly restored row cannot be omitted', async () => {
+    fixture.beforeLock = () => fixture.rows.push(row('restored', { displayOrder: 2 }));
+    const response = await order(['unrelated', 'root']);
+    expect(response.status).toBe(409);
+    expect(fixture.rows.map(slide => [slide.id, slide.displayOrder])).toEqual([['root', 7], ['unrelated', 40], ['restored', 2]]);
+  });
+
+  it('rejects archived IDs before changing their saved positions or live rows', async () => {
+    fixture.rows.push(row('archive', { isArchived: true, archiveBatchId: 'old', archivedAt: new Date('2026-10-01'), displayOrder: 1 }));
+    const before = structuredClone(fixture.rows);
+    expect((await order(['unrelated', 'archive', 'root'])).status).toBe(409);
+    expect(fixture.rows).toEqual(before);
+  });
+
+  it.each([['root', 'root'], ['root', 'foreign'], ['missing']])('rejects duplicate or unowned IDs %j atomically', async (...ids) => {
+    fixture.rows.push(row('foreign', { chapterId: 'other-chapter' }));
+    const before = structuredClone(fixture.rows);
+    expect((await order(ids)).status).toBe(400); expect(fixture.rows).toEqual(before);
+  });
+
+  it('orders enabled and disabled live rows, auditing only those rows and retaining full archive before-images', async () => {
+    fixture.rows.push(row('archive', { isArchived: true, displayOrder: 1, archiveBatchId: 'old', archivedAt: new Date('2026-10-01') }));
+    const before = structuredClone(fixture.rows);
+    expect((await order(['unrelated', 'root'])).status).toBe(200);
+    expect(fixture.rows).toEqual([
+      { ...before[0], displayOrder: 2, updatedBy: 'fixture-editor' },
+      { ...before[1], displayOrder: 1, updatedBy: 'fixture-editor' }, before[2],
+    ]);
+    expect(prisma.$transaction).toHaveBeenCalledWith(expect.any(Function), { isolationLevel: 'Serializable' });
+  });
+
+  it.each([
+    ['P2034', undefined], ['P2010', { code: '40001' }], ['P2010', { code: '40P01' }],
+  ])('maps database transaction conflict %s %j to a retryable 409', async (code, meta) => {
+    vi.mocked(prisma.$transaction).mockRejectedValueOnce(new Prisma.PrismaClientKnownRequestError('database conflict', {
+      code: code as string, meta: meta as Record<string, unknown> | undefined, clientVersion: 'fixture',
+    }));
+    const before = structuredClone(fixture.rows); const response = await order(['unrelated', 'root']);
+    expect(response.status).toBe(409); expect(await response.json()).toMatchObject({ code: 'SLIDE_ORDER_CHANGED' });
+    expect(fixture.rows).toEqual(before);
+  });
+});
 
 describe('K1.4 actual delete/list/restore flow with stateful persistence mocks', () => {
   it('ordinary custom delete retains row, mappings, assets and exact settings through restore', async () => {
