@@ -27,6 +27,19 @@ export interface GenerateProgress {
   slidesCount: number;
   warnings: PptJobWarning[];
   error: string | null;
+  // Optional so existing consumers and minimal progress mocks remain valid.
+  isPreparing?: boolean;
+  isResuming?: boolean;
+  submittedAtMs?: number;
+  createdAt?: string | null;
+  startedAt?: string | null;
+  completedAt?: string | null;
+  expiresAt?: string | null;
+  queuePosition?: number | null;
+  artifactSize?: number | null;
+  errorCode?: string | null;
+  diagnosticId?: string | null;
+  canResume?: boolean;
 }
 
 export interface SubmitPptGenerationJob {
@@ -69,7 +82,7 @@ const POLL_DELAYS_MS = [1000, 1500, 2000, 3000, 5000] as const;
 // polls in a row (about a minute at the steady 5 s cadence) before reporting
 // the service as unreachable. Any good response resets the count.
 const MAX_CONSECUTIVE_POLL_FAILURES = 12;
-const TRANSIENT_POLL_STATUSES: readonly number[] = [502, 503, 504];
+const TRANSIENT_POLL_STATUSES: readonly number[] = [502, 503, 504, 522, 523, 524];
 
 const INITIAL_PROGRESS: GenerateProgress = {
   phase: "idle",
@@ -83,7 +96,9 @@ const INITIAL_PROGRESS: GenerateProgress = {
   error: null,
 };
 
-class PublicPptError extends Error {}
+class PublicPptError extends Error {
+  constructor(message: string, readonly code?: string) { super(message); }
+}
 class InvalidPptResponseError extends Error {}
 
 function invalidResponse(): never {
@@ -231,6 +246,7 @@ function responseError(response: Response): PublicPptError {
   if (response.status === 410) {
     return new PublicPptError(
       "This PPT generation job has expired. Please generate it again.",
+      "EXPIRED",
     );
   }
   if (response.status === 507) return new PublicPptError("PPT job storage is unavailable. Please try again later.");
@@ -261,6 +277,14 @@ function progressFromJob(job: PublicPptJob): GenerateProgress {
     slidesCount: job.slidesCount ?? 0,
     warnings: job.warnings ?? [],
     error: null,
+    createdAt: job.createdAt,
+    startedAt: job.startedAt,
+    completedAt: job.completedAt,
+    expiresAt: job.expiresAt,
+    queuePosition: job.queuePosition,
+    artifactSize: job.artifactSize,
+    errorCode: job.status === "EXPIRED" ? "EXPIRED" : job.error?.code,
+    diagnosticId: job.error?.diagnosticId,
   };
 }
 
@@ -324,6 +348,8 @@ export function usePptGenerationJob(options: UsePptGenerationJobOptions = {}) {
   const operationRef = useRef(0);
   const storageKeyRef = useRef<string | null>(null);
   const mountedRef = useRef(true);
+  const lastInputRef = useRef<SubmitPptGenerationJob | null>(null);
+  const pendingSubmitRef = useRef<{ key: string; promise: Promise<ReadyPptJob> } | null>(null);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -374,13 +400,16 @@ export function usePptGenerationJob(options: UsePptGenerationJobOptions = {}) {
     }
   }, []);
 
-  const setError = useCallback((message: string, operation: number) => {
+  const setError = useCallback((message: string, operation: number, code?: string) => {
     if (!isCurrent(operation)) return;
     setProgress((previous) => ({
       ...previous,
       phase: "error",
       phaseLabel: "Error",
       error: message,
+      errorCode: code,
+      isPreparing: false,
+      isResuming: false,
     }));
   }, [isCurrent]);
 
@@ -421,7 +450,6 @@ export function usePptGenerationJob(options: UsePptGenerationJobOptions = {}) {
         await tolerateBlip(attempt, responseError(response));
         continue;
       }
-      consecutiveFailures = 0;
       if (response.status !== 200) {
         if (response.status === 404 || response.status === 410) {
           removeStoredIfMatching(storageKey, stored.jobId);
@@ -432,10 +460,16 @@ export function usePptGenerationJob(options: UsePptGenerationJobOptions = {}) {
       try {
         job = parsePublicStatus(await response.json());
       } catch (error) {
+        // A dropped response body is also a network blip, not a failed deck.
+        if (error instanceof TypeError) {
+          await tolerateBlip(attempt, error);
+          continue;
+        }
         if (error instanceof InvalidPptResponseError) throw error;
         invalidResponse();
       }
       requireCurrent(operation, signal);
+      consecutiveFailures = 0;
       if (
         job.jobId !== stored.jobId ||
         job.chapterId !== stored.chapterId ||
@@ -444,7 +478,7 @@ export function usePptGenerationJob(options: UsePptGenerationJobOptions = {}) {
       ) {
         invalidResponse();
       }
-      setProgress(progressFromJob(job));
+      setProgress((previous) => ({ ...progressFromJob(job), canResume: previous.canResume }));
       if (["READY", "FAILED", "EXPIRED"].includes(job.status)) {
         requireCurrent(operation, signal);
         return job;
@@ -461,7 +495,7 @@ export function usePptGenerationJob(options: UsePptGenerationJobOptions = {}) {
   ): ReadyPptJob => {
     requireCurrent(operation, signal);
     if (isReady(job)) {
-      setProgress(progressFromJob(job));
+      setProgress((previous) => ({ ...progressFromJob(job), canResume: previous.canResume }));
       return job;
     }
     removeStoredIfMatching(storageKey, job.jobId);
@@ -471,7 +505,7 @@ export function usePptGenerationJob(options: UsePptGenerationJobOptions = {}) {
     const publicReason = job.status === "FAILED" && job.error
       ? Object.hasOwn(PUBLIC_FAILURE_MESSAGES, job.error.code) && PUBLIC_FAILURE_MESSAGES[job.error.code]
       : null;
-    throw new PublicPptError(publicReason ? `${publicReason} Please try again.` : fallback);
+    throw new PublicPptError(publicReason ? `${publicReason} Please try again.` : fallback, job.status === "EXPIRED" ? "EXPIRED" : job.error?.code);
   }, [removeStoredIfMatching, requireCurrent]);
 
   const handleError = useCallback((error: unknown, operation: number, signal: AbortSignal) => {
@@ -482,14 +516,14 @@ export function usePptGenerationJob(options: UsePptGenerationJobOptions = {}) {
       : error instanceof InvalidPptResponseError
         ? "PPT service returned an invalid response. Please try again."
         : "Unable to reach the PPT service. Please try again.";
-    setError(message, operation);
+    setError(message, operation, error instanceof PublicPptError ? error.code : undefined);
     throw new PublicPptError(message);
   }, [requireCurrent, setError]);
 
-  const submit = useCallback(async (input: SubmitPptGenerationJob): Promise<ReadyPptJob> => {
+  const submitJob = useCallback(async (input: SubmitPptGenerationJob): Promise<ReadyPptJob> => {
     const { controller, operation } = beginOperation(input.storageKey);
     if (isCurrent(operation)) {
-      setProgress({ ...INITIAL_PROGRESS, phase: "queued", phaseLabel: "Queued" });
+      setProgress({ ...INITIAL_PROGRESS, phase: "queued", phaseLabel: "Queued", isPreparing: true, submittedAtMs: Date.now() });
     }
     try {
       const response = await fetch(input.url, {
@@ -516,12 +550,14 @@ export function usePptGenerationJob(options: UsePptGenerationJobOptions = {}) {
         meetingDate: input.meetingDate ?? "",
       };
       if (stored.chapterId !== admission.chapterId) invalidResponse();
+      let canResume = false;
       try {
         localStorage.setItem(input.storageKey, JSON.stringify(stored));
+        canResume = true;
       } catch {
         // Continue the admitted server job if storage is unavailable.
       }
-      if (isCurrent(operation)) setProgress(progressFromJob(admission));
+      if (isCurrent(operation)) setProgress({ ...progressFromJob(admission), canResume });
       const terminal = ["READY", "FAILED", "EXPIRED"].includes(admission.status)
         ? admission
         : await pollUntilTerminal(stored, input.storageKey, controller.signal, operation);
@@ -532,7 +568,22 @@ export function usePptGenerationJob(options: UsePptGenerationJobOptions = {}) {
     }
   }, [beginOperation, finishTerminal, handleError, isCurrent, pollUntilTerminal, requireCurrent]);
 
-  const resume = useCallback(async (storageKey: string): Promise<ReadyPptJob | null> => {
+  const submit = useCallback((input: SubmitPptGenerationJob): Promise<ReadyPptJob> => {
+    const pending = pendingSubmitRef.current;
+    if (pending?.key === input.storageKey && !controllerRef.current?.signal.aborted) return pending.promise;
+    lastInputRef.current = input;
+    const promise = submitJob(input).finally(() => {
+      if (pendingSubmitRef.current?.promise === promise) pendingSubmitRef.current = null;
+    });
+    pendingSubmitRef.current = { key: input.storageKey, promise };
+    return promise;
+  }, [submitJob]);
+
+  const retry = useCallback(() => lastInputRef.current
+    ? submit(lastInputRef.current)
+    : Promise.resolve(null), [submit]);
+
+  const resume = useCallback(async (storageKey: string, scope?: { chapterId: string; meetingDate: string }): Promise<ReadyPptJob | null> => {
     const { controller, operation } = beginOperation(storageKey);
     let raw: string | null = null;
     try {
@@ -546,8 +597,11 @@ export function usePptGenerationJob(options: UsePptGenerationJobOptions = {}) {
     }
     try {
       const stored = parseStoredJob(raw);
+      if (scope && (stored.chapterId !== scope.chapterId || stored.meetingDate !== scope.meetingDate)) invalidResponse();
       if (isCurrent(operation)) {
-        setProgress({ ...INITIAL_PROGRESS, phase: "queued", phaseLabel: "Queued", jobId: stored.jobId, statusUrl: stored.statusUrl });
+        // The stored pointer proves identity, not the current stage or start
+        // time. Wait for server metadata rather than implying a fresh queue.
+        setProgress({ ...INITIAL_PROGRESS, phase: "rendering", phaseLabel: "Checking", isResuming: true, jobId: stored.jobId, statusUrl: stored.statusUrl, canResume: true });
       }
       const terminal = await pollUntilTerminal(stored, storageKey, controller.signal, operation);
       requireCurrent(operation, controller.signal);
@@ -559,16 +613,24 @@ export function usePptGenerationJob(options: UsePptGenerationJobOptions = {}) {
     }
   }, [beginOperation, finishTerminal, handleError, isCurrent, pollUntilTerminal, removeStored, requireCurrent]);
 
-  const reset = useCallback(() => {
+  // Detach a chapter's view without forgetting its resumable server job.
+  const clearProgress = useCallback(() => {
     controllerRef.current?.abort();
     controllerRef.current = null;
     operationRef.current += 1;
-    if (storageKeyRef.current) removeStored(storageKeyRef.current);
     storageKeyRef.current = null;
+    lastInputRef.current = null;
+    pendingSubmitRef.current = null;
     if (mountedRef.current) setProgress(INITIAL_PROGRESS);
-  }, [removeStored]);
+  }, []);
+
+  const reset = useCallback(() => {
+    const storageKey = storageKeyRef.current;
+    clearProgress();
+    if (storageKey) removeStored(storageKey);
+  }, [clearProgress, removeStored]);
 
   const isGenerating = ["queued", "rendering", "packaging"].includes(progress.phase);
 
-  return { progress, submit, resume, reset, isGenerating };
+  return { progress, submit, resume, reset, clearProgress, retry, isGenerating };
 }

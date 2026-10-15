@@ -537,10 +537,16 @@ describe("POST /api/ppt/auto-generate skip-safe warnings", () => {
       const peopleField = template === "champions_auto" ? "members" : "people";
       expect(payload.enabled).toMatchObject({ [ROLE_KEY]: rootEnabled, role_copy: true, archived_role_copy: false });
       expect(payload.slide_order).toEqual(catalog.map(def => def.slideKey));
+      const pages = sizes.map((_, index) => payload.slides[index === 0 ? ROLE_KEY : `${ROLE_KEY}__${index + 1}`]);
+      expect(pages.flatMap(page => page[peopleField].map((person: { name: string }) => person.name)))
+        .toEqual(Array.from({ length: count }, (_, index) => `Active Holder ${index + 1}`));
       expect(payload.slides.role_copy).toEqual(payload.slides[ROLE_KEY]);
       if (sizes.length === 1) {
         // Ordinary roles retain four holders on one page at capacity six.
+        expect(payload.slides[ROLE_KEY][peopleField]).toHaveLength(4);
         expect([payload.slides[ROLE_KEY][peopleField].length]).toEqual(sizes);
+        expect(payload.slides[`${ROLE_KEY}__2`]).toBeUndefined();
+        expect(payload.slides.role_copy__2).toBeUndefined();
         expect(payload.slides).not.toHaveProperty(`${ROLE_KEY}__2`);
         expect(payload.slides).not.toHaveProperty("role_copy__2");
         expect(payload.slides[ROLE_KEY]._designation_layout_count).toBeUndefined();
@@ -558,6 +564,7 @@ describe("POST /api/ppt/auto-generate skip-safe warnings", () => {
       expect(payload.slides).not.toHaveProperty("role_copy__3");
       expect(payload.slides.custom_static.title).toBe("Live Static Title");
       expect(JSON.stringify(payload.slides)).not.toContain("Departed");
+      expect(numbering).toMatchObject({ [ROLE_KEY]: { start: 1, end: sizes.length }, closing: { start: sizes.length + 1, end: sizes.length + 1 } });
     },
   );
 });

@@ -37,7 +37,8 @@ import { toast } from "sonner";
 import { useChapterContext } from "@/contexts/ChapterContext";
 import { useMembers } from "@/hooks/useMembers";
 import { usePptGenerationJob } from "@/hooks/usePptGenerationJob";
-import { DeckWarnings } from "@/components/ppt/DeckWarnings";
+import { PptGenerationProgress } from "@/components/ppt/PptGenerationProgress";
+import { isPptMeetingDate } from "@/lib/ppt/generation-progress";
 import {
   clearPptBuilderJobPointer,
   createPptBuilderJobPointer,
@@ -80,15 +81,6 @@ interface MeetingData {
   enabled: Record<string, boolean>;
 }
 
-// ── Progress helpers ─────────────────────────────────────────────
-// A phase and elapsed time keep the queued job visibly active without reading
-// the ZIP bytes into browser memory.
-
-function formatElapsed(ms: number): string {
-  const s = Math.max(0, Math.floor(ms / 1000));
-  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
-}
-
 // ── Main Component ───────────────────────────────────────────────
 
 export default function PPTBuilderPage() {
@@ -96,6 +88,7 @@ export default function PPTBuilderPage() {
   const { chapterSlug } = useParams<{ chapterSlug: string }>();
   const { data: membersData, refetch: refetchMembers } = useMembers(selectedChapterId, { status: "ACTIVE", limit: 100 });
   const pptJob = usePptGenerationJob();
+  const clearPptProgress = pptJob.clearProgress;
 
   const [meetingConfig, setMeetingConfig] = useState<SlideDef[]>([]);
   const [meetingData, setMeetingData] = useState<MeetingData>({ slides: {}, enabled: {} });
@@ -140,6 +133,9 @@ export default function PPTBuilderPage() {
   });
   usePptBuilderJobResume({
     selectedChapterId,
+    meetingDate,
+    mode,
+    clearProgress: clearPptProgress,
     resume: pptJob.resume,
     setMode,
     setMeetingDate,
@@ -155,21 +151,6 @@ export default function PPTBuilderPage() {
   const [cards, setCards] = useState<Record<string, string>[]>([{}]);
   const [saving, setSaving] = useState(false);
   const generating = pptJob.isGenerating;
-
-  // Surface the durable job phase and elapsed time under both generate buttons.
-  const [genStartMs, setGenStartMs] = useState<number | null>(null);
-  const [nowTick, setNowTick] = useState(0);
-  useEffect(() => {
-    if (!generating || genStartMs === null) return;
-    const id = setInterval(() => setNowTick(Date.now()), 500);
-    return () => clearInterval(id);
-  }, [generating, genStartMs]);
-  const genElapsedMs =
-    generating && genStartMs !== null ? Math.max(nowTick, Date.now()) - genStartMs : 0;
-
-  const genStatusLine = generating
-    ? `${pptJob.progress.phaseLabel || "Queued"} · ${formatElapsed(genElapsedMs)}`
-    : "";
 
   const selectedSlideDef = meetingConfig.find((s) => s.id === selectedSlideId);
 
@@ -243,6 +224,10 @@ export default function PPTBuilderPage() {
   // ── Name selection ──
   // ── Auto Generate ──
   const handleAutoGenerate = async () => {
+    if (!isPptMeetingDate(meetingDate)) {
+      toast.error("Pick a valid meeting date first");
+      return;
+    }
     if (!selectedChapterId) {
       toast.error("Select a chapter first");
       return;
@@ -252,8 +237,7 @@ export default function PPTBuilderPage() {
       meetingDate,
       "auto",
     );
-    persistPptBuilderJobPointer(pointer);
-    setGenStartMs(Date.now());
+    const pointerIntent = persistPptBuilderJobPointer(pointer);
     try {
       const result = await pptJob.submit({
         url: "/api/ppt/auto-generate",
@@ -272,10 +256,8 @@ export default function PPTBuilderPage() {
       });
       toast.success(`ZIP ready with ${result.slidesCount} slides`);
     } catch (e) {
-      clearPptBuilderJobPointer(selectedChapterId, pointer.storageKey);
+      clearPptBuilderJobPointer(selectedChapterId, pointer.storageKey, pointerIntent);
       toast.error("Error: " + (e instanceof Error ? e.message : "Auto-generation failed"));
-    } finally {
-      setGenStartMs(null);
     }
   };
 
@@ -442,6 +424,10 @@ export default function PPTBuilderPage() {
 
   // ── Generate PPT ──
   const generatePPT = async () => {
+    if (!isPptMeetingDate(meetingDate)) {
+      toast.error("Pick a valid meeting date first");
+      return;
+    }
     let payloadForGeneration = meetingData;
     // Save current cards first, and use the response rather than stale client state.
     if (selectedSlideId) {
@@ -459,8 +445,7 @@ export default function PPTBuilderPage() {
       meetingDate,
       "manual",
     );
-    persistPptBuilderJobPointer(pointer);
-    setGenStartMs(Date.now());
+    const pointerIntent = persistPptBuilderJobPointer(pointer);
     try {
       const result = await pptJob.submit({
         url: "/api/ppt/generate-bundle",
@@ -471,10 +456,8 @@ export default function PPTBuilderPage() {
       });
       toast.success(`ZIP ready with ${result.slidesCount} slides`);
     } catch (e) {
-      clearPptBuilderJobPointer(selectedChapterId, pointer.storageKey);
+      clearPptBuilderJobPointer(selectedChapterId, pointer.storageKey, pointerIntent);
       toast.error("Error: " + (e instanceof Error ? e.message : "Generation failed"));
-    } finally {
-      setGenStartMs(null);
     }
   };
 
@@ -523,7 +506,7 @@ export default function PPTBuilderPage() {
           <Presentation className="h-6 w-6" /> PPT Builder
         </h1>
         <div className="flex items-center justify-center py-20">
-          <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
+          <Loader2 className="h-8 w-8 motion-safe:animate-spin text-muted-foreground" />
         </div>
       </div>
     );
@@ -582,24 +565,9 @@ export default function PPTBuilderPage() {
             Build your BNI Kronos meeting presentation
           </p>
         </div>
-        {pptJob.progress.downloadUrl && (
-          <a
-            href={pptJob.progress.downloadUrl}
-            download={pptJob.progress.filename ?? undefined}
-            className="text-sm font-medium text-green-600 hover:underline flex items-center gap-1"
-          >
-            <Download className="h-4 w-4" /> Download ZIP
-          </a>
-        )}
       </div>
 
       {/* Mode Toggle */}
-      {pptJob.progress.downloadUrl && <DeckWarnings warnings={pptJob.progress.warnings} />}
-      {pptJob.progress.phase === "error" && pptJob.progress.error && (
-        <p role="alert" className="rounded-lg border border-status-error-border bg-status-error p-3 text-sm text-status-error-text break-words">
-          {pptJob.progress.error}
-        </p>
-      )}
       <div className="flex gap-2">
         <button
           onClick={() => setMode("auto")}
@@ -635,17 +603,18 @@ export default function PPTBuilderPage() {
                   <DatePicker
                     value={meetingDate}
                     onChange={setMeetingDate}
+                    disabled={generating}
                     placeholder="Select meeting date"
                     className="mt-1"
                   />
                 </div>
                 <div className="flex flex-col gap-1">
                   <Button onClick={handleAutoGenerate} disabled={generating} size="lg">
-                    {generating ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <Zap className="h-4 w-4 mr-2" />}
+                    {generating ? <Loader2 className="h-4 w-4 mr-2 motion-safe:animate-spin" /> : <Zap className="h-4 w-4 mr-2" />}
                     {generating ? "Generating..." : "Auto Generate PPT"}
                   </Button>
-                  {generating && (
-                    <p role="status" className="text-xs text-muted-foreground tabular-nums">{genStatusLine}</p>
+                  {pptJob.progress.phase !== "idle" && (
+                    <PptGenerationProgress progress={pptJob.progress} variant="compact" onRetry={handleAutoGenerate} downloadLabel="Download ZIP" />
                   )}
                 </div>
               </div>
@@ -1115,7 +1084,7 @@ export default function PPTBuilderPage() {
             <div className="flex flex-wrap gap-3">
               <Button onClick={saveCards} disabled={saving}>
                 {saving ? (
-                  <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                  <Loader2 className="h-4 w-4 mr-2 motion-safe:animate-spin" />
                 ) : (
                   <Save className="h-4 w-4 mr-2" />
                 )}
@@ -1172,25 +1141,16 @@ export default function PPTBuilderPage() {
         <div className="flex items-center gap-3">
           <Button onClick={generatePPT} disabled={generating} size="lg">
             {generating ? (
-              <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+              <Loader2 className="h-4 w-4 mr-2 motion-safe:animate-spin" />
             ) : (
               <Download className="h-4 w-4 mr-2" />
             )}
             {generating ? "Generating..." : "Save & Generate PPT"}
           </Button>
-          {generating && (
-            <span role="status" className="text-xs text-muted-foreground tabular-nums">{genStatusLine}</span>
+          {mode === "manual" && pptJob.progress.phase !== "idle" && (
+            <PptGenerationProgress progress={pptJob.progress} variant="compact" onRetry={generatePPT} downloadLabel="Download ZIP" />
           )}
         </div>
-        {pptJob.progress.downloadUrl && (
-          <a
-            href={pptJob.progress.downloadUrl}
-            download={pptJob.progress.filename ?? undefined}
-            className="text-bni-red font-semibold text-sm hover:underline"
-          >
-            Download ZIP
-          </a>
-        )}
       </div>
     </div>
   );

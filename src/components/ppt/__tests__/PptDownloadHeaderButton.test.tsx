@@ -1,6 +1,6 @@
 import { createContext, useContext, type ReactNode } from "react";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, fireEvent, within, waitFor, act } from "@testing-library/react";
+import { render, screen, fireEvent, within, waitFor } from "@testing-library/react";
 import { PptDownloadHeaderButton } from "../PptDownloadHeaderButton";
 
 const mockUseSession = vi.fn();
@@ -63,7 +63,7 @@ describe("PptDownloadHeaderButton", () => {
 
   afterEach(() => vi.restoreAllMocks());
 
-  it.each(["queued", "rendering", "packaging"])("shows indeterminate %s work without invented percentages", (phase) => {
+  it.each([["queued", "Queued"], ["rendering", "Building Your Slides"], ["packaging", "Saving Your File"]])("shows indeterminate %s work without invented percentages", (phase, headline) => {
     mockUseSession.mockReturnValue({ data: { user: { role: "SUPER_ADMIN", planKeys: ["ppt"] } } });
     mockUsePptAutoGenerate.mockReturnValue({
       generate: vi.fn(), isGenerating: true, progress: { phase, phaseLabel: phase },
@@ -72,7 +72,7 @@ describe("PptDownloadHeaderButton", () => {
     fireEvent.click(screen.getByTitle("Download Chapter Meeting PPT"));
     const dialog = screen.getByRole("dialog");
     const status = within(dialog).getByRole("status");
-    expect(status).toHaveTextContent(phase);
+    expect(status).toHaveTextContent(headline);
     expect(dialog.querySelector('[style*="%"]')).toBeNull();
     expect(dialog.textContent).not.toMatch(/\d+\s*%|time (?:left|remaining)|about \d/i);
     expect(within(dialog).queryByRole("progressbar")).not.toBeInTheDocument();
@@ -122,25 +122,27 @@ describe("PptDownloadHeaderButton", () => {
   });
 
   it("shows the real stage and a running elapsed time, never a percentage", () => {
-    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval", "Date"] });
-    try {
       mockUseSession.mockReturnValue({ data: { user: { role: "SUPER_ADMIN", planKeys: ["ppt"] } } });
       mockUsePptAutoGenerate.mockReturnValue({
-        generate: vi.fn(), isGenerating: true, progress: { phase: "rendering", phaseLabel: "Rendering" },
+        generate: vi.fn(), isGenerating: true, progress: { phase: "rendering", phaseLabel: "Rendering", startedAt: new Date(Date.now() - 65_100).toISOString() },
       });
       render(<PptDownloadHeaderButton />);
       fireEvent.click(screen.getByTitle("Download Chapter Meeting PPT"));
       const dialog = screen.getByRole("dialog");
-      expect(within(dialog).getByRole("status")).toHaveTextContent("Rendering");
-      expect(dialog).toHaveTextContent("Elapsed 0:00");
-      act(() => {
-        vi.advanceTimersByTime(65_000);
-      });
+      expect(within(dialog).getByRole("status")).toHaveTextContent("Building Your Slides");
       expect(dialog).toHaveTextContent("Elapsed 1:05");
       expect(dialog.textContent).not.toMatch(/\d+\s*%/);
-    } finally {
-      vi.useRealTimers();
-    }
+  });
+
+  it("resumes the scoped meeting date and lets a running dialog close", async () => {
+    const resume = vi.fn().mockResolvedValue(null);
+    mockUseSession.mockReturnValue({ data: { user: { role: "SUPER_ADMIN", planKeys: ["ppt"] } } });
+    mockUsePptAutoGenerate.mockReturnValue({ generate: vi.fn(), resume, isGenerating: true, progress: { phase: "rendering", phaseLabel: "Rendering" } });
+    render(<PptDownloadHeaderButton />);
+    await waitFor(() => expect(resume).toHaveBeenCalledWith(expect.objectContaining({ chapterId: "chapter-1", meetingDate: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/) })));
+    fireEvent.click(screen.getByTitle("Download Chapter Meeting PPT"));
+    expect(screen.getAllByRole("button", { name: "Close" }).at(-1)).toBeEnabled();
+    expect(screen.getByRole("dialog")).toHaveTextContent("on this computer");
   });
 
   it("labels the download as a ZIP and never promises a .pptx file", () => {

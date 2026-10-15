@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -16,7 +16,8 @@ import {
   type MeetingBuildStatus,
 } from "@/hooks/useShowrunner";
 import { usePptAutoGenerate } from "@/hooks/usePptAutoGenerate";
-import { DeckWarnings } from "@/components/ppt/DeckWarnings";
+import { PptGenerationProgress } from "@/components/ppt/PptGenerationProgress";
+import { isPptMeetingDate } from "@/lib/ppt/generation-progress";
 
 const STATUS_META: Record<MeetingBuildStatus, { label: string; variant: "outline" | "green" | "orange" | "secondary" }> = {
   PLANNED: { label: "Planned", variant: "outline" },
@@ -36,25 +37,67 @@ export function MeetingBuildPanel({ chapterId }: { chapterId: string }) {
   const { data, isLoading, isError } = useMeetingBuilds(chapterId);
   const startBuild = useStartMeetingBuild(chapterId);
   const advanceBuild = useAdvanceMeetingBuild(chapterId);
-  const { progress, isGenerating, generate } = usePptAutoGenerate();
+  const { progress, isGenerating, generate, resume, clearProgress } = usePptAutoGenerate();
+  const resumedScopeRef = useRef<string | null>(null);
+  const activeDateRef = useRef<string | null>(null);
+  const activeChapterRef = useRef(chapterId);
+  const observedPickerRef = useRef("");
 
   const [meetingDate, setMeetingDate] = useState<string>("");
   const [lastGeneratedMeetingDate, setLastGeneratedMeetingDate] = useState<string | null>(null);
 
   const canManage = data?.canManage ?? false;
-  const builds = data?.data ?? [];
+  const builds = useMemo(() => data?.data ?? [], [data?.data]);
   const reviewableBuilds = builds.filter(
     (build) => build.status === "READY" || build.status === "REVIEWED",
   );
 
-  const generateForMeetingDate = async (date: string) => {
-    await generate({ meetingDate: date, weeklyMembers: [], chapterId });
+  useEffect(() => {
+    if (!resume) return;
+    if (activeChapterRef.current !== chapterId) {
+      activeChapterRef.current = chapterId;
+      activeDateRef.current = null;
+      resumedScopeRef.current = null;
+    }
+    // Only a changed picker expresses new intent. A builds refetch must keep
+    // the row date chosen by generateForMeetingDate ahead of an older picker.
+    const pickerChanged = observedPickerRef.current !== meetingDate;
+    observedPickerRef.current = meetingDate;
+    let date = pickerChanged ? meetingDate : activeDateRef.current ?? meetingDate;
+    if (!date) {
+      try {
+        const storedBuilds = builds.filter((build) => localStorage.getItem(`ppt-generation:${chapterId}:${build.meetingDate}`));
+        date = (storedBuilds.find((build) => build.status === "BUILDING") ?? storedBuilds[0])?.meetingDate ?? "";
+      } catch {
+        // Storage is optional; an explicit date can still be submitted.
+      }
+    }
+    const scope = `${chapterId}:${date}`;
+    if (resumedScopeRef.current === scope) return;
+    resumedScopeRef.current = scope;
+    if (!date) {
+      activeDateRef.current = null;
+      setLastGeneratedMeetingDate(null);
+      clearProgress?.();
+      return;
+    }
+    activeDateRef.current = date;
     setLastGeneratedMeetingDate(date);
+    void resume({ chapterId, meetingDate: date }).catch(() => {
+      // The shared progress card owns the public resume failure.
+    });
+  }, [builds, chapterId, clearProgress, meetingDate, resume]);
+
+  const generateForMeetingDate = async (date: string) => {
+    activeDateRef.current = date;
+    resumedScopeRef.current = `${chapterId}:${date}`;
+    setLastGeneratedMeetingDate(date);
+    await generate({ meetingDate: date, weeklyMembers: [], chapterId });
   };
 
   const handleStart = async () => {
-    if (!meetingDate) {
-      toast.error("Pick a meeting date first");
+    if (!isPptMeetingDate(meetingDate)) {
+      toast.error("Pick a valid meeting date first");
       return;
     }
     try {
@@ -114,6 +157,17 @@ export function MeetingBuildPanel({ chapterId }: { chapterId: string }) {
     if (lastGeneratedMeetingDate) return lastGeneratedMeetingDate === build.meetingDate;
     return reviewableBuilds.length === 1 && reviewableBuilds[0]?.meetingDate === build.meetingDate;
   };
+  const reviewBuild = builds.find(canReviewGeneratedDeck);
+  const handleRetry = async () => {
+    const date = activeDateRef.current ?? meetingDate;
+    const build = builds.find((candidate) => candidate.meetingDate === date);
+    if (build && (build.status === "PLANNED" || build.status === "BUILDING")) await handleAdvance(build);
+    else if (build) await handleRegenerate(build);
+    else if (date) {
+      try { await generateForMeetingDate(date); }
+      catch { toast.error("Failed to generate deck"); }
+    }
+  };
 
   return (
     <Card>
@@ -126,7 +180,9 @@ export function MeetingBuildPanel({ chapterId }: { chapterId: string }) {
         </div>
       </CardHeader>
       <CardContent className="space-y-4">
-        {hasReviewDeck && <DeckWarnings warnings={progress.warnings} />}
+        {progress.phase !== "idle" && (
+          <PptGenerationProgress progress={progress} variant="compact" onRetry={canManage ? handleRetry : undefined} showDownload={!reviewBuild} downloadLabel="Review deck" />
+        )}
         {canManage && (
           <div className="space-y-2 rounded-md border border-border/60 p-3">
             <Label htmlFor="build-meeting-date" className="text-xs text-muted-foreground">
@@ -136,12 +192,13 @@ export function MeetingBuildPanel({ chapterId }: { chapterId: string }) {
               <DatePicker
                 value={meetingDate}
                 onChange={setMeetingDate}
+                disabled={isBusy}
                 placeholder="Pick a date"
                 className="flex-1"
               />
               <Button onClick={handleStart} disabled={isBusy} className="gap-2">
                 {startBuild.isPending ? (
-                  <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
+                  <Loader2 className="h-4 w-4 motion-safe:animate-spin" aria-hidden="true" />
                 ) : (
                   <Play className="h-4 w-4" aria-hidden="true" />
                 )}
@@ -153,7 +210,7 @@ export function MeetingBuildPanel({ chapterId }: { chapterId: string }) {
 
         {isLoading && (
           <div className="flex items-center justify-center py-8">
-            <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" aria-hidden="true" />
+            <Loader2 className="h-6 w-6 motion-safe:animate-spin text-muted-foreground" aria-hidden="true" />
           </div>
         )}
         {isError && (
@@ -206,12 +263,11 @@ export function MeetingBuildPanel({ chapterId }: { chapterId: string }) {
                     )}
                   </div>
                   <div className="flex shrink-0 items-center gap-2">
-                    {(build.status === "READY" || build.status === "REVIEWED") &&
-                      canReviewGeneratedDeck(build) && (
+                    {reviewBuild?.id === build.id && (
                         <a
                           href={progress.downloadUrl ?? undefined}
                           download={progress.filename ?? undefined}
-                          className="inline-flex h-8 items-center gap-1.5 rounded-md border border-input bg-background px-3 text-xs font-medium shadow-sm transition-colors hover:bg-accent hover:text-accent-foreground"
+                          className="inline-flex min-h-11 items-center gap-1.5 rounded-md border border-input bg-background px-3 text-sm font-medium shadow-sm transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                         >
                           <Download className="h-3.5 w-3.5" aria-hidden="true" />
                           Review deck
@@ -227,7 +283,7 @@ export function MeetingBuildPanel({ chapterId }: { chapterId: string }) {
                           disabled={isBusy}
                         >
                           {isGenerating ? (
-                            <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                            <Loader2 className="h-3.5 w-3.5 motion-safe:animate-spin" aria-hidden="true" />
                           ) : (
                             <Hammer className="h-3.5 w-3.5" aria-hidden="true" />
                           )}
