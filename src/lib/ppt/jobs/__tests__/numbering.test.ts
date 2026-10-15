@@ -6,7 +6,7 @@ vi.mock("@/lib/prisma", () => ({
   prisma: { $transaction: mocks.transaction },
 }));
 
-import { cacheDeckNumberingIfNewer, recordDeckNumberingDefinitions } from "../numbering";
+import { cacheDeckNumberingIfNewer, recordDeckNumberingDefinitions, reserveDeckNumberingSelection } from "../numbering";
 
 const CHAPTER_ID = "chapter-1";
 const OLDER_JOB_ID = "11111111-1111-4111-8111-111111111111";
@@ -51,9 +51,125 @@ function installTransaction(existing: unknown) {
   return { events, tx, update };
 }
 
+function installLockedState(initial: unknown = null) {
+  let stored = initial;
+  let tail = Promise.resolve();
+  mocks.transaction.mockImplementation(async callback => {
+    const previous = tail;
+    let release!: () => void;
+    tail = new Promise<void>(resolve => { release = resolve; });
+    try { return await callback({
+      $queryRaw: async () => { await previous; return [{ id: CHAPTER_ID }]; },
+      chapter: {
+        findUnique: async () => ({ lastDeckNumbering: stored }),
+        update: async ({ data }: { data: { lastDeckNumbering: unknown } }) => {
+          stored = structuredClone(data.lastDeckNumbering);
+        },
+      },
+    }); } finally { release(); }
+  });
+  return () => stored;
+}
+
 describe("cacheDeckNumberingIfNewer", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+  });
+
+  it("reserves strictly increasing versions and distinct tokens while preserving the last successful cache", async () => {
+    const existing = numbering();
+    const getStored = installLockedState(existing);
+    const [a, b] = await Promise.all([reserveDeckNumberingSelection(CHAPTER_ID), reserveDeckNumberingSelection(CHAPTER_ID)]);
+    expect(a).toMatchObject({ version: 1 }); expect(b).toMatchObject({ version: 2 });
+    expect(a!.token).not.toBe(b!.token);
+    expect(getStored()).toMatchObject({ ...existing, numberingSelection: b });
+  });
+
+  it("fences delayed bindings and publications even when the earlier artifact has a later completion", async () => {
+    const getStored = installLockedState();
+    const a = (await reserveDeckNumberingSelection(CHAPTER_ID))!;
+    const b = (await reserveDeckNumberingSelection(CHAPTER_ID))!;
+    await recordDeckNumberingDefinitions(CHAPTER_ID, NEWER_JOB_ID, [], b);
+    expect(await recordDeckNumberingDefinitions(CHAPTER_ID, OLDER_JOB_ID, [{ slideKey: "old", section: "Opening" }], a)).toBe(false);
+    expect(await cacheDeckNumberingIfNewer(numbering(), { selection: b })).toBe(true);
+    expect(await cacheDeckNumberingIfNewer(numbering({ jobId: OLDER_JOB_ID, generatedAt: "2026-08-26T11:00:00.000Z" }), { selection: a })).toBe(false);
+    expect(getStored()).toMatchObject({ jobId: NEWER_JOB_ID, enabledDefinitions: [], numberingSelection: { ...b, jobId: NEWER_JOB_ID } });
+  });
+
+  it("requires both version and token to bind a reserved selection", async () => {
+    const getStored = installLockedState();
+    const a = (await reserveDeckNumberingSelection(CHAPTER_ID))!;
+    expect(await recordDeckNumberingDefinitions(CHAPTER_ID, NEWER_JOB_ID, [], { ...a, version: a.version + 1 })).toBe(false);
+    expect(await recordDeckNumberingDefinitions(CHAPTER_ID, NEWER_JOB_ID, [], { ...a, token: OLDER_JOB_ID })).toBe(false);
+    expect(getStored()).not.toHaveProperty("pendingDefinitionSnapshots");
+  });
+
+  it("rejects explicit publication before its reservation is bound to the admitted job", async () => {
+    const getStored = installLockedState();
+    const a = (await reserveDeckNumberingSelection(CHAPTER_ID))!;
+    expect(await cacheDeckNumberingIfNewer(numbering(), { selection: a })).toBe(false);
+    expect(getStored()).not.toHaveProperty("slideKeys");
+  });
+
+  it("rejects tokenless legacy writers after a selection has been reserved", async () => {
+    const getStored = installLockedState();
+    const a = (await reserveDeckNumberingSelection(CHAPTER_ID))!;
+    await recordDeckNumberingDefinitions(CHAPTER_ID, NEWER_JOB_ID, [], a);
+    expect(await cacheDeckNumberingIfNewer(numbering())).toBe(false);
+    expect(await recordDeckNumberingDefinitions(CHAPTER_ID, NEWER_JOB_ID, [{ slideKey: "wrong", section: "Opening" }])).toBe(false);
+    expect(getStored()).not.toHaveProperty("slideKeys");
+  });
+
+  it("clones submitted definitions and retains the exact-job snapshot across re-selection and repeated polls", async () => {
+    const getStored = installLockedState();
+    const a = (await reserveDeckNumberingSelection(CHAPTER_ID))!;
+    const definitions = [{ slideKey: "empty", section: "Opening" }];
+    const recording = recordDeckNumberingDefinitions(CHAPTER_ID, NEWER_JOB_ID, definitions, a);
+    definitions[0].section = "Mutated";
+    await recording;
+    await cacheDeckNumberingIfNewer(numbering(), { selection: a });
+    const b = (await reserveDeckNumberingSelection(CHAPTER_ID))!;
+    await recordDeckNumberingDefinitions(CHAPTER_ID, NEWER_JOB_ID, [{ slideKey: "wrong", section: "Closing" }], b);
+    expect(await cacheDeckNumberingIfNewer(numbering(), { selection: b })).toBe(true);
+    expect(await cacheDeckNumberingIfNewer(numbering(), { pollToken: b.token })).toBe(false);
+    expect(getStored()).toMatchObject({ enabledDefinitions: [{ slideKey: "empty", section: "Opening" }],
+      generatedAt: "2026-08-26T10:00:00.000Z", numberingSelection: { ...b, jobId: NEWER_JOB_ID } });
+  });
+
+  it("keeps a later reserved selection fenced from polls throughout its unbound admission window", async () => {
+    const getStored = installLockedState();
+    const a = (await reserveDeckNumberingSelection(CHAPTER_ID))!;
+    await recordDeckNumberingDefinitions(CHAPTER_ID, NEWER_JOB_ID, [], a);
+    await cacheDeckNumberingIfNewer(numbering(), { selection: a });
+    const b = (await reserveDeckNumberingSelection(CHAPTER_ID))!;
+    expect(await cacheDeckNumberingIfNewer(numbering({ generatedAt: "2026-08-26T11:00:00.000Z" }), { pollToken: b.token })).toBe(false);
+    expect(getStored()).toMatchObject({ generatedAt: "2026-08-26T10:00:00.000Z", numberingSelection: b });
+  });
+
+  it.each([true, false])("serializes an old poll against a new selection (reservation acquires lock first: %s)", async reserveFirst => {
+    const getStored = installLockedState();
+    const a = (await reserveDeckNumberingSelection(CHAPTER_ID))!;
+    await recordDeckNumberingDefinitions(CHAPTER_ID, OLDER_JOB_ID, [{ slideKey: "a", section: "Opening" }], a);
+    await cacheDeckNumberingIfNewer(numbering({ jobId: OLDER_JOB_ID }), { selection: a });
+    const poll = () => cacheDeckNumberingIfNewer(numbering({ jobId: OLDER_JOB_ID,
+      generatedAt: "2026-08-26T11:00:00.000Z" }), { pollToken: a.token });
+    const reserve = () => reserveDeckNumberingSelection(CHAPTER_ID);
+    const [reservation, polled] = reserveFirst
+      ? await Promise.all([reserve(), poll()])
+      : await Promise.all([poll(), reserve()]).then(([p, r]) => [r, p] as const);
+    expect(polled).toBe(!reserveFirst);
+    await recordDeckNumberingDefinitions(CHAPTER_ID, NEWER_JOB_ID, [], reservation!);
+    // New explicit selection wins even when its artifact completed earlier.
+    expect(await cacheDeckNumberingIfNewer(numbering({ generatedAt: "2026-08-26T09:00:00.000Z" }), { selection: reservation! })).toBe(true);
+    expect(getStored()).toMatchObject({ jobId: NEWER_JOB_ID, enabledDefinitions: [], generatedAt: "2026-08-26T09:00:00.000Z" });
+  });
+
+  it.each(["corrupt", "exhausted"])("fails closed for %s selection metadata without changing the last successful deck", async kind => {
+    const existing = { ...numbering(), numberingSelection: { version: kind === "corrupt" ? 0 : Number.MAX_SAFE_INTEGER, token: OLDER_JOB_ID } };
+    const getStored = installLockedState(existing);
+    await expect(reserveDeckNumberingSelection(CHAPTER_ID)).rejects.toThrow();
+    if (kind === "corrupt") expect(await cacheDeckNumberingIfNewer(numbering(), { pollToken: null })).toBe(false);
+    expect(getStored()).toEqual(existing);
   });
 
   it("records queued inputs under the chapter lock without replacing the last successful deck", async () => {

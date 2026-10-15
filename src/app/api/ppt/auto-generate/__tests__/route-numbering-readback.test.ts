@@ -81,6 +81,23 @@ function ready(overrides: Partial<PptJobAdmission> = {}) {
 }
 let live: ReturnType<typeof definition>[];
 let stored: unknown;
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>(done => { resolve = done; });
+  return { promise, resolve };
+}
+
+function reuseReadyArtifacts() {
+  const jobs = new Map<string, PptJobAdmission>();
+  mocks.submit.mockImplementation(async ({ fingerprint }: { fingerprint: string }) => {
+    const existing = jobs.get(fingerprint);
+    if (existing) return { ...existing, deduplicated: true };
+    const job = jobs.size === 0 ? ready() : ready({ jobId: SECOND_JOB_ID,
+      completedAt: "2026-10-15T08:02:00.000Z", slideKeys: [null, "a", "b"], slidesCount: 3 });
+    jobs.set(fingerprint, job);
+    return job;
+  });
+}
 function generate(body: Record<string, unknown> = {}) {
   return POST(new NextRequest("http://fixture/api/ppt/auto-generate", {
     method: "POST", headers: { "content-type": "application/json" },
@@ -115,8 +132,13 @@ describe("K443 generation snapshot through real producer, persistence and GET", 
         timezone: "Asia/Kolkata", slipCutoffDayOffset: -1, slipCutoffTimeOfDay: "21:30",
         isReferenceChapter: false,
       });
-    mocks.transaction.mockImplementation(async callback => callback({
-      $queryRaw: async () => [{ id: CHAPTER_ID }],
+    let lockTail = Promise.resolve();
+    mocks.transaction.mockImplementation(async callback => {
+      const previous = lockTail;
+      let release!: () => void;
+      lockTail = new Promise<void>(done => { release = done; });
+      try { return await callback({
+      $queryRaw: async () => { await previous; return [{ id: CHAPTER_ID }]; },
       chapter: {
         findUnique: async () => ({ lastDeckNumbering: stored }),
         update: async ({ data }: { data: { lastDeckNumbering: unknown } }) => {
@@ -124,7 +146,8 @@ describe("K443 generation snapshot through real producer, persistence and GET", 
           return data;
         },
       },
-    }));
+      }); } finally { release(); }
+    });
     mocks.generatedSlides.mockImplementation(async () => {
       const slides = { a: { title: "A" }, b: { title: "B" } };
       buildDesignationSlidesCore(slides, [{
@@ -163,6 +186,97 @@ describe("K443 generation snapshot through real producer, persistence and GET", 
       numbering: { b: { start: 2, end: 2 } } });
   });
 
+  it("refreshes exact A/B/A READY reuse and rejects newer-artifact polls of superseded B", async () => {
+    reuseReadyArtifacts();
+    expect((await generate()).status).toBe(202);
+    expect((await read()).numberingStale).toBe(false);
+    live[1].section = "Leadership Team";
+    expect((await generate()).status).toBe(202);
+    expect(await read()).toMatchObject({ numberingStale: false, numbering: { b: { start: 3, end: 3 } } });
+    live[1].section = "Opening";
+    const response = await generate();
+    expect(response.status).toBe(202);
+    expect(await response.json()).toMatchObject({ jobId: JOB_ID, deduplicated: true });
+    expect(await read()).toMatchObject({ numberingStale: false,
+      numberingGeneratedAt: "2026-10-15T08:01:00.000Z", numbering: { b: { start: 2, end: 2 } } });
+    mocks.job.mockResolvedValue(ready({ jobId: SECOND_JOB_ID, completedAt: "2026-10-15T08:02:00.000Z" }));
+    await poll(SECOND_JOB_ID); await poll(SECOND_JOB_ID);
+    expect(stored).toMatchObject({ jobId: JOB_ID, enabledDefinitions: SNAPSHOT });
+    expect((await read()).numberingStale).toBe(false);
+  });
+
+  it("orders selections before admission responses so a delayed earlier READY cannot win", async () => {
+    const entered = deferred<void>(); const response = deferred<PptJobAdmission>();
+    mocks.submit.mockImplementationOnce(() => { entered.resolve(); return response.promise; });
+    const earlier = generate(); await entered.promise;
+    live[1].section = "Leadership Team";
+    mocks.submit.mockResolvedValue(ready({ jobId: SECOND_JOB_ID, completedAt: "2026-10-15T08:02:00.000Z" }));
+    expect((await generate()).status).toBe(202);
+    response.resolve(ready({ completedAt: "2026-10-15T08:03:00.000Z" }));
+    expect((await earlier).status).toBe(202);
+    expect(stored).toMatchObject({ jobId: SECOND_JOB_ID });
+    expect((await read()).numberingStale).toBe(false);
+    mocks.job.mockResolvedValue(ready({ completedAt: "2026-10-15T08:03:00.000Z" }));
+    await poll();
+    expect(stored).toMatchObject({ jobId: SECOND_JOB_ID });
+  });
+
+  it.each([false, true])("rejects a status lookup spanning a newer selection (same artifact: %s)", async sameArtifact => {
+    reuseReadyArtifacts();
+    expect((await generate()).status).toBe(202);
+    const entered = deferred<void>(); const response = deferred<PptJobAdmission>();
+    mocks.job.mockImplementationOnce(() => { entered.resolve(); return response.promise; });
+    const oldPoll = poll(); await entered.promise;
+    if (!sameArtifact) live[1].section = "Leadership Team";
+    expect((await generate()).status).toBe(202);
+    // Even a later reported completion for the same artifact cannot cross a selection fence.
+    response.resolve(ready({ completedAt: "2026-10-15T09:00:00.000Z", slideKeys: ["b", "a"] }));
+    await oldPoll;
+    expect(await read()).toMatchObject({ numberingStale: false,
+      numberingGeneratedAt: sameArtifact ? "2026-10-15T08:01:00.000Z" : "2026-10-15T08:02:00.000Z",
+      numbering: { b: { start: sameArtifact ? 2 : 3, end: sameArtifact ? 2 : 3 } } });
+  });
+
+  it("rejects a pre-selection poll after the first explicit READY selection", async () => {
+    const entered = deferred<void>(); const response = deferred<PptJobAdmission>();
+    mocks.job.mockImplementationOnce(() => { entered.resolve(); return response.promise; });
+    const oldPoll = poll(SECOND_JOB_ID); await entered.promise;
+    mocks.submit.mockResolvedValue(ready());
+    expect((await generate()).status).toBe(202);
+    response.resolve(ready({ jobId: SECOND_JOB_ID, completedAt: "2026-10-15T09:00:00.000Z" }));
+    await oldPoll;
+    expect(stored).toMatchObject({ jobId: JOB_ID, enabledDefinitions: SNAPSHOT });
+    expect((await read()).numberingStale).toBe(false);
+  });
+
+  it("retains the selected A while newer-artifact B polls during a queued A re-selection", async () => {
+    reuseReadyArtifacts(); await generate();
+    live[1].section = "Leadership Team"; await generate();
+    live[1].section = "Opening";
+    mocks.submit.mockResolvedValue(admission({ deduplicated: true }));
+    expect((await generate()).status).toBe(202);
+    // B is still the last successful deck until selected A is observed READY.
+    expect((await read()).numberingStale).toBe(true);
+    mocks.job.mockResolvedValue(ready()); await poll();
+    expect((await read()).numberingStale).toBe(false);
+    mocks.job.mockResolvedValue(ready({ jobId: SECOND_JOB_ID, completedAt: "2026-10-15T08:02:00.000Z" }));
+    await poll(SECOND_JOB_ID);
+    expect(stored).toMatchObject({ jobId: JOB_ID, enabledDefinitions: SNAPSHOT });
+    expect((await read()).numberingStale).toBe(false);
+  });
+
+  it("keeps the latest same-job admission snapshot when earlier admission returns last", async () => {
+    const entered = deferred<void>(); const response = deferred<PptJobAdmission>();
+    mocks.submit.mockImplementationOnce(() => { entered.resolve(); return response.promise; });
+    const earlier = generate(); await entered.promise;
+    mocks.submit.mockResolvedValue(ready({ deduplicated: true }));
+    expect((await generate()).status).toBe(202);
+    const selected = structuredClone(stored);
+    response.resolve(ready()); await earlier;
+    expect(stored).toEqual(selected);
+    expect((await read()).numberingStale).toBe(false);
+  });
+
   it("refreshes an all-omitted successful async deck without inventing a physical page", async () => {
     live = [live[1]];
     mocks.job.mockResolvedValue(ready({ slideKeys: [], slidesCount: 0 }));
@@ -188,12 +302,23 @@ describe("K443 generation snapshot through real producer, persistence and GET", 
     expect(stored).toMatchObject({ jobId: JOB_ID, enabledDefinitions: SNAPSHOT });
   });
 
-  it("keeps unknown jobs conservative instead of inheriting another job's fresh snapshot", async () => {
-    expect((await generate()).status).toBe(202); await poll();
+  it("keeps unknown jobs conservative on pre-selection caches instead of inheriting another job's fresh snapshot", async () => {
+    stored = { jobId: JOB_ID, slideKeys: ["a", "b"], slidesCount: 2,
+      generatedAt: "2026-10-15T08:01:00.000Z", enabledDefinitions: SNAPSHOT };
     mocks.job.mockResolvedValue(ready({ jobId: SECOND_JOB_ID, completedAt: "2026-10-15T08:02:00.000Z" }));
     await poll(SECOND_JOB_ID);
     expect(await read()).toMatchObject({ numberingStale: true, numberingSlidesCount: 2 });
     expect(stored).not.toHaveProperty("enabledDefinitions");
+  });
+
+  it("prevents an unknown job poll from displacing an explicitly selected READY artifact", async () => {
+    mocks.submit.mockResolvedValue(ready());
+    expect((await generate()).status).toBe(202);
+    const selected = structuredClone(stored);
+    mocks.job.mockResolvedValue(ready({ jobId: SECOND_JOB_ID, completedAt: "2026-10-15T09:00:00.000Z" }));
+    await poll(SECOND_JOB_ID);
+    expect(stored).toEqual(selected);
+    expect((await read()).numberingStale).toBe(false);
   });
 
   it("keeps numbering conservative when an input snapshot could not be persisted", async () => {
