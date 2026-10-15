@@ -85,6 +85,7 @@ function mockBuilds(status: MeetingBuild["status"]) {
 }
 
 beforeEach(() => {
+  localStorage.clear();
   vi.clearAllMocks();
   mockBuilds("PLANNED");
   startMutateAsync.mockResolvedValue({ data: makeBuild("BUILDING") });
@@ -124,6 +125,75 @@ beforeEach(() => {
 });
 
 describe("MeetingBuildPanel deck generation", () => {
+  it.each(["", "2026-02-30", "invalid-date"])("rejects invalid Start build date %s before POST", (date) => {
+    render(<MeetingBuildPanel chapterId="chapter-1" />);
+    fireEvent.change(screen.getByLabelText("Pick a date"), { target: { value: date } });
+    fireEvent.click(screen.getByRole("button", { name: "Start build" }));
+    expect(startMutateAsync).not.toHaveBeenCalled();
+    expect(generate).not.toHaveBeenCalled();
+    expect(toast.error).toHaveBeenCalled();
+  });
+
+  it.each(["PLANNED", "BUILDING", "READY"] as const)("keeps row D2 over unchanged picker D1 on %s refetch but binds explicit picker D3", async (status) => {
+    const d1 = makeBuild("READY", { id: "d1", meetingDate: "2026-08-19" });
+    const d2 = makeBuild(status, { id: "d2", meetingDate: "2026-08-26" });
+    const d3 = makeBuild("READY", { id: "d3", meetingDate: "2026-09-02" });
+    const setBuilds = (builds: MeetingBuild[]) => vi.mocked(useMeetingBuilds).mockReturnValue({ data: { data: builds, canManage: true }, isLoading: false, isError: false } as never);
+    setBuilds([d1, d2, d3]);
+    const resume = vi.fn().mockResolvedValue(null);
+    const auto = { progress: { phase: "idle", phaseLabel: "" }, isGenerating: false, generate, resume };
+    vi.mocked(usePptAutoGenerate).mockReturnValue(auto as never);
+    const { rerender } = render(<MeetingBuildPanel chapterId="chapter-1" />);
+    fireEvent.change(screen.getByLabelText("Pick a date"), { target: { value: d1.meetingDate } });
+    await waitFor(() => expect(resume).toHaveBeenLastCalledWith({ chapterId: "chapter-1", meetingDate: d1.meetingDate }));
+    fireEvent.click(within(screen.getByTestId("meeting-build-row-d2")).getByRole("button", { name: status === "PLANNED" ? "Start" : "Generate deck" }));
+    await waitFor(() => expect(generate).toHaveBeenCalledWith(expect.objectContaining({ meetingDate: d2.meetingDate })));
+    const count = resume.mock.calls.length;
+    vi.mocked(usePptAutoGenerate).mockReturnValue({ ...auto, progress: { phase: "done", phaseLabel: "Ready", downloadUrl: "blob:d2", filename: "d2.zip" } } as never);
+    setBuilds([d1, { ...d2, status: "READY" }, d3]);
+    rerender(<MeetingBuildPanel chapterId="chapter-1" />);
+    expect(resume).toHaveBeenCalledTimes(count);
+    expect(within(screen.getByTestId("meeting-build-row-d2")).getByRole("link", { name: "Review deck" })).toHaveAttribute("href", "blob:d2");
+    expect(screen.getAllByRole("link", { name: "Review deck" })).toHaveLength(1);
+    fireEvent.change(screen.getByLabelText("Pick a date"), { target: { value: d3.meetingDate } });
+    await waitFor(() => expect(resume).toHaveBeenLastCalledWith({ chapterId: "chapter-1", meetingDate: d3.meetingDate }));
+  });
+  it.each(["BUILDING", "READY"] as const)("keeps the active %s build after READY refetch with an older stored build first", async (status) => {
+    const older = makeBuild("READY", { id: "older", meetingDate: "2026-08-19" });
+    const active = makeBuild(status, { id: "active", meetingDate: "2026-08-26" });
+    const setBuilds = (builds: MeetingBuild[]) => vi.mocked(useMeetingBuilds).mockReturnValue({ data: { data: builds, canManage: true }, isLoading: false, isError: false } as never);
+    setBuilds([older, active]);
+    for (const build of [older, active]) localStorage.setItem(`ppt-generation:chapter-1:${build.meetingDate}`, "stored");
+    const resume = vi.fn().mockResolvedValue(null);
+    vi.mocked(usePptAutoGenerate).mockReturnValue({ progress: { phase: "idle", phaseLabel: "" }, isGenerating: false, generate, resume } as never);
+    const { rerender } = render(<MeetingBuildPanel chapterId="chapter-1" />);
+    const row = screen.getByTestId("meeting-build-row-active");
+    fireEvent.click(within(row).getByRole("button", { name: /generate deck/i }));
+    await waitFor(() => expect(generate).toHaveBeenCalledWith(expect.objectContaining({ meetingDate: active.meetingDate })));
+    const resumes = resume.mock.calls.length;
+    setBuilds([older, { ...active, status: "READY" }]);
+    rerender(<MeetingBuildPanel chapterId="chapter-1" />);
+    expect(resume).toHaveBeenCalledTimes(resumes);
+  });
+  it("mounts one shared loader with retry across multiple build rows", () => {
+    vi.mocked(useMeetingBuilds).mockReturnValue({ data: { data: [makeBuild("BUILDING"), makeBuild("READY", { id: "other" })], canManage: true }, isLoading: false, isError: false } as never);
+    vi.mocked(usePptAutoGenerate).mockReturnValue({ progress: { phase: "error", phaseLabel: "Error", error: "Service unavailable." }, isGenerating: false, generate } as never);
+    render(<MeetingBuildPanel chapterId="chapter-1" />);
+    expect(screen.getAllByTestId("generate-status-line")).toHaveLength(1);
+    expect(screen.getByRole("alert")).toHaveTextContent("Service unavailable.");
+    expect(screen.getByRole("button", { name: "Try Again" })).toBeEnabled();
+  });
+
+  it("resumes the stored building date on return without submitting another job", async () => {
+    mockBuilds("BUILDING");
+    localStorage.setItem("ppt-generation:chapter-1:2026-08-26", "stored-pointer");
+    const resume = vi.fn().mockResolvedValue(null);
+    vi.mocked(usePptAutoGenerate).mockReturnValue({ progress: { phase: "rendering", phaseLabel: "Rendering" }, isGenerating: true, generate, resume } as never);
+    render(<MeetingBuildPanel chapterId="chapter-1" />);
+    await waitFor(() => expect(resume).toHaveBeenCalledWith({ chapterId: "chapter-1", meetingDate: "2026-08-26" }));
+    expect(screen.getByRole("status")).toHaveTextContent("Building Your Slides");
+    expect(generate).not.toHaveBeenCalled();
+  });
   it("generates a newly started build and marks it ready on success", async () => {
     vi.mocked(useMeetingBuilds).mockReturnValue({
       data: { data: [], canManage: true, isPresident: false },

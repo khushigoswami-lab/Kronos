@@ -22,11 +22,15 @@ const harness = vi.hoisted(() => ({
   setSelectedChapter: vi.fn(),
   retryChapter: vi.fn(),
   toastError: vi.fn(),
+  role: "CHAPTER_ADMIN",
+  useChapters: vi.fn(),
+  slug: "primary",
+  pathname: "/primary/seating",
 }));
 
 vi.mock("next-auth/react", () => ({
   useSession: () => ({
-    data: { user: { role: "CHAPTER_ADMIN", chapterId: "primary-id" } },
+    data: { user: { role: harness.role, chapterId: "primary-id" } },
     status: "authenticated",
     update: harness.update,
   }),
@@ -34,8 +38,8 @@ vi.mock("next-auth/react", () => ({
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: harness.push }),
-  usePathname: () => "/primary/seating",
-  useParams: () => ({ chapterSlug: "primary" }),
+  usePathname: () => harness.pathname,
+  useParams: () => ({ chapterSlug: harness.slug }),
 }));
 
 vi.mock("@/contexts/ChapterContext", () => ({
@@ -43,13 +47,13 @@ vi.mock("@/contexts/ChapterContext", () => ({
     selectedChapter: { id: "primary-id", name: "Primary", slug: "primary" },
     setSelectedChapter: harness.setSelectedChapter,
     retryChapter: harness.retryChapter,
-    isSuperAdmin: false,
+    isSuperAdmin: harness.role === "SUPER_ADMIN",
     isLoading: false,
   }),
 }));
 
 vi.mock("@/hooks/useChapters", () => ({
-  useChapters: () => ({ data: undefined, isLoading: false }),
+  useChapters: harness.useChapters,
 }));
 
 vi.mock("sonner", () => ({ toast: { error: harness.toastError } }));
@@ -93,6 +97,22 @@ async function renderSelector() {
 describe("ChapterSelector supporting-chapter switch", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    harness.role = "CHAPTER_ADMIN";
+    harness.slug = "primary";
+    harness.pathname = "/primary/seating";
+    harness.useChapters.mockReturnValue({ data: undefined, isLoading: false });
+  });
+
+  it("lets a Super Admin recover from an unknown slug by selecting an active chapter", async () => {
+    harness.role = "SUPER_ADMIN";
+    harness.slug = "unknown";
+    harness.pathname = "/unknown/seating";
+    harness.useChapters.mockReturnValue({ data: { data: [primary, supporting] }, isLoading: false });
+    await renderSelector();
+    await userEvent.click(screen.getByRole("button", { name: "Switch to Supporting" }));
+    expect(harness.push).toHaveBeenCalledWith("/supporting/seating");
+    expect(harness.useChapters).toHaveBeenCalledWith({ status: "ACTIVE", limit: 100 }, { enabled: true });
+    expect(harness.update).not.toHaveBeenCalled();
   });
 
   afterEach(() => {

@@ -208,6 +208,20 @@ describe("reserveChapterSlugForCreate", () => {
     vi.clearAllMocks();
   });
 
+  it.each(["Kronos1", "Test Kronos"])("reserves historical slug for %s even without an owner", async (name) => {
+    vi.mocked(prisma.chapter.findUnique).mockResolvedValue(null);
+    await expect(reserveChapterSlugForCreate(prisma, name)).resolves.toMatch(
+      name === "Kronos1" ? /^kronos1-[a-z0-9]+$/ : /^test-kronos-[a-z0-9]+$/,
+    );
+    expect(prisma.chapter.update).not.toHaveBeenCalled();
+  });
+
+  it.each(["ACTIVE", "INACTIVE"])("does not rename a %s owner of the reserved retired slug", async (status) => {
+    vi.mocked(prisma.chapter.findUnique).mockResolvedValue({ id: "source", slug: "test-kronos", status } as never);
+    await expect(reserveChapterSlugForCreate(prisma, "Test Kronos")).resolves.toMatch(/^test-kronos-[a-z0-9]+$/);
+    expect(prisma.chapter.update).not.toHaveBeenCalled();
+  });
+
   it("returns the slug when no chapter owns it", async () => {
     vi.mocked(prisma.chapter.findUnique).mockResolvedValue(null);
     await expect(reserveChapterSlugForCreate(prisma, "Ganicus")).resolves.toBe("ganicus");

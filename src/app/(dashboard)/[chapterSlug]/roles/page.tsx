@@ -71,6 +71,7 @@ import { BulkSlideLinkDialog } from "@/components/roles/BulkSlideLinkDialog";
 import { actorCacheScope } from "@/lib/authorization/cache-scope";
 import { accountAssignmentSaveRows } from "@/components/roles/assignment-retention";
 import { ProfileReviewPermissionCard } from "@/components/roles/ProfileReviewPermissionCard";
+import { normalizeAllowedPage, normalizeAllowedPagesForSave, normalizeChapterAllowedPages } from "@/lib/roles/allowed-pages";
 
 export default function RolesPage() {
   const { data: session } = useSession(); const { selectedChapterId } = useChapterContext();
@@ -340,7 +341,7 @@ function RolesPageInner() {
     const currentRoles =
       user.member?.designations.map((d) => d.roleDefinitionId) || [];
     setEditRoleIds([...new Set(currentRoles)]);
-    setEditAllowedPages(user.allowedPages && user.allowedPages.length > 0 ? user.allowedPages : []);
+    setEditAllowedPages(normalizeAllowedPagesForSave(user.allowedPages ?? []));
   };
 
   const handleEditSubmit = async () => {
@@ -355,7 +356,7 @@ function RolesPageInner() {
         userId: editingUser.id,
         input: {
           assignments: accountAssignmentSaveRows(editingUser.member?.designations.map((row) => ({ id: row.id, roleDefinitionId: row.roleDefinitionId, title: row.title ?? null, isPrimary: row.isPrimary, order: row.order })) ?? [], editRoleIds, new Set(allRoleDefinitions.filter((role) => !role.isActive).map((role) => role.id))),
-          allowedPages: editAllowedPages,
+          allowedPages: normalizeAllowedPagesForSave(editAllowedPages),
         },
       });
       setEditingUser(null);
@@ -1241,6 +1242,14 @@ function RolesPageInner() {
           </DialogHeader>
 
           <fieldset disabled={updateLTUser.isPending} inert={updateLTUser.isPending} className="space-y-4 py-2 min-w-0">
+            {editingUser?.allowedPages?.some((page) => normalizeAllowedPage(page) === null) && (
+              <div role="status" aria-label="Legacy page rights notice" className="rounded-md border bg-muted/40 p-3 text-sm">
+                <p>Unrecognized legacy page rights will be removed when you save: {editingUser.allowedPages.filter((page) => normalizeAllowedPage(page) === null).join(", ")}.</p>
+                {normalizeChapterAllowedPages(editAllowedPages).length === 0 && (
+                  <p className="mt-1 text-muted-foreground">Chapter access will remain denied until you explicitly select a valid page right.</p>
+                )}
+              </div>
+            )}
             {/* Roles Selection */}
             <div className="space-y-2">
               <Label className="font-semibold text-sm">Assigned Role Designation(s)</Label>

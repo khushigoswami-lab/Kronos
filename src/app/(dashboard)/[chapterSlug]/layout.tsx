@@ -1,11 +1,15 @@
 "use client";
 
-import { Fragment, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
+import Link from "next/link";
+import { useSession } from "next-auth/react";
 import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { usePathname } from "next/navigation";
 import { Sidebar } from "@/components/layout/Sidebar";
 import { Header } from "@/components/layout/Header";
+import { ChapterSelector } from "@/components/layout/ChapterSelector";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { BniConnectBanner } from "@/components/bni-automation";
 import { OverdueBanner } from "@/components/dashboard/OverdueBanner";
 import { SeatLimitWarningBanner } from "@/components/dashboard/SeatLimitWarningBanner";
@@ -21,9 +25,31 @@ export default function DashboardLayout({
   children: React.ReactNode;
 }) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  const { selectedChapterId, isLoading, chapterError, retryChapter } =
+  const { selectedChapterId, isLoading, chapterError, retryChapter, isSuperAdmin } =
     useChapterContext();
+  const { data: session } = useSession();
   const pathname = usePathname();
+  const [chooserOpen, setChooserOpen] = useState(false);
+  const recoveryScope = JSON.stringify([session?.user?.id, session?.user?.permissionRevision, pathname, chapterError, isLoading]);
+  const [recovery, setRecovery] = useState<{ scope: string; chapter: { name: string; slug: string } | null } | null>(null);
+  const recoveryReady = recovery?.scope === recoveryScope;
+  const recoveryChapter = recoveryReady ? recovery?.chapter : null;
+  const recoveryHref = recoveryChapter
+    ? `/${encodeURIComponent(recoveryChapter.slug)}/traffic-lights`
+    : isSuperAdmin ? "/admin/chapters" : "/traffic-lights";
+
+  useEffect(() => {
+    if (!chapterError || isLoading) return;
+    let cancelled = false;
+    const controller = new AbortController();
+    void fetch("/api/chapters/resolve-landing", { cache: "no-store", signal: controller.signal })
+      .then(async (response) => {
+        const json = response.ok ? await response.json() : { data: null };
+        if (!cancelled) setRecovery({ scope: recoveryScope, chapter: json.data?.slug && json.data?.name ? json.data : null });
+      })
+      .catch(() => { if (!cancelled) setRecovery({ scope: recoveryScope, chapter: null }); });
+    return () => { cancelled = true; controller.abort(); };
+  }, [chapterError, isLoading, recoveryScope]);
   const isFullBleed = pathname?.includes("/seating");
   const pageTitle = resolveDashboardPageTitle(pathname);
 
@@ -90,13 +116,27 @@ export default function DashboardLayout({
                 <p className="mt-1 text-sm text-muted-foreground">
                   {chapterError}
                 </p>
-                <Button
-                  className="mt-3"
-                  variant="outline"
-                  onClick={retryChapter}
-                >
-                  Retry loading chapter
-                </Button>
+                <div className="mt-3 flex flex-wrap gap-3">
+                  {recoveryReady && <Button asChild>
+                    <Link href={recoveryHref}>
+                      {recoveryChapter ? `Go to ${recoveryChapter.name}` : isSuperAdmin ? "Go to chapter administration" : "Go to your chapter"}
+                    </Link>
+                  </Button>}
+                  <Button variant="outline" onClick={() => setChooserOpen(true)}>Choose a chapter</Button>
+                  <Button variant="outline" onClick={retryChapter}>Retry loading chapter</Button>
+                </div>
+                <Dialog open={chooserOpen} onOpenChange={setChooserOpen}>
+                  <DialogContent>
+                    <DialogHeader>
+                      <DialogTitle>Choose a chapter</DialogTitle>
+                      <DialogDescription>Select an available chapter to continue.</DialogDescription>
+                    </DialogHeader>
+                    <ChapterSelector />
+                    {recoveryReady && <Button asChild variant="outline"><Link href={isSuperAdmin ? "/admin/chapters" : recoveryHref}>
+                      {isSuperAdmin ? "Go to chapter administration" : "Go to your chapter"}
+                    </Link></Button>}
+                  </DialogContent>
+                </Dialog>
               </div>
             ) : (
               <Fragment key={selectedChapterId}>{children}</Fragment>
