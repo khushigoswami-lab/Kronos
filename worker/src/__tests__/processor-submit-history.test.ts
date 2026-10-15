@@ -217,28 +217,31 @@ describe("processJob submit history on retry", () => {
     expect(fetchStub).toHaveBeenCalledTimes(1);
   });
 
-  test("submits only the newly downloaded profile when the other already succeeded", async () => {
+  test("defers partial profiles and submits both fresh downloads together on retry", async () => {
     const job = makeJob(["CHAPTER_ROSTER", "MEMBER_TRAINING"]);
     vi.mocked(downloadReport).mockResolvedValueOnce({ success: true, reportType: "CHAPTER_ROSTER", htmlContent: "<roster/>" });
     vi.mocked(downloadReport).mockResolvedValueOnce({ success: false, reportType: "MEMBER_TRAINING", error: "training unavailable" });
     expect((await processJob(job, browserManager)).success).toBe(false);
+    expect(fetchStub).not.toHaveBeenCalled();
+    expect(history.every(row => !row.success)).toBe(true);
     expect((await processJob(capturedClaim({ ...job, attempts: 2, lockedAt: new Date(job.claim.lockedAtMs + 1) }), browserManager)).success).toBe(true);
-    const body = JSON.parse(fetchStub.mock.calls[1][1]!.body as string);
-    expect(body).not.toHaveProperty("rosterHtml");
+    expect(fetchStub).toHaveBeenCalledTimes(1);
+    const body = JSON.parse(fetchStub.mock.calls[0][1]!.body as string);
+    expect(body.rosterHtml).toBe('<report type="CHAPTER_ROSTER"/>');
     expect(body.trainingHtml).toBe('<report type="MEMBER_TRAINING"/>');
     expect(vi.mocked(downloadReport).mock.calls.map((call) => call[1])).toEqual([
-      "CHAPTER_ROSTER", "MEMBER_TRAINING", "MEMBER_TRAINING",
+      "CHAPTER_ROSTER", "MEMBER_TRAINING", "CHAPTER_ROSTER", "MEMBER_TRAINING",
     ]);
   });
 
-  test("does not include failed profile download HTML in a partial successful submit", async () => {
+  test("does not submit either profile when a failed download includes partial HTML", async () => {
     vi.mocked(downloadReport).mockResolvedValueOnce({ success: true, reportType: "CHAPTER_ROSTER", htmlContent: "<roster/>" });
     vi.mocked(downloadReport).mockResolvedValueOnce({ success: false, reportType: "MEMBER_TRAINING", htmlContent: "<incomplete/>", error: "incomplete download" });
     const result = await processJob(makeJob(["CHAPTER_ROSTER", "MEMBER_TRAINING"]), browserManager);
     expect(result.success).toBe(false);
-    const body = JSON.parse(fetchStub.mock.calls[0][1]!.body as string);
-    expect(body.rosterHtml).toBe("<roster/>");
-    expect(body).not.toHaveProperty("trainingHtml");
+    expect(fetchStub).not.toHaveBeenCalled();
+    expect(result.results.get("CHAPTER_ROSTER")?.success).toBe(false);
+    expect(history.every(row => !row.success)).toBe(true);
     expect(history.at(-1)?.success).toBe(false);
   });
 

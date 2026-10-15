@@ -336,8 +336,8 @@ export async function processJob(
           if (rtLockTarget && reportType === "SLIPS_AUDIT") {
             const stamp = slipsStampFromResults(new Map([[reportType, downloadResult]]));
             const persisted = stamp ? await persistRtLockSlipsStamp(job, stamp) : false;
-            if (downloadResult.slipsOutcome === "MEETING_COMPLETE" && !persisted) {
-              throw new Error("Terminal Slips Audit meeting stamp was not persisted; retry required");
+            if (!persisted) {
+              throw new Error("Slips Audit meeting stamp was not persisted; retry required");
             }
           }
 
@@ -419,7 +419,26 @@ export async function processJob(
     const rosterHtml = profileReportTypes.includes("CHAPTER_ROSTER") ? rosterResult?.htmlContent : undefined;
     const trainingHtml = profileReportTypes.includes("MEMBER_TRAINING") ? trainingResult?.htmlContent : undefined;
 
-    if (profileReportTypes.length > 0) {
+    const requestedProfileTypes = (["CHAPTER_ROSTER", "MEMBER_TRAINING"] as const)
+      .filter((reportType) => job.reportTypes.includes(reportType));
+    // PROFILE_SYNC has one immutable canonical payload per job. Until all
+    // requested profiles are available, none may become a partial acceptance.
+    // Completed placeholders cannot fill a missing half: historical incomplete
+    // acceptances stay unchanged and require separate disposition, not repair.
+    const allProfilesCompleted = requestedProfileTypes.every((type) => completedReportTypes.has(type));
+    const allProfilesDownloaded = requestedProfileTypes.every((type) => profileReportTypes.includes(type));
+    if (!allProfilesCompleted && !allProfilesDownloaded) {
+      overallSuccess = false;
+      const error = "Profile submission deferred: all job-requested profile downloads must succeed with HTML together";
+      for (const reportType of requestedProfileTypes) {
+        const result = results.get(reportType);
+        if (result?.success && result.htmlContent !== ALREADY_FETCHED) {
+          results.set(reportType, { ...result, success: false, error });
+          await recordRejectedReportHistory(job, reportType, downloadHistoryIds.get(reportType), error);
+        }
+      }
+      logger.warn(error, { jobId: job.id, requestedProfileTypes, downloadedProfileTypes: profileReportTypes });
+    } else if (profileReportTypes.length > 0) {
       logger.info("Submitting profile data to main app", {
         jobId: job.id,
         hasRoster: !!rosterHtml,
@@ -541,7 +560,7 @@ export async function loadCompletedReports(job: ClaimedJob, cutoffAt?: Date) {
  * claim. The worker is the only writer between claim and completion except the app's own submit
  * (which it awaits), and the app's receipt write spreads the previous resultData, so the stamp
  * survives. Lost claims throw and stop processing. Ordinary errors return false;
- * terminal no-HTML history must remain retryable until this confirms the stamp.
+ * every lock-target Slips outcome must remain retryable until this confirms the stamp.
  */
 export async function persistRtLockSlipsStamp(job: ClaimedJob, stamp: RtLockSlipsStamp): Promise<boolean> {
   let stamped = false;

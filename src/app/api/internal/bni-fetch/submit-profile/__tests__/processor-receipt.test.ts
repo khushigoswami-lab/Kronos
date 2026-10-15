@@ -22,6 +22,7 @@ import { processJob, handleJobResult, loadCompletedReports, recordRejectedReport
 import { isEffectiveRtLockRow } from '@/../worker/src/queue/rt-lock';
 import type { BrowserManager } from '@/../worker/src/browser/manager';
 import { POST } from '../route';
+import { withClaimedBniSubmission, isInternalBniSubmissionError } from '@/lib/internal-bni-fetch-job-claim';
 
 const JOB = '31111111-1111-4111-8111-111111111111';
 const CHAPTER = '32222222-2222-4222-8222-222222222222';
@@ -53,11 +54,11 @@ async function start(types: readonly BniReportType[] = TYPES, lock = false): Pro
   });
   return (await claimNextJob())!;
 }
-async function reclaim() {
+async function reclaim(expectedAttempt = 2) {
   vi.setSystemTime(new Date(Date.now() + config.lockTimeoutMs + 1));
   await releaseStaleJobs();
   const retry = (await claimNextJob())!;
-  expect(retry.claim.attempts).toBe(2);
+  expect(retry.claim.attempts).toBe(expectedAttempt);
   return retry;
 }
 function acceptedTypes() { return history.filter(row => row.success).map(row => row.reportType).sort(); }
@@ -281,4 +282,312 @@ test('terminal Slips lost stamp claim propagates without finalizing or appending
   await expect(processJob(job, browser)).rejects.toBeInstanceOf(LostClaimError);
   expect(history).toHaveLength(1); expect(history[0].success).toBe(false);
   expect(fakeDb.state.jobs[0].status).toBe('PROCESSING');
+});
+
+// Partial-download regressions execute the same processor/route/claim helper as
+// combined response loss above. The transport never makes a real HTTP request.
+const partialCases = TYPES.flatMap(failedType => [false, true].map(reverse => ({ failedType, reverse })));
+test.each(partialCases)('partial $failedType (reverse=$reverse) waits, accepts both once, then skips authoritatively', async ({ failedType, reverse }) => {
+  const first = await start(reverse ? [...TYPES].reverse() : TYPES);
+  const download = vi.mocked(downloadReport).getMockImplementation()!;
+  vi.mocked(downloadReport).mockImplementation(async (...args) => args[1] === failedType
+    ? { success: false, reportType: failedType, htmlContent: '<incomplete/>', error: 'Download unavailable' }
+    : download(...args));
+  const failed = await processJob(first, browser);
+  expect(failed.success).toBe(false);
+  expect([...failed.results.values()].every(result => !result.success)).toBe(true);
+  expect(profileBodies).toEqual([]); expect(snapshots).toEqual([]); expect(acceptedTypes()).toEqual([]);
+  expect(fakeDb.state.jobs[0].resultData).not.toHaveProperty('bniWorkerSubmissionReceipts');
+  expect((await loadCompletedReports(first)).completedReportTypes.size).toBe(0);
+  await handleJobResult(first, failed);
+  vi.setSystemTime(new Date(Date.now() + config.retry.maxDelayMs + 1));
+  const second = (await claimNextJob())!;
+  vi.mocked(downloadReport).mockImplementation(download);
+  const successful = await processJob(second, browser);
+  expect(successful.success).toBe(true);
+  expect(profileStatuses).toEqual([200]);
+  expect(profileBodies).toEqual([expect.objectContaining({ rosterHtml: ROSTER, trainingHtml: TRAINING })]);
+  expect(history.filter(row => row.metadata?.acceptedReportTypes)).toHaveLength(2);
+  expect(snapshots).toHaveLength(2);
+  const before = structuredClone({ history, snapshots, data: fakeDb.state.jobs[0].resultData });
+  const third = await reclaim(3);
+  expect((await processJob(third, browser)).success).toBe(true);
+  expect(vi.mocked(downloadReport).mock.calls.map(call => call[1])).toEqual([...TYPES, ...TYPES]);
+  expect({ history, snapshots, data: fakeDb.state.jobs[0].resultData }).toEqual(before);
+  expect(profileBodies).toHaveLength(1);
+});
+
+test.each(TYPES)('repeated partial %s failure keeps both retryable until the last successful attempt', async failedType => {
+  let job = await start();
+  const download = vi.mocked(downloadReport).getMockImplementation()!;
+  vi.mocked(downloadReport).mockImplementation(async (...args) => {
+    if (args[1] === failedType) throw Error('Repeated download failure');
+    return download(...args);
+  });
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    const result = await processJob(job, browser);
+    expect(result.success).toBe(false); expect(acceptedTypes()).toEqual([]);
+    expect(profileBodies).toEqual([]); expect(snapshots).toEqual([]);
+    expect((await loadCompletedReports(job)).completedReportTypes.size).toBe(0);
+    await handleJobResult(job, result);
+    vi.setSystemTime(new Date(Date.now() + config.retry.maxDelayMs + 1));
+    job = (await claimNextJob())!;
+    expect(job.claim.attempts).toBe(attempt + 1);
+  }
+  vi.mocked(downloadReport).mockImplementation(download);
+  const result = await processJob(job, browser); await handleJobResult(job, result);
+  expect(result.success).toBe(true); expect(fakeDb.state.jobs[0].status).toBe('COMPLETED');
+  expect(profileStatuses).toEqual([200]); expect(snapshots).toHaveLength(2);
+  expect(history.filter(row => row.metadata?.acceptedReportTypes)).toHaveLength(2);
+  expect(vi.mocked(downloadReport)).toHaveBeenCalledTimes(6);
+});
+
+test.each(TYPES.flatMap(type => [undefined, ''].map(html => ({ type, html }))))('successful $type download with HTML=$html cannot submit an incomplete job', async ({ type, html }) => {
+  const job = await start();
+  const download = vi.mocked(downloadReport).getMockImplementation()!;
+  vi.mocked(downloadReport).mockImplementation(async (...args) => args[1] === type
+    ? { success: true, reportType: type, htmlContent: html } : download(...args));
+  expect((await processJob(job, browser)).success).toBe(false);
+  expect(profileBodies).toEqual([]); expect(acceptedTypes()).toEqual([]); expect(snapshots).toEqual([]);
+  expect((await loadCompletedReports(job)).completedReportTypes.size).toBe(0);
+});
+
+test.each(TYPES)('actual processor supports genuine single-type %s jobs', async type => {
+  const job = await start([type]);
+  expect((await processJob(job, browser)).success).toBe(true);
+  expect(profileStatuses).toEqual([200]); expect(acceptedTypes()).toEqual([type, type]);
+  expect(history.filter(row => row.metadata?.acceptedReportTypes)).toHaveLength(1);
+  expect(profileBodies[0]).toEqual(expect.objectContaining(type === 'CHAPTER_ROSTER' ? { rosterHtml: ROSTER } : { trainingHtml: TRAINING }));
+  expect(profileBodies[0]).not.toHaveProperty(type === 'CHAPTER_ROSTER' ? 'trainingHtml' : 'rosterHtml');
+  expect((await processJob(await reclaim(), browser)).success).toBe(true);
+  expect(profileBodies).toHaveLength(1);
+});
+
+test.each(TYPES)('historical incomplete %s acceptance remains unchanged and cannot authorize the missing profile', async type => {
+  const job = await start();
+  expect((await POST(request(type === 'CHAPTER_ROSTER' ? { trainingHtml: undefined } : { rosterHtml: undefined }))).status).toBe(200);
+  const receipt = structuredClone(fakeDb.state.jobs[0].resultData);
+  const accepted = structuredClone(history);
+  const beforeSnapshots = structuredClone(snapshots);
+  expect((await processJob(job, browser)).success).toBe(false);
+  expect(profileBodies).toEqual([]);
+  expect(fakeDb.state.jobs[0].resultData).toEqual(receipt);
+  expect(history.filter(row => row.success)).toEqual(accepted);
+  expect(snapshots).toEqual(beforeSnapshots);
+  expect((await loadCompletedReports(job)).completedReportTypes).toEqual(new Set([type]));
+  expect((await POST(request())).status).toBe(409);
+  expect(fakeDb.state.jobs[0].resultData).toEqual(receipt);
+});
+
+test('legacy combined receipt without per-type histories is neither inferred nor repaired', async () => {
+  const job = await start();
+  expect((await POST(request())).status).toBe(200);
+  // Seed the old shape: combined receipt, roster-only success, no submitted-type metadata.
+  history = history.filter(row => row.reportType === 'CHAPTER_ROSTER');
+  delete history[0].metadata;
+  delete fakeDb.state.jobs[0].resultData.bniWorkerSubmissionReceipts.PROFILE_SYNC.result.acceptedReportTypes;
+  const before = structuredClone({ data: fakeDb.state.jobs[0].resultData, accepted: history, snapshots, profile });
+  expect((await processJob(job, browser)).success).toBe(false);
+  expect((await loadCompletedReports(job)).completedReportTypes).toEqual(new Set(['CHAPTER_ROSTER']));
+  expect(profileBodies).toEqual([]);
+  expect({ data: fakeDb.state.jobs[0].resultData, accepted: history.filter(row => row.success), snapshots, profile }).toEqual(before);
+});
+
+test('expiry at profile transport is rejected by actual route and a fresh claim accepts both', async () => {
+  const first = await start();
+  const transport = vi.mocked(fetch).getMockImplementation()!;
+  vi.mocked(fetch).mockImplementationOnce(async (...args) => {
+    vi.setSystemTime(new Date(Date.now() + config.lockTimeoutMs + 1));
+    return transport(...args);
+  });
+  expect((await processJob(first, browser)).success).toBe(false);
+  expect(profileStatuses).toEqual([409]); expect(acceptedTypes()).toEqual([]); expect(snapshots).toEqual([]);
+  await releaseStaleJobs(); const retry = (await claimNextJob())!;
+  expect((await processJob(retry, browser)).success).toBe(true);
+  expect(profileStatuses).toEqual([409, 200]); expect(snapshots).toHaveLength(2);
+});
+
+test('claim expiry after a partial download cannot append fallback history or accept profiles', async () => {
+  const job = await start();
+  const download = vi.mocked(downloadReport).getMockImplementation()!;
+  vi.mocked(downloadReport).mockImplementation(async (...args) => {
+    if (args[1] === 'MEMBER_TRAINING') vi.setSystemTime(new Date(Date.now() + config.lockTimeoutMs + 1));
+    return download(...args);
+  });
+  await expect(processJob(job, browser)).rejects.toBeInstanceOf(LostClaimError);
+  expect(profileBodies).toEqual([]); expect(snapshots).toEqual([]); expect(acceptedTypes()).toEqual([]);
+  expect(history).toHaveLength(1); expect(history[0].success).toBe(false);
+});
+
+test('reclaimed partial attempt cannot submit or append history over the new profile owner', async () => {
+  const old = await start();
+  const download = vi.mocked(downloadReport).getMockImplementation()!;
+  vi.mocked(downloadReport).mockImplementation(async (...args) => args[1] === 'MEMBER_TRAINING'
+    ? { success: false, reportType: 'MEMBER_TRAINING', error: 'Training unavailable' } : download(...args));
+  expect((await processJob(old, browser)).success).toBe(false);
+  const retry = await reclaim();
+  vi.mocked(downloadReport).mockImplementation(download);
+  const before = structuredClone({ history, data: fakeDb.state.jobs[0].resultData });
+  await expect(processJob(old, browser)).rejects.toBeInstanceOf(LostClaimError);
+  expect({ history, data: fakeDb.state.jobs[0].resultData }).toEqual(before);
+  expect(profileBodies).toEqual([]);
+  expect((await processJob(retry, browser)).success).toBe(true);
+  expect(profileStatuses).toEqual([200]); expect(snapshots).toHaveLength(2);
+});
+
+test.each(TYPES)('single-type %s missing HTML also stays retryable without a POST', async type => {
+  const job = await start([type]);
+  vi.mocked(downloadReport).mockResolvedValue({ success: true, reportType: type });
+  expect((await processJob(job, browser)).success).toBe(false);
+  expect(profileBodies).toEqual([]); expect(acceptedTypes()).toEqual([]);
+  expect(history).toHaveLength(1); expect(history[0].success).toBe(false);
+});
+
+// Ordinary report acceptance uses the actual canonical claim helper; data
+// import is injected, with one application history per accepted logical report.
+// This is processor/receipt/lock composition, not a submit-route or SQL proof.
+function reportAcceptanceTransport() {
+  const calls: BniReportType[] = [];
+  const submittedStamps: any[] = [];
+  let loseSlipsResponse = false;
+  let duplicateSlipsResponse = false;
+  vi.stubGlobal('fetch', vi.fn(async (_url: string, init: RequestInit) => {
+    const body = JSON.parse(init.body as string);
+    calls.push(body.reportType);
+    if (body.reportType === 'SPONSOR' && rejectOther) return new Response('other report failed', { status: 422 });
+    try {
+      if (body.reportType === 'SLIPS_AUDIT') submittedStamps.push(structuredClone(fakeDb.state.jobs[0].resultData.rtLock));
+      const accepted = await withClaimedBniSubmission({ jobId: body.jobId, workerId: body.workerId,
+        reportType: body.reportType, expectedReportTypes: [body.reportType], payload: { htmlContent: body.htmlContent },
+      }, async ({ tx, job }) => {
+        await tx.bniFetchHistory.create({ data: { chapterId: job.chapterId, jobId: job.id, reportType: body.reportType,
+          reportMonth: '2026-10', startedAt: new Date(), success: true, metadata: { injectedReportImport: true } } });
+        return { success: true };
+      });
+      if (body.reportType === 'SLIPS_AUDIT' && duplicateSlipsResponse) {
+        const replay = await withClaimedBniSubmission({ jobId: body.jobId, workerId: body.workerId,
+          reportType: body.reportType, expectedReportTypes: [body.reportType], payload: { htmlContent: body.htmlContent },
+        }, async () => { throw Error('Duplicate receipt must not re-import'); });
+        expect(replay.replayed).toBe(true); expect(replay.result).toEqual(accepted.result);
+      }
+      if (body.reportType === 'SLIPS_AUDIT' && loseSlipsResponse) throw Error('Accepted import response lost');
+      return new Response(JSON.stringify(accepted.result));
+    } catch (error) {
+      if (isInternalBniSubmissionError(error)) return new Response(error.message, { status: error.status });
+      throw error;
+    }
+  }));
+  return { calls, submittedStamps, loseResponse: () => { loseSlipsResponse = true; }, duplicate: () => { duplicateSlipsResponse = true; } };
+}
+function importedDownloads() {
+  const download = vi.mocked(downloadReport).getMockImplementation()!;
+  vi.mocked(downloadReport).mockImplementation(async (...args) => args[1] === 'SLIPS_AUDIT'
+    ? { success: true, reportType: 'SLIPS_AUDIT', htmlContent: '<slips/>', slipsOutcome: 'IMPORTED', slipsMeetingDate: '2026-10-07' }
+    : download(...args));
+}
+function failStampOnce(failure: 'ordinary' | 'lost' | 'expired') {
+  let failed = false;
+  fakeDb.prisma.$queryRaw.mockImplementation(async (...args: any[]) => {
+    const sql = Array.isArray(args[0]) ? Prisma.sql(args[0], ...args.slice(1)) : args[0];
+    if (!failed && sql.text.trimStart().startsWith('UPDATE') && sql.text.includes('"resultData"') &&
+      sql.values.some((v: unknown) => typeof v === 'string' && v.includes('slipsMeetingDate'))) {
+      failed = true;
+      if (failure === 'ordinary') throw Error('Ordinary stamp write failure');
+      if (failure === 'lost') throw new LostClaimError(JOB);
+      vi.setSystemTime(new Date(Date.now() + config.lockTimeoutMs + 1));
+    }
+    return rawQuery(...args);
+  });
+  return () => failed;
+}
+
+test.each(['RT_LOCK', 'candidate'] as const)('IMPORTED %s failed stamp plus other failure retries PALMS+SLIPS to valid lock', async kind => {
+  const job = await start(['PALMS', 'SLIPS_AUDIT', 'SPONSOR'], true);
+  if (kind === 'candidate') {
+    job.triggerType = 'MANUAL'; job.rtLockTarget = '2026-10-07';
+    fakeDb.state.jobs[0].triggerType = 'MANUAL'; delete fakeDb.state.jobs[0].resultData.rtLock;
+  }
+  importedDownloads(); const transport = reportAcceptanceTransport();
+  rejectOther = true; const failed = failStampOnce('ordinary');
+  const result = await processJob(job, browser);
+  expect(failed()).toBe(true); expect(result.success).toBe(false);
+  expect(transport.calls).toEqual(['PALMS', 'SPONSOR']);
+  expect(history.filter(row => row.reportType === 'SLIPS_AUDIT').every(row => !row.success)).toBe(true);
+  expect(fakeDb.state.jobs[0].resultData.bniWorkerSubmissionReceipts).not.toHaveProperty('SLIPS_AUDIT');
+  expect((await loadCompletedReports(job)).completedReportTypes.has('SLIPS_AUDIT')).toBe(false);
+  await handleJobResult(job, result);
+  vi.setSystemTime(new Date(Date.now() + config.retry.maxDelayMs + 1));
+  const retry = (await claimNextJob())!; rejectOther = false;
+  if (kind === 'candidate') retry.rtLockTarget = '2026-10-07';
+  const successful = await processJob(retry, browser); await handleJobResult(retry, successful);
+  expect(successful.success).toBe(true); expect(fakeDb.state.jobs[0].status).toBe('COMPLETED');
+  expect(transport.submittedStamps).toEqual([expect.objectContaining({ slipsMeetingDate: '2026-10-07', slipsOutcome: 'IMPORTED' })]);
+  expect(vi.mocked(downloadReport).mock.calls.map(call => call[1])).toEqual(['PALMS', 'SPONSOR', 'SLIPS_AUDIT', 'SPONSOR', 'SLIPS_AUDIT']);
+  expect(isEffectiveRtLockRow(fakeDb.state.jobs[0].resultData, '2026-10-07')).toBe(true);
+  expect(history.filter(row => row.reportType === 'SLIPS_AUDIT' && row.metadata?.injectedReportImport)).toHaveLength(1);
+});
+
+test.each(['missing stamp', 'persisted marker false'] as const)('IMPORTED %s blocks submit and successful history', async failure => {
+  const job = await start(['SLIPS_AUDIT'], true); importedDownloads();
+  const transport = reportAcceptanceTransport();
+  if (failure === 'missing stamp') vi.mocked(downloadReport).mockResolvedValue({
+    success: true, reportType: 'SLIPS_AUDIT', htmlContent: '<slips/>', slipsOutcome: 'IMPORTED',
+  });
+  else delete fakeDb.state.jobs[0].resultData.rtLock;
+  expect((await processJob(job, browser)).success).toBe(false);
+  expect(transport.calls).toEqual([]); expect(history).toHaveLength(1); expect(history[0].success).toBe(false);
+  expect((await loadCompletedReports(job)).completedReportTypes.size).toBe(0);
+});
+
+test.each(['lost', 'expired'] as const)('IMPORTED %s stamp claim has no submission or fallback', async failure => {
+  const job = await start(['SLIPS_AUDIT'], true); importedDownloads();
+  const transport = reportAcceptanceTransport(); const failed = failStampOnce(failure);
+  await expect(processJob(job, browser)).rejects.toBeInstanceOf(LostClaimError);
+  expect(failed()).toBe(true); expect(transport.calls).toEqual([]);
+  expect(history).toHaveLength(1); expect(history[0].success).toBe(false);
+  expect(fakeDb.state.jobs[0].resultData.rtLock).not.toHaveProperty('slipsMeetingDate');
+});
+
+test('IMPORTED accepted response loss retains the stamped receipt and canonical duplicate acceptance', async () => {
+  const first = await start(['PALMS', 'SLIPS_AUDIT'], true); importedDownloads();
+  const transport = reportAcceptanceTransport(); transport.loseResponse();
+  // Force late rejection fallback so retry re-reads. The existing replay path
+  // must remain exactly-once, even if worker history finalization is unavailable.
+  fakeDb.prisma.bniFetchHistory.update.mockRejectedValue(Error('History unavailable'));
+  expect((await processJob(first, browser)).success).toBe(false);
+  const receipt = structuredClone(fakeDb.state.jobs[0].resultData.bniWorkerSubmissionReceipts.SLIPS_AUDIT);
+  const retry = await reclaim();
+  // Existing lock retry logic discards earlier receipts on a fresh re-read;
+  // exercise duplicate acceptance directly through the unmodified claim helper
+  // before retry. This does not reset or mutate the accepted receipt.
+  const replay = await withClaimedBniSubmission({ jobId: JOB, workerId: config.workerId, reportType: 'SLIPS_AUDIT',
+    expectedReportTypes: ['SLIPS_AUDIT'], payload: { htmlContent: '<slips/>' },
+  }, async () => { throw Error('Duplicate receipt must not re-import'); });
+  expect(replay.replayed).toBe(true);
+  expect(fakeDb.state.jobs[0].resultData.bniWorkerSubmissionReceipts.SLIPS_AUDIT).toEqual(receipt);
+  expect(history.filter(row => row.reportType === 'SLIPS_AUDIT' && row.metadata?.injectedReportImport)).toHaveLength(1);
+  expect(retry.claim.attempts).toBe(2);
+});
+
+test.each(['RT_LOCK', 'candidate'] as const)('IMPORTED %s duplicate receipt response finalizes only after persisted stamp and reaches valid lock', async kind => {
+  const job = await start(['PALMS', 'SLIPS_AUDIT'], true);
+  if (kind === 'candidate') {
+    job.triggerType = 'MANUAL'; job.rtLockTarget = '2026-10-07';
+    fakeDb.state.jobs[0].triggerType = 'MANUAL'; delete fakeDb.state.jobs[0].resultData.rtLock;
+  }
+  importedDownloads(); const transport = reportAcceptanceTransport(); transport.duplicate();
+  const result = await processJob(job, browser); await handleJobResult(job, result);
+  expect(result.success).toBe(true);
+  expect(transport.submittedStamps).toEqual([expect.objectContaining({ slipsMeetingDate: '2026-10-07', slipsOutcome: 'IMPORTED' })]);
+  expect(history.filter(row => row.reportType === 'SLIPS_AUDIT' && row.metadata?.injectedReportImport)).toHaveLength(1);
+  expect(isEffectiveRtLockRow(fakeDb.state.jobs[0].resultData, '2026-10-07')).toBe(true);
+});
+
+test('manual IMPORTED without a lock target keeps ordinary submission semantics', async () => {
+  const job = await start(['SLIPS_AUDIT']);
+  vi.mocked(downloadReport).mockResolvedValue({ success: true, reportType: 'SLIPS_AUDIT', htmlContent: '<manual/>', slipsOutcome: 'IMPORTED' });
+  expect((await processJob(job, browser)).success).toBe(true);
+  expect(vi.mocked(fetch)).toHaveBeenCalledTimes(1);
+  expect(history[0].success).toBe(true);
+  expect(fakeDb.state.jobs[0].resultData).not.toHaveProperty('rtLock');
 });

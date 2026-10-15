@@ -236,13 +236,18 @@ describe("processJob — persisting what Slips Audit read", () => {
     expect(claimWrites).not.toHaveBeenCalled();
   });
 
-  test("a failure to persist the stamp is logged and does not fail the job or stop the submit", async () => {
+  test("an IMPORTED stamp persistence failure is logged and prevents Slips submit and successful history", async () => {
     vi.mocked(claimWrites).mockRejectedValue(new Error("db down"));
 
     const out = await processJob(makeJob(), browserManager);
 
-    expect(out.success).toBe(true);
-    expect(vi.mocked(globalThis.fetch)).toHaveBeenCalledTimes(2);
+    expect(out.success).toBe(false);
+    expect(out.results.get("SLIPS_AUDIT")).toMatchObject({ success: false, error: expect.stringContaining("stamp was not persisted") });
+    expect(vi.mocked(globalThis.fetch)).toHaveBeenCalledTimes(1); // PALMS only
+    expect(vi.mocked(prisma.bniFetchHistory.update)).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ reportType: "SLIPS_AUDIT" }),
+      data: expect.objectContaining({ success: false }),
+    }));
     expect(logger.warn).toHaveBeenCalledWith("Could not persist the RT lock Slips Audit stamp", expect.objectContaining({ jobId: "lock-1", error: "db down" }));
   });
 
