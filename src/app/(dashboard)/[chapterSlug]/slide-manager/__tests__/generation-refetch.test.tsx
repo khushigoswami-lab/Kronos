@@ -1,9 +1,12 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { onlineManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DragEndEvent } from "@dnd-kit/core";
 import type { SlideDefinition } from "@/hooks/useSlideDefinitions";
 import { StrictMode } from "react";
+import { PptDownloadHeaderButton } from "@/components/ppt/PptDownloadHeaderButton";
+import { defaultMeetingDate } from "@/lib/ppt/default-meeting-date";
+import { cleanup, within } from "@testing-library/react";
 
 // Real page -> GenerateDeckPanel -> auto-generation hook -> job hook ->
 // onGenerated -> actual chapter query. Mock external I/O and unrelated panels.
@@ -11,6 +14,8 @@ const harness = vi.hoisted(() => ({
   dragEnd: undefined as ((event: DragEndEvent) => void) | undefined,
   chapterId: "chapter",
   permissionRevision: "allowed",
+  pptMemberActive: true,
+  headerMode: false,
 }));
 const feedback = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn() }));
 vi.mock("sonner", () => ({ toast: feedback }));
@@ -28,8 +33,9 @@ vi.mock("@/contexts/ChapterContext", () => ({ ChapterProvider: ({ children }: { 
 // No primary chapter: the UI must not depend on incidental session revision.
 vi.mock("next-auth/react", () => ({
   SessionProvider: ({ children }: { children: React.ReactNode }) => children,
-  useSession: () => ({ status: "authenticated", data: { user: { id: "admin", role: "SUPER_ADMIN", chapterId: null, permissionRevision: harness.permissionRevision } } }),
+  useSession: () => ({ status: "authenticated", data: { user: harness.headerMode ? { id: "admin", permissionRevision: harness.permissionRevision, planKeys: ["ppt"], role: "LT_MEMBER", chapterId: harness.chapterId, memberId: "member", pptMemberActive: harness.pptMemberActive, allowedPages: ["/showrunner"] } : { id: "admin", role: "SUPER_ADMIN", chapterId: null, permissionRevision: harness.permissionRevision } } }),
 }));
+vi.mock("next/navigation", () => ({ usePathname: () => "/fixture/slide-manager", useParams: () => ({ chapterSlug: "fixture" }) }));
 vi.mock("next-themes", () => ({ ThemeProvider: ({ children }: { children: React.ReactNode }) => children }));
 vi.mock("@/components/ui/sonner", () => ({ Toaster: () => null }));
 vi.mock("@/hooks/useSlideHealth", () => ({ useSlideHealth: () => ({ data: { rows: [] } }) }));
@@ -77,6 +83,8 @@ let resumedPending: "QUEUED" | "RUNNING" | null;
 beforeEach(() => {
   harness.chapterId = "chapter";
   harness.permissionRevision = "allowed";
+  harness.pptMemberActive = true;
+  harness.headerMode = false;
   window.history.replaceState({}, "", "/fixture/slide-manager");
   localStorage.clear(); feedback.error.mockClear(); feedback.success.mockClear();
   rows = ["a", "b"].map((id, i) => ({ id, slideKey: id, label: id,
@@ -90,6 +98,7 @@ beforeEach(() => {
   client.setQueryData(["slide-definitions", "other", false, false], { data: [], numberingStale: true });
   vi.stubGlobal("fetch", async (input: string | URL | Request, init?: RequestInit) => {
     const url = String(input);
+    if (url.endsWith("bni-fetch/status")) return Response.json({});
     if (url.endsWith("slide-sections")) return Response.json({ sections: ["Opening"] });
     if (url.endsWith("/reorder")) {
       const { orderedIds } = JSON.parse(String(init?.body));
@@ -129,7 +138,7 @@ beforeEach(() => {
     throw new Error(`Unexpected fixture request: ${url}`);
   });
 });
-afterEach(() => { hold.resolve(); pollHold?.resolve(); client.clear(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+afterEach(() => { hold.resolve(); pollHold?.resolve(); client.clear(); onlineManager.setOnline(true); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 async function moveSaveGenerate() {
   const view = render(<QueryClientProvider client={client}><SlideManagerPage /></QueryClientProvider>);
@@ -197,7 +206,7 @@ describe("K1.1 actual Slide Manager generation callback", { timeout: 15_000 }, (
     expect(screen.queryByRole("link", { name: "Download" })).not.toBeInTheDocument();
     expect(invalidate).not.toHaveBeenCalled();
     await waitFor(() => expect(invalidate).toHaveBeenCalledTimes(1), { timeout: 5000 });
-    expect(invalidate.mock.calls[0]).toEqual([{ queryKey: ["slide-definitions", "chapter"] }, { throwOnError: true }]);
+    expect(invalidate.mock.calls[0]).toEqual([{ queryKey: ["slide-definitions", "chapter"], refetchType: "none" }, { throwOnError: true }]);
     expect(reads).toBe(before + 1);
     expect(feedback.success).not.toHaveBeenCalled();
     expect(screen.getAllByTitle(/Out of date, generate to refresh/)).toHaveLength(2);
@@ -265,5 +274,201 @@ describe("K1.1 actual Slide Manager generation callback", { timeout: 15_000 }, (
     expect(feedback.success).not.toHaveBeenCalled();
     expect(screen.queryByRole("link", { name: "Download" })).not.toBeInTheDocument();
     expect(submissions).toBe(1);
+  });
+});
+
+// Header and page use the actual hooks and the same real React Query cache.
+// Removing shared READY refresh must fail on GET count, badges and physical numbers.
+function fullPage(header = true) {
+  return <QueryClientProvider client={client}><SlideManagerPage />{header && <PptDownloadHeaderButton />}</QueryClientProvider>;
+}
+async function headerMoveSave() {
+  harness.headerMode = true;
+  const view = render(fullPage());
+  await screen.findByRole("button", { name: "Preview b" });
+  act(() => harness.dragEnd!({ active: { id: "b" }, over: { id: "a" } } as DragEndEvent));
+  fireEvent.click(screen.getByRole("button", { name: /^Save Changes/ }));
+  await waitFor(() => expect(reads).toBe(2));
+  await waitFor(() => expect(screen.queryByRole("button", { name: /^Save Changes/ })).not.toBeInTheDocument());
+  expect(screen.getAllByTitle(/Out of date, generate to refresh/)).toHaveLength(2);
+  feedback.success.mockClear();
+  return view;
+}
+function openHeader() {
+  fireEvent.click(screen.getByTitle("Download Chapter Meeting PPT"));
+}
+function storedHeaderJob() {
+  const meetingDate = defaultMeetingDate(new Date(), { meetingDay: "WEDNESDAY" });
+  const key = `ppt-generation:chapter:${meetingDate}`;
+  localStorage.setItem(key, JSON.stringify({ jobId: JOB_ID, chapterId: "chapter", meetingDate,
+    statusUrl: job(true).statusUrl, downloadUrl: job(true).downloadUrl }));
+  return key;
+}
+describe("K443 header full-page completion", { timeout: 15_000 }, () => {
+  afterEach(() => cleanup());
+  it.each([false, true])("Move/Save -> header READY awaits chapter GET and clears real numbering warnings (resume %s)", async resumed => {
+    reuse = true;
+    // Keep the page mounted when the header resumes, as in the persistent layout.
+    const view = await headerMoveSave();
+    if (resumed) {
+      view.rerender(fullPage(false)); storedHeaderJob(); view.rerender(fullPage()); openHeader();
+    } else {
+      openHeader(); fireEvent.click(screen.getByRole("button", { name: "Download Deck (ZIP)" }));
+    }
+    await screen.findByRole("link", { name: "Download ZIP" });
+    await waitFor(() => expect(reads).toBe(3));
+    if (!resumed) fireEvent.click(screen.getByRole("button", { name: "Download Deck (ZIP)" }));
+    expect(screen.getAllByTitle(/Out of date, generate to refresh/)).toHaveLength(2);
+    expect(client.getQueryState(["slide-definitions", "other", false, false])?.isInvalidated).toBe(false);
+    await act(async () => { hold.resolve(); });
+    await waitFor(() => expect(screen.queryByTitle(/Out of date, generate to refresh/)).not.toBeInTheDocument());
+    const nativeLink = screen.getByRole("link", { name: "Download ZIP" });
+    expect(nativeLink).toHaveAttribute("href", job(true).downloadUrl);
+    fireEvent.click(within(screen.getByRole("dialog")).getAllByRole("button", { name: "Close" }).at(-1)!);
+    expect(screen.getByRole("button", { name: "Preview b" }).parentElement?.parentElement).toHaveTextContent("Slide 1");
+    expect(client.getQueryData(["slide-definitions", "chapter", false, false])).toMatchObject({ numberingStale: false });
+    expect(screen.queryByText(/Slide order changed/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Out of date/)).not.toBeInTheDocument();
+    expect(submissions).toBe(resumed ? 0 : 1);
+    expect(client.getQueryData(["slide-definitions", "other", false, false])).toMatchObject({ numberingStale: true });
+  });
+  it.each([false, true])("sanitizes refresh failure, keeps READY download and never resubmits (resume %s)", async resumed => {
+    reuse = true; failRefetch = true;
+    const view = await headerMoveSave();
+    if (resumed) {
+      view.rerender(fullPage(false)); storedHeaderJob(); view.rerender(fullPage()); openHeader();
+    } else { openHeader(); fireEvent.click(screen.getByRole("button", { name: "Download Deck (ZIP)" })); }
+    await screen.findByRole("link", { name: "Download ZIP" });
+    await waitFor(() => expect(reads).toBe(3));
+    await act(async () => { hold.resolve(); });
+    const dialog = screen.getByRole("dialog");
+    await waitFor(() => expect(within(dialog).getByRole("alert")).toHaveTextContent("PPT is ready, but slide numbering could not be refreshed. Reload Slide Manager to try again."));
+    expect(dialog).not.toHaveTextContent(/503|private|secret|Unable to generate/);
+    expect(within(dialog).getByRole("link", { name: "Download ZIP" })).toHaveAttribute("download", "fixture.zip");
+    expect(within(dialog).getByRole("status")).toHaveTextContent("Your Deck Is Ready");
+    expect(within(dialog).queryByRole("button", { name: "Try Again" })).not.toBeInTheDocument();
+    expect(screen.getAllByTitle(/Out of date, generate to refresh/)).toHaveLength(2);
+    expect(Object.keys(localStorage).filter(key => key.startsWith("ppt-generation:"))).toHaveLength(1);
+    expect(submissions).toBe(resumed ? 0 : 1);
+  });
+  it.each([false, true].flatMap(resumed => ["chapter", "revocation", "unmount"].map(change => [resumed, change] as const)))("rejects obsolete header READY (resume %s, cleanup %s)", async (resumed, change) => {
+    pollHold = deferred();
+    const view = await headerMoveSave();
+    if (resumed) { view.rerender(fullPage(false)); storedHeaderJob(); view.rerender(fullPage()); }
+    else { openHeader(); fireEvent.click(screen.getByRole("button", { name: "Download Deck (ZIP)" })); }
+    await waitFor(() => expect(polls).toHaveLength(1));
+    const invalidate = vi.spyOn(client, "invalidateQueries");
+    if (change === "unmount") view.unmount();
+    else {
+      if (change === "chapter") harness.chapterId = "other";
+      else harness.pptMemberActive = false;
+      view.rerender(fullPage());
+    }
+    expect(polls[0].aborted).toBe(true);
+    await act(async () => { pollHold!.resolve(); pollHold = null; });
+    expect(invalidate).not.toHaveBeenCalled();
+    expect(screen.queryByRole("link", { name: "Download ZIP" })).not.toBeInTheDocument();
+    expect(feedback.success).not.toHaveBeenCalled();
+    expect(submissions).toBe(resumed ? 0 : 1);
+    view.unmount();
+  });
+  it.each([false, true].flatMap(resumed => ["chapter", "revocation", "unmount"].map(change => [resumed, change] as const)))("suppresses late header refetch errors (resume %s, cleanup %s)", async (resumed, change) => {
+    reuse = true; failRefetch = true;
+    const view = await headerMoveSave();
+    const fixtureFetch = globalThis.fetch;
+    const refreshSignals: AbortSignal[] = [];
+    vi.stubGlobal("fetch", (input: string | URL | Request, init?: RequestInit) => {
+      if (String(input).includes("slide-definitions?")) refreshSignals.push(init!.signal as AbortSignal);
+      return fixtureFetch(input, init);
+    });
+    if (resumed) { view.rerender(fullPage(false)); storedHeaderJob(); view.rerender(fullPage()); }
+    else { openHeader(); fireEvent.click(screen.getByRole("button", { name: "Download Deck (ZIP)" })); }
+    await waitFor(() => expect(reads).toBe(3));
+    if (change === "unmount") view.unmount();
+    else {
+      if (change === "chapter") harness.chapterId = "other";
+      else harness.pptMemberActive = false;
+      view.rerender(fullPage());
+    }
+    expect(refreshSignals[0].aborted).toBe(true);
+    await act(async () => { hold.resolve(); });
+    expect(screen.queryByText(/PPT is ready, but slide numbering/)).not.toBeInTheDocument();
+    expect(feedback.success).not.toHaveBeenCalled();
+    expect(submissions).toBe(resumed ? 0 : 1);
+    view.unmount();
+  });
+
+  it.each([false, true])("header READY supersedes pending initial page GET with no cache (resume %s)", async resumed => {
+    harness.headerMode = true; fresh = false; reuse = true;
+    const initial = deferred();
+    const fixtureFetch = globalThis.fetch;
+    const readSignals: AbortSignal[] = [];
+    vi.stubGlobal("fetch", async (input: string | URL | Request, init?: RequestInit) => {
+      const isRead = String(input).includes("slide-definitions?");
+      const first = isRead && readSignals.length === 0;
+      if (isRead) readSignals.push(init!.signal as AbortSignal);
+      const response = await fixtureFetch(input, init);
+      if (first) await initial.promise;
+      return response;
+    });
+    const view = render(fullPage(false));
+    await waitFor(() => expect(reads).toBe(1));
+    expect(client.getQueryData(["slide-definitions", "chapter", false, false])).toBeUndefined();
+    if (resumed) storedHeaderJob();
+    view.rerender(fullPage()); openHeader();
+    if (!resumed) fireEvent.click(screen.getByRole("button", { name: "Download Deck (ZIP)" }));
+    await screen.findByRole("link", { name: "Download ZIP" });
+    await waitFor(() => expect(reads).toBe(2));
+    expect(readSignals[0].aborted).toBe(true);
+    await act(async () => { initial.resolve(); });
+    expect(client.getQueryData(["slide-definitions", "chapter", false, false])).toBeUndefined();
+    await act(async () => { hold.resolve(); });
+    await waitFor(() => expect(client.getQueryData(["slide-definitions", "chapter", false, false])).toMatchObject({ numbering: { a: { start: 1 } }, numberingStale: false }));
+    fireEvent.click(within(screen.getByRole("dialog")).getAllByRole("button", { name: "Close" }).at(-1)!);
+    expect(screen.getByRole("button", { name: "Preview a" }).parentElement?.parentElement).toHaveTextContent("Slide 1");
+    expect(screen.queryByTitle(/Out of date, generate to refresh/)).not.toBeInTheDocument();
+    expect(submissions).toBe(resumed ? 0 : 1);
+    // With the first data now loaded, the actual page panel mounts and resumes
+    // the header's durable pointer, performing its own READY refresh as well.
+    expect(reads).toBe(3);
+  });
+
+  it.each([false, true])("offline header READY retains download and visible refresh error, reconnect reads without generation (resume %s)", async resumed => {
+    reuse = true;
+    const view = await headerMoveSave();
+    act(() => onlineManager.setOnline(false));
+    if (resumed) { view.rerender(fullPage(false)); storedHeaderJob(); view.rerender(fullPage()); }
+    openHeader();
+    if (!resumed) fireEvent.click(screen.getByRole("button", { name: "Download Deck (ZIP)" }));
+    await screen.findByRole("link", { name: "Download ZIP" });
+    await waitFor(() => expect(within(screen.getByRole("dialog")).getByRole("alert")).toHaveTextContent("PPT is ready, but slide numbering could not be refreshed."));
+    expect(reads).toBe(2);
+    expect(screen.getAllByTitle(/Out of date, generate to refresh/)).toHaveLength(2);
+    expect(screen.getByRole("link", { name: "Download ZIP" })).toHaveAttribute("href", job(true).downloadUrl);
+    expect(screen.queryByRole("button", { name: "Try Again" })).not.toBeInTheDocument();
+    act(() => onlineManager.setOnline(true));
+    await waitFor(() => expect(reads).toBe(3));
+    await act(async () => { hold.resolve(); });
+    await waitFor(() => expect(screen.queryByTitle(/Out of date, generate to refresh/)).not.toBeInTheDocument());
+    expect(submissions).toBe(resumed ? 0 : 1);
+    expect(feedback.success).not.toHaveBeenCalled();
+  });
+  it("StrictMode header resumes READY exactly once without relying on the panel callback", async () => {
+    fresh = false; harness.headerMode = true;
+    const view = render(<StrictMode>{fullPage(false)}</StrictMode>);
+    await screen.findByRole("button", { name: "Preview b" });
+    storedHeaderJob(); pollHold = deferred();
+    const invalidate = vi.spyOn(client, "invalidateQueries");
+    view.rerender(<StrictMode>{fullPage()}</StrictMode>);
+    await waitFor(() => expect(polls.length).toBeGreaterThan(1));
+    await act(async () => { pollHold!.resolve(); pollHold = null; });
+    await waitFor(() => expect(invalidate).toHaveBeenCalledTimes(1));
+    expect(screen.getAllByTitle(/Out of date, generate to refresh/)).toHaveLength(2);
+    await act(async () => { hold.resolve(); });
+    await waitFor(() => expect(screen.queryByTitle(/Out of date, generate to refresh/)).not.toBeInTheDocument());
+    expect(submissions).toBe(0);
+    expect(feedback.success).not.toHaveBeenCalled();
+    expect(invalidate.mock.calls[0]).toEqual([{ queryKey: ["slide-definitions", "chapter"], refetchType: "none" }, { throwOnError: true }]);
+    view.unmount();
   });
 });
