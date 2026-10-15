@@ -1,5 +1,5 @@
-import { createContext, useContext, type ReactNode } from "react";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { createContext, StrictMode, useContext, type ReactNode } from "react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { defaultMeetingDate } from "@/lib/ppt/default-meeting-date";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -82,6 +82,99 @@ vi.mock("@/components/ui/select", () => ({
 import { GenerateDeckPanel } from "./GenerateDeckPanel";
 
 const JOB_ID = "11111111-1111-4111-8111-111111111111";
+
+function storedReadyPointer() {
+  const { jobId, chapterId, statusUrl, downloadUrl } = readyAdmission();
+  localStorage.setItem("ppt-generation:chapter-7:2026-08-26", JSON.stringify({
+    jobId, chapterId, statusUrl, downloadUrl, meetingDate: "2026-08-26",
+  }));
+}
+
+function readyStatus() {
+  const { deduplicated, ...status } = readyAdmission();
+  void deduplicated; // Status responses omit the admission-only field.
+  return status;
+}
+
+describe("resumed completion lifecycle", () => {
+  it("does not call onGenerated when there is no stored job", async () => {
+    const onGenerated = vi.fn();
+    render(<GenerateDeckPanel meetingDate="2026-08-26" onGenerated={onGenerated} />);
+    await act(async () => {});
+    expect(onGenerated).not.toHaveBeenCalled();
+    expect(mocks.success).not.toHaveBeenCalled();
+  });
+
+  it("resumes READY once under StrictMode, awaits refetch, and never submits or clicks the download", async () => {
+    storedReadyPointer();
+    let release!: () => void;
+    const pending = new Promise<void>(resolve => { release = resolve; });
+    const onGenerated = vi.fn(() => pending);
+    const fetcher = vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json(readyStatus()));
+    render(<StrictMode><GenerateDeckPanel meetingDate="2026-08-26" onGenerated={onGenerated} /></StrictMode>);
+    await waitFor(() => expect(onGenerated).toHaveBeenCalledTimes(1));
+    expect(mocks.success).not.toHaveBeenCalled();
+    await act(async () => { release(); });
+    await waitFor(() => expect(mocks.success).toHaveBeenCalledTimes(1));
+    expect(fetcher.mock.calls.every(([, init]) => init?.method !== "POST")).toBe(true);
+    expect(HTMLAnchorElement.prototype.click).not.toHaveBeenCalled();
+  });
+
+  it.each([false, true])("sanitizes a refetch rejection and never announces success (resume: %s)", async resume => {
+    if (resume) storedReadyPointer();
+    const onGenerated = vi.fn().mockRejectedValue(new Error("private-response /private/file token=fixture-private"));
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json(resume ? readyStatus() : readyAdmission(), { status: resume ? 200 : 202 }));
+    render(<GenerateDeckPanel meetingDate="2026-08-26" onGenerated={onGenerated} />);
+    if (!resume) fireEvent.click(screen.getByRole("button", { name: "Auto Generate PPT" }));
+    await waitFor(() => expect(mocks.error).toHaveBeenCalledTimes(1));
+    expect(onGenerated).toHaveBeenCalledTimes(1);
+    expect(mocks.error.mock.calls[0][0]).toMatch(/numbering.*refresh/i);
+    expect(mocks.error.mock.calls[0][0]).not.toMatch(/private|token=/);
+    expect(mocks.success).not.toHaveBeenCalled();
+    expect(screen.getByRole("link", { name: "Download" })).toBeInTheDocument();
+  });
+
+  it.each(["chapter", "date", "unmount"])("ignores a late resumed READY after %s cleanup", async change => {
+    storedReadyPointer();
+    let release!: (response: Response) => void;
+    let signal: AbortSignal | undefined;
+    vi.spyOn(globalThis, "fetch").mockImplementation((_url, init) => {
+      signal = init?.signal as AbortSignal;
+      return new Promise(resolve => { release = resolve; });
+    });
+    const oldCallback = vi.fn(); const newCallback = vi.fn();
+    const view = render(<GenerateDeckPanel meetingDate="2026-08-26" onGenerated={oldCallback} />);
+    await waitFor(() => expect(signal).toBeDefined());
+    if (change === "unmount") view.unmount();
+    else {
+      if (change === "chapter") mocks.chapterId = "other";
+      view.rerender(<GenerateDeckPanel meetingDate={change === "date" ? "2026-09-02" : "2026-08-26"} onGenerated={newCallback} />);
+    }
+    expect(signal!.aborted).toBe(true);
+    await act(async () => { release(Response.json(readyAdmission())); });
+    expect(oldCallback).not.toHaveBeenCalled(); expect(newCallback).not.toHaveBeenCalled();
+    expect(mocks.success).not.toHaveBeenCalled(); expect(mocks.error).not.toHaveBeenCalled();
+    expect(localStorage.getItem("ppt-generation:chapter-7:2026-08-26")).not.toBeNull();
+  });
+
+  it.each(["chapter", "date", "unmount"])("suppresses completion feedback after %s while the resumed refetch is pending", async change => {
+    storedReadyPointer();
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json(readyStatus()));
+    let release!: () => void;
+    const pending = new Promise<void>(resolve => { release = resolve; });
+    const onGenerated = vi.fn(() => pending);
+    const view = render(<GenerateDeckPanel meetingDate="2026-08-26" onGenerated={onGenerated} />);
+    await waitFor(() => expect(onGenerated).toHaveBeenCalledTimes(1));
+    if (change === "unmount") view.unmount();
+    else {
+      if (change === "chapter") mocks.chapterId = "other";
+      view.rerender(<GenerateDeckPanel meetingDate={change === "date" ? "2026-09-02" : "2026-08-26"} onGenerated={onGenerated} />);
+    }
+    await act(async () => { release(); });
+    expect(mocks.success).not.toHaveBeenCalled(); expect(mocks.error).not.toHaveBeenCalled();
+    expect(onGenerated).toHaveBeenCalledTimes(1);
+  });
+});
 
 it("retains a ready job when the unlocked date is transiently cleared", async () => {
   vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify(readyAdmission()), { status: 202 }));
