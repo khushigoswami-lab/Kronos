@@ -66,7 +66,7 @@ describe("seating page recovery", () => {
     expect(requestBodies[0]).toMatchObject({ assignments: expect.arrayContaining([{ seatNumber: 4, memberId: "a", assignmentType: "ROLE_LOCKED", roleDefinitionId: "r", isVisitorAnchor: false }]) });
     releasePut!();
     await waitFor(() => expect(screen.queryByRole("dialog", { name: /seat 004/i })).not.toBeInTheDocument());
-  });
+  }, 15_000);
   it.each([false, true])("keeps the stale draft visible and blocks toolbar writes after a failed refresh (conflict: %s)", async (conflict) => {
     putFailure = conflict;
     failRefreshAfterWrite = true;

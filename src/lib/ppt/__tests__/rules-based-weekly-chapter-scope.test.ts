@@ -1,10 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+const powerSlotDefinition = vi.hoisted(() => vi.fn());
 
 vi.mock("@/lib/prisma", () => ({
   prisma: {
     rawActivityData: { findFirst: vi.fn(), findMany: vi.fn() },
     monthlyScore: { findMany: vi.fn() },
-    slideDefinition: { findUnique: vi.fn() },
+    slideDefinition: { findUnique: powerSlotDefinition },
     chapterAudioTrack: { findUnique: vi.fn() },
     chapterDesignation: { findMany: vi.fn() },
     roleSlideMapping: { findFirst: vi.fn() },
@@ -71,6 +72,25 @@ describe("weekly Referrals & Testimonials month selection", () => {
       }
       return [] as never;
     });
+  });
+
+  it.each([
+    { archived: true, enabled: true, expectedSlots: 0 },
+    { archived: false, enabled: false, expectedSlots: 0 },
+    { archived: false, enabled: true, expectedSlots: 1 },
+  ])('interleaves only live enabled Power Slots ($archived, $enabled)', async ({ archived, enabled, expectedSlots }) => {
+    powerSlotDefinition.mockImplementation(async ({ where }: { where: { isArchived?: boolean } }) => {
+      if (where.isArchived === false && archived) return null as never;
+      return { isArchived: archived, isEnabled: enabled, config: {
+        power_slots: [{ order: 1, title: 'Deleted slot', media_path: '/fixture.mp4', media_type: 'video' }],
+      } } as never;
+    });
+    vi.mocked(computeInterleavedPositions).mockReturnValue([1]);
+    const slides: Record<string, SlideData> = {};
+    await buildRulesBasedSlides(slides, CHAPTER_A, [MEMBER_A], { meetingDate: '2026-10-03' }, [MEMBER_A]);
+    const cards = (slides.slide_46_weekly_presentation as { _cards: Array<Record<string, unknown>> })._cards;
+    expect(cards.filter(card => card.__unit === 'power_slot')).toHaveLength(expectedSlots);
+    expect(cards.filter(card => card.__unit !== 'power_slot')).toHaveLength(1);
   });
 
   it("uses the requested chapter's selected period for both the month and the rows", async () => {

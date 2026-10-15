@@ -249,7 +249,7 @@ export async function buildRulesBasedSlides(
     // splice them into weeklyCards at evenly-spaced positions and rewire
     // next_presenter on the surrounding cards.
     const psRow = await prisma.slideDefinition.findUnique({
-      where: { chapterId_slideKey: { chapterId, slideKey: "slide_46a_power_slots" } },
+      where: { chapterId_slideKey: { chapterId, slideKey: "slide_46a_power_slots" }, isArchived: false },
       select: { isEnabled: true, config: true },
     });
     const powerSlots: Array<{ order: number; title?: string; media_path: string; media_type: string }> =

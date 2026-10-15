@@ -47,6 +47,23 @@ describe("GET /api/ppt/slide-health", () => {
     mocks.memberCardPreflight.mockResolvedValue({ plannedCount: 1, zeroReason: null });
   });
 
+  it('omits archived catalog slides and does not preflight archived member cards as enabled', async () => {
+    const definitions = [
+      { slideKey: 'slide_46_weekly_presentation', isEnabled: true, isArchived: true },
+      { slideKey: 'slide_66_referrals_testimonials', isEnabled: true, isArchived: true },
+      { slideKey: 'slide_46a_power_slots', isEnabled: true, isArchived: true },
+    ];
+    mocks.enabledMemberCards.mockImplementation(async ({ where }) => {
+      if (where.isCustom || where.copyOfSlideId) return [];
+      return definitions.filter(def => where.isArchived !== false || !def.isArchived);
+    });
+    const response = await GET(new NextRequest(`http://localhost/api/ppt/slide-health?chapterId=${chapterId}`));
+    expect(response.status).toBe(200);
+    const body = await response.json();
+    expect(body.rows.some((row: { slideId: string }) => definitions.some(def => def.slideKey === row.slideId))).toBe(false);
+    expect(mocks.memberCardPreflight).not.toHaveBeenCalled();
+  });
+
   it("requires an explicit live chapter context before it reads any health data", async () => {
     mocks.authorize.mockResolvedValueOnce({ ok: false, status: 400, error: "An explicit chapter context is required" });
 

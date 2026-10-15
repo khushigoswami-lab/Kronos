@@ -225,16 +225,17 @@ export async function GET(request: NextRequest) {
         slideKey: true,
         templateKey: true,
         isEnabled: true,
+        isArchived: true,
         isCustom: true,
         config: true,
       },
     });
     const enabled: Record<string, boolean> = {};
-    for (const d of allSlideDefs) enabled[d.slideKey] = d.isEnabled;
+    for (const d of allSlideDefs) enabled[d.slideKey] = d.isEnabled && !d.isArchived;
     const meetingData = {
       slides,
       enabled,
-      slide_order: allSlideDefs.map((d) => d.slideKey),
+      slide_order: allSlideDefs.filter(d => !d.isArchived).map((d) => d.slideKey),
       custom_slide_defs: [],
     };
     mark("catalog");

@@ -14,6 +14,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { NextRequest } from "next/server";
 import type { Session } from "next-auth";
+import { Prisma } from "@prisma/client";
 
 vi.mock("@/lib/prisma", () => ({
   prisma: {
@@ -25,6 +26,7 @@ vi.mock("@/lib/prisma", () => ({
       updateMany: vi.fn(),
     },
     $transaction: vi.fn(),
+    $queryRaw: vi.fn().mockResolvedValue([]),
   },
 }));
 
@@ -78,7 +80,8 @@ function makePOST(body: unknown): NextRequest {
 }
 
 beforeEach(() => {
-  vi.clearAllMocks();
+  vi.resetAllMocks();
+  vi.mocked(prisma.$queryRaw).mockResolvedValue([]);
   vi.mocked(auth as any).mockResolvedValue(adminSession());
 
   // Default: $transaction passes a tx object that mirrors prisma. Both the
@@ -118,6 +121,7 @@ describe("R9 M29 — POST places slide at end of chosen section block", () => {
         where: expect.objectContaining({
           chapterId: CHAPTER_ID,
           section: "Announcements",
+          isArchived: false,
         }),
         orderBy: { displayOrder: "desc" },
       }),
@@ -129,6 +133,7 @@ describe("R9 M29 — POST places slide at end of chosen section block", () => {
         where: expect.objectContaining({
           chapterId: CHAPTER_ID,
           displayOrder: { gte: 53 },
+          isArchived: false,
         }),
         data: { displayOrder: { increment: 1 } },
       }),
@@ -224,6 +229,70 @@ describe("R9 M29 — POST places slide at end of chosen section block", () => {
       params: Promise.resolve({ chapterId: CHAPTER_ID }),
     });
     expect(res.status).toBe(201);
+    expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+    expect(prisma.$transaction).toHaveBeenCalledWith(expect.any(Function), {
+      isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+    });
+    const lock = vi.mocked(prisma.$queryRaw).mock.calls[0]?.[0] as Prisma.Sql;
+    expect(lock?.sql).toBe('SELECT "id" FROM "Chapter" WHERE "id" = ? FOR UPDATE');
+    expect(lock?.values).toEqual([CHAPTER_ID]);
+    expect(vi.mocked(prisma.$queryRaw).mock.invocationCallOrder[0]).toBeLessThan(
+      vi.mocked(prisma.slideDefinition.findFirst).mock.invocationCallOrder[0],
+    );
+  });
+
+  it.each(["Mentors", "New orphan section", "Opening"])("uses only live rows throughout %s boundary placement", async section => {
+    vi.mocked(prisma.slideDefinition.findFirst).mockResolvedValue(null);
+    vi.mocked(prisma.slideDefinition.create).mockResolvedValue({ id: "new", displayOrder: 1 } as never);
+    const response = await POST(makePOST({ label: "Boundary", slideType: "STATIC", section, templateKey: "blank" }), {
+      params: Promise.resolve({ chapterId: CHAPTER_ID }),
+    });
+    expect(response.status).toBe(201);
+    for (const [query] of vi.mocked(prisma.slideDefinition.findFirst).mock.calls) {
+      expect(query?.where).toMatchObject({ chapterId: CHAPTER_ID, isArchived: false });
+    }
+    expect(prisma.slideDefinition.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { chapterId: CHAPTER_ID, isArchived: false, displayOrder: { gte: 1 } },
+    }));
+  });
+
+  it("locks before shifting an explicit position without changing the requested placement", async () => {
+    vi.mocked(prisma.slideDefinition.create).mockResolvedValue({ id: "new", displayOrder: 12 } as never);
+    const response = await POST(makePOST({ label: "Explicit", slideType: "STATIC", section: "Opening", templateKey: "blank", displayOrder: 12 }), {
+      params: Promise.resolve({ chapterId: CHAPTER_ID }),
+    });
+    expect(response.status).toBe(201); expect(prisma.slideDefinition.findFirst).not.toHaveBeenCalled();
+    expect(prisma.slideDefinition.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { chapterId: CHAPTER_ID, isArchived: false, displayOrder: { gte: 12 } },
+    }));
+    expect(vi.mocked(prisma.$queryRaw).mock.invocationCallOrder[0]).toBeLessThan(
+      vi.mocked(prisma.slideDefinition.updateMany).mock.invocationCallOrder[0],
+    );
+  });
+
+  it.each([
+    ["P2034", undefined], ["P2010", "40001"], ["P2010", "40P01"],
+  ])("returns safe 409 without retrying a %s / %s transaction failure", async (code, sqlstate) => {
+    vi.mocked(prisma.$transaction).mockRejectedValueOnce(new Prisma.PrismaClientKnownRequestError("Write conflict", {
+      code: code!, clientVersion: "fixture", meta: sqlstate ? { code: sqlstate } : undefined,
+    }));
+    const response = await POST(makePOST({ label: "Draft", slideType: "STATIC", section: "Opening", templateKey: "blank" }), {
+      params: Promise.resolve({ chapterId: CHAPTER_ID }),
+    });
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ code: "SLIDE_CREATE_CONFLICT", error: expect.stringMatching(/reload.*retry/i) });
+    expect(prisma.$transaction).toHaveBeenCalledTimes(1); expect(prisma.slideDefinition.create).not.toHaveBeenCalled();
+  });
+
+  it("maps the native Prisma connector deadlock observed in the PG reproduction to safe 409", async () => {
+    vi.mocked(prisma.$transaction).mockRejectedValueOnce(new Prisma.PrismaClientUnknownRequestError(
+      'ConnectorError(QueryError(PostgresError { code: "40P01", message: "deadlock detected" }))', { clientVersion: "fixture" },
+    ));
+    const response = await POST(makePOST({ label: "Draft", slideType: "STATIC", section: "Opening", templateKey: "blank" }), {
+      params: Promise.resolve({ chapterId: CHAPTER_ID }),
+    });
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ code: "SLIDE_CREATE_CONFLICT", error: expect.stringMatching(/reload.*retry/i) });
     expect(prisma.$transaction).toHaveBeenCalledTimes(1);
   });
 });

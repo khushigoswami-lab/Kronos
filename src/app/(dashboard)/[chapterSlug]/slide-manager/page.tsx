@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useMemo, useCallback, useEffect } from "react";
+import { useState, useMemo, useCallback, useEffect, useRef } from "react";
 import Link from "next/link";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSession } from "next-auth/react";
@@ -810,10 +810,23 @@ import { AddSlideDialog } from "@/components/slide-manager/AddSlideDialog";
 
 export default function SlideManagerPage() {
   const { selectedChapterId } = useChapterContext();
+  const currentChapter = useRef(selectedChapterId);
+  currentChapter.current = selectedChapterId;
   const { data: session } = useSession();
   const isSuperAdmin = session?.user?.role === "SUPER_ADMIN";
   const queryClient = useQueryClient();
   const { data, isLoading, isError: definitionsRefreshFailed } = useSlideDefinitions(selectedChapterId, false, true);
+  const [recoveryOpen, setRecoveryOpen] = useState(false);
+  const archivedQuery = useSlideDefinitions(selectedChapterId, false, true, true, recoveryOpen);
+  const recoveryGroups = useMemo(() => {
+    const groups = new Map<string, SlideDefinition[]>();
+    for (const slide of archivedQuery.data?.data ?? []) {
+      if (!slide.isArchived) continue;
+      const key = slide.archiveBatchId ?? slide.id;
+      groups.set(key, [...(groups.get(key) ?? []), slide]);
+    }
+    return [...groups.entries()];
+  }, [archivedQuery.data]);
   const { data: health } = useSlideHealth(selectedChapterId);
   const updateSlide = useUpdateSlide(selectedChapterId);
   const reorderSlides = useReorderSlides(selectedChapterId);
@@ -1025,7 +1038,41 @@ export default function SlideManagerPage() {
     updateSlideAsync: (args) => updateSlide.mutateAsync(args),
   });
 
+  const handleRestore = async (slideIds: string[], before?: SlideDefinition[]) => {
+    const result = await restoreSlides.mutateAsync(slideIds);
+    if (currentChapter.current !== selectedChapterId) return;
+    const restored = new Set(result.restoredSlideIds);
+    // A local toggle/drag draft masks the query cache. Reinsert restored rows
+    // into that draft, preserving its order/section edits and unrelated changes.
+    setLocalSlides(current => {
+      if (!current) return null;
+      const rows = new Map(current.map(slide => [slide.id, slide]));
+      const beforeById = new Map((before ?? []).map(slide => [slide.id, slide]));
+      for (const slide of result.data ?? []) {
+        if (!restored.has(slide.id)) continue;
+        const draft = beforeById.get(slide.id);
+        rows.set(slide.id, { ...slide, ...(draft ? { section: draft.section, displayOrder: draft.displayOrder } : {}) });
+      }
+      // Reinsert each restored row at its former neighbor without resetting
+      // later edits to the surviving rows (or rows restored by another Undo).
+      if (before) {
+        const ordered = current.map(slide => rows.get(slide.id)!);
+        for (const [position, slide] of before.entries()) {
+          if (!restored.has(slide.id) || ordered.some(row => row.id === slide.id) || !rows.has(slide.id)) continue;
+          const next = before.slice(position + 1).find(row => ordered.some(item => item.id === row.id));
+          const previous = before.slice(0, position).reverse().find(row => ordered.some(item => item.id === row.id));
+          const index = next ? ordered.findIndex(row => row.id === next.id) : previous ? ordered.findIndex(row => row.id === previous.id) + 1 : ordered.length;
+          ordered.splice(index, 0, rows.get(slide.id)!);
+        }
+        const included = new Set(ordered.map(slide => slide.id));
+        return [...ordered, ...[...rows.values()].filter(slide => !included.has(slide.id))];
+      }
+      return [...rows.values()].sort((a, b) => a.displayOrder - b.displayOrder);
+    });
+  };
+
   const handleDelete = async (slideId: string) => {
+    const before = localSlides ?? serverSlides ?? [];
     const targetSlide = (localSlides ?? serverSlides)?.find((s) => s.id === slideId);
     if (targetSlide?.copies && targetSlide.copies.length > 0) {
       setDeletingWithCopiesSlide({
@@ -1038,16 +1085,14 @@ export default function SlideManagerPage() {
 
     try {
       const result = await deleteSlide.mutateAsync(slideId);
-      if (localSlides) {
-        setLocalSlides(localSlides.filter((s) => s.id !== slideId));
-      }
       const deletedIds: string[] = result?.deletedSlideIds || [slideId];
+      setLocalSlides(current => current?.filter(slide => !deletedIds.includes(slide.id)) ?? null);
       toast.success(`Deleted slide "${targetSlide?.label || 'Slide'}".`, {
         action: {
           label: "Undo",
           onClick: async () => {
             try {
-              await restoreSlides.mutateAsync(deletedIds);
+              await handleRestore(deletedIds, before);
               toast.success(`Restored slide "${targetSlide?.label || 'Slide'}".`);
             } catch {
               toast.error("Failed to restore slide.");
@@ -1073,20 +1118,18 @@ export default function SlideManagerPage() {
   const handleConfirmDeleteAllCopies = async () => {
     if (!deletingWithCopiesSlide) return;
     const { id: slideId, label, copies } = deletingWithCopiesSlide;
+    const before = localSlides ?? serverSlides ?? [];
     try {
       const result = await deleteSlide.mutateAsync({ slideId, deleteAllCopies: true });
-      const copyIds = new Set([slideId, ...copies.map((c) => c.id)]);
-      if (localSlides) {
-        setLocalSlides(localSlides.filter((s) => !copyIds.has(s.id)));
-      }
-      setDeletingWithCopiesSlide(null);
       const deletedIds: string[] = result?.deletedSlideIds || [slideId, ...copies.map((c) => c.id)];
+      setLocalSlides(current => current?.filter(slide => !deletedIds.includes(slide.id)) ?? null);
+      setDeletingWithCopiesSlide(null);
       toast.success(`Deleted "${label}" and ${copies.length} ${copies.length === 1 ? "copy" : "copies"}.`, {
         action: {
           label: "Undo",
           onClick: async () => {
             try {
-              await restoreSlides.mutateAsync(deletedIds);
+              await handleRestore(deletedIds, before);
               toast.success(`Restored "${label}" and its copies.`);
             } catch {
               toast.error("Failed to restore slides.");
@@ -1276,6 +1319,10 @@ export default function SlideManagerPage() {
           </p>
         </div>
         <div className="flex items-center gap-2">
+          <Button variant="outline" size="sm" onClick={() => setRecoveryOpen(true)} disabled={isPending}>
+            <Archive className="h-4 w-4 mr-1.5" />
+            Deleted slides
+          </Button>
           {hasUnsavedChanges && (
             <Button variant="ghost" size="sm" onClick={handleDiscard} disabled={isPending}>
               Discard
@@ -1701,6 +1748,39 @@ export default function SlideManagerPage() {
         </DialogContent>
       </Dialog>
 
+      <Dialog open={recoveryOpen} onOpenChange={setRecoveryOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Deleted slides</DialogTitle>
+            <DialogDescription>Restore a deletion with its copies for 30 days. Slides keep their saved order and settings.</DialogDescription>
+          </DialogHeader>
+          <div className="max-h-80 overflow-y-auto space-y-3">
+            {archivedQuery.isLoading && <p role="status">Loading deleted slides...</p>}
+            {archivedQuery.isError && <p role="alert">Could not load deleted slides. Close and reopen to retry.</p>}
+            {!archivedQuery.isLoading && !archivedQuery.isError && recoveryGroups.length === 0 && <p>No deleted slides.</p>}
+            {recoveryGroups.map(([batch, rows]) => {
+              const original = rows.find(slide => !slide.copyOfSlideId) ?? rows[0];
+              const expired = rows.some(slide => slide.archivedAt && Date.now() - new Date(slide.archivedAt).getTime() > 30 * 24 * 60 * 60 * 1000);
+              return (
+                <div key={batch} className="rounded-md border p-3 space-y-2">
+                  <p className="text-sm font-medium">{rows.map(slide => slide.label).join(', ')}</p>
+                  <p className="text-xs text-muted-foreground">{expired ? 'Recovery period expired. Slides remain archived.' : original.archivedAt ? `Recover by ${new Date(new Date(original.archivedAt).getTime() + 30 * 24 * 60 * 60 * 1000).toLocaleDateString()}` : 'Earlier deletion: stored settings will be preserved.'}</p>
+                  <Button size="sm" variant="outline" disabled={expired || isPending} aria-label={`Restore ${original.label}${rows.length > 1 ? ' and its copies' : ''}`} onClick={async () => {
+                    try {
+                      await handleRestore(rows.map(slide => slide.id));
+                      setRecoveryOpen(false);
+                      toast.success(`Restored "${original.label}"${rows.length > 1 ? ' and its copies' : ''}.`);
+                    } catch (error) {
+                      toast.error(error instanceof Error ? error.message : 'Failed to restore slides.');
+                    }
+                  }}>Restore{rows.length > 1 ? ` ${rows.length} slides` : ''}</Button>
+                </div>
+              );
+            })}
+          </div>
+        </DialogContent>
+      </Dialog>
+
       {deletingWithCopiesSlide && (
         <Dialog open={Boolean(deletingWithCopiesSlide)} onOpenChange={(open) => !open && setDeletingWithCopiesSlide(null)}>
           <DialogContent>
@@ -1709,7 +1789,7 @@ export default function SlideManagerPage() {
                 Delete this slide and its {deletingWithCopiesSlide.copies.length} {deletingWithCopiesSlide.copies.length === 1 ? "copy" : "copies"}?
               </DialogTitle>
               <DialogDescription>
-                This slide is reused across your deck. Deleting it will also delete:
+                Deleting {deletingWithCopiesSlide.label} will also hide these copies from the Slide Manager and deck:
               </DialogDescription>
             </DialogHeader>
             <ul className="list-disc pl-5 my-2 space-y-1 text-sm text-muted-foreground max-h-40 overflow-y-auto">
@@ -1720,7 +1800,7 @@ export default function SlideManagerPage() {
               ))}
             </ul>
             <p className="text-xs text-muted-foreground">
-              You can undo this action immediately after deleting.
+              Recover this deletion from Deleted slides for 30 days, including after leaving this page.
             </p>
             <DialogFooter className="gap-2 sm:gap-0">
               <Button variant="outline" onClick={() => setDeletingWithCopiesSlide(null)}>
