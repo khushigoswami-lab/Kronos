@@ -8,6 +8,7 @@ import {
 } from "@/lib/ppt";
 import { loadPublishedSeatingMembers } from "@/lib/ppt/seating-members";
 import { SLIDE_SPEC_MAP } from "@/lib/ppt-slides";
+import { isEmptyDesignationSlide } from "./generators/designation-core.mjs";
 
 const MEMBER_SELECT = {
   id: true,
@@ -74,6 +75,7 @@ export async function buildChapterGeneratedSlides(
 }
 
 const ROLE_MANAGED_KEYS = new Set([
+  "_designation_layout_count",
   "name",
   "subtitle",
   "photo",
@@ -110,6 +112,9 @@ export function applyGeneratedSlideDefinitionConfig(
   definitions: GeneratedSlideDefinition[],
 ): void {
   for (const definition of definitions) {
+    // An explicitly empty assignment source cannot fall back to saved people.
+    // Missing mappings and genuinely config-backed slides keep their fallback.
+    if (isEmptyDesignationSlide(slides, definition.slideKey)) continue;
     const config = definition.config;
     if (!config || typeof config !== "object" || Array.isArray(config)) continue;
     const configObject = config as Record<string, unknown>;

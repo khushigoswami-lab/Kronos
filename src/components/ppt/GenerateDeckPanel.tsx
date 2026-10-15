@@ -39,6 +39,24 @@ import { usePptSequences } from "@/hooks/usePptSequences";
 import { useThemePresets } from "@/hooks/useThemePresets";
 import { DeckWarnings } from "./DeckWarnings";
 import { GenerationElapsed } from "./GenerationElapsed";
+import type { PptJobWarning } from "@/lib/ppt/jobs/types";
+import { membershipTenureWarningReason, publicWarningText } from "@/lib/ppt/jobs/warnings";
+
+function GenerationWarnings({ warnings = [] }: { warnings?: readonly PptJobWarning[] }) {
+  const tenure = warnings.filter((warning) => warning.code === "MEMBERSHIP_TENURE_BLOCKED");
+  return <>
+    <DeckWarnings warnings={warnings.filter((warning) => warning.code !== "MEMBERSHIP_TENURE_BLOCKED")} />
+    {tenure.length > 0 && <div role="alert" aria-label="Membership Tenure Warnings"
+      className="rounded-md border border-border bg-muted/40 p-3 text-sm text-foreground break-words">
+      <ul className="list-disc pl-5 space-y-1">
+        {tenure.map((warning, index) => <li key={`${warning.slideKey}:${index}`}>
+          <span className="font-medium">{publicWarningText("label" in warning ? warning.label : undefined, "Member Slide")}</span>
+          {": "}{membershipTenureWarningReason(warning)}
+        </li>)}
+      </ul>
+    </div>}
+  </>;
+}
 
 /** Select value for "no saved deck": generate from the current slide order. */
 const CURRENT_SLIDE_ORDER = "current";
@@ -290,7 +308,7 @@ export function GenerateDeckPanel({
                   {progress.error}
                 </p>
               )}
-              <DeckWarnings warnings={progress.warnings} />
+              <GenerationWarnings warnings={progress.warnings} />
               {showDownload && (
                 <a
                   href={progress.downloadUrl!}
@@ -387,7 +405,7 @@ export function GenerateDeckPanel({
               )}
             </div>
 
-            <DeckWarnings warnings={progress.warnings} />
+            <GenerationWarnings warnings={progress.warnings} />
             {progress.phase === "error" && progress.error && (
               <div role="alert" className="rounded-lg border border-status-error-border bg-status-error p-3 text-sm text-status-error-text break-words">
                 {progress.error}

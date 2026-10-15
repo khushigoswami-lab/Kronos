@@ -22,6 +22,7 @@ function mkMember(first, last, extras = {}) {
   return {
     firstName: first,
     lastName: last,
+    status: extras.status,
     company: extras.company || `${first} Co`,
     category: extras.category || "Generic",
     subRoleTitle: extras.subRoleTitle ?? null,
@@ -298,8 +299,63 @@ test("champions_auto renders every winner beyond an advisory two-page cap", () =
     Object.keys(slides).sort(),
     ["slide_37_champions", "slide_37_champions__2", "slide_37_champions__3", "slide_37_champions__4"].sort()
   );
-  assert.deepEqual(Object.values(slides).map(slide => slide.memberCount), [6, 6, 6, 2]);
+  assert.deepEqual(Object.values(slides).map(slide => slide.memberCount), [5, 5, 5, 5]);
   assert.deepEqual(Object.values(slides).flatMap(slide => slide.memberNames), members.map(member => `${member.firstName} ${member.lastName}`));
+});
+
+test("champions_auto splits role members evenly (1-8 members)", () => {
+  // Test cases: [totalMembers, maxPerSlide, expectedChunkSizes]
+  const cases = [
+    [1, 6, [1]],
+    [2, 6, [2]],
+    [3, 6, [3]],
+    [4, 6, [2, 2]],
+    [4, 2, [2, 2]],
+    [5, 6, [5]],
+    [6, 6, [6]],
+    [7, 6, [4, 3]],
+    [8, 6, [4, 4]],
+  ];
+
+  for (const [totalMembers, maxPerSlide, expectedChunks] of cases) {
+    const slides = {};
+    const members = Array.from({ length: totalMembers }, (_, i) => mkMember(`M${i}`, `Last${i}`));
+    const groups = [
+      mkGroup({
+        name: "Test Role",
+        maxPerSlide,
+        slideMappings: [{ slideId: "slide_test", templateKey: "champions_auto" }],
+        members,
+      }),
+    ];
+
+    buildDesignationSlidesCore(slides, groups, {
+      buildSlideData: mockBuildSlideData,
+      resolveUploadPath: mockResolveUploadPath,
+      lookupCatalogTemplateKey: () => undefined,
+    });
+
+    const chunkSizes = Object.values(slides).map(s => s.memberCount);
+    assert.deepEqual(
+      chunkSizes,
+      expectedChunks,
+      `Expected ${totalMembers} members with capacity ${maxPerSlide} to split as ${JSON.stringify(expectedChunks)}, got ${JSON.stringify(chunkSizes)}`
+    );
+  }
+});
+
+test("multi_person splits four holders 2+2 even with capacity six", () => {
+  const slides = {};
+  const members = Array.from({ length: 4 }, (_, i) => mkMember(`M${i}`, `Last${i}`));
+  buildDesignationSlidesCore(slides, [mkGroup({
+    name: "Role", maxPerSlide: 6,
+    slideMappings: [{ slideId: "four_holders", templateKey: "multi_person" }], members,
+  })], {
+    buildSlideData: mockBuildSlideData, resolveUploadPath: mockResolveUploadPath,
+    lookupCatalogTemplateKey: () => undefined,
+  });
+  assert.deepEqual(Object.values(slides).map(slide => slide.memberCount), [2, 2]);
+  assert.deepEqual(Object.values(slides).flatMap(slide => slide.memberNames), members.map(m => `${m.firstName} ${m.lastName}`));
 });
 
 test("champions_auto needs three complete pages for eighteen winners", () => {
@@ -572,3 +628,54 @@ test("every emitted slide carries _template_key matching the mapping's templateK
   assert.equal(slides.s_sponsor__2._template_key, "sponsor_video_sequence");
   assert.equal(slides.s_sponsor__2.__unit, "video");
 });
+
+test("K3.2 SC1: an inactive role holder never appears on a role slide or a sponsor slide", () => {
+  const slides = {};
+  const activeMember = mkMember("Active", "Person", { status: "ACTIVE" });
+  const inactiveMember = mkMember("Inactive", "Departed", { status: "INACTIVE" });
+
+  const groups = [
+    mkGroup({
+      name: "Single Role",
+      displayMode: "COMPANY_INFO",
+      maxPerSlide: 1,
+      slideMappings: [{ slideId: "s_single_active", templateKey: "single_person" }],
+      members: [inactiveMember, activeMember],
+    }),
+    mkGroup({
+      name: "Multi Role",
+      displayMode: "COMPANY_INFO",
+      maxPerSlide: 8,
+      slideMappings: [{ slideId: "s_multi_active", templateKey: "multi_person" }],
+      members: [activeMember, inactiveMember],
+    }),
+    mkGroup({
+      name: "Sponsor Role",
+      displayMode: "COMPANY_INFO",
+      maxPerSlide: 8,
+      slideMappings: [{ slideId: "s_sponsor_active", templateKey: "sponsor_video_sequence" }],
+      members: [inactiveMember, activeMember],
+    }),
+  ];
+
+  buildDesignationSlidesCore(slides, groups, {
+    buildSlideData: mockBuildSlideData,
+    resolveUploadPath: mockResolveUploadPath,
+    lookupCatalogTemplateKey: () => undefined,
+  });
+
+  // Single-member slide: only 1 slide emitted for the 1 active member (no __2)
+  assert.ok(slides.s_single_active);
+  assert.equal(slides.s_single_active__2, undefined);
+  assert.deepEqual(slides.s_single_active.memberNames, ["Active Person"]);
+
+  // Multi-member slide: only active member in memberNames
+  assert.ok(slides.s_multi_active);
+  assert.deepEqual(slides.s_multi_active.memberNames, ["Active Person"]);
+
+  // Sponsor slide: only active member unit emitted
+  assert.ok(slides.s_sponsor_active);
+  assert.equal(slides.s_sponsor_active.name, "Active Person");
+  assert.equal(slides.s_sponsor_active__2, undefined);
+});
+

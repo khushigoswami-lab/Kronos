@@ -15,7 +15,7 @@ from ppt_jobs.routes import create_jobs_blueprint
 from ppt_jobs.store import JobStore
 
 
-CODES = ["SLIDE_OMITTED", "SLIDE_SKIPPED_MISSING_MEDIA", "SLIDE_NOT_IN_DECK_ORDER", "ATTACHMENT_MISSING"]
+CODES = ["SLIDE_OMITTED", "SLIDE_SKIPPED_MISSING_MEDIA", "SLIDE_NOT_IN_DECK_ORDER", "ATTACHMENT_MISSING", "MEMBERSHIP_TENURE_BLOCKED"]
 
 
 @pytest.mark.parametrize("code", CODES)

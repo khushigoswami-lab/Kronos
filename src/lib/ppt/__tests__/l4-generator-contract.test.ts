@@ -47,7 +47,21 @@ describe("portable L4 generator-to-renderer contract", () => {
       resolveUploadPath: (url) => url ?? "",
       lookupCatalogTemplateKey: () => undefined,
     });
-    // Compare the entire output, including fields, facts, crop keys and order.
-    expect({ slides, autoFilledRoles }).toEqual(entry!.output);
+    // The preserved fixture records the old unsplit four-holder renderer
+    // reference. Project its literal 2+2 page boundaries independently of
+    // the generator policy, keeping every field, fact, crop key and order.
+    const expected = structuredClone(entry!.output);
+    if (parameters.template === "multi_person" && parameters.count === 4) {
+      const original = expected.slides.synthetic as {
+        people: unknown[]; memberCardFacts: unknown[];
+      };
+      expected.slides = {
+        synthetic: { ...original, people: original.people.slice(0, 2),
+          memberCardFacts: original.memberCardFacts.slice(0, 2), _designation_layout_count: 4 },
+        synthetic__2: { ...original, people: original.people.slice(2, 4),
+          memberCardFacts: original.memberCardFacts.slice(2, 4), _designation_layout_count: 4 },
+      };
+    }
+    expect({ slides, autoFilledRoles }).toEqual(expected);
   });
 });

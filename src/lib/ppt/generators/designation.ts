@@ -1,6 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { CANONICAL_DESIGNATION_TEMPLATES, SLIDE_SPEC_MAP } from "@/lib/ppt-slides";
-import { SlideData, DisplayMode, buildSlideData, resolveUploadPath } from "../types";
+import { type SlideData, type DisplayMode, buildSlideData, resolveUploadPath } from "../types";
 import { distributeEvenly } from "./distribute-evenly";
 import {
   buildDesignationSlidesCore,
@@ -32,11 +32,14 @@ export async function buildDesignationSlides(
   chapterId: string
 ): Promise<string[]> {
   const roleDesignations = await prisma.chapterDesignation.findMany({
-    where: { chapterId },
+    where: {
+      chapterId,
+    },
     include: {
       member: {
         select: {
           id: true,
+          status: true,
           firstName: true, lastName: true, company: true, category: true,
           profile: {
             select: {
@@ -71,7 +74,9 @@ export async function buildDesignationSlides(
     slideDefRows.map((r) => [r.slideKey, r.config]),
   );
 
-  // Group by role definition. Attach the per-assignment `title` onto each
+  // Group before filtering members in the core: an all-departed assignment
+  // group must remain distinguishable from a missing/config-backed mapping.
+  // Attach the per-assignment `title` onto each
   // member so ROLE_TITLE slides can surface the sub-role label ("Go Green
   // Coordinator" etc.) instead of always falling back to the parent role name.
   type RoleDef = typeof roleDesignations[0]["roleDefinition"];

@@ -230,7 +230,8 @@ describe("04A recognition cards", () => {
     await generate(slides);
     const emptyGenerated = structuredClone(slides[key]);
     applyGeneratedSlideDefinitionConfig(slides, [{ slideKey: key, config: { people: [{ name: "Inactive Saved" }] } }]);
-    expect(people(slides[key])).toEqual([]);
+    // An explicitly empty role is absent, including after config fallback.
+    expect(slides[key]).toBeUndefined();
     expect(slides[key]).toEqual(emptyGenerated);
   });
 

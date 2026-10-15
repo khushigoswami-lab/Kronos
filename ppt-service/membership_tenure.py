@@ -12,7 +12,8 @@ The line is purely additive: cards without the field (older payloads, Power
 Slot and Fastest Finger First units) render exactly as before, and the box is
 skipped when the target area is already occupied by another shape (for
 example the red Next Presenter bar of the legacy video layout) or when a
-shape with the same name already exists on the slide.
+shape with the same name already exists on the slide. Both outcomes produce
+structured diagnostics retained by the presentation caller; no layout moves.
 """
 import re
 
@@ -62,13 +63,15 @@ def _is_background(shape, slide_area):
         return True
 
 
-def _area_is_free(slide, slide_w, slide_h):
+def _tenure_obstructions(slide, slide_w, slide_h):
     left, top = int(_LEFT), int(_TOP)
     right, bottom = left + int(_WIDTH), top + int(_HEIGHT)
     slide_area = int(slide_w) * int(slide_h)
+    existing, collisions = [], []
     for shape in slide.shapes:
         if shape.name == TENURE_SHAPE_NAME:
-            return False
+            existing.append(shape)
+            continue
         if shape.left is None or shape.top is None or shape.width is None or shape.height is None:
             continue
         if _is_background(shape, slide_area):
@@ -76,16 +79,45 @@ def _area_is_free(slide, slide_w, slide_h):
         s_left, s_top = int(shape.left), int(shape.top)
         s_right, s_bottom = s_left + int(shape.width), s_top + int(shape.height)
         if s_left < right and s_right > left and s_top < bottom and s_bottom > top:
-            return False
-    return True
+            collisions.append(shape)
+    return existing, collisions
+
+
+def _shape_diagnostic(shape):
+    return {'shape_id': shape.shape_id, 'name': shape.name,
+            'bounds': [int(shape.left), int(shape.top), int(shape.width), int(shape.height)]}
 
 
 def add_membership_tenure(slide, data, slide_w, slide_h):
-    """Draw the tenure line on ``slide``. Returns the shape, or ``None`` if skipped."""
+    """Return the drawn shape or None, retaining structured diagnostics on slide.
+
+    No content/artwork moves. Existing tenure is distinguished from a foreign
+    collision; the caller must retain ``_membership_tenure_diagnostics``.
+    """
     parts = membership_tenure_parts(data)
     if parts is None:
         return None
-    if not _area_is_free(slide, slide_w, slide_h):
+    existing, collisions = _tenure_obstructions(slide, slide_w, slide_h)
+    diagnostics = getattr(slide, '_membership_tenure_diagnostics', None)
+    if diagnostics is None:
+        diagnostics = slide._membership_tenure_diagnostics = []
+    if existing:
+        expected = ''.join(parts)
+        matching = len(existing) == 1 and existing[0].has_text_frame and existing[0].text == expected
+        diagnostics.append({
+            'code': 'membership_tenure_existing',
+            'status': 'already_present' if matching else 'existing_text_mismatch',
+            'severity': 'info' if matching else 'warning',
+            'target_bounds': [int(_LEFT), int(_TOP), int(_WIDTH), int(_HEIGHT)],
+            'existing_shapes': [_shape_diagnostic(shape) for shape in existing],
+        })
+    if collisions:
+        diagnostics.append({
+            'code': 'membership_tenure_collision', 'status': 'blocked', 'severity': 'warning',
+            'target_bounds': [int(_LEFT), int(_TOP), int(_WIDTH), int(_HEIGHT)],
+            'collisions': [_shape_diagnostic(shape) for shape in collisions],
+        })
+    if existing or collisions:
         return None
 
     number, label = parts
