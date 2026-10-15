@@ -92,7 +92,7 @@ describe("auth authorized — public landing at /", () => {
     expect(response.headers.get("Location")).toBe("http://localhost/alpha/seating");
   });
 
-  it("redirects authenticated superadmin on / to chapter traffic-lights, not /admin", () => {
+  it("redirects authenticated superadmin on / to validated traffic-lights landing", () => {
     const result = authorized({
       auth: {
         user: {
@@ -110,11 +110,11 @@ describe("auth authorized — public landing at /", () => {
     expect(result).toBeInstanceOf(Response);
     const response = result as Response;
     expect(response.status).toBe(307);
-    expect(response.headers.get("Location")).toBe("http://localhost/kronos/traffic-lights");
+    expect(response.headers.get("Location")).toBe("http://localhost/traffic-lights");
     expect(response.headers.get("Location")).not.toContain("/admin");
   });
 
-  it("redirects authenticated superadmin on /dashboard to chapter traffic-lights, not /admin", () => {
+  it("redirects authenticated superadmin on /dashboard to validated traffic-lights landing", () => {
     const result = authorized({
       auth: {
         user: {
@@ -132,7 +132,7 @@ describe("auth authorized — public landing at /", () => {
     expect(result).toBeInstanceOf(Response);
     const response = result as Response;
     expect(response.status).toBe(307);
-    expect(response.headers.get("Location")).toBe("http://localhost/kronos/traffic-lights");
+    expect(response.headers.get("Location")).toBe("http://localhost/traffic-lights");
   });
 
   it("redirects authenticated superadmin on bare dashboard route /slide-manager to their chapter /alpha/slide-manager", () => {

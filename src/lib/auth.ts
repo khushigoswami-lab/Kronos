@@ -13,6 +13,8 @@ import { loadChapterModuleEntitlements } from "@/lib/billing/module-entitlements
 import { checkChapterSeatLimit } from "@/lib/seat-limit";
 import { userCanAccessChapter } from "@/lib/chapter-access";
 import { getPagePlanMap, type PagePlanMap } from "@/lib/page-plan-map";
+import { normalizeChapterAllowedPages } from "@/lib/roles/allowed-pages";
+import { resolvePublicProfileChapterAlias } from "@/lib/profile-chapter-alias";
 
 // Fail closed at auth module load — never start with a missing signing secret (except during static page collection/build).
 if (
@@ -147,6 +149,8 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
             });
 
             if (user && user.status === "ACTIVE" && !user.activationPending) {
+              const allowedPages = normalizeChapterAllowedPages(user.allowedPages ?? []);
+              if (user.role === "LT_MEMBER" && (user.allowedPages?.length ?? 0) > 0 && allowedPages.length === 0) return null;
               await prisma.user.update({
                 where: { id: user.id },
                 data: { lastLoginAt: new Date() },
@@ -161,7 +165,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
                 firstName: user.firstName,
                 lastName: user.lastName,
                 memberId: user.memberId ?? null,
-                allowedPages: user.allowedPages ?? [],
+                allowedPages,
               };
             }
           }
@@ -192,6 +196,8 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
           return null;
         }
 
+        const allowedPages = normalizeChapterAllowedPages(user.allowedPages ?? []);
+        if (user.role === "LT_MEMBER" && (user.allowedPages?.length ?? 0) > 0 && allowedPages.length === 0) return null;
         await prisma.user.update({
           where: { id: user.id },
           data: { lastLoginAt: new Date() },
@@ -206,7 +212,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
           firstName: user.firstName,
           lastName: user.lastName,
           memberId: user.memberId ?? null,
-          allowedPages: user.allowedPages ?? [],
+          allowedPages,
         };
       },
     }),
@@ -234,7 +240,11 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
           updatedAt: true,
         },
       });
-      if (!currentUser || currentUser.status !== "ACTIVE" || currentUser.activationPending) {
+      const allowedPages = normalizeChapterAllowedPages(currentUser?.allowedPages ?? []);
+      // Empty grants have legacy semantics; never turn invalid-only stored
+      // grants into an unrestricted LT session by filtering them to [].
+      if (!currentUser || currentUser.status !== "ACTIVE" || currentUser.activationPending ||
+        (currentUser.role === "LT_MEMBER" && (currentUser.allowedPages?.length ?? 0) > 0 && allowedPages.length === 0)) {
         clearModuleState(token);
         token.isActive = false;
         token.permissionRevision = `inactive:${revisionPart(currentUser?.updatedAt)}`;
@@ -247,7 +257,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
       token.firstName = currentUser.firstName;
       token.lastName = currentUser.lastName;
       token.memberId = currentUser.memberId ?? null;
-      token.allowedPages = currentUser.allowedPages ?? [];
+      token.allowedPages = allowedPages;
 
       const switchChapterId = requestedChapterFromUpdate(trigger, session);
       const previousChapterId =
@@ -281,6 +291,33 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
             activeChapterId = currentUser.chapterId;
           } else {
             accessRevision = revisionPart(grant.updatedAt);
+          }
+        }
+      }
+      if (currentUser.role !== "SUPER_ADMIN" && activeChapterId) {
+        const source = await prisma.chapter.findUnique({
+          where: { id: activeChapterId }, select: { id: true, status: true },
+        });
+        if (source?.status === "INACTIVE") {
+          const alias = await resolvePublicProfileChapterAlias(source.id, prisma);
+          if (alias.kind === "CANONICAL_REDIRECT") {
+            const slug = decodeURIComponent(alias.canonicalUrl.slice("/profile/".length));
+            const target = await prisma.chapter.findUnique({
+              where: { slug }, select: { id: true, status: true },
+            });
+            if (target?.status === "ACTIVE" && target.id !== source.id &&
+              await userCanAccessChapter(currentUser.id, currentUser.role, target.id, currentUser.chapterId)) {
+              const grant = target.id === currentUser.chapterId ? null : await prisma.userChapterAccess.findUnique({
+                where: { userId_chapterId: { userId: currentUser.id, chapterId: target.id } },
+                select: { updatedAt: true },
+              });
+              // A merge link establishes identity, never authority. Reload the
+              // target grant on every refresh before publishing its slug.
+              if (target.id === currentUser.chapterId || grant) {
+                activeChapterId = target.id;
+                accessRevision = grant ? revisionPart(grant.updatedAt) : "none";
+              }
+            }
           }
         }
       }

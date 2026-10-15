@@ -36,7 +36,7 @@ export function ChapterSelector() {
   } = useChapterContext();
   const { data: session, update, status } = useSession();
   const { data: chaptersData, isLoading: isLoadingChapters } = useChapters(
-    { limit: 100 },
+    { status: "ACTIVE", limit: 100 },
     { enabled: isSuperAdmin },
   );
 
@@ -107,7 +107,7 @@ export function ChapterSelector() {
             }
           }}
         >
-          <SelectTrigger className="w-full">
+          <SelectTrigger className="w-full" aria-label="Choose a chapter">
             <div className="flex items-center gap-2">
               <Building2 className="h-4 w-4 text-muted-foreground" />
               <SelectValue placeholder="Select a chapter" />

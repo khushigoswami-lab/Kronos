@@ -181,7 +181,12 @@ export async function reserveChapterSlugForCreate(
   client: ChapterSlugClient,
   chapterName: string,
 ): Promise<string> {
-  let slug = slugify(chapterName);
+  const slug = slugify(chapterName);
+  // These URLs identify retained merge sources. Signup must neither capture
+  // an unowned alias nor rename its inactive owner to make room for a new one.
+  if (slug === "kronos1" || slug === "test-kronos") {
+    return `${slug}-${Date.now().toString(36)}`;
+  }
   const existing = await client.chapter.findUnique({ where: { slug } });
   if (!existing) return slug;
 

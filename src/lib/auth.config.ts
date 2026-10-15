@@ -117,9 +117,14 @@ export const authConfig: NextAuthConfig = {
       const { pathname } = request.nextUrl;
 
       // Authenticated users hitting the public home or /dashboard go straight to the app.
-      // Super admins land on chapter Traffic Lights (same as chapter users) — Admin
-      // Dashboard stays reachable via sidebar, not as the default login destination.
+      // Super Admin selection is validated by the traffic-lights landing page;
+      // middleware cannot read the actor-scoped browser selection or chapter status.
       if ((pathname === "/" || pathname === "/dashboard") && isLoggedIn) {
+        if (auth?.user?.role === "SUPER_ADMIN") {
+          const target = new URL("/traffic-lights", request.nextUrl);
+          target.search = request.nextUrl.search;
+          return Response.redirect(target, 307);
+        }
         const slug = auth?.user?.chapterSlug;
         const ltAllowed = (auth?.user as any)?.allowedPages;
         const defaultPage = (auth?.user?.role === "LT_MEMBER" && Array.isArray(ltAllowed) && ltAllowed.length > 0)
@@ -212,6 +217,12 @@ export const authConfig: NextAuthConfig = {
         "upload",
         "summary",
       ];
+      // Let the Super Admin landing page resolve an active chapter instead of
+      // redirecting back to the stale session slug at this second intercept.
+      const isSuperAdminLanding = pathname === "/traffic-lights" && auth?.user?.role === "SUPER_ADMIN";
+      // This identity-only dispatcher must resolve the active chapter before
+      // the chapter route applies Off policy and chooses an enabled fallback.
+      if (isSuperAdminLanding) return true;
       if (parts.length >= 2 && parts[1] && CHAPTER_DASHBOARD_ROUTES.includes(parts[1])) {
         if (auth?.user?.chapterSlug) {
           const rest = parts.slice(1).join("/");
@@ -246,7 +257,9 @@ export const authConfig: NextAuthConfig = {
         const routeSlug = parts[1];
         if (auth?.user?.chapterSlug && routeSlug !== auth?.user?.chapterSlug) {
            const rest = parts.slice(2).join("/");
-           return Response.redirect(new URL(`/${auth.user.chapterSlug}/${rest}`, request.nextUrl), 307);
+           const target = new URL(`/${auth.user.chapterSlug}/${rest}`, request.nextUrl);
+           target.search = request.nextUrl.search;
+           return Response.redirect(target, 307);
         }
       }
 
@@ -305,7 +318,12 @@ export const authConfig: NextAuthConfig = {
           const billing = operator && page === "/billing";
           const plan = planForPath(page, modulePagePlanMap);
           if (!billing && ((!isReferenceChapter && isPathOff(page, pagePlanMap)) || (plan && role !== "SUPER_ADMIN" && !auth?.user?.planKeys?.includes(plan)))) continue;
-          const target = page === "/layouts" ? page : auth?.user?.chapterSlug ? `/${auth.user.chapterSlug}${page}` : page;
+          // Super Admin chapter navigation follows the resolved URL, never a
+          // possibly retired JWT selection. Other actors remain session-bound.
+          const chapterSlug = role === "SUPER_ADMIN"
+            ? (!RESERVED_PREFIXES.includes(parts[1]) ? parts[1] : null)
+            : auth?.user?.chapterSlug;
+          const target = page === "/layouts" ? page : chapterSlug ? `/${chapterSlug}${page}` : page;
           if (target !== pathname) return Response.redirect(new URL(target, request.nextUrl));
         }
         if (role === "SUPER_ADMIN") return Response.redirect(new URL("/admin/plan-management", request.nextUrl));

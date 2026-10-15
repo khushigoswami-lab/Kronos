@@ -67,6 +67,96 @@ function makeParams<T extends { chapterId: string; userId?: string }>(paramsObj:
   return { params: Promise.resolve(paramsObj) as Promise<T> };
 }
 
+describe("LT allowedPages API validation and persistence", () => {
+  const create = vi.fn();
+  const update = vi.fn();
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockAuth.mockResolvedValue({ user: { id: "u-admin", role: "CHAPTER_ADMIN", chapterId: CHAPTER_ID } });
+    mockChapterAction.mockResolvedValue({ ok: true, actor: { userId: "u-admin" } });
+    mockPrisma.member.findFirst.mockResolvedValue({ id: MEMBER_ID, chapterId: CHAPTER_ID, status: "ACTIVE", firstName: "Jane", lastName: "Smith" });
+    mockPrisma.user.findFirst.mockResolvedValue(null);
+    mockPrisma.user.findUnique.mockResolvedValue(null);
+    mockPrisma.roleDefinition.findMany.mockResolvedValue([{ id: ROLE_ID_VP }]);
+    create.mockImplementation(async ({ data }) => ({ id: USER_ID, ...data }));
+    update.mockImplementation(async ({ data }) => ({ id: USER_ID, email: "lt@example.com", status: "ACTIVE", ...data }));
+    mockPrisma.$transaction.mockImplementation(async (callback) => callback({
+      user: { create, update }, member: { update: vi.fn() },
+      chapterDesignation: { findMany: vi.fn().mockResolvedValue([]), create: vi.fn() },
+    }));
+  });
+
+  async function write(method: "POST" | "PATCH", allowedPages?: string[]) {
+    if (method === "PATCH") mockPrisma.user.findFirst.mockResolvedValue({ id: USER_ID, email: "lt@example.com", memberId: MEMBER_ID });
+    const body = method === "POST"
+      ? { memberId: MEMBER_ID, email: "lt@example.com", roleDefinitionIds: [ROLE_ID_VP], allowedPages }
+      : { status: "INACTIVE", allowedPages };
+    const request = new NextRequest("http://localhost/api/chapters/chapter-1/lt-users", { method, body: JSON.stringify(body) });
+    return method === "POST" ? createLtUser(request, makeParams({ chapterId: CHAPTER_ID }))
+      : updateLtUser(request, makeParams({ chapterId: CHAPTER_ID, userId: USER_ID }));
+  }
+
+  it.each(["POST", "PATCH"] as const)("%s stores canonical registered paths and preserves descendant scope", async (method) => {
+    const response = await write(method, ["showrunner", " /seating/ ", "/showrunner", "post-meeting", "ppt-builder/", "/reports/summary/"]);
+    expect(response.status).toBe(method === "POST" ? 201 : 200);
+    expect((await response.json()).data.allowedPages).toEqual(["/showrunner", "/seating", "/post-meeting", "/ppt-builder", "/reports/summary"]);
+    const data = (method === "POST" ? create : update).mock.calls[0][0].data;
+    expect(data.allowedPages).toEqual(["/showrunner", "/seating", "/post-meeting", "/ppt-builder", "/reports/summary"]);
+    if (method === "POST") expect(data).toMatchObject({ chapterId: CHAPTER_ID, memberId: MEMBER_ID, role: "LT_MEMBER" });
+    else expect(mockPrisma.user.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { id: USER_ID, chapterId: CHAPTER_ID, role: "LT_MEMBER" } }));
+    expect(mockChapterAction).toHaveBeenCalledWith(expect.anything(), CHAPTER_ID, "roles.manage");
+  });
+
+  it.each(["POST", "PATCH"] as const)("%s retains the historical global dashboard value alongside canonical chapter rights", async (method) => {
+    const response = await write(method, [" dashboard/ ", "showrunner"]);
+    expect(response.status).toBe(method === "POST" ? 201 : 200);
+    expect((await response.json()).data.allowedPages).toEqual(["/dashboard", "/showrunner"]);
+    expect((method === "POST" ? create : update).mock.calls[0][0].data.allowedPages)
+      .toEqual(["/dashboard", "/showrunner"]);
+  });
+
+  it.each(["unknown-page", "/unknown-page"])("POST still rejects unregistered grant %s before any transaction", async (page) => {
+    expect((await write("POST", ["showrunner", page])).status).toBe(400);
+    expect(mockPrisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [["/roles", "/upload", "/summary", "unknown-page", "showrunner/meeting-1"], ["/showrunner/meeting-1"]],
+    [["/roles", "/upload", "/summary", "/unknown-page"], ["/dashboard"]],
+  ])("PATCH drops obsolete stored roots %j without granting any additional page", async (pages, expected) => {
+    const response = await write("PATCH", pages);
+    expect(response.status).toBe(200);
+    expect((await response.json()).data.allowedPages).toEqual(expected);
+    expect(update.mock.calls[0][0].data.allowedPages).toEqual(expected);
+  });
+
+  const invalidPages = ["", " ", "/", "/dashboard/members", "https://evil.example", "//evil.example", "\\\\evil.example", "/showrunner/../members", "showrunner/./meeting", "/showrunner/%2e%2e/members", "/showrunner/%252e%252e", "/showrunner\\..\\members", "/showrunner?next=/members", "/showrunner#members", "/showrunner//meeting", "/showrunner\u0000"];
+  describe.each(["POST", "PATCH"] as const)("%s", (method) => {
+    it.each(invalidPages)("rejects invalid grant %j before any transaction", async (page) => {
+      const response = await write(method, ["showrunner", page]);
+      expect(response.status).toBe(400);
+      expect((await response.json()).details.fieldErrors.allowedPages).toBeDefined();
+      expect(mockPrisma.$transaction).not.toHaveBeenCalled();
+    });
+  });
+
+  it("PATCH preserves allowedPages when omitted and permits an explicit empty list", async () => {
+    expect((await write("PATCH")).status).toBe(200);
+    expect(update.mock.calls[0][0].data).not.toHaveProperty("allowedPages");
+    const response = await write("PATCH", []);
+    expect(response.status).toBe(200);
+    expect((await response.json()).data.allowedPages).toEqual([]);
+  });
+
+  it.each(["POST", "PATCH"] as const)("%s preserves a rejected chapter authorization before normalization or writes", async (method) => {
+    mockChapterAction.mockResolvedValue({ ok: false, response: NextResponse.json({ error: "Forbidden" }, { status: 403 }) });
+    expect((await write(method, ["showrunner"])).status).toBe(403);
+    expect(mockPrisma.member.findFirst).not.toHaveBeenCalled();
+    expect(mockPrisma.user.findFirst).not.toHaveBeenCalled();
+    expect(mockPrisma.$transaction).not.toHaveBeenCalled();
+  });
+});
+
 describe("GET /api/chapters/[chapterId]/lt-users", () => {
   beforeEach(() => {
     vi.clearAllMocks();
