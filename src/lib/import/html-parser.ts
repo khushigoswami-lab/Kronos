@@ -8,6 +8,7 @@
 
 import { load } from "cheerio";
 import { format, parse } from "date-fns";
+import { parseSponsorCalendarDate, sponsorDateLabel } from "./sponsor-calendar";
 
 import type {
   PalmsReportData,
@@ -29,6 +30,11 @@ export interface HtmlParseResult {
 export interface SponsorHtmlParseResult {
   success: boolean;
   data?: SponsorReportData;
+  authority?: {
+    dateFrom: string;
+    dateTo: string;
+    groups: { sponsorName: string; total: number; complete: boolean }[];
+  };
   error?: string;
   warnings: string[];
 }
@@ -565,271 +571,95 @@ export function isHtmlContent(buffer: ArrayBuffer): boolean {
  */
 export function parseHtmlSponsorReport(htmlContent: string): SponsorHtmlParseResult {
   const warnings: string[] = [];
-
   try {
-    // Check if this is a Sponsor Report
     if (!htmlContent.includes("SPONSOR REPORT") && !htmlContent.includes("Sponsor Name")) {
-      return {
-        success: false,
-        error: "Content does not appear to be a Sponsor Report",
-        warnings,
-      };
+      return { success: false, error: "Content does not appear to be a Sponsor Report", warnings };
     }
-
-    // Extract metadata
-    const metadata = extractSponsorMetadata(htmlContent);
-
-    // Parse the sponsor data from the bookmark table
-    // Find the data table (id="__bookmark_1")
-    const bookmarkTableMatch = htmlContent.match(/<table[^>]*id="__bookmark_1"[^>]*>([\s\S]*?)<\/table>/i);
-
-    if (!bookmarkTableMatch) {
-      // Try to find any table with sponsor data
-      const anyTableMatch = htmlContent.match(/<table[^>]*>([\s\S]*?)<\/table>/gi);
-      if (!anyTableMatch || anyTableMatch.length === 0) {
-        return {
-          success: false,
-          error: "Could not find sponsor data table",
-          warnings,
-        };
-      }
-      // Use the largest table (likely the data table)
-      const largestTable = anyTableMatch.reduce((a, b) => a.length > b.length ? a : b);
-      return parseSponsorTable(largestTable, metadata, warnings);
-    }
-
-    return parseSponsorTable(bookmarkTableMatch[0], metadata, warnings);
-  } catch (err) {
-    const errorMsg = err instanceof Error ? err.message : "Unknown error";
-    return {
-      success: false,
-      error: `Failed to parse Sponsor Report: ${errorMsg}`,
-      warnings,
+    const $ = load(htmlContent);
+    // DOM rows are the only source of values AND correction authority. Comments,
+    // templates and explicitly hidden markup must never create phantom groups.
+    $("script, style, template, noscript, [hidden], [aria-hidden='true']").remove();
+    $("[style]").each((_, node) => {
+      if (/(?:display\s*:\s*none|visibility\s*:\s*(?:hidden|collapse))/i.test($(node).attr("style") || "")) $(node).remove();
+    });
+    $("*").contents().filter((_, node) => node.type === "comment").remove();
+    const stamp = htmlContent.match(VERIFIED_CHAPTER_RE)?.[0] || "";
+    const chapterName = extractChapterNameFromHtml(stamp + $.html());
+    const params = $("table[id='parameter_table']");
+    const parameter = (label: string) => {
+      const cells = params.find("td,th").filter((_, cell) => $(cell).text().trim().toLowerCase() === label.toLowerCase());
+      return params.length === 1 && cells.length === 1 ? sponsorDateLabel(cells.next("td,th").text()) : "";
     };
-  }
-}
-
-/**
- * Extract metadata from Sponsor Report HTML
- */
-function extractSponsorMetadata(html: string): {
-  chapterName: string;
-  dateFrom: string;
-  dateTo: string;
-} {
-  const metadata = {
-    chapterName: "",
-    dateFrom: "",
-    dateTo: "",
-  };
-
-  metadata.chapterName = extractChapterNameFromHtml(html);
-
-  // Extract date range (From/To)
-  const fromMatch = html.match(/From[:\s]*<\/\w+>\s*<\w+[^>]*>\s*<div>(\d{1,2}\/\d{1,2}\/\d{2,4})<\/div>/i);
-  if (fromMatch) {
-    metadata.dateFrom = fromMatch[1];
-  } else {
-    const altFromMatch = html.match(/From:\s*(\d{1,2}\/\d{1,2}\/\d{2,4})/i);
-    if (altFromMatch) {
-      metadata.dateFrom = altFromMatch[1];
+    const dateFrom = parameter("From:"), dateTo = parameter("To:");
+    let tables = $("table[id='__bookmark_1']");
+    if (tables.length === 0) tables = $("table").filter((_, table) => {
+      const labels = $(table).find("tr").first().children("td,th").toArray().map(cell => $(cell).text().trim());
+      return labels.includes("Sponsor Name") && labels.includes("Total Members Sponsored");
+    });
+    if (tables.length !== 1) return { success: false, error: "No unique recognized sponsor groups table in the report", warnings };
+    const table = tables.first();
+    const labels = table.find("tr").first().children("td,th").toArray().map(cell => $(cell).text().trim());
+    const strictHeaders = labels.includes("Sponsor Name") && labels.includes("Total Members Sponsored");
+    if ((!strictHeaders && !(labels.includes("Sponsor Name") && labels.includes("Count"))) || labels.includes("Visitor Name") || !table.find("tr[id^='__TOC_']").length) {
+      return { success: false, error: "No recognized sponsor groups in the report", warnings };
     }
-  }
-
-  const toMatch = html.match(/To[:\s]*<\/\w+>\s*<\w+[^>]*>\s*<div>(\d{1,2}\/\d{1,2}\/\d{2,4})<\/div>/i);
-  if (toMatch) {
-    metadata.dateTo = toMatch[1];
-  } else {
-    const altToMatch = html.match(/To:\s*(\d{1,2}\/\d{1,2}\/\d{2,4})/i);
-    if (altToMatch) {
-      metadata.dateTo = altToMatch[1];
-    }
-  }
-
-  return metadata;
-}
-
-/**
- * Parse the sponsor data table
- */
-function parseSponsorTable(
-  tableHtml: string,
-  metadata: { chapterName: string; dateFrom: string; dateTo: string },
-  warnings: string[]
-): SponsorHtmlParseResult {
-  const records: SponsorReportRow[] = [];
-  const aggregatedMap = new Map<string, number>();
-  const ambiguousSponsors = new Set<string>();
-
-  // Extract all rows
-  const rowRegex = /<tr[^>]*>([\s\S]*?)<\/tr>/gi;
-  let rowMatch;
-  const allRows: Array<{ html: string; cells: string[]; isSponsorRow: boolean }> = [];
-
-  while ((rowMatch = rowRegex.exec(tableHtml)) !== null) {
-    const rowHtml = rowMatch[0];
-    const rowContent = rowMatch[1];
-
-    // Check if this is a sponsor row (has __TOC_ id)
-    const isSponsorRow = /__TOC_\d+/.test(rowHtml);
-
-    // Extract cells
-    const cells: string[] = [];
-    const cellRegex = /<(?:td|th)([^>]*)>([\s\S]*?)<\/(?:td|th)>/gi;
-    let cellMatch;
-
-    while ((cellMatch = cellRegex.exec(rowContent)) !== null) {
-      const attrs = cellMatch[1];
-      const content = cellMatch[2];
-
-      // Extract colspan
-      const colspanMatch = attrs.match(/colspan\s*=\s*["']?(\d+)["']?/i);
-      const colspan = colspanMatch ? parseInt(colspanMatch[1], 10) : 1;
-
-      // Clean cell content
-      let cellText = content
-        .replace(/<[^>]+>/g, "")
-        .replace(/&nbsp;/g, " ")
-        .replace(/&amp;/g, "&")
-        .replace(/visibility:\s*hidden/gi, "")
-        .trim();
-
-      cells.push(cellText);
-
-      // Add empty cells for colspan
-      for (let i = 1; i < colspan; i++) {
-        cells.push("");
+    const records: SponsorReportRow[] = [];
+    const groups: { sponsorName: string; total: number; details: number; valid: boolean }[] = [];
+    const seen = new Set<string>(), ambiguous = new Set<string>();
+    let current: typeof groups[number] | undefined, invalidTotal = false, headerRow = 0;
+    table.find("tr").each((_, row) => {
+      // Nested tables cannot supply member rows to the selected report.
+      if ($(row).closest("table")[0] !== table[0]) return;
+      const cells: string[] = [];
+      $(row).children("td,th").each((_, cell) => {
+        cells.push($(cell).text().replace(/\u00a0/g, " ").trim());
+        const span = Number($(cell).attr("colspan") || "1");
+        if (!Number.isSafeInteger(span) || span < 1 || span > 64) { invalidTotal = true; return; }
+        for (let n = 1; n < span; n++) cells.push("");
+      });
+      if (!cells.some(Boolean)) return;
+      if (/^__TOC_\d+$/.test($(row).attr("id") || "")) {
+        const sponsorName = cells[0]?.trim() || "";
+        const displayed = cells.slice(1).find(Boolean) || "";
+        const total = Number(displayed);
+        if (!sponsorName || !/^\d+$/.test(displayed) || !Number.isSafeInteger(total)) { invalidTotal = true; current = undefined; return; }
+        if (seen.has(sponsorName)) ambiguous.add(sponsorName);
+        seen.add(sponsorName);
+        current = { sponsorName, total, details: 0, valid: true };
+        groups.push(current);
+        return;
       }
+      if (cells.some(c => /^(?:sponsor\s*name|sort\s*first|sort\s*last|total\s*members|sponsored member|application date)$/i.test(c))) { headerRow++; return; }
+      if (!current) return;
+      const sponsoredName = cells[3]?.trim() || "";
+      const applicationDate = cells.length >= 7 ? cells.at(-1) || "" : "";
+      const date = parseSponsorCalendarDate(applicationDate);
+      const from = parseSponsorCalendarDate(dateFrom), to = parseSponsorCalendarDate(dateTo);
+      if (!sponsoredName || !date || (from && date < from) || (to && date > to)) current.valid = false;
+      if (!sponsoredName) return;
+      current.details++;
+      records.push({ sponsorName: current.sponsorName, sponsoredName,
+        sponsoredRegion: cells[5] || "", sponsoredChapter: cells[6] || "", applicationDate,
+        rawRow: Object.fromEntries(cells.map((value, index) => [`col_${index}`, value])),
+      });
+    });
+    if (invalidTotal) return { success: false, error: "Invalid displayed sponsor total", warnings };
+    for (const name of ambiguous) warnings.push(`Ambiguous sponsor total: ${name}`);
+    const safe = groups.filter(group => !ambiguous.has(group.sponsorName));
+    const aggregated: SponsorAggregated[] = safe.map(group => ({ sponsorName: group.sponsorName, totalSponsored: group.total, sponsorshipsInPeriod: group.total }));
+    if (!aggregated.length) return { success: false, error: "No recognized sponsor groups in the report", warnings };
+    if (!records.length) warnings.push("No sponsor records found in the report");
+    for (const group of safe) {
+      if (!group.valid || group.details !== group.total) warnings.push(`Incomplete sponsor details: ${group.sponsorName}`);
     }
-
-    if (cells.length > 0) {
-      allRows.push({ html: rowHtml, cells, isSponsorRow });
-    }
+    return { success: true, warnings,
+      data: { type: "SPONSOR", metadata: { chapterName, dateFrom, dateTo, headerRow }, records, aggregatedByMember: aggregated, totalRows: records.length },
+      authority: { dateFrom, dateTo, groups: safe.map(group => ({ sponsorName: group.sponsorName, total: group.total,
+        complete: strictHeaders && group.valid && group.details > 0 && group.details === group.total })) },
+    };
+  } catch {
+    return { success: false, error: "Failed to parse Sponsor Report", warnings };
   }
-
-  // Skip header rows (first 2 rows typically)
-  let currentSponsorName = "";
-  let currentTotalSponsored = 0;
-  let headerSkipped = 0;
-
-  for (let i = 0; i < allRows.length; i++) {
-    const row = allRows[i];
-
-    // Skip header rows (containing "Sponsor Name", "Sort First", etc.)
-    if (row.cells.some(c => /sponsor\s*name|sort\s*first|sort\s*last|total\s*members/i.test(c))) {
-      headerSkipped++;
-      continue;
-    }
-
-    if (row.isSponsorRow) {
-      // This is a sponsor row
-      // First cell(s) contain sponsor name, third cell contains total count
-      currentSponsorName = row.cells[0]?.trim() || "";
-      // If first cell is empty, try combining with second
-      if (!currentSponsorName && row.cells[1]) {
-        currentSponsorName = row.cells[1].trim();
-      }
-
-      // Read the displayed total after the name's colspan. Never coerce an
-      // absent, negative or fractional value to a plausible zero.
-      const displayedTotal = row.cells.slice(1).find((cell) => cell.trim() !== "") ?? "";
-      currentTotalSponsored = Number(displayedTotal);
-      if (!/^\d+$/.test(displayedTotal) || !Number.isSafeInteger(currentTotalSponsored)) {
-        return { success: false, error: "Invalid displayed sponsor total", warnings };
-      }
-
-      if (currentSponsorName) {
-        const previous = aggregatedMap.get(currentSponsorName);
-        if (previous !== undefined && previous !== currentTotalSponsored) {
-          ambiguousSponsors.add(currentSponsorName);
-        }
-        aggregatedMap.set(currentSponsorName, currentTotalSponsored);
-      }
-    } else if (currentSponsorName) {
-      // This is a sponsored member row
-      // Look for the sponsored member details
-      const sponsoredName = findNonEmptyCell(row.cells, 3, 5);
-      const sponsoredRegion = findNonEmptyCell(row.cells, 5, 7);
-      const sponsoredChapter = findNonEmptyCell(row.cells, 6, 8);
-      const applicationDate = findDateCell(row.cells);
-
-      if (sponsoredName) {
-        records.push({
-          sponsorName: currentSponsorName,
-          sponsoredName,
-          sponsoredRegion: sponsoredRegion || "",
-          sponsoredChapter: sponsoredChapter || "",
-          applicationDate: applicationDate || "",
-          rawRow: Object.fromEntries(row.cells.map((c, i) => [`col_${i}`, c])),
-        });
-      }
-    }
-  }
-
-  for (const name of ambiguousSponsors) {
-    aggregatedMap.delete(name);
-    warnings.push(`Ambiguous sponsor total: ${name}`);
-  }
-
-  // Convert aggregated map to array
-  const aggregated: SponsorAggregated[] = Array.from(aggregatedMap.entries()).map(
-    ([sponsorName, totalSponsored]) => ({
-      sponsorName,
-      totalSponsored,
-      sponsorshipsInPeriod: totalSponsored, // Alias for processor compatibility
-    })
-  );
-
-  if (records.length === 0) {
-    warnings.push("No sponsor records found in the report");
-  }
-
-  // An empty extraction is not authoritative evidence that sponsorships are zero.
-  // Keep the prior imported facts until a supported report can be verified.
-  if (aggregated.length === 0) {
-    return { success: false, error: "No recognized sponsor groups in the report", warnings };
-  }
-
-  const data: SponsorReportData = {
-    type: "SPONSOR",
-    metadata: {
-      chapterName: metadata.chapterName,
-      dateFrom: metadata.dateFrom,
-      dateTo: metadata.dateTo,
-      headerRow: headerSkipped,
-    },
-    records,
-    aggregatedByMember: aggregated,
-    totalRows: records.length,
-  };
-
-  return { success: true, data, warnings };
-}
-
-/**
- * Find first non-empty cell in a range
- */
-function findNonEmptyCell(cells: string[], startIdx: number, endIdx: number): string | null {
-  for (let i = startIdx; i <= endIdx && i < cells.length; i++) {
-    const cell = cells[i]?.trim();
-    if (cell && cell.length > 0) {
-      return cell;
-    }
-  }
-  return null;
-}
-
-/**
- * Find a cell that looks like a date (DD/MM/YY)
- */
-function findDateCell(cells: string[]): string | null {
-  for (const cell of cells) {
-    const trimmed = cell?.trim();
-    if (trimmed && /^\d{1,2}\/\d{1,2}\/\d{2,4}$/.test(trimmed)) {
-      return trimmed;
-    }
-  }
-  return null;
 }
 
 /**

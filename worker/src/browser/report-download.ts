@@ -1,4 +1,5 @@
 import { Page, Frame } from "playwright";
+import { randomUUID } from "node:crypto";
 import { BniReportType, MeetingDay } from "@prisma/client";
 import { config } from "../config";
 import { logger } from "../utils/logger";
@@ -21,6 +22,8 @@ export interface DownloadResult {
   fileBuffer?: Buffer;
   fileName?: string;
   htmlContent?: string; // For "View on screen" mode
+  /** SPONSOR failure only; diagnostic transport, never import content. */
+  rejectedSponsorHtml?: string;
   error?: string;
   /**
    * SLIPS_AUDIT only. What the Slips Audit step established about the meeting it read:
@@ -760,33 +763,83 @@ export async function downloadSlipsAuditReport(
 /**
  * Get Sponsor report from BNI Connect Global via "View on screen"
  */
-// Serialized by Playwright: keep every DOM dependency inside this function.
-function readSponsorReportDocument(dialogSelector?: string): string {
-  const root = dialogSelector ? document.querySelector(dialogSelector) : document;
-  if (!root) return "";
-  const table = Array.from(root.querySelectorAll("table")).find((candidate) => {
-    const labels = Array.from(candidate.querySelectorAll("tr:first-child td, tr:first-child th"))
-      .map((cell) => (cell.textContent || "").replace(/\s+/g, " ").trim());
-    return labels.includes("Sponsor Name") && labels.includes("Total Members Sponsored") &&
-      Boolean(candidate.querySelector('tr[id^="__TOC_"]'));
-  });
-  if (!table) return "";
-  const params = root.querySelector("#parameter_table");
-  return ["<!-- SPONSOR REPORT -->", params?.outerHTML || "", table.outerHTML].join("\n\n");
+export type SponsorResultBinding = {
+  generation: string;
+  chapterName: string;
+  dateFrom: string;
+  dateTo: string;
+};
+
+export class SponsorExtractionError extends Error {
+  constructor(message: string, readonly diagnosticHtml?: string) { super(message); }
 }
 
-export async function extractSponsorReportHtml(page: Page): Promise<string> {
-  // A prior report iframe may remain mounted. A table or our own comment does
-  // not identify its report type; inspect BNI's actual column headings.
+/** Mark every pre-Go document/root. Navigation/new dialogs must replace these. */
+export async function markSponsorReportGeneration(page: Page, generation: string): Promise<void> {
+  for (const iframe of await page.locator("iframe").all()) {
+    const handle = await iframe.elementHandle();
+    const frame = handle ? await handle.contentFrame() : null;
+    if (!frame) throw new Error("Cannot bind existing Sponsor frame");
+    await frame.evaluate(token => document.documentElement.setAttribute("data-s21-before-generation", token), generation);
+  }
+  await page.evaluate(token => {
+    for (const dialog of Array.from(document.querySelectorAll('[role="dialog"], .MuiDialog-root'))) {
+      dialog.setAttribute("data-s21-before-generation", token);
+    }
+  }, generation);
+}
+
+// Serialized by Playwright: keep every DOM dependency inside this function.
+function readSponsorReportDocument(input: { generation: string; dialogs?: boolean }) {
+  const roots = input.dialogs
+    ? Array.from(document.querySelectorAll('[role="dialog"], .MuiDialog-root')).filter(root => !root.parentElement?.closest('[role="dialog"], .MuiDialog-root'))
+    : [document.documentElement];
+  return roots.flatMap(root => {
+    const fresh = root.getAttribute("data-s21-before-generation") !== input.generation && !root.closest('[hidden], [aria-hidden="true"]');
+    const tables = Array.from(root.querySelectorAll("table")).filter(candidate => {
+      const labels = Array.from(candidate.querySelectorAll("tr:first-child td, tr:first-child th"))
+        .map(cell => (cell.textContent || "").replace(/\s+/g, " ").trim());
+      return labels.includes("Sponsor Name") && labels.includes("Total Members Sponsored") &&
+        Boolean(candidate.querySelector('tr[id^="__TOC_"]'));
+    });
+    if (!tables.length && !root.querySelector("#__bookmark_1, #parameter_table")) return [];
+    const parameters = root.querySelectorAll("table[id='parameter_table']");
+    const params = parameters.length === 1 ? parameters[0] : null;
+    const parameter = (label: string) => {
+      const cells = Array.from(params?.querySelectorAll("td,th") || []).filter(cell => cell.textContent?.trim() === label);
+      return cells.length === 1 ? cells[0].nextElementSibling?.textContent?.trim() || "" : "";
+    };
+    const hidden = tables.some(table => table.closest('[hidden], [aria-hidden="true"]') ||
+      Array.from(table.querySelectorAll("tr")).some(row => /display\s*:\s*none|visibility\s*:\s*hidden/i.test(row.getAttribute("style") || "")));
+    return [{
+      fresh,
+      valid: tables.length === 1 && !hidden,
+      chapter: parameter("Chapter:"), from: parameter("From:"), to: parameter("To:"),
+      html: tables.length === 1 ? ["<!-- SPONSOR REPORT -->", params?.outerHTML || "", tables[0].outerHTML].join("\n\n") : "",
+      raw: root.outerHTML,
+    }];
+  });
+}
+
+export async function extractSponsorReportHtml(page: Page, binding?: SponsorResultBinding): Promise<string> {
+  if (!binding?.generation || !binding.chapterName) throw new SponsorExtractionError("Missing intended Sponsor result binding");
+  const candidates: ReturnType<typeof readSponsorReportDocument> = [];
   for (const iframe of await page.locator("iframe").all()) {
     const handle = await iframe.elementHandle().catch(() => null);
     const frame = handle ? await handle.contentFrame().catch(() => null) : null;
-    if (!frame) continue;
+    if (!frame) throw new SponsorExtractionError("Cannot inspect Sponsor result frame");
     await frame.waitForSelector("table", { timeout: 4000 }).catch(() => null);
-    const html = await frame.evaluate(readSponsorReportDocument, undefined).catch(() => "");
-    if (html) return html;
+    candidates.push(...await frame.evaluate(readSponsorReportDocument, { generation: binding.generation }));
   }
-  return page.evaluate(readSponsorReportDocument, '[role="dialog"], .MuiDialog-root').catch(() => "");
+  candidates.push(...await page.evaluate(readSponsorReportDocument, { generation: binding.generation, dialogs: true }));
+  const rejected = candidates.map(candidate => candidate.raw).join("\n<!-- separate rejected document -->\n");
+  const fresh = candidates.filter(candidate => candidate.fresh);
+  if (fresh.length !== 1) throw new SponsorExtractionError(fresh.length ? "Ambiguous fresh Sponsor results" : "No fresh Sponsor result", rejected || undefined);
+  const result = fresh[0];
+  if (!result.valid || result.chapter !== binding.chapterName || result.from !== binding.dateFrom || result.to !== binding.dateTo) {
+    throw new SponsorExtractionError("Sponsor result type or intended parameters mismatch", rejected);
+  }
+  return result.html;
 }
 
 export async function downloadSponsorReport(
@@ -811,6 +864,12 @@ export async function downloadSponsorReport(
     logger.debug("Selecting View on screen format");
     await selectViewOnScreen(page);
 
+    const now = new Date();
+    const binding: SponsorResultBinding = {
+      generation: randomUUID(), chapterName: chapterName || "",
+      dateFrom: "01/01/2000", dateTo: formatDdmmyyyy(now),
+    };
+    await markSponsorReportGeneration(page, binding.generation);
     logger.debug("Clicking Go button");
     await clickGoButton(page);
 
@@ -819,7 +878,7 @@ export async function downloadSponsorReport(
     await shortDelay();
 
     logger.debug("Extracting report data");
-    const reportHtml = await extractSponsorReportHtml(page);
+    const reportHtml = await extractSponsorReportHtml(page, binding);
 
     if (!reportHtml || reportHtml.length < 100) {
       return {
@@ -853,6 +912,7 @@ export async function downloadSponsorReport(
       success: false,
       reportType: "SPONSOR",
       error: errorMessage,
+      ...(error instanceof SponsorExtractionError && error.diagnosticHtml ? { rejectedSponsorHtml: error.diagnosticHtml } : {}),
     };
   }
 }

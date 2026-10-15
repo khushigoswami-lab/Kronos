@@ -37,30 +37,25 @@ function iframePage(contents: string[]) {
   return {
     locator: () => ({ all: async () => contents.map((html) => ({ elementHandle: async () => ({ contentFrame: async () => ({
       waitForSelector: async () => ({}),
-      evaluate: async (fn: (selector?: string) => string, selector?: string) => {
+      evaluate: async (fn: (input: unknown) => unknown, input: unknown) => {
         document.body.innerHTML = html;
-        return fn(selector);
+        return fn(input);
       },
     }) }) })) }),
-    evaluate: async (fn: (selector?: string) => string, selector?: string) => {
-      document.body.innerHTML = '<div role="dialog">' + contents[0] + '</div>';
-      return fn(selector);
-    },
+    evaluate: async () => [],
   } as unknown as Page;
 }
+const intended = { generation: "synthetic-go", chapterName: "Fixture Chapter", dateFrom: "01/01/2000", dateTo: "15/10/2026" };
 describe("S2.1 actual staging wrong-report regression", () => {
-  it("selects the sponsor iframe after the real captured visitor iframe", async () => {
-    const extract = (download as unknown as { extractSponsorReportHtml: (page: Page) => Promise<string> }).extractSponsorReportHtml;
-    expect(extract).toBeTypeOf("function");
-    const result = await extract(iframePage([wrongStagingReport, browserReference]));
-    expect(result).toContain("Total Members Sponsored");
-    expect(result).toContain('__TOC_');
-    expect(result).not.toContain("Visitor Name");
+  it("rejects the captured Visitor candidate alongside a Sponsor result instead of selecting either", async () => {
+    // Captured source lacks date parameters; synthetic parameters test binding only.
+    const params = `<table id="parameter_table"><tr><td>Chapter:</td><td>Fixture Chapter</td><td>From:</td><td>01/01/2000</td><td>To:</td><td>15/10/2026</td></tr></table>`;
+    await expect(download.extractSponsorReportHtml(iframePage([wrongStagingReport, params + browserReference]), intended)).rejects.toThrow(/ambiguous/i);
   });
-  it("returns no sponsor HTML for visitor-only iframe and modal content", async () => {
-    const extract = (download as unknown as { extractSponsorReportHtml: (page: Page) => Promise<string> }).extractSponsorReportHtml;
-    expect(extract).toBeTypeOf("function");
-    expect(await extract(iframePage([wrongStagingReport]))).toBe("");
+  it("retains the captured Visitor document diagnostically and never returns sponsor import HTML", async () => {
+    await expect(download.extractSponsorReportHtml(iframePage([wrongStagingReport]), intended)).rejects.toMatchObject({
+      diagnosticHtml: expect.stringContaining("Visitor Name"),
+    });
   });
 });
 

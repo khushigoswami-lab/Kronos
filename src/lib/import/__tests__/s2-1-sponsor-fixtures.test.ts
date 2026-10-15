@@ -16,7 +16,7 @@ describe("S2.1 anonymized owner browser reference", () => {
 
   it("reads each sponsor's displayed Total Members Sponsored rather than counting detail rows", () => {
     // Independent DOM read of the displayed second physical cell. The parser
-    // uses regex rows and expanded colspan positions; it is not the oracle.
+    // expands colspan positions; this physical-cell oracle is independent.
     const $ = load(html);
     const rows = $("tr[id^='__TOC_']").toArray().map((row) => {
       const cells = $(row).children("td");

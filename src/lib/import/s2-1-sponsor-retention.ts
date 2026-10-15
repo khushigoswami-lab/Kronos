@@ -1,7 +1,9 @@
 import { createHash } from "node:crypto";
-import { lstat, mkdir, readdir, unlink, writeFile } from "node:fs/promises";
+import { constants, type Stats } from "node:fs";
+import { lstat, mkdir, open, readdir, unlink, type FileHandle } from "node:fs/promises";
+import process from "node:process";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, posix } from "node:path";
 
 const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
 const SWEEP_INTERVAL_MS = 60 * 60 * 1000;
@@ -41,23 +43,73 @@ export class SponsorFailureRetention {
     return this.sweeping;
   }
 
+  private verifyDirectory(stat: Stats, privateRoot: boolean) {
+    const uid = process.getuid?.();
+    if (uid === undefined || !stat.isDirectory() || stat.isSymbolicLink()) throw new Error("Invalid sponsor capture directory");
+    if (privateRoot) {
+      if (stat.uid !== uid || (stat.mode & 0o777) !== 0o700) throw new Error("Sponsor capture root is not private and owned");
+    } else {
+      const trustedOwner = stat.uid === 0 || stat.uid === uid;
+      // A root-owned sticky /tmp is safe for our owned child, like mkdtemp.
+      const stickyRoot = stat.uid === 0 && Boolean(stat.mode & 0o1000);
+      if (!trustedOwner || ((stat.mode & 0o022) !== 0 && !stickyRoot)) throw new Error("Unsafe sponsor capture ancestor");
+    }
+  }
+
+  /** Open each component relative to a pinned parent, never following a symlink.
+   * All subsequent file operations address the pinned inode through procfs.
+   * This is Linux-only: other platforms fail closed instead of guessing ACLs.
+   */
+  private async withDirectory<T>(create: boolean, apply: (directory: FileHandle) => Promise<T>): Promise<T> {
+    if (process.platform !== "linux" || !constants.O_DIRECTORY || !constants.O_NOFOLLOW || !posix.isAbsolute(this.directory)) {
+      throw new Error("Secure sponsor retention requires Linux directory descriptors");
+    }
+    const parts = posix.normalize(this.directory).split("/").filter(Boolean);
+    if (!parts.length) throw new Error("Invalid sponsor capture root");
+    const flags = constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW;
+    let handle = await open("/", flags);
+    try {
+      this.verifyDirectory(await handle.stat(), false);
+      for (let index = 0; index < parts.length; index++) {
+        const childPath = `/proc/self/fd/${handle.fd}/${parts[index]}`;
+        const final = index === parts.length - 1;
+        if (final && create) {
+          await mkdir(childPath, { mode: 0o700 }).catch(error => {
+            if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+          });
+        }
+        const child = await open(childPath, flags);
+        try { this.verifyDirectory(await child.stat(), final); }
+        catch (error) { await child.close(); throw error; }
+        const parent = handle;
+        handle = child;
+        await parent.close();
+      }
+      return await apply(handle);
+    } finally { await handle.close(); }
+  }
+
+  private async sweepDirectory(directory: FileHandle) {
+    this.verifyDirectory(await directory.stat(), true);
+    let nextSweep = SWEEP_INTERVAL_MS;
+    const base = `/proc/self/fd/${directory.fd}`;
+    for (const name of await readdir(base)) {
+      const match = CAPTURE_FILE.exec(name);
+      if (!match) continue;
+      const file = `${base}/${name}`;
+      const stat = await lstat(file);
+      if (!stat.isFile() || stat.isSymbolicLink()) continue;
+      const remaining = Number(match[1]) - Date.now();
+      if (remaining <= 0) await unlink(file);
+      else nextSweep = Math.min(nextSweep, remaining);
+    }
+    return nextSweep;
+  }
+
   private async sweepFiles() {
     let nextSweep = SWEEP_INTERVAL_MS;
     try {
-      const directoryStat = await lstat(this.directory);
-      if (!directoryStat.isDirectory() || directoryStat.isSymbolicLink()) {
-        throw new Error("Invalid sponsor capture directory");
-      }
-      for (const name of await readdir(this.directory)) {
-        const match = CAPTURE_FILE.exec(name);
-        if (!match) continue;
-        const file = join(this.directory, name);
-        const fileStat = await lstat(file);
-        if (!fileStat.isFile() || fileStat.isSymbolicLink()) continue;
-        const remaining = Number(match[1]) - Date.now();
-        if (remaining <= 0) await unlink(file);
-        else nextSweep = Math.min(nextSweep, remaining);
-      }
+      nextSweep = await this.withDirectory(false, directory => this.sweepDirectory(directory));
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
     }
@@ -66,20 +118,25 @@ export class SponsorFailureRetention {
 
   async retain(jobId: string, html: string): Promise<SponsorFailureCapture> {
     if (!UUID.test(jobId)) throw new Error("Invalid sponsor capture job ID");
-    await mkdir(this.directory, { recursive: true, mode: 0o700 });
-    await this.sweep(); // Also validates that the private directory is not a symlink.
     const sha256 = createHash("sha256").update(html, "utf8").digest("hex");
     const expiry = Date.now() + SEVEN_DAYS_MS;
     const captureId = `${expiry}-${jobId}-${sha256}`;
-    await writeFile(join(this.directory, captureId + ".html"), html, { encoding: "utf8", mode: 0o600, flag: "wx" });
-    await this.sweep(); // Schedule deletion at the earliest capture's deadline.
+    await this.withDirectory(true, async directory => {
+      await this.sweepDirectory(directory);
+      this.verifyDirectory(await directory.stat(), true);
+      const file = await open(`/proc/self/fd/${directory.fd}/${captureId}.html`,
+        constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
+      try { await file.writeFile(html, { encoding: "utf8" }); }
+      finally { await file.close(); }
+      this.schedule(await this.sweepDirectory(directory));
+    });
     return { status: "saved", captureId, sha256, bytes: Buffer.byteLength(html, "utf8"), expiresAt: new Date(expiry).toISOString() };
   }
 }
 
 const retention = new SponsorFailureRetention(join(tmpdir(), "gogreen-s2-1-sponsor-failures"));
 // Recover expiry scheduling after an app restart, even when no further fetches arrive.
-void retention.sweep().catch(() => {
+if (process.platform === "linux") void retention.sweep().catch(() => {
   console.error("S2.1 sponsor capture startup sweep failed");
 });
 

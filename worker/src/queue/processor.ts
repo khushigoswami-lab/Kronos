@@ -21,6 +21,7 @@ import { BrowserManager } from "../browser/manager";
 import { loginToBniConnect, isSessionValid, LoginResult } from "../browser/bni-login";
 import { downloadReport, DownloadResult } from "../browser/report-download";
 import { decryptCredentials } from "../crypto/credentials";
+import { submitRejectedSponsorDownload } from "./sponsor-failure";
 import { resolveBniConnectChapterName } from "../bni-connect-chapter-name";
 import { BniReportType, MeetingDay, Prisma } from "@prisma/client";
 
@@ -318,6 +319,11 @@ export async function processJob(
           bniChapterName
         );
         results.set(reportType, downloadResult);
+
+        // A failed extraction never enters the ordinary import branch. Preserve
+        // its exact candidate through the authenticated diagnostic-only path.
+        await submitRejectedSponsorDownload(downloadResult, (html, diagnosticOnly) =>
+          submitToMainApp(job.id, "SPONSOR", html, job.reportMonth, diagnosticOnly));
 
         // Create history record
         await prisma.bniFetchHistory.create({
@@ -745,7 +751,8 @@ async function submitToMainApp(
   jobId: string,
   reportType: BniReportType,
   htmlContent: string,
-  reportMonth: string | null
+  reportMonth: string | null,
+  diagnosticOnly?: true
 ): Promise<SubmitResult> {
   if (!config.api.workerApiKey) {
     return {
@@ -769,6 +776,7 @@ async function submitToMainApp(
           htmlContent,
           reportMonth: reportMonth || getCurrentMonth(),
           workerId: config.workerId,
+          ...(diagnosticOnly ? { diagnosticOnly: true } : {}),
         }),
       }
     );

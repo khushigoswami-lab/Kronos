@@ -9,7 +9,7 @@ const jobId = "11111111-1111-4111-8111-111111111111";
 const root = resolve("artifacts/pathway-S/S2.1/retention-tests");
 afterEach(() => { vi.useRealTimers(); });
 
-describe("S2.1 server-only failed sponsor payload retention", () => {
+describe.skipIf(process.platform !== "linux")("S2.1 server-only failed sponsor payload retention (real Linux filesystem)", () => {
   it("saves exact UTF-8 HTML privately with a hash and seven-day deadline", async () => {
     const directory = resolve(root, randomUUID());
     const store = new SponsorFailureRetention(directory);
@@ -44,7 +44,7 @@ describe("S2.1 server-only failed sponsor payload retention", () => {
 
   it("cleans expired files after restart while preserving unrelated and unexpired files", async () => {
     const directory = resolve(root, randomUUID());
-    await mkdir(directory, { recursive: true });
+    await mkdir(directory, { recursive: true, mode: 0o700 });
     const now = Date.now();
     const suffix = `-${jobId}-${"a".repeat(64)}.html`;
     await writeFile(resolve(directory, `${now - 1}${suffix}`), "expired fake payload");

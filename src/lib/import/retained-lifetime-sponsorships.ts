@@ -1,4 +1,5 @@
-import { load } from "cheerio";
+import { parseHtmlSponsorReport, type SponsorHtmlParseResult } from "./html-parser";
+import { sponsorDateLabel } from "./sponsor-calendar";
 import { ReportType, type Prisma } from "@prisma/client";
 
 export type RetainedLifetimeSponsorshipsInput = {
@@ -88,43 +89,21 @@ export async function readRetainedLifetimeSponsorships(
 }
 
 
-/** Conservative evidence for correcting a previously higher lifetime total.
- * Auth/chapter verification remains the submit route's responsibility.
- * Missing detail rows, dates or duplicate groups cannot establish completeness.
- */
-export function isCompleteLifetimeSponsorHtml(html: string, reportMonth: string, now = new Date()): boolean {
-  const $ = load(html);
-  const date = (value: string) => {
-    const match = value.trim().match(/^(\d{2})\/(\d{2})\/(\d{2}|\d{4})$/);
-    return match ? `${match[1]}/${match[2]}/${match[3].length === 2 ? "20" + match[3] : match[3]}` : "";
-  };
+/** Exact groups in the canonical parse that can authorize downward correction. */
+export function completeLifetimeSponsorGroups(parsed: SponsorHtmlParseResult, reportMonth: string, now = new Date()): Map<string, number> {
+  const authority = parsed.authority;
   const today = `${String(now.getDate()).padStart(2, "0")}/${String(now.getMonth() + 1).padStart(2, "0")}/${now.getFullYear()}`;
-  if (reportMonth !== `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`) return false;
-  const params = $("table[id='parameter_table']");
-  let from = "", to = "";
-  params.find("td").each((_, cell) => {
-    const label = $(cell).text().trim();
-    if (/^From:$/i.test(label)) from = date($(cell).next("td").text());
-    if (/^To:$/i.test(label)) to = date($(cell).next("td").text());
-  });
-  if (from !== "01/01/2000" || to !== today) return false;
-  const table = $("table[id='__bookmark_1']");
-  const labels = table.find("tr").first().children("td,th").toArray().map((cell) => $(cell).text().trim());
-  if (!labels.includes("Sponsor Name") || !labels.includes("Total Members Sponsored")) return false;
-  const names = new Set<string>();
-  let total: number | null = null, rows = 0, valid = true;
-  table.find("tr").each((_, row) => {
-    const cells = $(row).children("td,th");
-    if (/^__TOC_\d+$/.test($(row).attr("id") || "")) {
-      if (total !== null && total !== rows) valid = false;
-      const name = cells.eq(0).text().trim();
-      const value = cells.eq(1).text().trim();
-      if (!name || names.has(name) || !/^\d+$/.test(value) || !Number.isSafeInteger(Number(value))) valid = false;
-      names.add(name); total = Number(value); rows = 0;
-    } else if (total !== null && cells.toArray().some((cell) => $(cell).text().trim())) {
-      rows++;
-      if (!cells.toArray().some((cell) => Boolean(date($(cell).text())))) valid = false;
-    }
-  });
-  return valid && names.size > 0 && total === rows;
+  if (!parsed.success || !parsed.data || !authority ||
+      reportMonth !== `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}` ||
+      authority.dateFrom !== "01/01/2000" || sponsorDateLabel(authority.dateTo) !== today) return new Map();
+  return new Map(authority.groups.filter(group => group.complete && parsed.data!.aggregatedByMember.some(
+    aggregate => aggregate.sponsorName === group.sponsorName && aggregate.totalSponsored === group.total,
+  )).map(group => [group.sponsorName, group.total]));
+}
+
+/** Compatibility boolean; import code consumes exact canonical groups, never this flag. */
+export function isCompleteLifetimeSponsorHtml(html: string, reportMonth: string, now = new Date()): boolean {
+  const parsed = parseHtmlSponsorReport(html);
+  const complete = completeLifetimeSponsorGroups(parsed, reportMonth, now);
+  return Boolean(parsed.data?.aggregatedByMember.length && complete.size === parsed.data.aggregatedByMember.length && !parsed.warnings.some(warning => warning.startsWith("Ambiguous")));
 }
