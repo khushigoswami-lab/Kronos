@@ -1,11 +1,14 @@
 // @vitest-environment node
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createHash } from "node:crypto";
 import { NextRequest } from "next/server";
 import type { ClaimedJob } from "../../../../../../../worker/src/queue/poller";
 import type { BrowserManager } from "../../../../../../../worker/src/browser/manager";
 
 const { state, tx, db, retain, download } = vi.hoisted(() => {
+  // The real route captures this key at import time. Own the fixture on both
+  // sides of the worker/POST boundary, independent of the runner environment.
+  vi.stubEnv("WORKER_API_KEY", "synthetic-s21-local-only");
   const state = {
     job: {} as Record<string, unknown>, history: [] as Record<string, unknown>[],
     members: [] as Record<string, unknown>[], captures: new Map<string, string>(),
@@ -104,6 +107,7 @@ beforeEach(() => {
   vi.stubGlobal("fetch", vi.fn(async (_url: string, request: RequestInit) => dispatch(request)));
 });
 afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
+afterAll(() => { vi.unstubAllEnvs(); });
 
 describe("FIX5 actual processor + POST + claim/receipt three-attempt flow", () => {
   it("diagnoses attempt 1 separately, imports corrected HTML once on attempt 2, and reuses its real receipt on attempt 3", async () => {
