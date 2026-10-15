@@ -1,13 +1,12 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { format, formatDistanceToNow } from "date-fns";
 import { defaultMeetingDate } from "@/lib/ppt/default-meeting-date";
 import {
   AlertCircle,
   CheckCircle2,
   Clock,
-  Download,
   FileSpreadsheet,
   Loader2,
   Zap,
@@ -37,8 +36,9 @@ import { useChapterContext } from "@/contexts/ChapterContext";
 import { usePptAutoGenerate } from "@/hooks/usePptAutoGenerate";
 import { usePptSequences } from "@/hooks/usePptSequences";
 import { useThemePresets } from "@/hooks/useThemePresets";
+import { PptGenerationProgress } from "./PptGenerationProgress";
+import { isPptMeetingDate } from "@/lib/ppt/generation-progress";
 import { DeckWarnings } from "./DeckWarnings";
-import { GenerationElapsed } from "./GenerationElapsed";
 import type { PptJobWarning } from "@/lib/ppt/jobs/types";
 import { membershipTenureWarningReason, publicWarningText } from "@/lib/ppt/jobs/warnings";
 
@@ -101,7 +101,8 @@ export function GenerateDeckPanel({
     }
     return "";
   }, [meetingDate]);
-  const { progress, isGenerating, generate, resume, reset } = usePptAutoGenerate();
+  const { progress, isGenerating, generate, resume, clearProgress } = usePptAutoGenerate();
+  const submittingRef = useRef(false);
   const { sequences } = usePptSequences(selectedChapterId);
   const [deckChoice, setDeckChoice] = useState<string | null>(null);
   // K1.1: the user's pick wins while it is still a valid option; otherwise the
@@ -153,17 +154,18 @@ export function GenerateDeckPanel({
   }, [selectedChapterId]);
 
   useEffect(() => {
-    if (!selectedChapterId || !meetingDate) {
-      reset();
+    if (!selectedChapterId || !isPptMeetingDate(meetingDate)) {
+      clearProgress();
       return;
     }
     void resume({ chapterId: selectedChapterId, meetingDate }).catch(() => {
       // The hook owns the sanitized resume error shown by the panel.
     });
-  }, [meetingDate, reset, resume, selectedChapterId]);
+  }, [clearProgress, meetingDate, resume, selectedChapterId]);
 
   const handleGenerate = async () => {
-    if (!meetingDate) {
+    if (isGenerating || submittingRef.current) return;
+    if (!isPptMeetingDate(meetingDate)) {
       toast.error("Pick a meeting date first");
       return;
     }
@@ -171,6 +173,7 @@ export function GenerateDeckPanel({
       toast.error("Select a chapter first");
       return;
     }
+    submittingRef.current = true;
 
     // Display Slips Audit status while generation runs in browser runtime.
     if (process.env.NODE_ENV !== "test") {
@@ -195,17 +198,16 @@ export function GenerateDeckPanel({
       toast.success(`ZIP ready with ${result.slidesCount} slides`);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "PPT generation failed. Please try again.");
+    } finally {
+      submittingRef.current = false;
     }
   };
-
-  const showDownload =
-    progress.phase === "done" && progress.downloadUrl && progress.filename;
 
   return (
     <>
       <Card>
         <CardContent className="pt-4 pb-4">
-          <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-end gap-3">
+          <div data-testid="generate-deck-controls" className="flex flex-col sm:flex-row sm:flex-wrap sm:items-end gap-3">
             <div className="flex-shrink-0 w-full sm:w-48">
               <Label htmlFor="generate-meeting-date" className="text-xs text-muted-foreground">
                 Meeting date
@@ -285,38 +287,25 @@ export function GenerateDeckPanel({
               className="gap-2 sm:w-auto"
             >
               {isGenerating ? (
-                <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+                <Loader2 className="h-4 w-4 motion-safe:animate-spin" aria-hidden />
               ) : (
                 <Zap className="h-4 w-4" aria-hidden />
               )}
               Auto Generate PPT
             </Button>
 
-            <div className="w-full flex-none min-w-0 flex flex-col justify-end gap-1">
-              {progress.phaseLabel && progress.phase !== "error" && (
-                <p
-                  className="text-xs text-muted-foreground"
-                  role="status"
-                  aria-live="polite"
-                  data-testid="generate-status-line"
-                >
-                  {progress.phaseLabel}
-                </p>
-              )}
-              {progress.phase === "error" && progress.error && (
-                <p className="text-sm text-status-error-text" role="alert">
-                  {progress.error}
-                </p>
-              )}
-              <GenerationWarnings warnings={progress.warnings} />
-              {showDownload && (
-                <a
-                  href={progress.downloadUrl!}
-                  download={progress.filename!}
-                  className="text-xs font-medium text-emerald-600 hover:underline inline-flex items-center gap-1 cursor-pointer"
-                >
-                  <Download className="h-3.5 w-3.5" /> Download
-                </a>
+            <div data-testid="generate-deck-result-row" className="w-full flex-none min-w-0 flex flex-col justify-end gap-1">
+              {!slipsAuditModalOpen && (
+                <>
+                  <GenerationWarnings warnings={progress.warnings} />
+                  {progress.phase !== "idle" && (
+                    <PptGenerationProgress
+                      progress={{ ...progress, warnings: [] }}
+                      onRetry={handleGenerate}
+                      downloadLabel="Download"
+                    />
+                  )}
+                </>
               )}
             </div>
           </div>
@@ -344,7 +333,7 @@ export function GenerateDeckPanel({
                 </span>
                 {loadingSlips ? (
                   <Badge variant="outline" className="text-xs gap-1">
-                    <Loader2 className="h-3 w-3 animate-spin" />
+                    <Loader2 className="h-3 w-3 motion-safe:animate-spin" />
                     Checking...
                   </Badge>
                 ) : slipsAuditInfo?.completedAt ? (
@@ -362,7 +351,7 @@ export function GenerateDeckPanel({
 
               {loadingSlips ? (
                 <div className="py-2 flex items-center justify-center text-xs text-muted-foreground gap-2">
-                  <Loader2 className="h-4 w-4 animate-spin text-primary" />
+                  <Loader2 className="h-4 w-4 motion-safe:animate-spin text-primary" />
                   <span>Loading Slips Audit timestamp...</span>
                 </div>
               ) : slipsAuditInfo?.completedAt ? (
@@ -406,20 +395,9 @@ export function GenerateDeckPanel({
             </div>
 
             <GenerationWarnings warnings={progress.warnings} />
-            {progress.phase === "error" && progress.error && (
-              <div role="alert" className="rounded-lg border border-status-error-border bg-status-error p-3 text-sm text-status-error-text break-words">
-                {progress.error}
-              </div>
+            {progress.phase !== "idle" && (
+              <PptGenerationProgress progress={{ ...progress, warnings: [] }} onRetry={handleGenerate} downloadLabel="Download" />
             )}
-            {isGenerating && (
-              <div role="status" aria-live="polite" className="rounded-lg border bg-card p-3">
-                <div className="flex items-center gap-2 text-sm font-medium text-foreground">
-                  <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden />
-                  <span>{progress.phaseLabel || "Generating presentation deck..."}</span>
-                </div>
-              </div>
-            )}
-            {isGenerating && <GenerationElapsed />}
           </div>
 
           <DialogFooter className="flex flex-row items-center justify-end gap-2 sm:gap-2">
@@ -430,14 +408,9 @@ export function GenerateDeckPanel({
             >
               Close
             </Button>
-            {progress.phase === "error" && (
-              <Button type="button" onClick={handleGenerate} disabled={isGenerating} className="min-h-[44px] sm:min-h-0">
-                Try Again
-              </Button>
-            )}
             {isGenerating ? (
               <Button disabled className="gap-2 bg-primary text-white">
-                <Loader2 className="h-4 w-4 animate-spin" />
+                <Loader2 className="h-4 w-4 motion-safe:animate-spin" />
                 Generating PPT...
               </Button>
             ) : null}

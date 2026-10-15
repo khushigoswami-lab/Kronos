@@ -1,10 +1,10 @@
 import { createContext, useContext, type ReactNode } from "react";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { nextWednesday } from "date-fns";
 import { defaultMeetingDate } from "@/lib/ppt/default-meeting-date";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
+  chapterId: "chapter-7" as string | null,
   success: vi.fn(),
   error: vi.fn(),
   sequences: [] as Array<{
@@ -19,7 +19,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("sonner", () => ({ toast: mocks }));
 vi.mock("@/contexts/ChapterContext", () => ({
-  useChapterContext: () => ({ selectedChapterId: "chapter-7" }),
+  useChapterContext: () => ({ selectedChapterId: mocks.chapterId }),
 }));
 
 vi.mock("@/hooks/usePptSequences", () => ({
@@ -83,6 +83,20 @@ import { GenerateDeckPanel } from "./GenerateDeckPanel";
 
 const JOB_ID = "11111111-1111-4111-8111-111111111111";
 
+it("retains a ready job when the unlocked date is transiently cleared", async () => {
+  vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify(readyAdmission()), { status: 202 }));
+  render(<GenerateDeckPanel />);
+  fireEvent.click(screen.getByRole("button", { name: "Auto Generate PPT" }));
+  await screen.findByRole("link", { name: "Download" });
+  const key = Object.keys(localStorage).find((key) => key.startsWith("ppt-generation:"))!;
+  const stored = localStorage.getItem(key);
+  const dateLine = screen.getByTestId("deck-meeting-date-line");
+  const dateArea = dateLine.parentElement!;
+  fireEvent.click(dateArea.querySelector('span[role="button"]')!);
+  await waitFor(() => expect(screen.queryByRole("link", { name: "Download" })).toBeNull());
+  expect(localStorage.getItem(key)).toBe(stored);
+});
+
 function readyAdmission() {
   return {
     jobId: JOB_ID,
@@ -108,11 +122,33 @@ function readyAdmission() {
 
 beforeEach(() => {
   localStorage.clear();
+  mocks.chapterId = "chapter-7";
   mocks.success.mockReset();
   mocks.error.mockReset();
   mocks.sequences = [];
   mocks.themePresets = [];
   vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+});
+
+it("retains and resumes a ready pointer after deselecting and reselecting the chapter", async () => {
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (_url, init) => {
+    const { deduplicated, ...status } = readyAdmission();
+    return new Response(JSON.stringify(init?.method === "POST" ? { ...status, deduplicated } : status), { status: init?.method === "POST" ? 202 : 200 });
+  });
+  const { rerender } = render(<GenerateDeckPanel meetingDate="2026-08-26" />);
+  fireEvent.click(screen.getByRole("button", { name: "Auto Generate PPT" }));
+  await screen.findByRole("link", { name: "Download" });
+  const key = "ppt-generation:chapter-7:2026-08-26";
+  const stored = localStorage.getItem(key);
+  expect(stored).not.toBeNull();
+  mocks.chapterId = null;
+  rerender(<GenerateDeckPanel meetingDate="2026-08-26" />);
+  await waitFor(() => expect(screen.queryByRole("link", { name: "Download" })).toBeNull());
+  expect(localStorage.getItem(key)).toBe(stored);
+  mocks.chapterId = "chapter-7";
+  rerender(<GenerateDeckPanel meetingDate="2026-08-26" />);
+  await screen.findByRole("link", { name: "Download" });
+  expect(localStorage.getItem(key)).toBe(stored);
 });
 
 afterEach(() => {
@@ -196,7 +232,7 @@ describe("GenerateDeckPanel", () => {
     render(<GenerateDeckPanel />);
     fireEvent.click(screen.getByRole("button", { name: /auto generate ppt/i }));
     const dialog = await screen.findByRole("dialog");
-    expect(within(dialog).getByRole("status")).toHaveTextContent("Queued");
+    expect(within(dialog).getByRole("status")).toHaveTextContent("Collecting Your Meeting Data");
     expect(dialog).toHaveTextContent("Elapsed 0:00");
     expect(dialog.querySelector('[style*="%"]')).toBeNull();
     expect(dialog.textContent).not.toMatch(/\d+\s*%|time (?:left|remaining)|about \d/i);
@@ -234,9 +270,10 @@ describe("GenerateDeckPanel", () => {
   });
 
   it("defaults the date picker to next Wednesday", () => {
-    const [year, mNum, day] = defaultMeetingDate(new Date(), null).split("-");
+    const defaultIso = defaultMeetingDate(new Date());
+    const [y, m, d] = defaultIso.split("-");
     const month = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-    const expected = `${day}-${month[parseInt(mNum, 10) - 1]}-${year}`;
+    const expected = `${d}-${month[parseInt(m, 10) - 1]}-${y}`;
 
     render(<GenerateDeckPanel />);
     expect(screen.getByText(expected)).toBeInTheDocument();
