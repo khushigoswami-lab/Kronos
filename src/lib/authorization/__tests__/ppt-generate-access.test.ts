@@ -31,6 +31,26 @@ describe("canGeneratePpt (K1.2 SC1/SC2)", () => {
 });
 
 describe("hasShowrunnerGrant", () => {
+  it.each(["showrunner", " /showrunner/ "])("accepts the same legacy root grant as login: %j", (page) => {
+    expect(hasShowrunnerGrant([page], [])).toBe(true);
+  });
+
+  it.each([
+    "showrunner/decks", "/showrunner/decks", "showrunner-extra", "dashboard",
+    "/dashboard", "roles", "https://example.invalid/showrunner", "//showrunner",
+    "showrunner?admin=true", "showrunner#admin", "showrunner/../members",
+    "showrunner%2fdecks", "showrunner\\decks", "showrunner//decks",
+  ])("does not mint a root PPT grant from %j", (page) => {
+    expect(hasShowrunnerGrant([page], [])).toBe(false);
+    expect(canGeneratePpt({ role: "LT_MEMBER", memberId: "m1", allowedPages: [page] })).toBe(false);
+  });
+
+  it("keeps empty legacy page semantics separate from a Showrunner designation", () => {
+    expect(hasShowrunnerGrant([], [])).toBe(false);
+    expect(hasShowrunnerGrant([], ["showrunner"])).toBe(true);
+    expect(canGeneratePpt({ role: "LT_MEMBER", allowedPages: ["showrunner"] })).toBe(false);
+  });
+
   it("handles missing inputs", () => {
     expect(hasShowrunnerGrant(undefined, undefined)).toBe(false);
     expect(hasShowrunnerGrant(null, null)).toBe(false);

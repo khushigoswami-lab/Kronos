@@ -9,7 +9,7 @@ const h = vi.hoisted(() => ({
   config: null as NextAuthConfig | null,
   actor: {
     id: "combined-actor", role: "LT_MEMBER" as Role, status: "ACTIVE",
-    activationPending: false, chapterId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", memberId: null,
+    activationPending: false, chapterId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", memberId: null as string | null,
     firstName: "Combined", lastName: "Fixture", email: "fixture@example.invalid",
     passwordHash: "fixture-hash", allowedPages: [] as string[], updatedAt: new Date(0),
   },
@@ -17,6 +17,8 @@ const h = vi.hoisted(() => ({
   pathname: "/traffic-lights", replace: vi.fn(), update: vi.fn(),
   user: vi.fn(), findUnique: vi.fn(), findFirst: vi.fn(),
   entitlements: vi.fn(), seat: vi.fn(), access: vi.fn(), grant: vi.fn(), raw: vi.fn(), routeAccess: vi.fn(),
+  pageMap: {} as Record<string, string | null>, member: vi.fn(), userUpdate: vi.fn(),
+  designations: vi.fn(),
 }));
 
 vi.mock("next-auth", () => ({ default: (config: NextAuthConfig) => {
@@ -40,16 +42,20 @@ vi.mock("@/lib/auth-utils", () => ({
   verifyAutoLoginToken: () => true,
 }));
 vi.mock("@/lib/prisma", () => ({ prisma: {
-  user: { findUnique: h.user, update: vi.fn(async () => h.actor) },
+  user: { findUnique: h.user, update: h.userUpdate },
+  member: { findFirst: h.member },
   chapter: { findUnique: h.findUnique, findFirst: h.findFirst, findMany: vi.fn(async () => []) },
-  chapterDesignation: { findMany: vi.fn(async () => []) },
+  chapterDesignation: { findMany: h.designations },
   userChapterAccess: { findUnique: h.grant },
   $queryRaw: h.raw,
 } }));
 vi.mock("@/lib/chapter-access", () => ({ userCanAccessChapter: h.access }));
 vi.mock("@/lib/billing/module-entitlements", () => ({ loadChapterModuleEntitlements: h.entitlements }));
 vi.mock("@/lib/seat-limit", () => ({ checkChapterSeatLimit: h.seat }));
-vi.mock("@/lib/page-plan-map", () => ({ getPagePlanMap: async () => ({}) }));
+vi.mock("@/lib/page-plan-map", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@/lib/page-plan-map")>(),
+  getPagePlanMap: async () => h.pageMap,
+}));
 // Live route authorization has independent tests using its real helpers.
 vi.mock("@/lib/chapter-api-access", () => ({
   assertChapterRouteAccess: h.routeAccess,
@@ -59,9 +65,14 @@ import { updateLtUserSchema } from "@/lib/validations/lt-user";
 import { ChapterProvider, useChapterContext } from "@/contexts/ChapterContext";
 import TrafficLightsPage from "@/app/traffic-lights/page";
 import { GET } from "@/app/api/chapters/resolve-landing/route";
+import { canGeneratePpt } from "@/lib/authorization/ppt-generate-access";
+import { authorizeChapterAction } from "@/lib/authorization/chapter-action";
 
 const kronos = { id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", slug: "kronos", name: "Kronos", status: "ACTIVE", updatedAt: new Date(0), pptSetupCompletedAt: new Date(0) };
 const retired = { ...kronos, id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", slug: "test-kronos", name: "Test Kronos", status: "INACTIVE" };
+const orphan = { ...retired, id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc", slug: "retired-no-alias" };
+const remembered = { ...kronos, id: "dddddddd-dddd-4ddd-8ddd-dddddddddddd", slug: "remembered-active", name: "Z Remembered" };
+const chapters = [kronos, retired, orphan, remembered];
 const origin = "http://localhost";
 function Selection() {
   const context = useChapterContext();
@@ -91,14 +102,19 @@ async function authorize(path: string) {
 beforeAll(async () => { await vi.importActual("@/lib/auth"); });
 beforeEach(() => {
   vi.clearAllMocks();
-  h.actor = { ...h.actor, role: "LT_MEMBER", status: "ACTIVE", chapterId: kronos.id, allowedPages: [] };
+  h.actor = { ...h.actor, role: "LT_MEMBER", status: "ACTIVE", activationPending: false, chapterId: kronos.id, memberId: null, allowedPages: [] };
+  h.pageMap = {};
   h.session = null;
   h.pathname = "/traffic-lights";
   sessionStorage.clear();
   window.history.replaceState(null, "", "/");
-  h.user.mockImplementation(async () => ({ ...h.actor, chapter: h.actor.chapterId === retired.id ? retired : kronos }));
+  h.user.mockImplementation(async () => ({ ...h.actor, chapter: chapters.find(chapter => chapter.id === h.actor.chapterId) }));
+  h.userUpdate.mockImplementation(async () => h.actor);
+  h.designations.mockResolvedValue([]);
+  h.member.mockImplementation(async ({ where }: { where: { id: string; chapterId: string } }) =>
+    where.id === h.actor.memberId && where.chapterId === kronos.id ? { id: where.id, chapterId: kronos.id, status: "ACTIVE" } : null);
   h.findUnique.mockImplementation(async ({ where }: { where: { id?: string; slug?: string } }) =>
-    [kronos, retired].find((chapter) => where.id ? where.id === chapter.id : where.slug === chapter.slug) ?? null);
+    chapters.find((chapter) => where.id ? where.id === chapter.id : where.slug === chapter.slug) ?? null);
   h.findFirst.mockResolvedValue(kronos);
   h.access.mockImplementation(async (_id: string, _role: string, chapterId: string) => chapterId === h.actor.chapterId);
   h.grant.mockResolvedValue(null);
@@ -114,13 +130,132 @@ beforeEach(() => {
     if (url.origin !== origin) throw new Error("Only in-memory local test transport is allowed");
     if (url.pathname === "/api/chapters/resolve-landing") return GET(new NextRequest(url));
     const identifier = decodeURIComponent(url.pathname.slice("/api/chapters/".length));
-    const found = [kronos, retired].find((chapter) => chapter.slug === identifier || chapter.id === identifier);
+    const found = chapters.find((chapter) => chapter.slug === identifier || chapter.id === identifier);
     return found ? Response.json({ data: found }) : Response.json({ error: "Chapter not found" }, { status: 404 });
   }));
 });
 afterEach(() => vi.unstubAllGlobals());
 
 describe("combined S4.4 / S5.5 real callback and chapter dispatch", () => {
+  it("keeps the resolved Super Admin route chapter for an Off fallback under a retired JWT", async () => {
+    h.actor.role = "SUPER_ADMIN";
+    h.actor.chapterId = orphan.id;
+    h.pageMap = { "/traffic-lights": "off" };
+    await login();
+    expect((await authorize("/remembered-active/traffic-lights") as Response).headers.get("location"))
+      .toBe(origin + "/remembered-active/members");
+    expect(await authorize("/remembered-active/members")).toBe(true);
+  });
+
+  it.each([
+    { name: "remembered active selection", stored: remembered.id, slug: "remembered-active", page: "members" },
+    { name: "retired selection without alias", stored: orphan.id, slug: "kronos", page: "members" },
+    { name: "retired JWT without stored selection", stored: null, slug: "kronos", page: "members" },
+    { name: "members also Off", stored: remembered.id, slug: "remembered-active", page: "billing" },
+    { name: "no active chapter", stored: orphan.id, slug: null, page: null },
+  ])("resolves the Super Admin chapter before an Off landing fallback: $name", async ({ stored, slug, page }) => {
+    h.actor.role = "SUPER_ADMIN";
+    h.actor.chapterId = orphan.id;
+    h.pageMap = { "/traffic-lights": "off", ...(page === "billing" ? { "/members": "off", "/billing": "off" } : {}) };
+    if (stored) sessionStorage.setItem("selectedChapterId:combined-actor", stored);
+    if (!slug) h.findFirst.mockResolvedValue(null);
+    const session = await login();
+    expect(session.user.chapterSlug).toBe("retired-no-alias");
+    expect((await authorize("/") as Response).headers.get("location")).toBe(origin + "/traffic-lights");
+    // This exact middleware intercept must admit the real chapter dispatcher.
+    expect(await authorize("/traffic-lights")).toBe(true);
+    render(<ChapterProvider><TrafficLightsPage /></ChapterProvider>);
+    const target = slug ? `/${slug}/traffic-lights` : "/admin/chapters";
+    await waitFor(() => expect(h.replace).toHaveBeenCalledWith(target));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    if (slug) {
+      const fallback = await authorize(target) as Response;
+      expect(fallback.headers.get("location")).toBe(`${origin}/${slug}/${page}`);
+      // Follow the fallback under the SAME stale JWT: it must terminate.
+      expect(await authorize(`/${slug}/${page}`)).toBe(true);
+    } else {
+      expect(await authorize(target)).toBe(true);
+    }
+    expect(h.raw).not.toHaveBeenCalled();
+  });
+
+  it.each(["showrunner", " /showrunner/ "])("keeps unchanged legacy grant %j consistent through credentials, JWT, UI and live PPT authorization", async (grant) => {
+    h.actor.memberId = "linked-active-member";
+    h.actor.allowedPages = [grant];
+    const storedPages = h.actor.allowedPages;
+    const storedSnapshot = [...storedPages];
+    h.entitlements.mockResolvedValue({ planKeys: ["ppt"], modules: [{ key: "ppt", state: "ACTIVE", provenance: "PURCHASED", currentPeriodStart: new Date(0), currentPeriodEnd: new Date("2099-01-01") }], serviceKeys: [], services: [], renewalDate: null });
+    const session = await login();
+    expect(session.user.allowedPages).toEqual(["/showrunner"]);
+    expect(session.user.designations).toEqual([]);
+    expect(canGeneratePpt(session.user)).toBe(true);
+    expect(await authorizeChapterAction(session, kronos.id, "ppt.generate")).toMatchObject({ ok: true });
+    expect(h.actor.allowedPages).toBe(storedPages);
+    expect(storedPages).toEqual(storedSnapshot);
+    // Login may record its timestamp, but may never repair stored grants.
+    for (const [write] of h.userUpdate.mock.calls) expect(Object.keys(write.data)).toEqual(["lastLoginAt"]);
+
+    // Stale UI claims cannot survive live account, member, grant or module revocation.
+    h.actor.status = "INACTIVE";
+    expect(await authorizeChapterAction(session, kronos.id, "ppt.generate")).toMatchObject({ ok: false, response: { status: 403 } });
+    h.actor.status = "ACTIVE";
+    h.actor.activationPending = true;
+    expect((await authorizeChapterAction(session, kronos.id, "ppt.generate")).ok).toBe(false);
+    h.actor.activationPending = false;
+    h.member.mockResolvedValue(null);
+    expect((await authorizeChapterAction(session, kronos.id, "ppt.generate")).ok).toBe(false);
+    h.member.mockResolvedValue({ id: h.actor.memberId, chapterId: kronos.id, status: "ACTIVE" });
+    h.actor.allowedPages = ["members"];
+    expect((await authorizeChapterAction(session, kronos.id, "ppt.generate")).ok).toBe(false);
+    h.actor.allowedPages = storedPages;
+    h.entitlements.mockResolvedValue({ modules: [] });
+    expect((await authorizeChapterAction(session, kronos.id, "ppt.generate")).ok).toBe(false);
+  });
+
+  it.each([
+    { stored: ["showrunner/decks"], normalized: ["/showrunner/decks"] },
+    { stored: ["members"], normalized: ["/members"] },
+    { stored: [], normalized: [] },
+  ])("does not promote legacy page list $stored to a PPT root grant", async ({ stored, normalized }) => {
+    h.actor.memberId = "linked-active-member";
+    h.actor.allowedPages = stored;
+    const session = await login();
+    expect(session.user.allowedPages).toEqual(normalized);
+    expect(canGeneratePpt(session.user)).toBe(false);
+    expect(await authorizeChapterAction(session, kronos.id, "ppt.generate")).toMatchObject({ ok: false, response: { status: 403 } });
+    expect(h.actor.allowedPages).toEqual(stored);
+    // [] still permits ordinary chapter navigation; descendants stay narrow.
+    expect(await authorize(stored.length ? "/kronos" + normalized[0] : "/kronos/members")).toBe(true);
+    if (stored[0] === "showrunner/decks") expect(await authorize("/kronos/showrunner")).not.toBe(true);
+  });
+
+  it.each([["roles"], ["dashboard"], ["showrunner%2fdecks"]])("keeps invalid-only stored grants %j denied without repairing the row", async (...stored) => {
+    h.actor.memberId = "linked-active-member";
+    h.actor.allowedPages = stored;
+    const provider = h.config!.providers[0] as CredentialsConfig;
+    expect(await provider.authorize({ email: h.actor.email, password: "fixture-password" }, new Request(origin))).toBeNull();
+    const token = await h.config!.callbacks!.jwt!({ token: { id: h.actor.id, chapterId: kronos.id, allowedPages: ["/showrunner"] } } as never);
+    const session = await h.config!.callbacks!.session!({ session: { user: {}, expires: "2099-01-01" }, token } as never);
+    expect(session.user).toBeUndefined();
+    expect(canGeneratePpt({ role: "LT_MEMBER", memberId: h.actor.memberId, allowedPages: stored })).toBe(false);
+    expect(await authorizeChapterAction({ user: { id: h.actor.id } }, kronos.id, "ppt.generate")).toMatchObject({ ok: false, response: { status: 403 } });
+    expect(h.actor.allowedPages).toEqual(stored);
+    expect(h.userUpdate).not.toHaveBeenCalled();
+  });
+
+  it("retains designation-backed PPT authority with explicit empty legacy pages and revokes it live", async () => {
+    h.actor.memberId = "linked-active-member";
+    h.actor.allowedPages = [];
+    h.designations.mockResolvedValue([{ updatedAt: new Date(0), roleDefinition: { slug: "showrunner", isActive: true, updatedAt: new Date(0) } }]);
+    h.entitlements.mockResolvedValue({ planKeys: ["ppt"], modules: [{ key: "ppt", state: "ACTIVE", provenance: "PURCHASED", currentPeriodStart: new Date(0), currentPeriodEnd: new Date("2099-01-01") }], serviceKeys: [], services: [], renewalDate: null });
+    const session = await login();
+    expect(canGeneratePpt(session.user)).toBe(true);
+    expect((await authorizeChapterAction(session, kronos.id, "ppt.generate")).ok).toBe(true);
+    h.designations.mockResolvedValue([]);
+    expect((await authorizeChapterAction(session, kronos.id, "ppt.generate")).ok).toBe(false);
+    expect(h.actor.allowedPages).toEqual([]);
+  });
+
   it("keeps an unknown-only LT role save denied at both login and existing-session refresh", async () => {
     const saved = updateLtUserSchema.parse({ allowedPages: ["/roles", "/upload", "/summary"] });
     expect(saved.allowedPages).toEqual(["/dashboard"]);

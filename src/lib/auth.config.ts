@@ -220,7 +220,10 @@ export const authConfig: NextAuthConfig = {
       // Let the Super Admin landing page resolve an active chapter instead of
       // redirecting back to the stale session slug at this second intercept.
       const isSuperAdminLanding = pathname === "/traffic-lights" && auth?.user?.role === "SUPER_ADMIN";
-      if (!isSuperAdminLanding && parts.length >= 2 && parts[1] && CHAPTER_DASHBOARD_ROUTES.includes(parts[1])) {
+      // This identity-only dispatcher must resolve the active chapter before
+      // the chapter route applies Off policy and chooses an enabled fallback.
+      if (isSuperAdminLanding) return true;
+      if (parts.length >= 2 && parts[1] && CHAPTER_DASHBOARD_ROUTES.includes(parts[1])) {
         if (auth?.user?.chapterSlug) {
           const rest = parts.slice(1).join("/");
           return Response.redirect(new URL(`/${auth.user.chapterSlug}/${rest}`, request.nextUrl), 307);
@@ -315,7 +318,12 @@ export const authConfig: NextAuthConfig = {
           const billing = operator && page === "/billing";
           const plan = planForPath(page, modulePagePlanMap);
           if (!billing && ((!isReferenceChapter && isPathOff(page, pagePlanMap)) || (plan && role !== "SUPER_ADMIN" && !auth?.user?.planKeys?.includes(plan)))) continue;
-          const target = page === "/layouts" ? page : auth?.user?.chapterSlug ? `/${auth.user.chapterSlug}${page}` : page;
+          // Super Admin chapter navigation follows the resolved URL, never a
+          // possibly retired JWT selection. Other actors remain session-bound.
+          const chapterSlug = role === "SUPER_ADMIN"
+            ? (!RESERVED_PREFIXES.includes(parts[1]) ? parts[1] : null)
+            : auth?.user?.chapterSlug;
+          const target = page === "/layouts" ? page : chapterSlug ? `/${chapterSlug}${page}` : page;
           if (target !== pathname) return Response.redirect(new URL(target, request.nextUrl));
         }
         if (role === "SUPER_ADMIN") return Response.redirect(new URL("/admin/plan-management", request.nextUrl));

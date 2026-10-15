@@ -1,7 +1,7 @@
 /**
  * K1.2: the single rule for "may this user generate / download the PPT deck".
  *
- * Pure and dependency-free so the server policy (`chapter-action.ts`, which
+ * Pure and edge-compatible so the server policy (`chapter-action.ts`, which
  * reads live database state) and the header "Download PPT" button (which only
  * has session claims) apply the exact same predicate. Never fork this rule.
  *
@@ -12,6 +12,8 @@
  *   - everything else: never.
  */
 
+import { normalizeChapterAllowedPages } from "@/lib/roles/allowed-pages";
+
 export const SHOWRUNNER_DESIGNATION_SLUG = "showrunner";
 export const SHOWRUNNER_ALLOWED_PAGE = "/showrunner";
 
@@ -21,7 +23,7 @@ export function hasShowrunnerGrant(
   activeDesignationSlugs: readonly string[] | null | undefined,
 ): boolean {
   return (
-    (allowedPages ?? []).includes(SHOWRUNNER_ALLOWED_PAGE) ||
+    normalizeChapterAllowedPages(allowedPages ?? []).includes(SHOWRUNNER_ALLOWED_PAGE) ||
     (activeDesignationSlugs ?? []).includes(SHOWRUNNER_DESIGNATION_SLUG)
   );
 }
