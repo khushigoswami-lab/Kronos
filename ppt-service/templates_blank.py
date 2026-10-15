@@ -26,6 +26,10 @@ from theme import (
 )
 
 
+from template_text import fit_template_builder_text
+
+
+@fit_template_builder_text
 def build_blank_slide(prs, data=None):
     """Render a blank canvas, optionally with a title and/or body text.
 

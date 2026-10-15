@@ -84,6 +84,10 @@ def _coerce_int(value, default):
         return default
 
 
+from template_text import fit_template_builder_text
+
+
+@fit_template_builder_text
 def build_single_person_slide(prs, data=None, *, name_top=4.62, binding_names=None):
     """
     Single person with photo LEFT and name/role RIGHT.
@@ -378,6 +382,7 @@ def build_single_person_slide(prs, data=None, *, name_top=4.62, binding_names=No
     return slide
 
 
+@fit_template_builder_text
 def build_side_by_side_slide(prs, data=None):
     """
     Leadership Team / VH Lead slide: photo left, role + name right with gray accent bar.
@@ -951,6 +956,7 @@ def _build_multi_person_rows(prs, title, people, title_color=None,
     return slide
 
 
+@fit_template_builder_text
 def build_multi_person_slide(prs, data=None):
     """
     Unified 2+ people grid renderer (Task 2 consolidation target).
@@ -1051,6 +1057,7 @@ def build_multi_person_slide(prs, data=None):
     return slide
 
 
+@fit_template_builder_text
 def build_presenter_card_slide(prs, data=None):
     """Feature Presentation / Launch Pad: photo LEFT, name/company/category RIGHT.
 

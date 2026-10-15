@@ -88,9 +88,25 @@ export function useSlideDefinitions(chapterId: string | null, enabledOnly = fals
   });
 }
 
+type SlideCreateErrorCode = "SLIDE_CREATE_CONFLICT" | "SLIDE_KEY_CONFLICT";
+
+/** Only known server conflict codes may supply actionable create guidance. */
+export class SlideCreateError extends Error {
+  constructor(readonly code?: SlideCreateErrorCode) {
+    super(code === "SLIDE_CREATE_CONFLICT"
+      ? "Slides changed during creation. Keep your draft, reload slides and retry."
+      : code === "SLIDE_KEY_CONFLICT"
+        ? "A slide with this key already exists, including Deleted slides. Restore it or choose a different key."
+        : "Failed to create slide");
+    this.name = "SlideCreateError";
+  }
+}
+
 export function useCreateSlide(chapterId: string | null) {
   const queryClient = useQueryClient();
   return useMutation({
+    // A lost response can follow a committed POST. Retry only by user action.
+    retry: false,
     mutationFn: async (data: {
       slideKey?: string;
       label: string;
@@ -101,13 +117,23 @@ export function useCreateSlide(chapterId: string | null) {
       isEnabled?: boolean;
       config?: Record<string, unknown>;
     }) => {
-      const res = await fetch(`/api/chapters/${chapterId}/slide-definitions`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(data),
-      });
-      if (!res.ok) throw new Error("Failed to create slide");
-      return res.json();
+      try {
+        const res = await fetch(`/api/chapters/${chapterId}/slide-definitions`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(data),
+        });
+        if (!res.ok) {
+          const body: unknown = await res.json().catch(() => null);
+          const code = res.status === 409 && body !== null && typeof body === "object" && !Array.isArray(body)
+            ? (body as Record<string, unknown>).code : undefined;
+          // Never render arbitrary API error text, parser errors or internal exceptions.
+          throw new SlideCreateError(code === "SLIDE_CREATE_CONFLICT" || code === "SLIDE_KEY_CONFLICT" ? code : undefined);
+        }
+        return await res.json();
+      } catch (error) {
+        throw error instanceof SlideCreateError ? error : new SlideCreateError();
+      }
     },
     onSuccess: () => {
       return queryClient.invalidateQueries({ queryKey: ["slide-definitions", chapterId] });

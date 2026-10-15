@@ -412,6 +412,12 @@ def apply_theme_palette(prs, chapter_theme: Any) -> None:
     from theme_keepout import apply_keepout_zones
     apply_keepout_zones(prs, chapter_theme)
 
+    # Title sizing and theme font replacement happen after saved layout controls.
+    # Measure the final typography; already-fitting text retains its formatting.
+    from template_text import fit_slide_text
+    for slide in prs.slides:
+        fit_slide_text(slide, marked_only=True)
+
 
 # ── P4: page numbers ────────────────────────────────────────────────────────
 

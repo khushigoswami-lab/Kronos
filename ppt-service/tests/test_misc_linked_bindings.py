@@ -16,6 +16,7 @@ import pytest
 SERVICE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SERVICE))
 from linked_bindings import get_bindings
+from typography_contract import assert_fit, fits
 import templates_misc as current
 
 BASE = "c2b387dbbaad196e6a82c87798c34c9d3d9a37e9"
@@ -84,13 +85,14 @@ def test_visitors_bind_actual_four_column_table_per_page(count):
             assert len(table.columns) == 4
             assert table.cell(1,0).text == visitors[page*4]["visitor_name"]
 
-def test_speaker_source_formatted_date_and_names_group_respects_four_slot_overflow():
+def test_speaker_source_formatted_date_and_names_group_keeps_every_slot_beyond_four():
+    # K2.1: a fifth slot is no longer dropped; it shrinks into a denser grid.
     data={"title":"OWNED ROTATION","slot_list":[{"date":"2026-10-03","names":f"OWNED NAME {i}"} for i in range(5)],"launchpad":"OWNED LAUNCH"}
     slide=build("build_speaker_rotation_slide",data).slides[0]
     assert binding_keys(slide)=={"title","slots","launchpad"}
-    assert len(get_bindings(slide)["slots"])==8
+    assert len(get_bindings(slide)["slots"])==10
     assert get_bindings(slide)["slots"][0].text=="03-Oct-2026"
-    assert not any("OWNED NAME 4" in shape.text for shape in get_bindings(slide)["slots"])
+    assert any("Owned Name 4" in shape.text for shape in get_bindings(slide)["slots"])
     assert_one_owner_per_bound_shape(slide)
 
 def test_renewal_filtered_column_keeps_original_source_field_identity():
@@ -141,9 +143,10 @@ def test_static_i_have_never_invents_input_binding():
     assert get_bindings(slide)=={}
     assert slide.shapes[0].text=="Referrals & Testimonials"
 
+# Speaker Rotation intentionally changes casing, fit and footer geometry in K2;
+# its output is covered by test_k2_layout_text_guard, not the frozen XML baseline.
 @pytest.mark.parametrize("symbol,data",[
     ("build_title_only_slide",{"title":"OWNED TITLE","subtitle":"OWNED SUBTITLE"}),
-    ("build_speaker_rotation_slide",{"slot_list":[{"date":"2026-10-03","names":"OWNED NAME"}],"launchpad":"OWNED LAUNCH"}),
     ("build_big_value_slide",{"stats":[{"value":"1234","label":"OWNED VALUE"}]}),
     ("build_core_values_slide",{"values":[{"label":"OWNED VALUE"}]}),
     ("build_image_slide",{"title":"OWNED IMAGE"}),
@@ -153,7 +156,27 @@ def test_static_i_have_never_invents_input_binding():
     ("build_i_have_slide",{}),
 ])
 def test_registration_changes_no_serialized_xml_content_geometry_style_or_other_parts(baseline,symbol,data):
-    assert package_parts(build(symbol,data)) == package_parts(build(symbol,data,module=baseline))
+    actual, original = build(symbol,data), build(symbol,data,module=baseline)
+    if symbol == "build_big_value_slide":
+        # The short 200pt value originally overflowed its 3.3in frame. Only
+        # its upper edge moves; bottom, label clearance and every package
+        # byte apart from those exact geometry attributes remain protected.
+        value = get_bindings(actual.slides[0])["value"][0]
+        old_value = next(s for s in original.slides[0].shapes if s.has_text_frame and s.text == value.text)
+        assert not fits(old_value), "fixture must prove the historical overflow"
+        assert_fit(value)
+        assert value.text_frame._txBody.xml == old_value.text_frame._txBody.xml
+        assert value.left == old_value.left and value.width == old_value.width
+        assert (old_value.top, old_value.height) == (current.Inches(1.8), current.Inches(3.3))
+        assert (value.top, value.height) == (current.Inches(1.65), current.Inches(3.45))
+        assert abs(value.top + value.height - current.Inches(5.1)) <= 2
+        label = get_bindings(actual.slides[0])["label"][0]
+        assert label.top - value.top - value.height >= current.Inches(.1) - 2
+        assert label.top + label.height < current.Inches(6.41)
+        # Restore only the two asserted intentional geometry attributes in
+        # this test copy, then retain the full serialized package comparison.
+        value.top, value.height = old_value.top, old_value.height
+    assert package_parts(actual) == package_parts(original)
 
 
 def test_owned_fixture_has_distinct_serialized_blank_layout_part():

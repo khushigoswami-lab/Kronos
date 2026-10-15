@@ -36,6 +36,10 @@ from linked_bindings import register_shape
 from standard_people import render_standard_people_slide, render_explicit_member_captions
 
 
+from template_text import fit_template_builder_text
+
+
+@fit_template_builder_text
 def build_sponsor_card_slide(prs, data=None):
     """
     Build a single sponsor-card slide using the bottom-weighted layout.

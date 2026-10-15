@@ -39,10 +39,24 @@ function extractExt(fileName) {
   return last.toLowerCase();
 }
 
+export const FORBIDDEN_OFFICE_EXTS = new Set([
+  "ppt",
+  "doc",
+  "docx",
+  "xls",
+  "xlsx",
+  "pdf",
+  "pps",
+  "ppsx",
+  "key",
+  "pages",
+  "numbers",
+]);
+
 /**
  * Validate an upload request.
  * @param {{mime?: string, size?: number, fileName?: string, fieldKey?: string}} input
- * @returns {{ok: true, category: "image"|"video", maxBytes: number, ext: string}
+ * @returns {{ok: true, category: "image"|"video"|"pptx", maxBytes: number, ext: string}
  *         | {ok: false, status: 400|413|415, error: string}}
  */
 export function validateUpload({ mime, size, fileName, fieldKey }) {
@@ -60,6 +74,15 @@ export function validateUpload({ mime, size, fileName, fieldKey }) {
     };
   }
 
+  const rawExt = extractExt(fileName);
+  if (fieldKey === "pptx_path" && FORBIDDEN_OFFICE_EXTS.has(rawExt)) {
+    return {
+      ok: false,
+      status: 400,
+      error: "This is not a .pptx file",
+    };
+  }
+
   if (typeof size !== "number" || size <= 0) {
     return { ok: false, status: 400, error: "File is empty or size is invalid" };
   }
@@ -72,8 +95,9 @@ export function validateUpload({ mime, size, fileName, fieldKey }) {
   const looksLikePptx =
     PPTX_MIMES.includes(mime) ||
     (mime === "application/octet-stream" &&
-      typeof fileName === "string" &&
-      fileName.toLowerCase().endsWith(".pptx"));
+      (fieldKey === "pptx_path" ||
+        (typeof fileName === "string" &&
+          fileName.toLowerCase().endsWith(".pptx"))));
 
   if (IMAGE_MIMES.includes(mime)) {
     category = "image";
@@ -92,6 +116,12 @@ export function validateUpload({ mime, size, fileName, fieldKey }) {
     };
   }
 
+  // Presentation fields must reach byte validation as PPTX, never as media
+  // subsequently renamed .pptx. MIME spoofing is checked by validateUploadBytes.
+  if (fieldKey === "pptx_path" && category !== "pptx") {
+    return { ok: false, status: 415, error: "This field requires a .pptx presentation" };
+  }
+
   // Size check
   if (typeof size === "number" && size > maxBytes) {
     const maxMB = Math.round(maxBytes / (1024 * 1024));
@@ -102,7 +132,10 @@ export function validateUpload({ mime, size, fileName, fieldKey }) {
     };
   }
 
-  const ext = extractExt(fileName);
+  let ext = rawExt;
+  if (fieldKey === "pptx_path") {
+    ext = "pptx";
+  }
   return { ok: true, category, maxBytes, ext };
 }
 

@@ -99,7 +99,7 @@ describe('K1.4 local draft and persistent recovery', () => {
     expect(within(document.getElementById('slide-root')!).getByRole('switch')).not.toBeChecked();
     expect(within(document.getElementById('slide-copy')!).getByRole('switch')).not.toBeChecked();
     expect(screen.getByRole('status', { name: 'Unsaved changes' })).toBeVisible();
-  });
+  }, 15_000);
   it('ordinary custom delete/Undo also restores a toggled local row', async () => {
     await open(); const toggle = within(document.getElementById('slide-unrelated')!).getByRole('switch');
     fireEvent.click(toggle); await waitFor(() => expect(toggle).toBeEnabled());

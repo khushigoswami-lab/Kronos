@@ -148,8 +148,9 @@ def test_v1_complete_legacy_title_matches_actual_baseline(length, fields, theme,
     key = f'{length}/{"null" if fields is None else "absent"}/{"LEGACY" if theme else "none"}'
     baseline = baseline_linked[key]
     title = next(s for s in captions(candidate) if s.text == data["title"])
-    assert title.text_frame.paragraphs[0].font.size.pt == 36
-    assert serialize(candidate) == baseline
+    # The frozen Calibri Bold 36pt paragraphs overflow these unbroken titles.
+    # Keep the reference immutable and permit only independently minimal fitting.
+    _assert_legacy_title_contract(candidate, baseline, photo)
 
 
 def test_v1_title_removes_only_baseline_cutoff(baseline_linked, tmp_path):
@@ -210,3 +211,59 @@ def test_v1_facts_cannot_shift_member_order_or_override_photos(broken, tmp_path)
     doc = _member_card_document(capacity=4, detail_mode="assignment")
     with pytest.raises(ValueError, match="source facts must match"):
         _render_member_card_grid(None, data, doc, {}, doc["slots"][0])
+
+
+def _assert_legacy_title_contract(raw, baseline, photo):
+    import hashlib
+    from typography_contract import assert_caption_snapshot
+    actual = serialize(raw)
+    assert_caption_snapshot(raw, actual, baseline)
+    # Only the title's overflowing typography may differ from this reference.
+    assert actual[0][1:] == baseline[0][1:]
+    prs = Presentation(raw)
+    title = prs.slides[0].shapes[0]
+    frame = title.text_frame
+    assert (frame.margin_left, frame.margin_top, frame.margin_right, frame.margin_bottom) == (0, 0, 0, 0)
+    pictures = [s for s in prs.slides[0].shapes if s.shape_type == 13]
+    assert len(pictures) == 1
+    assert pictures[0].image.sha1 == hashlib.sha1(photo.read_bytes()).hexdigest()
+
+
+@pytest.mark.parametrize("mutation", ["text", "small", "photo", "image", "crop", "geometry", "margins", "style"])
+def test_legacy_title_contract_rejects_unrelated_changes(mutation, baseline_linked, tmp_path):
+    import io
+    from pptx.util import Pt
+    from pptx.dml.color import RGBColor
+    photo = synthetic_photo(tmp_path / "fictional.png")
+    data = generated_payload("multi_person", None, photo, 1)
+    data["title"] = "A" + "a" * 99
+    raw = render("linked_v1", data, None)
+    baseline = baseline_linked["100/absent/none"]
+    _assert_legacy_title_contract(raw, baseline, photo)
+    prs = Presentation(raw)
+    title = prs.slides[0].shapes[0]
+    picture = next(s for s in prs.slides[0].shapes if s.shape_type == 13)
+    if mutation == "text":
+        title.text_frame.paragraphs[0].runs[0].text = title.text[:-1]
+    elif mutation == "small":
+        title.text_frame.paragraphs[0].font.size = Pt(8)
+    elif mutation == "photo":
+        picture.width -= 91440
+    elif mutation == "image":
+        from PIL import Image
+        replacement = io.BytesIO()
+        Image.new("RGB", (20, 20), "red").save(replacement, format="PNG")
+        picture.part.related_part(picture._element.blipFill.blip.rEmbed)._blob = replacement.getvalue()
+    elif mutation == "crop":
+        picture.crop_left += .05
+    elif mutation == "geometry":
+        title.height += 91440
+    elif mutation == "margins":
+        title.text_frame.margin_top = 12700
+    else:
+        title.text_frame.paragraphs[0].font.color.rgb = RGBColor.from_string("FFFFFF")
+    changed = io.BytesIO()
+    prs.save(changed)
+    changed.seek(0)
+    with pytest.raises(AssertionError):
+        _assert_legacy_title_contract(changed, baseline, photo)

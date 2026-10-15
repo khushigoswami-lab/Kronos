@@ -386,7 +386,7 @@ describe("POST /api/ppt/auto-generate saved deck selection", () => {
     else mocks.collectExternalAttachments.mockImplementation(async (map: Record<string, string>) => Object.entries(map).map(([key, sourcePath]) => ({ memberName: `presentations/${key}.pptx`, sourcePath, size: 1, mtimeNs: '1' })));
     expect((await POST(validRequest({ slides: { slide_a: { pptx_path: '/uploads/synthetic-linked.pptx' } } }))).status).toBe(202);
     const payload = submittedPayload();
-    expect(payload.enabled).toMatchObject({ slide_a: false, repeat: !missing, nested: !missing });
+    expect(payload.enabled).toMatchObject({ slide_a: false, repeat: true, nested: true });
     if (missing) {
       expect(payload.warnings).toEqual(expect.arrayContaining([
         expect.objectContaining({ code: 'ATTACHMENT_MISSING', slideKey: 'repeat', label: 'Linked Again' }),
@@ -420,7 +420,7 @@ describe("POST /api/ppt/auto-generate saved deck selection", () => {
       { code: 'ATTACHMENT_MISSING', slideKey: 'slide_a', label: 'Linked Original', reason: 'Its linked PowerPoint file is missing.', cutoffDate: '2026-08-25T16:00:00.000Z' },
       { code: 'ATTACHMENT_MISSING', slideKey: active, label, reason: 'Its linked PowerPoint file is missing.', cutoffDate: '2026-08-25T16:00:00.000Z' },
     ]);
-    expect(submittedPayload().enabled).toMatchObject({ slide_a: false, repeat: false, nested: false });
+    expect(submittedPayload().enabled).toMatchObject({ slide_a: true, repeat: off !== 'repeat', nested: off !== 'nested' });
   });
 
   it("generates from an explicit sequenceId in the saved order, keeping disabled slides out", async () => {
