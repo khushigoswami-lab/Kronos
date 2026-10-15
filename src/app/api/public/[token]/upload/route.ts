@@ -8,6 +8,7 @@ import { saveFile, validateFile, FileCategory } from "@/lib/upload";
 import { fetchVideoTranscode, type VideoTranscodeReceipt } from "@/lib/uploads/video-transcode";
 import { requireProfileAccess } from "@/lib/profile-access";
 import { resolveTrustedProfileOtpRecipient } from "@/lib/profile-otp-policy";
+import { SvgUploadError } from "@/lib/validations/profile-uploads";
 
 const UPLOAD_DIR = process.env.UPLOAD_DIR || "./uploads";
 const PPT_SERVICE_URL =
@@ -102,10 +103,18 @@ export async function POST(
     return NextResponse.json({ error: validationError }, { status: 400 });
   }
 
-  const url = await saveFile(
-    file, chapter.id, memberId, category,
-    index ? parseInt(index, 10) : undefined
-  );
+  let url: string;
+  try {
+    url = await saveFile(
+      file, chapter.id, memberId, category,
+      index ? parseInt(index, 10) : undefined
+    );
+  } catch (error) {
+    if (error instanceof SvgUploadError) {
+      return NextResponse.json({ error: error.message }, { status: 400 });
+    }
+    throw error;
+  }
 
   // Public-profile videos go through the same shrink pipeline as the
   // slide-content uploads. ppt-service has the uploads_data volume mounted

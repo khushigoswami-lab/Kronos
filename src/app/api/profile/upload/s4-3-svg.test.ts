@@ -1,13 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
+import { installPublicPinFixture, withTestPublicPin } from "@/test/public-pin-fixture";
+import { createSignedPublicPinCookie, getPublicPinCookieName } from "@/lib/public-pin";
 
 vi.mock("fs/promises", () => ({ mkdir: vi.fn(), writeFile: vi.fn() }));
 vi.mock("@/lib/prisma", () => ({ prisma: { memberProfile: { findUnique: vi.fn() } } }));
-vi.mock("@/lib/profile-access", () => ({ requireProfileAccess: vi.fn() }));
 vi.mock("@/lib/profile-consolidation-route-adapter", () => ({ resolvePublicProfileAliasWithPrisma: vi.fn() }));
 import { mkdir, writeFile } from "fs/promises";
 import { prisma } from "@/lib/prisma";
-import { requireProfileAccess } from "@/lib/profile-access";
 import { resolvePublicProfileAliasWithPrisma } from "@/lib/profile-consolidation-route-adapter";
 import { POST } from "./route";
 
@@ -15,23 +15,25 @@ const svg = '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></
 const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=", "base64");
 const jpeg = Buffer.from("/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////2wBDAf//////////////////////////////////////////////////////////////////////////////////////wAARCAABAAEDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAX/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFQEBAQAAAAAAAAAAAAAAAAAAAAH/xAAUEQEAAAAAAAAAAAAAAAAAAAAA/9oADAMBAAIRAxEAPwCdABmX/9k=", "base64");
 
+installPublicPinFixture();
+
 beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(prisma.memberProfile.findUnique).mockResolvedValue({
-    id: "s4-3-profile", member: { id: "s4-3-member", chapterId: "s4-3-chapter", email: "fixture@example.test", status: "ACTIVE", chapter: { status: "ACTIVE", settings: {} } },
+    id: "s4-3-profile", member: { id: "s4-3-member", chapterId: "s4-3-chapter", email: "fixture@example.test", status: "ACTIVE", chapter: withTestPublicPin({ id: "s4-3-chapter", status: "ACTIVE", settings: {} }) },
   } as never);
-  vi.mocked(requireProfileAccess).mockResolvedValue({ ok: true, required: false });
   vi.mocked(resolvePublicProfileAliasWithPrisma).mockResolvedValue({ kind: "RETAIN_SOURCE" });
-  expect(vi.isMockFunction(writeFile)).toBe(true);
-  expect(vi.isMockFunction(prisma.memberProfile.findUnique)).toBe(true);
 });
 
-function request(file: File, type: string) {
+function request(file: File, type: string, pinChapter: string | null = "s4-3-chapter") {
   const form = new FormData();
   form.set("file", file);
   form.set("type", type);
   form.set("token", "s4-3-profile-token");
-  return new NextRequest("http://localhost/api/profile/upload", { method: "POST", body: form });
+  return new NextRequest("http://localhost/api/profile/upload", {
+    method: "POST", body: form,
+    headers: pinChapter ? { cookie: `${getPublicPinCookieName(pinChapter)}=${createSignedPublicPinCookie(pinChapter)}` } : {},
+  });
 }
 
 describe.each(["member-photo", "company-logo"])("S4.3 legacy %s upload", (kind) => {
@@ -55,6 +57,18 @@ describe.each(["member-photo", "company-logo"])("S4.3 legacy %s upload", (kind) 
     expect(response.status).toBe(200);
     expect((await response.json()).filename).toMatch(new RegExp(`\\.${ext.toLowerCase()}$`));
     expect(writeFile).toHaveBeenCalledWith(expect.any(String), bytes);
+  });
+
+  it.each([null, "foreign-chapter"])("denies a missing/foreign PIN (%s) before disguised SVG reaches storage", async (pinChapter) => {
+    const response = await POST(request(new File([svg], "photo.png", { type: "image/png" }), kind, pinChapter));
+    expect(response.status).toBe(401);
+    expect(prisma.memberProfile.findUnique).toHaveBeenCalledExactlyOnceWith({
+      where: { profileToken: "s4-3-profile-token" },
+      select: { member: { select: { chapter: { select: { id: true, settings: true } } } } },
+    });
+    expect(resolvePublicProfileAliasWithPrisma).not.toHaveBeenCalled();
+    expect(mkdir).not.toHaveBeenCalled();
+    expect(writeFile).not.toHaveBeenCalled();
   });
 });
 
