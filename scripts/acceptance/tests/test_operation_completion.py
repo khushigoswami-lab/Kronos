@@ -14,6 +14,7 @@ import proof_common as common
 import staging_lease as lease
 import staging_deck
 import test_observation_publication as fixtures
+from finalization_assertions import prepared_lease, prepared_entrypoint
 
 A, Response = fixtures.A, fixtures.Response
 
@@ -158,7 +159,7 @@ print(read_json(m.root/'lease-observations'/(sys.argv[3]+'.json'))['observed_at'
                     return real(client, method, path, **kwargs)
             return real(client, method, path, **kwargs)
         with patch.object(deck_client.DeckClient, 'request', request):
-            self.entrypoint([A, A])
+            prepared_entrypoint(self, [A, A])
         self.assertTrue(fired)
         self.assertEqual(sum(url.endswith('/auto-generate') for _, url in self.calls), 1)
         self.assertEqual(self.manager.status()['lease_id'], self.state['lease_id'])
@@ -171,9 +172,9 @@ print(read_json(m.root/'lease-observations'/(sys.argv[3]+'.json'))['observed_at'
                 fired.append(True)
                 self.competing_owner()
             return real(response)
-        with patch.object(Response, 'json', body): self.entrypoint([A, A])
+        with patch.object(Response, 'json', body): prepared_entrypoint(self, [A, A])
         self.assertEqual(fired, [True])
-        self.assertTrue(self.valid_deck())
+        self.assertFalse(self.valid_deck())
 
     def concurrent_attempt(self, process=False):
         if process:
@@ -230,9 +231,9 @@ for action in ('release','cancel','acquire'):
                 self.concurrent_attempt(process)
             return real_json(response)
         with patch.object(deck_client.DeckClient, 'request', request), patch.object(Response, 'json', body):
-            self.entrypoint([A, A])
+            prepared_entrypoint(self, [A, A])
         self.assertEqual(boundaries, ['dispatch', 'response'])
-        self.assertTrue(self.valid_deck())
+        self.assertFalse(self.valid_deck())
 
     def test_actual_entrypoint_thread_dispatch_and_response_races(self):
         self.entrypoint_races(False)
@@ -265,12 +266,12 @@ for action in ('release','cancel','acquire'):
         fired = []
         def publish(path, value):
             real(path, value)
-            if Path(path).name == 'operation.json' and value.get('status') == 'COMPLETE':
+            if Path(path).name == 'operation.json' and value.get('status') == 'FINALIZING':
                 fired.append(True)
                 self.concurrent_attempt(True)
-        with patch.object(lease, 'atomic_json', publish): self.entrypoint([A, A])
+        with patch.object(lease, 'atomic_json', publish): prepared_entrypoint(self, [A, A])
         self.assertEqual(fired, [True])
-        self.assertTrue(self.release()['evidence_valid'])
+        with self.assertRaises(common.ProofError): self.release()
 
     def final_guard_race(self, mode):
         real = staging_deck.operation_lock
@@ -280,11 +281,11 @@ for action in ('release','cancel','acquire'):
         def observed(path, **kwargs):
             final = kwargs['completion_guard']
             def complete():
-                # The file mutex is gone and COMPLETE is visible. Only the
-                # kernel reservation can stop release at this exact boundary.
+                # The file mutex is gone; durable FINALIZING must block release
+                # even if the kernel reservation is recreated after death.
                 self.assertFalse(self.manager.guard.exists())
                 record = common.read_json(self.manager._operation_path(self.state) / 'operation.json')
-                self.assertEqual(record['status'], 'COMPLETE')
+                self.assertEqual(record['status'], 'FINALIZING')
                 fired.append(mode)
                 try:
                     if mode == 'same-thread':
@@ -306,9 +307,10 @@ for action in ('release','cancel','acquire'):
                 stopped = error
         self.assertEqual(fired, [mode])
         self.assertFalse(violations, 'release overtook the final completion guard: ' + repr(violations))
-        self.assertIsNone(stopped)
-        self.assertTrue(self.valid_deck())
-        self.assertTrue(self.release()['evidence_valid'])
+        self.assertIsInstance(stopped, common.ReconciliationRequired)
+        self.assertFalse(self.valid_deck())
+        self.assertEqual(common.read_json(self.root / 'deck/deck-receipt.json')['acceptance_status'], 'UNKNOWN')
+        with self.assertRaises(common.ProofError): self.release()
 
     def test_final_guard_same_thread_release_cannot_overtake_complete_record(self):
         self.final_guard_race('same-thread')
@@ -320,11 +322,11 @@ for action in ('release','cancel','acquire'):
         self.final_guard_race('process')
 
     def test_operation_complete_cannot_replay_with_fresh_output(self):
-        self.entrypoint([A, A])
+        prepared_entrypoint(self, [A, A])
         before = len(self.calls)
         with self.assertRaises(common.ProofError): self.entrypoint([A, A], 'replay')
         self.assertEqual(len(self.calls), before)
-        self.assertTrue(self.valid_deck())
+        self.assertFalse(self.valid_deck())
 
     def assert_failed_evidence(self):
         self.assertFalse(self.valid_deck())
@@ -399,7 +401,7 @@ for action in ('release','cancel','acquire'):
         committed, fired = [], []
         def write(path, value):
             real_write(path, value)
-            if Path(path).name == 'operation.json' and value.get('status') == 'COMPLETE': committed.append(True)
+            if Path(path).name == 'operation.json' and value.get('status') == 'FINALIZING': committed.append(True)
         def unlink(path, *args, **kwargs):
             result = real_unlink(path, *args, **kwargs)
             if committed and path == self.manager.guard and not fired:
@@ -417,7 +419,7 @@ for action in ('release','cancel','acquire'):
             if Path(path).name == 'operation.json' and value.get('status') == 'FAILED':
                 raise OSError('synthetic failure diagnostic refusal')
             real(path, value)
-            if Path(path).name == 'operation.json' and value.get('status') == 'COMPLETE':
+            if Path(path).name == 'operation.json' and value.get('status') == 'FINALIZING':
                 raise OSError('synthetic completion finally exception')
         with patch.object(lease, 'atomic_json', write):
             with self.assertRaises(OSError): self.entrypoint([A, A])
@@ -463,7 +465,7 @@ class DualClock(unittest.TestCase):
     def test_forward_jump_at_committed_sample_remains_valid(self):
         self.wall[0] = 150
         self.fresh().assert_held('S', self.state['lease_id'])
-        self.assertTrue(self.fresh().release('S', self.state['lease_id'])['evidence_valid'])
+        prepared_lease(self, lambda: self.fresh().release('S', self.state['lease_id']), self.manager, self.state)
 
     def test_final_150_is_bound_by_independent_elapsed_in_fresh_process(self):
         real = lease.atomic_json
@@ -513,7 +515,7 @@ except ProofError: print('REJECTED')
         manager = lease.LeaseManager(self.root / 'platform', health=lambda: A)
         state = manager.acquire('S', 'real local clock offline health', 1)
         manager.assert_held('S', state['lease_id'])
-        self.assertTrue(manager.release('S', state['lease_id'])['evidence_valid'])
+        prepared_lease(self, lambda: manager.release('S', state['lease_id']), manager, state)
 
     def test_memory_publication_delay_is_checked_by_independent_clock(self):
         real = common.ClockWitness.remember
@@ -639,7 +641,8 @@ class BlockingCompletionIO(unittest.TestCase):
         # an operation record must not fall outside the entrypoint's completion.
         with self.case() as case:
             inventory = []
-            with self.instrument(case, inventory): case.entrypoint([A, A])
+            with self.instrument(case, inventory):
+                with self.assertRaises(common.ReconciliationRequired): case.entrypoint([A, A])
         destinations = {}
         for index, destination in enumerate(inventory):
             destinations.setdefault(destination, []).append(index)

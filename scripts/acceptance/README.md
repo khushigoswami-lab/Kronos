@@ -116,18 +116,95 @@ output directory, and an abandoned reservation does not expire away. The separat
 kernel semaphore covers response parsing/close, polling, download, ZIP extraction,
 receipt publication, archive unlink, session close, generation-file-lock cleanup,
 and final completion publication/validation. HTTP callbacks can take the control
-lock; that lock is not held throughout the operation. COMPLETE is provisional
-until the terminal guard releases the semaphore. Concurrent release/cancellation
-fails closed throughout that interval, including same-thread reentry.
+lock; that lock is not held throughout the operation. Generation publishes
+FINALIZING with acceptance UNKNOWN. **Every operation directory, including legacy
+COMPLETE, blocks release/cancellation and replay until explicit controller
+reconciliation.** A recreated semaphore, absence of a process or successful lock
+acquisition cannot prove that a previous invocation completed.
+Ordinary request guards may still return a matching RESERVED lease snapshot;
+that is authorization within its one reservation, never terminal evidence or
+permission to reserve/replay another generation.
 
 Cleanup delay past expiry or any completion exception fails the entrypoint and
-voids/removes its deck receipt, independently attempting `INVALID.json`. FAILED
+voids its deck receipt, independently attempting `INVALID.json`. FAILED
 intent blocks release/replay even if diagnostic JSON publication fails. Filesystem
 refusal preventing all invalidation writes/removals requires controller inspection;
 it never authorizes release. Preserve the operation identity, checkpoint, clock
 certificate/witness and invalid evidence for explicit controller reconciliation.
 No automatic recovery command or stale-operation timeout is provided. Standalone
 `DeckClient` tests inject guards; library use does not replace this reservation.
+
+### Terminal results and explicit controller completion (FIX5)
+
+Disk publication and a later function return/process exit are not atomic. Moving
+a COMPLETE write after one more check only moves the interruption window. The
+tools therefore retain durable UNKNOWN at every terminal boundary. Lease-bound
+deck receipts are non-accepting from their **initial** publication; generation
+never returns a provisional receipt. Release and cancellation create
+`staging-finalization/` before receipt publication or lease deletion. Directory
+creation itself excludes every new owner, even with incomplete JSON or no central
+lease file. No automated path removes either finalization blocker.
+
+Release validates after publication (including fsync/replace/temp cleanup),
+actual lease unlink, control-lock cleanup and the last clock guard. All failures,
+including OSError after a side effect, attempt independent durable diagnostics and
+invalidation while retaining exclusion. Failed diagnostics cannot accept UNKNOWN.
+An unlink attempt is not a cleanup-success receipt. Preserve the first failure,
+inspection receipts, journals and exact remaining files.
+
+| Actual CLI exit | Meaning for its caller |
+| --- | --- |
+| 0 | Ordinary command completed (e.g. acquire/assert); never terminal proof acceptance |
+| 2 | Policy/validation failure; inspect and retain exclusion |
+| 3 | Unexpected failure; details suppressed; inspect and retain exclusion |
+| 4 plus RECONCILE | Preparation ended without a known failure; UNKNOWN pending explicit controller disposition |
+| Killed/abnormal/unknown exit | Completion unproven; UNKNOWN, no automatic replay |
+
+Python callers receive `ReconciliationRequired` after otherwise clean generation,
+release or cancellation. It is a distinct `ProofError` subclass, never an invalid
+receipt returned as success. Lease-bound `DeckClient.generate` returns no receipt;
+the staging entrypoint must finish its outer cleanup and signal reconciliation.
+Unbound library fixtures retain their separate receipt contract. Never substitute
+an unbound client for the staging entrypoint. Acquisition/assertion retain their
+ordinary healthy behavior.
+
+The following is a bounded **manual controller** contract, not a recovery command
+or a builder action. Quiesce other drivers and coordinate cross-PC ownership.
+Keep the exact owned child handle and wait for its actual exit. PID absence,
+stdout, a prepared marker, or exit 4 alone cannot prove completion. If the parent
+loses its exit observation, retain UNKNOWN; never reconstruct a success receipt.
+
+1. After the actual generation child exits 4, inspect its exact immutable
+   lease/operation IDs, single job checkpoint, FINALIZING without FAILED, absence
+   of INVALID, complete resolved health journal at the authorized SHA, deck hashes,
+   boot/time evidence and actual archive/session/lock cleanup. Establish driver
+   quiescence. Record a separate controller disposition with the observed exit,
+   facts, remaining limits and raw hashes. Preserve the raw UNKNOWN receipt;
+   under the existing control mutex atomically rename that exact operation
+   directory to `<lock-root>/lease-operation-history/<lease-id>/`, retaining all
+   bytes. This fixed history location permanently blocks a second reservation
+   for the same lease, even if history is incomplete. Do not use an arbitrary
+   archive destination or remove the reservation first. Keep the central lease,
+   clock and health records. This does not grant staging/native
+   acceptance. Missing or uncertain facts retain exclusion.
+2. If the same lease is still healthy and within its original window, run release
+   once and wait on its actual child. After exit 4 inspect the exact bound handoff
+   intent/prepared receipt, journals/time evidence, absence of failure diagnostics
+   and actual central-lease/control-lock cleanup. Record a separate handoff-only
+   controller disposition and hashes. Only then archive that exact handoff
+   directory. Keep raw receipts and first failures intact. If release cannot be
+   established, retain UNKNOWN; do not repeat it to infer the previous outcome.
+3. A new owner may acquire a new lease only after that explicit disposition. An
+   expired original window requires controller reconciliation, not a renewed
+   window or automatic cancellation escape.
+
+An abnormal/interrupted attempt can receive a separate controller handoff-only
+disposition after quiescence and inspection. It cannot claim the interrupted
+operation completed or accept its deck. Preserve/archive the exact occupied
+state and blockers under that explicit decision; never delete history or convert
+a raw UNKNOWN/invalid receipt to PASS. The actual-entrypoint/observer tests cover
+both the normal two-step workflow and synthetic handoff-only disposition. They
+provide no live proof or authority to perform these actions on a shared root.
 
 ## Offline examples (one per non-live tool)
 
@@ -185,11 +262,12 @@ Any observed authorization drift, expiry or clock rollback immediately writes
 the first invalid receipt and retains the occupied lease bytes. That invalid
 failure receipt is never overwritten, including by release or cancellation; it blocks
 further authorization and valid release even if health or the clock recovers.
-Release can return the existing invalid authorization receipt for inspection;
-it cannot clear the lease or turn that receipt into accepted evidence.
-After reconciliation,
-only the explicit `cancel-expired --actor ORC --lease-id <lease-id>` workflow
-can clear an expired matching lease. Cancellation writes its separate
+Release raises on invalid authorization and leaves the first failure receipt
+available for inspection; it cannot turn that receipt into accepted evidence.
+The explicit `cancel-expired --actor ORC --lease-id <lease-id>` workflow can
+prepare removal of an expired matching lease only when no unresolved operation
+or finalization blocker exists. It ends with exit 4 and durable handoff exclusion;
+it cannot complete controller reconciliation. Cancellation writes its separate
 `lease-cancellations/<lease-id>.json` receipt and preserves the first invalid
 `lease-receipts/<lease-id>.json` receipt. It is never evidence acceptance.
 Clock observations persist in `lease-observations/<lease-id>.json`, bound to
@@ -264,43 +342,47 @@ Each staging entrypoint reserves one whole generation under the control mutex
 before health/authentication transport or a generation POST. Its durable
 `lease-operations/<lease-id>/operation.json` binds an immutable operation ID and
 lease snapshot. Creating the operation directory is itself a blocker, even if
-publishing its JSON fails. Release and cancellation reject RESERVED, FAILED,
-missing or malformed operation records. An abandoned operation never expires
-away, and a completed operation cannot be replayed using a different output.
+publishing its JSON fails. Release and cancellation reject every operation
+directory: RESERVED, FINALIZING, legacy COMPLETE, FAILED, missing or malformed
+records. An abandoned operation never expires away, and no operation can be
+replayed using a different output.
 
 The operation covers response parsing/close, checkpoints, polling, downloads,
 ZIP extraction/hashing, receipt publication, archive unlink, session close and
-generation-lock cleanup. A kernel byte lock in `executing.lock` spans that work
-and the final COMPLETE publication/clock check. Release checks that kernel lock
-as well as the record, so it cannot pass while completion is still processing.
+generation-lock cleanup. The named kernel semaphore associated with
+`executing.lock` spans that work and FINALIZING publication/clock checks.
+Durable operation exclusion persists after semaphore release or process death;
+the semaphore provides live exclusion and never witnesses acceptance.
 The control mutex is not held across client HTTP callbacks. A FAILED directory
 is an independent durable blocker if failure-diagnostic JSON publication fails.
 Only explicit controller reconciliation can resolve an abandoned/failed operation;
 ordinary expired cancellation cannot clear it.
 
 Archive cleanup runs inside guarded completion. The outer entrypoint catches
-receipt publication, archive/session/lock cleanup and finally exceptions, removes
-or voids the deck receipt, and publishes `INVALID.json`. Invalidation attempts are
+receipt publication, archive/session/lock cleanup and finally exceptions, voids
+the deck receipt, and publishes `INVALID.json`. Invalidation attempts are
 independent: failure to publish INVALID does not preserve a valid receipt. A
 persistent filesystem refusal is reported and the operation remains blocked for
 controller reconciliation. No failed entrypoint may be treated as deck evidence.
 
 Release and expired cancellation recheck ownership, the exact shared clock floor
-and expiry after each potentially blocking receipt publication, before lease
-removal. Clock observation publication itself is included: sample fresh time
+and expiry after each potentially blocking receipt publication. Durable handoff
+exclusion survives lease removal, control-lock cleanup and final validation.
+Clock observation publication itself is included: sample fresh time
 after its fsync/replace, journal and ownership reads, remember that sample in the
 resident witness, then validate elapsed expiry without another wall sample.
 Authorization also samples after
 control-lock cleanup; bound deck publication has a final admission guard.
-If release publication outlives expiry or rolls the clock back, the
-provisional valid receipt becomes the first invalid receipt and the exact lease
-bytes remain occupied. Cancellation receipts are always invalid evidence;
-publication rollback retains the lease and records the first failure, preserving
-any earlier failure receipt byte for byte. A provisional cancellation receipt
-without a failure reason may be replaced by that first failure. A published
-cancellation attempt alone does not prove removal: inspect the retained lease
-and the command outcome. Cancellation still permits continued expiry, never a
-rollback even when the rolled-back time remains after expiry.
+If publication outlives expiry or rolls the clock back, a non-accepting UNKNOWN
+receipt records the first failure. The lease stays occupied when failure precedes
+its unlink; if unlink already happened, the independent durable handoff still
+blocks every new owner. OSError has the same exclusion/invalidation boundary.
+Cancellation receipts are always invalid evidence; the first invalid receipt is
+preserved byte for byte. An UNKNOWN cancellation receipt without a failure reason
+may be replaced by its first failure. A published attempt alone does not prove
+removal: inspect actual remaining state and the observed command outcome.
+Cancellation permits continued expiry, never rollback even when time remains
+after expiry. See the FIX5 controller completion contract above.
 
 ```powershell
 $env:GG_PROOF_LOCK_ROOT = 'G:/Projects/GoGreen/artifacts/ppt-tuesday-20261013/tools/.locks'
@@ -318,12 +400,24 @@ local lease ownership are validated before any health/login/network call.
 ```powershell
 $env:GG_PROOF_LOCK_ROOT = 'G:/Projects/GoGreen/artifacts/ppt-tuesday-20261013/tools/.locks'
 python -I scripts/acceptance/staging_deck.py --lane S-S1-3 --lease-id <lease-id> --chapter-id <Test-chapter-id> --meeting '14 October 2026' --sequence default --output artifacts/pathway-S/S1.3/live-new/deck
+```
+
+Observe the actual command exit. Exit 4 requires the generation disposition in
+the FIX5 contract before release; every other nonzero/unknown exit requires
+failure inspection. Do not put generation and release in an unattended sequence.
+After the exact operation has been inspected and archived under that disposition:
+
+```powershell
 python -I scripts/acceptance/staging_lease.py release --lane S-S1-3 --lease-id <lease-id>
 ```
 
+Observe this actual exit separately. Even exit 4 retains the durable handoff
+blocker until the explicit release disposition; no new owner may start yet.
+
 PowerShell examples containing angle-bracket placeholders must be edited before
 execution. Attach `deck-receipt.json`, facts JSON, native `render-receipt.json`,
-selected PNGs and the lease receipt. Version drift or any `INVALID.json` means
+selected PNGs, raw lease receipt and the separate controller dispositions. Raw
+UNKNOWN/invalid receipts alone cannot be accepted. Version drift or any `INVALID.json` means
 the output cannot be accepted as proof. Open the real deck in PowerPoint F5 for
 Khushi's manual check; native export does not prove moving timers.
 

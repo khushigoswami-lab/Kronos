@@ -212,8 +212,13 @@ class DeckClient:
             receipt = {'job_id': job_id, 'chapter_id': self.chapter, 'request_origin': self.policy.base, 'polls': polls,
                        'sequence_mode': 'saved-default' if sequence is OMIT else ('current-order' if sequence is None else 'saved-id'),
                        'version_before': before, 'version_after': after,
-                       'evidence_valid': before == after, 'zip_sha256': zip_hash,
+                       'evidence_valid': before == after and self.completion_guard is None, 'zip_sha256': zip_hash,
                        'download_bytes': count, 'files_sha256': hashes, 'completed_at': time.time()}
+            if self.completion_guard is not None:
+                # A bound generation cannot witness its own future return. This
+                # receipt is inspection data, even if the process dies after
+                # publication and its kernel exclusion disappears completely.
+                receipt.update(acceptance_status='UNKNOWN', requires_controller_reconciliation=True)
             atomic_json(output / 'deck-receipt.json', receipt)
             # Cleanup is part of completion, including failures AFTER unlink.
             Path(archive).unlink(missing_ok=True)
@@ -222,7 +227,10 @@ class DeckClient:
                 self.completion_guard()  # Local validation after bound receipt fsync/replace.
             if before != after:
                 raise ProofError('Health version changed; deck evidence void')
-            return receipt
+            # A lease-bound caller gets no provisional receipt as a successful
+            # return value. The entrypoint must finish its own cleanup and signal
+            # reconciliation; the persisted receipt is inspection data only.
+            return receipt if self.completion_guard is None else None
         except BaseException:
             try:
                 if archive is not None:

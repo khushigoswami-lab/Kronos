@@ -8,7 +8,7 @@ import uuid
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from proof_common import boot_clock, clock_witness, operation_lock, lock_root, STAGING, ProofError, atomic_json, cli_entry, exclusive_lock, guard_url, local_path, read_json, redact
+from proof_common import boot_clock, clock_witness, operation_lock, lock_root, STAGING, ProofError, ReconciliationRequired, atomic_json, cli_entry, exclusive_lock, guard_url, local_path, read_json, redact
 
 MAX_HEALTH_OBSERVATIONS = 4096
 
@@ -65,6 +65,7 @@ class LeaseManager:
         self.root, self.health, self.now = (lock_root() if root is None else local_path(root)), health, now
         self.state = self.root / 'staging-lease.json'
         self.guard = self.root / 'staging-lease-control.lock'
+        self.handoff = self.root / 'staging-finalization'
         self.clock = clock or boot_clock
         # A now-only injected clock retains its historical wall-only meaning.
         # Dual-clock tests supply clock explicitly; the CLI always uses both.
@@ -141,20 +142,25 @@ class LeaseManager:
     def _no_operation(self, state):
         directory = self._operation_path(state)
         if directory.exists():
-            if (directory / 'FAILED').exists():
-                raise ProofError('Lease operation failed; explicit controller reconciliation required')
-            record = directory / 'operation.json'
-            if not record.exists():
-                raise ProofError('Lease operation reserved; explicit controller reconciliation required')
-            operation = read_json(record)
-            if operation.get('lease') != state or operation.get('status') != 'COMPLETE':
-                raise ProofError('Lease operation reserved; explicit controller reconciliation required')
-            with operation_lock(directory / 'executing.lock'):
-                pass
+            # This includes legacy COMPLETE. Neither its early durable write nor
+            # successful acquisition of a recreated kernel object proves return.
+            raise ProofError('Lease operation requires explicit controller reconciliation; never replay it')
+
+    def _no_handoff(self):
+        # Creation alone excludes a new owner, even if intent publication failed
+        # or the previous attempt already unlinked the central lease file.
+        if self.handoff.exists():
+            raise ProofError('Lease finalization UNKNOWN; explicit controller reconciliation required')
 
     def reserve_operation(self, lane, lease_id):
         with exclusive_lock(self.guard):
+            self._no_handoff()
             state = self._owned(lane, lease_id)
+            # A controller may archive an inspected operation here under this
+            # mutex so release can be prepared. The same lease must still never
+            # reserve another generation, even when history is incomplete.
+            if (self.root / 'lease-operation-history' / state['lease_id']).exists():
+                raise ProofError('Lease generation already reconciled; never replay it')
             self._check_held(state, 'authorization')
             directory = self._operation_path(state)
             directory.parent.mkdir(parents=True, exist_ok=True)
@@ -172,14 +178,15 @@ class LeaseManager:
         state = operation['lease']
         path = self._operation_path(state) / 'operation.json'
         with exclusive_lock(self.guard):
+            self._no_handoff()
             self._matching(state)
             if (path.parent / 'FAILED').exists():
                 raise ProofError('Lease operation already failed; never complete it')
             if read_json(path) != operation:
                 raise ProofError('Lease operation identity changed; controller reconciliation required')
             self._check_held(state, 'authorization')
-            atomic_json(path, operation | {'status': 'COMPLETE'})
-            end = self._check_held(state, 'authorization')
+            atomic_json(path, operation | {'status': 'FINALIZING', 'acceptance_status': 'UNKNOWN'})
+            end = self._check_held(state, 'authorization', terminal=True)
         self._after_unlock(state, end)
         return end
 
@@ -228,23 +235,33 @@ class LeaseManager:
             raise ProofError('Explicit matching central lease and lane required')
         return state
 
-    def _assert_usable(self, state):
+    def _assert_usable(self, state, *, terminal=False):
+        directory = self._operation_path(state)
+        if directory.exists() and not terminal:
+            path = directory / 'operation.json'
+            if ((directory / 'FAILED').exists() or not path.exists() or
+                    read_json(path).get('status') != 'RESERVED'):
+                raise ProofError('Lease operation finalization UNKNOWN; controller reconciliation required')
         receipt = self._receipt_path(state)
-        if receipt.exists() and read_json(receipt).get('evidence_valid') is not True:
-            raise ProofError('Staging lease evidence already invalid; controller reconciliation required')
+        if receipt.exists():
+            prior = read_json(receipt)
+            pending = terminal and prior.get('acceptance_status') == 'UNKNOWN' and not prior.get('invalidation_reason')
+            if prior.get('evidence_valid') is not True and not pending:
+                raise ProofError('Staging lease evidence already invalid; controller reconciliation required')
 
     def _receipt_path(self, state):
         return self.root / 'lease-receipts' / (state['lease_id'] + '.json')
 
     def _invalidate(self, state, reason, observed, phase, version=None):
-        """Caller holds the central mutex: the first failure receipt is immutable."""
+        """Control mutex or durable handoff excludes writers; first failure wins."""
         path = self._receipt_path(state)
         if path.exists():
             previous = read_json(path)
             # A cancellation receipt is not a failure observation. If its
             # publication fails the final guard, record that first failure.
             provisional_cancellation = previous.get('cancelled') is True and not previous.get('invalidation_reason')
-            if previous.get('evidence_valid') is not True and not provisional_cancellation:
+            unknown = previous.get('acceptance_status') == 'UNKNOWN' and not previous.get('invalidation_reason')
+            if previous.get('evidence_valid') is not True and not provisional_cancellation and not unknown:
                 return previous
         receipt = state | {'released_at': observed, 'version_after': version,
                            'cancelled': False, 'evidence_valid': False,
@@ -313,6 +330,7 @@ class LeaseManager:
         Failure, cancellation or a crash leaves that slot occupied, never replayed.
         """
         with exclusive_lock(self.guard):
+            self._no_handoff()
             state = self._owned(lane, lease_id)
             end = self._check_held(state, 'authorization')
             path = self._reserve_health(state)
@@ -349,10 +367,10 @@ class LeaseManager:
             raise ProofError('Staging lease changed during operation; lease retained')
         return current
 
-    def _check_held(self, state, phase, version=None):
+    def _check_held(self, state, phase, version=None, *, terminal=False):
         self._matching(state)
         health_floor = self._consume_health(state, phase)
-        self._assert_usable(state)
+        self._assert_usable(state, terminal=terminal)
         floor = max(health_floor, self._observe(state, phase))
         # No successful-path write follows this sample. Include observation fsync,
         # owner reread and journal reads in the blocking interval being checked.
@@ -394,6 +412,7 @@ class LeaseManager:
         if not 0 < max_minutes <= 30:
             raise ProofError('Lease duration must be greater than zero and at most 30 minutes')
         with exclusive_lock(self.guard):
+            self._no_handoff()
             if self.status() is not None:
                 raise ProofError('Staging lease occupied; ORC must cancel expired leases')
             def vacant():
@@ -414,6 +433,7 @@ class LeaseManager:
 
     def assert_held(self, lane, lease_id, check_health=True):
         with exclusive_lock(self.guard):
+            self._no_handoff()
             state = self._owned(lane, lease_id)
             self._check_held(state, 'authorization')
             version = self._health(retry_guard=lambda: self._check_held(state, 'authorization'),
@@ -450,6 +470,7 @@ class LeaseManager:
         """Bind the client's actual SHA to its owner; never replace it by a fetch."""
         if not isinstance(version, str) or not re.fullmatch('[0-9a-f]{8}', version):
             raise ProofError('Client health has no exact eight-character version')
+        self._no_handoff()
         if observation is None:
             # Supplied observations also survive an already occupied control lock.
             state = self._owned(lane, lease_id)
@@ -470,55 +491,89 @@ class LeaseManager:
 
     def _finish(self, state, cancelled):
         self._no_operation(state)
-        check = (lambda: self._check_cancellation(state)) if cancelled else (lambda: self._check_held(state, 'release'))
+        check = (lambda: self._check_cancellation(state)) if cancelled else (lambda: self._check_held(state, 'release', terminal=True))
         check()
         version = self._health(retry_guard=check,
                                observe_health=lambda v: self._record_version(state, v, 'release', cancellation=cancelled))
         end = check() if cancelled else self._check_held(state, 'release', version)
         receipt = state | {'released_at': end, 'version_after': version,
-                           'cancelled': cancelled, 'evidence_valid': not cancelled}
+                           'cancelled': cancelled, 'evidence_valid': False,
+                           'acceptance_status': 'UNKNOWN', 'requires_controller_reconciliation': True}
+        # Singleton intent is never cleared automatically, including after a
+        # clean attempt. A crash between commit and return is indistinguishable
+        # from a completed return to another process. Do not add another commit.
+        self.handoff.mkdir()
+        atomic_json(self.handoff / 'intent.json', {'attempt_id': uuid.uuid4().hex,
+            'lease': state, 'action': 'cancel' if cancelled else 'release', 'acceptance_status': 'UNKNOWN'})
+        check()
+        atomic_json(self.handoff / 'prepared-receipt.json', receipt)
+        check()
         path = self._receipt_path(state)
         if cancelled:
             # Keep the invalidation's first cause/bytes; reconciliation has its
             # own receipt, which can never be evidence acceptance.
             atomic_json(self.root / 'lease-cancellations' / (state['lease_id'] + '.json'), receipt)
             check()
-        if not path.exists():
+        if not path.exists() or read_json(path).get('evidence_valid') is True:
             atomic_json(path, receipt)
         # Publication includes potentially blocking fsync/replace. A provisional
         # PASS must be invalidated on expiry/rollback before the lease is removed.
         check()
         self.state.unlink()  # Every cooperating writer holds this same mutex.
-        return receipt
+        end = self._final_clock(state, end, 'release', cancellation=cancelled)
+        return end
+
+    def _failed_finalization(self, state, error):
+        # Neither diagnostic depends on the other succeeding. Never delete an
+        # inspection receipt or clear exclusion to disguise cleanup failure.
+        failures = []
+        # A refused attempt before handoff intent must not invent an earlier
+        # failure than a pending health observation (or poison its publisher).
+        # Clock/version checks already persist their own first failure. Only a
+        # legacy accepting receipt needs demotion on a pre-intent I/O failure.
+        if not self.handoff.exists():
+            path = self._receipt_path(state)
+            if not path.exists() or read_json(path).get('evidence_valid') is not True:
+                return
+        if self.handoff.exists():
+            try:
+                path = self.handoff / 'failure.json'
+                if not path.exists():
+                    atomic_json(path, {'evidence_valid': False, 'error_type': type(error).__name__,
+                                       'acceptance_status': 'UNKNOWN', 'lease': state})
+            except BaseException as failure:
+                failures.append(failure)
+        try:
+            self._invalidate(state, 'Staging finalization failed; controller reconciliation required', self.now(), 'release')
+        except BaseException as failure:
+            failures.append(failure)
+        if failures:
+            error.add_note('Finalization diagnostics incomplete; durable exclusion requires controller inspection')
 
     def release(self, lane, lease_id):
-        with exclusive_lock(self.guard):
-            state = self._owned(lane, lease_id)
-            self._no_operation(state)
-            self._consume_health(state, 'authorization')
-            path = self._receipt_path(state)
-            if path.exists():
-                prior = read_json(path)
-                # Keep the established invalid authorization -> invalid release
-                # receipt contract, without probing or rewriting that receipt.
-                if prior.get('evidence_valid') is False and prior.get('invalidation_phase') == 'authorization':
-                    return prior
-            self._assert_usable(state)
-            try:
-                return self._finish(state, False)
-            except ProofError:
-                if path.exists():
-                    invalid = read_json(path)
-                    if invalid.get('evidence_valid') is False:
-                        return invalid
-                raise
+        return self._finalize(lane=lane, lease_id=lease_id)
 
     def cancel_expired(self, actor, lease_id):
-        with exclusive_lock(self.guard):
-            state = self.status()
-            if actor != 'ORC' or not state or state['lease_id'] != lease_id:
-                raise ProofError('Only ORC can cancel an expired matching lease')
-            return self._finish(state, True)
+        return self._finalize(actor=actor, lease_id=lease_id, cancelled=True)
+
+    def _finalize(self, *, lease_id, lane=None, actor=None, cancelled=False):
+        state = None
+        try:
+            with exclusive_lock(self.guard):
+                self._no_handoff()
+                owned = self.status() if cancelled else self._owned(lane, lease_id)
+                if cancelled and (actor != 'ORC' or not owned or owned['lease_id'] != lease_id):
+                    raise ProofError('Only ORC can cancel an expired matching lease')
+                self._no_operation(owned)
+                state = owned
+                end = self._finish(state, cancelled)
+            # Control-lock unlink and all its reads/errors are inside this try.
+            self._final_clock(state, end, 'release', cancellation=cancelled)
+        except BaseException as error:
+            if state is not None:
+                self._failed_finalization(state, error)
+            raise
+        raise ReconciliationRequired('Lease finalization UNKNOWN; explicit controller reconciliation required')
 
 
 def main():

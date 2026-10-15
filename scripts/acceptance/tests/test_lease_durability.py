@@ -13,6 +13,7 @@ import requests
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import proof_common as common
 import staging_lease
+from finalization_assertions import prepared_lease
 
 
 VERSION = 'ec3e9d07'
@@ -209,7 +210,15 @@ except ProofError:
     def test_observation_is_bound_to_lease_and_does_not_poison_next_owner(self):
         self.clock[0] = 150
         self.held()
-        self.assertTrue(self.release()['evidence_valid'])
+        prepared_lease(self, self.release, self.manager, self.state)
+        # Explicit synthetic controller disposition: archive the exact blocker,
+        # retain its history, then test that old clock observations do not bind
+        # a newly authorized owner. This is not production recovery automation.
+        archive = self.root / 'controller-archive'
+        archive.mkdir()
+        common.atomic_json(archive / 'disposition.json', {'lease': self.state,
+            'action': 'archive fixture handoff after inspected clean UNKNOWN', 'evidence_valid': False})
+        self.manager.handoff.rename(archive / 'staging-finalization')
         self.clock[0] = 100
         replacement = self.fresh().acquire('K', 'new offline lease', 1)
         self.assertEqual(self.fresh().assert_held('K', replacement['lease_id']), replacement)
@@ -237,7 +246,7 @@ except ProofError:
         with self.transport([requests.ReadTimeout('offline'), Response()]), \
                 patch.object(staging_lease, 'lock_root', return_value=self.root), \
                 patch.object(staging_lease.time, 'sleep'):
-            result = self.cancel()
+            result = prepared_lease(self, self.cancel, self.manager, self.state, cancelled=True)
         self.assertEqual(len(self.calls), 2)
         self.assertTrue(result['cancelled'])
         self.assertFalse(result['evidence_valid'])
@@ -252,7 +261,7 @@ except ProofError:
         with self.transport([requests.ReadTimeout('offline'), Response()]), \
                 patch.object(staging_lease, 'lock_root', return_value=self.root), \
                 patch.object(staging_lease.time, 'sleep'):
-            self.assertTrue(self.cancel()['cancelled'])
+            self.assertTrue(prepared_lease(self, self.cancel, self.manager, self.state, cancelled=True)['cancelled'])
         self.assertEqual(len(self.calls), 2)
         self.assertEqual(self.receipt.read_bytes(), first)
         self.assertIsNone(self.manager.status())

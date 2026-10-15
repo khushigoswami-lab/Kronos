@@ -17,6 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import deck_client
 import proof_common as common
 import staging_lease
+from finalization_assertions import prepared_lease, rejected_release
 
 
 class Response:
@@ -148,17 +149,21 @@ class HealthAdmission(unittest.TestCase):
                     clock[0] = {'expiry': 200, 'clock': 99}.get(failure, 150)
                     return '12345678' if failure == 'sha' else HEALTH['version']
                 manager.health = slow_health
-                receipt = manager.release('S', state['lease_id'])
+                receipt = rejected_release(self, manager, state)
                 self.assertFalse(receipt['evidence_valid'])
                 self.assertEqual(manager.state.read_bytes(), original)
                 self.assertEqual(common.read_json(manager.root / 'lease-receipts' / (state['lease_id'] + '.json')), receipt)
                 with self.assertRaises(common.ProofError): manager.acquire('S', 'must not reacquire', 1)
-                # Only the explicit ORC expiry workflow can clear this lease.
+                # ORC may prepare cancellation; durable handoff still requires
+                # independent reconciliation, including after clean unlink.
                 clock[0] = 200
                 manager.health = lambda: HEALTH['version']
                 with self.assertRaises(common.ProofError): manager.cancel_expired('S', state['lease_id'])
-                self.assertTrue(manager.cancel_expired('ORC', state['lease_id'])['cancelled'])
+                prepared_lease(self, lambda: manager.cancel_expired('ORC', state['lease_id']), manager, state, cancelled=True)
                 self.assertIsNone(manager.status())
+                # Preserve the prior fixture for inspection; use another root
+                # for the next independent failure, never erase its blocker.
+                self.root = self.root / failure
 
     def test_release_never_removes_replacement_after_slow_health(self):
         manager, state, _ = self.lease()
@@ -173,7 +178,7 @@ class HealthAdmission(unittest.TestCase):
     def test_invalid_release_cannot_be_later_accepted_when_health_recovers(self):
         manager, state, _ = self.lease()
         manager.health = lambda: '12345678'
-        receipt = manager.release('S', state['lease_id'])
+        receipt = rejected_release(self, manager, state)
         self.assertFalse(receipt['evidence_valid'])
         manager.health = lambda: HEALTH['version']
         with self.assertRaises(common.ProofError): manager.release('S', state['lease_id'])
@@ -187,7 +192,7 @@ class HealthAdmission(unittest.TestCase):
         clock[0] = 150
         manager.assert_held('S', state['lease_id'], check_health=False)
         clock[0] = 149
-        receipt = manager.release('S', state['lease_id'])
+        receipt = rejected_release(self, manager, state)
         self.assertFalse(receipt['evidence_valid'])
         self.assertEqual(manager.status(), state)
 
@@ -200,8 +205,8 @@ class HealthAdmission(unittest.TestCase):
             clock[0] = 151
             return Response(HEALTH)
         with self.health_transport([failed_read, recovered_read]), patch.object(staging_lease.time, 'sleep'):
-            receipt = manager.release('S', state['lease_id'])
-        self.assertTrue(receipt['evidence_valid'])
+            receipt = prepared_lease(self, lambda: manager.release('S', state['lease_id']), manager, state)
+        self.assertFalse(receipt['evidence_valid'])
         self.assertIsNone(manager.status())
         self.assertEqual(len(self.calls), 2)
 

@@ -16,6 +16,7 @@ import deck_client
 import proof_common as common
 import staging_deck
 import staging_lease
+from finalization_assertions import prepared_entrypoint
 from test_health_admission import Response
 
 A, B = 'ec3e9d07', '12345678'
@@ -64,7 +65,7 @@ class ObservationPublication(unittest.TestCase):
         self.assertEqual(self.manager.state.read_bytes(), self.original)
         return invalid
 
-    def entrypoint(self, versions, output='deck'):
+    def entrypoint(self, versions, output='deck', *, cli=False):
         owner = self
         archive = io.BytesIO()
         with zipfile.ZipFile(archive, 'w') as zipped:
@@ -94,7 +95,13 @@ class ObservationPublication(unittest.TestCase):
                                     'STAGING_CA_PASSWORD': 'fixture-only'}), \
                 patch.object(staging_deck, 'LeaseManager', self.fresh), \
                 patch('requests.Session', Session), redirect_stdout(io.StringIO()):
-            staging_deck.run(args)
+            if cli:
+                argv = [str(staging_deck.__file__), '--lane', args.lane, '--lease-id', args.lease_id,
+                        '--chapter-id', args.chapter_id, '--meeting', args.meeting,
+                        '--output', str(args.output), '--sequence', args.sequence, '--timeout', str(args.timeout)]
+                with patch.object(sys, 'argv', argv): staging_deck.main()
+            else:
+                staging_deck.run(args)
 
     def test_entrypoint_client_drift_blocks_post_and_recovery_release(self):
         # Removing the observation binding permits a POST and valid B/B deck.
@@ -122,10 +129,13 @@ class ObservationPublication(unittest.TestCase):
         self.assertFalse(common.read_json(self.root / 'deck/INVALID.json')['evidence_valid'])
 
     def test_entrypoint_same_sha_still_completes_and_releases(self):
-        self.entrypoint([A, A])
-        self.assertTrue(common.read_json(self.root / 'deck/deck-receipt.json')['evidence_valid'])
-        self.assertTrue(self.release()['evidence_valid'])
-        self.assertIsNone(self.manager.status())
+        # Same-SHA generation facts complete; acceptance/handoff now require an
+        # independent controller. Keep the positive generation/hash assertions.
+        receipt = prepared_entrypoint(self, [A, A])
+        self.assertEqual(receipt['version_before'], A)
+        self.assertEqual(sum(url.endswith('/auto-generate') for _, url in self.calls), 1)
+        self.assertEqual(self.manager.state.read_bytes(), self.original)
+        with self.assertRaises(common.ProofError): self.release()
 
     def test_observation_api_uses_supplied_sha_without_fetching_again(self):
         before = len(self.health_reads)
@@ -155,8 +165,7 @@ class ObservationPublication(unittest.TestCase):
 
     def test_release_publication_crossing_expiry_invalidates_provisional_pass(self):
         with self.publication(self.receipt, 161):
-            result = self.release()
-        self.assertFalse(result['evidence_valid'])
+            with self.assertRaises(common.ProofError): self.release()
         invalid = self.assert_terminal()
         self.assertIn('expired', invalid['invalidation_reason'])
         self.assertEqual(invalid['released_at'], 161)
@@ -164,8 +173,7 @@ class ObservationPublication(unittest.TestCase):
     def test_release_publication_rollback_invalidates_provisional_pass(self):
         self.clock[0] = 150
         with self.publication(self.receipt, 149):
-            result = self.release()
-        self.assertFalse(result['evidence_valid'])
+            with self.assertRaises(common.ProofError): self.release()
         self.assertIn('backwards', self.assert_terminal()['invalidation_reason'])
 
     def cancel_after_publication(self, target, observed, prior=False):
@@ -185,9 +193,10 @@ class ObservationPublication(unittest.TestCase):
             self.assertIn('backwards', invalid['invalidation_reason'])
         first = self.receipt.read_bytes()
         self.clock[0] = 210
-        self.fresh().cancel_expired('ORC', self.state['lease_id'])
+        with self.assertRaises(common.ProofError): self.fresh().cancel_expired('ORC', self.state['lease_id'])
         self.assertEqual(self.receipt.read_bytes(), first)
-        self.assertIsNone(self.manager.status())
+        self.assertEqual(self.manager.state.read_bytes(), self.original)
+        self.assertTrue(self.manager.handoff.exists())
 
     def test_cancellation_receipt_publication_rollback_retains_expired_lease(self):
         self.cancel_after_publication(self.cancellation, 199)

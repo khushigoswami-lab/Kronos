@@ -5,7 +5,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from deck_client import DeckClient, credentials, deck_arguments, sequence_argument, validate_generation
-from proof_common import lock_root, STAGING, cli_entry, exclusive_lock, guard_url, invalidate_deck, local_path, operation_lock
+from proof_common import lock_root, STAGING, ReconciliationRequired, cli_entry, exclusive_lock, guard_url, invalidate_deck, local_path, operation_lock
 from staging_lease import LeaseManager
 
 
@@ -41,13 +41,12 @@ def run(args):
                 try:
                     with exclusive_lock(root / 'staging-generation.lock'):
                         client.login(pair)
-                        receipt = client.generate(args.output, args.meeting, sequence, args.timeout)
+                        client.generate(args.output, args.meeting, sequence, args.timeout)
                 finally:
                     client.close()
-                print({'job_id': receipt['job_id'], 'origin': receipt['request_origin'], 'version': receipt['version_after'], 'evidence_valid': receipt['evidence_valid']})
                 # All transport/session, archive and generation-lock cleanup is
-                # done. Keep the kernel semaphore through COMPLETE publication and
-                # its final guard; release must not overtake its control cleanup.
+                # done. FINALIZING is durable and never automatic acceptance.
+                # Keep live exclusion through control cleanup and the final guard.
                 end = manager.complete_operation(operation)
             except BaseException:
                 try:
@@ -55,6 +54,7 @@ def run(args):
                 finally:
                     manager.fail_operation(operation)
                 raise
+        manager._after_unlock(operation['lease'], end)  # Includes semaphore release.
     except BaseException:
         try:
             if owns_output:
@@ -66,6 +66,9 @@ def run(args):
     finally:
         if operation is None:
             client.close()
+    # No disk commit can prove this function's subsequent return. The durable
+    # operation is deliberately retained for an independent controller decision.
+    raise ReconciliationRequired('Generation finalization UNKNOWN; explicit controller reconciliation required')
 
 
 def main():

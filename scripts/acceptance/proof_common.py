@@ -26,6 +26,10 @@ class ProofError(Exception):
     """Only fixed, non-sensitive diagnostic strings may reach the CLI."""
 
 
+class ReconciliationRequired(ProofError):
+    """Preparation ended without an acceptance witness; never a successful proof."""
+
+
 def boot_clock():
     """Windows boot identity and sleep-inclusive, unadjustable interrupt time.
 
@@ -165,7 +169,8 @@ def clock_witness(root, state, *, create=False):
 def invalidate_deck(output):
     """Independent attempts: a failed invalid marker must not leave a valid receipt.
 
-    Retain a void receipt when possible; remove it if that publisher is broken.
+    Retain receipt history even if its publisher is broken. A lease-bound receipt
+    is UNKNOWN from its initial write, and durable operation exclusion is primary.
     Persistent filesystem refusal still raises; the lease operation remains
     blocked for controller reconciliation.
     """
@@ -180,11 +185,6 @@ def invalidate_deck(output):
             atomic_json(receipt, value | {'evidence_valid': False})
     except BaseException as error:
         errors.append(error)
-        try:
-            receipt.unlink(missing_ok=True)
-            errors.clear()
-        except BaseException:
-            pass
     try:
         atomic_json(output / 'INVALID.json', {'evidence_valid': False, 'reason': 'operation incomplete'})
     except BaseException as error:
@@ -415,6 +415,12 @@ def extract_deck(archive_path, output, max_bytes=1024 * 1024 * 1024):
 def cli_entry(main):
     try:
         return main() or 0
+    except ReconciliationRequired as error:
+        # Distinguish clean preparation from both proof success and a known
+        # failure. An observer must wait on the actual child and reconcile the
+        # bound durable facts; exit 4 alone is never evidence acceptance.
+        print('RECONCILE: ' + str(error))
+        return 4
     except ProofError as error:
         print('STOP: ' + str(error))
         return 2

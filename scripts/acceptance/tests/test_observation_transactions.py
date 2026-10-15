@@ -16,6 +16,7 @@ import deck_client
 import proof_common as common
 import staging_lease
 import test_observation_publication as fixtures
+from finalization_assertions import prepared_lease, prepared_entrypoint
 
 A, B = fixtures.A, fixtures.B
 
@@ -41,15 +42,13 @@ class ObservationTransactions(unittest.TestCase):
     def test_review_release_final_observation_fsync_crosses_expiry(self):
         self.clock[0] = 150
         with self.delay_observation(3, 161):
-            result = self.release()
-        self.assertFalse(result['evidence_valid'])
+            with self.assertRaises(common.ProofError): self.release()
         self.assertIn('expired', self.assert_terminal()['invalidation_reason'])
 
     def test_review_release_final_observation_fsync_rolls_back(self):
         self.clock[0] = 150
         with self.delay_observation(3, 149):
-            result = self.release()
-        self.assertFalse(result['evidence_valid'])
+            with self.assertRaises(common.ProofError): self.release()
         self.assertIn('backwards', self.assert_terminal()['invalidation_reason'])
 
     def test_review_actual_post_final_observation_fsync_crosses_expiry(self):
@@ -337,7 +336,8 @@ except ProofError: print('QUEUED')
         with self.assertRaises(common.ProofError): self.fresh().assert_held('S', self.state['lease_id'])
         first = self.receipt.read_bytes()
         self.clock[0] = 200
-        result = self.fresh().cancel_expired('ORC', self.state['lease_id'])
+        result = prepared_lease(self, lambda: self.fresh().cancel_expired('ORC', self.state['lease_id']),
+                                self.manager, self.state, cancelled=True)
         self.assertTrue(result['cancelled'])
         self.assertFalse(result['evidence_valid'])
         self.assertEqual(self.receipt.read_bytes(), first)
@@ -390,7 +390,10 @@ except ProofError: print('QUEUED')
                     writes.append((Path(path).relative_to(case.root).as_posix(), value.get('pending')))
                     return real_writer(path, value)
                 with patch.object(staging_lease, 'atomic_json', trace), patch.object(deck_client, 'atomic_json', trace):
-                    self.scenario(case, action)
+                    if action in ('release', 'cancel', 'entrypoint'):
+                        with self.assertRaises(common.ReconciliationRequired): self.scenario(case, action)
+                    else:
+                        self.scenario(case, action)
                 self.assertTrue(writes)
                 inventory[action] = writes
             for number, destination in enumerate(writes):
