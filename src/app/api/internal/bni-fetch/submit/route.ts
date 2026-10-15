@@ -84,6 +84,7 @@ export async function POST(request: NextRequest) {
       reportType,
       expectedReportTypes: [reportType],
       payload: { htmlContent, reportMonth: reportMonth ?? null, ...(diagnosticOnly ? { diagnosticOnly: true } : {}) },
+      ...(diagnosticOnly ? { sponsorDiagnosticOnly: true } : {}),
     }, async ({ tx, job }) => {
       if (job.reportMonth && reportMonth && job.reportMonth !== reportMonth) {
         throw new InternalBniSubmissionConflictError(

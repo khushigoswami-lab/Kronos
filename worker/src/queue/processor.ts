@@ -32,6 +32,25 @@ export interface ProcessResult {
   error?: string;
 }
 
+/** Only the app's accepted Sponsor import receipt can carry Sponsor over a retry. */
+function hasSuccessfulSponsorImportReceipt(resultData: unknown, chapterId: string): boolean {
+  const record = (value: unknown): value is Record<string, unknown> =>
+    value !== null && typeof value === "object" && !Array.isArray(value);
+  if (!record(resultData) || !record(resultData.bniWorkerSubmissionReceipts)) return false;
+  const receipt = resultData.bniWorkerSubmissionReceipts.SPONSOR;
+  if (!record(receipt) || receipt.v !== 1 || typeof receipt.payloadHash !== "string" ||
+    !/^[a-f0-9]{64}$/.test(receipt.payloadHash) || !record(receipt.result)) return false;
+  const result = receipt.result;
+  const response = result.response;
+  const alert = result.alert;
+  return result.success === true && result.recalculate === "SPONSOR" &&
+    record(response) && response.success === true &&
+    typeof response.sponsorsProcessed === "number" && Number.isSafeInteger(response.sponsorsProcessed) && response.sponsorsProcessed > 0 &&
+    typeof response.membersUpdated === "number" && Number.isSafeInteger(response.membersUpdated) &&
+    response.membersUpdated >= 0 && response.membersUpdated <= response.sponsorsProcessed &&
+    record(alert) && alert.reportType === "SPONSOR" && alert.chapterId === chapterId;
+}
+
 export async function processJob(
   job: ClaimedJob,
   browserManager: BrowserManager
@@ -182,6 +201,18 @@ export async function processJob(
     for (const row of historyRows) {
       if (!latestByType.has(row.reportType)) {
         latestByType.set(row.reportType, { success: row.success, startedAt: row.startedAt ?? null });
+      }
+    }
+    if (sortedReportTypes.includes("SPONSOR")) {
+      // Download-success history predates submit and proves no import. Read the
+      // persisted receipt, including response-loss commits; never fall back to
+      // the stale claim snapshot or let later diagnostic history hide acceptance.
+      const persisted = await prisma.bniFetchJob.findUnique({
+        where: { id: job.id }, select: { resultData: true },
+      });
+      latestByType.delete("SPONSOR");
+      if (hasSuccessfulSponsorImportReceipt(persisted?.resultData, job.chapterId)) {
+        latestByType.set("SPONSOR", { success: true, startedAt: null });
       }
     }
     const completedReportTypes = new Set<BniReportType>();
