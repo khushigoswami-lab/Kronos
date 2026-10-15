@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { onlineManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { onlineManager, QueryClient, QueryClientProvider, useQueryClient } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DragEndEvent } from "@dnd-kit/core";
 import type { SlideDefinition } from "@/hooks/useSlideDefinitions";
@@ -47,6 +47,21 @@ vi.mock("../SequencesPanel", () => ({ SequencesPanel: () => null }));
 vi.mock("@/components/slide-manager/AddSlideDialog", () => ({ AddSlideDialog: () => null }));
 import SlideManagerPage from "../page";
 import { Providers } from "@/app/providers";
+import { cacheDeckNumberingIfNewer, captureDeckNumberingSelection, recordDeckNumberingDefinitions, reserveDeckNumberingSelection } from "@/lib/ppt/jobs/numbering";
+import { buildNumberingFromCache, isDeckNumberingStale, parseCachedDeckNumbering } from "@/lib/ppt/deck-numbering-from-cache";
+
+// Only persistence I/O is replaced; selection, publication and numbering stay real.
+const numberingStore = vi.hoisted(() => ({ raw: null as unknown, writes: 0 }));
+vi.mock("@/lib/prisma", () => {
+  const chapter = {
+    findUnique: async () => ({ lastDeckNumbering: numberingStore.raw, updatedAt: new Date("2026-10-15T00:00:00Z") }),
+    update: async ({ data }: { data: { lastDeckNumbering: unknown } }) => {
+      numberingStore.raw = structuredClone(data.lastDeckNumbering); numberingStore.writes++;
+    },
+  };
+  const tx = { chapter, $queryRaw: async () => [{ id: "chapter" }] };
+  return { prisma: { chapter, $transaction: async (run: (value: typeof tx) => unknown) => run(tx) } };
+});
 
 function deferred() {
   let resolve!: () => void;
@@ -470,5 +485,173 @@ describe("K443 header full-page completion", { timeout: 15_000 }, () => {
     expect(feedback.success).not.toHaveBeenCalled();
     expect(invalidate.mock.calls[0]).toEqual([{ queryKey: ["slide-definitions", "chapter"], refetchType: "none" }, { throwOnError: true }]);
     view.unmount();
+  });
+});
+
+
+// Actual production Providers defaults and both real READY consumers. Keep the
+// earlier 274-case assertions above intact; these expose the shared ownership race.
+function seedProductionCache(scoped: QueryClient) {
+  if (client !== scoped || !scoped.getQueryState(["slide-definitions", "chapter", false, false])) {
+    client = scoped;
+    client.setQueryData(["slide-definitions", "chapter", false, false], {
+      data: rows, sections: ["Opening"], numberingStale: true,
+      numbering: { a: { start: 2, end: 2 }, b: { start: 1, end: 1 } },
+    });
+  }
+}
+function ProductionCache({ children }: { children: React.ReactNode }) {
+  seedProductionCache(useQueryClient());
+  return children;
+}
+it.each(["old first", "old last"])("same-job reselection reads A after explicit publication over resumed A holding B (%s)", async responseOrder => {
+  harness.headerMode = true;
+  numberingStore.raw = null; numberingStore.writes = 0;
+  const otherId = "22222222-2222-4222-8222-222222222222";
+  const definitions = rows.map(row => ({ slideKey: row.slideKey, section: row.section }));
+  const update = (jobId: string, slideKeys: string[]) => ({ chapterId: "chapter", jobId, slideKeys, slidesCount: 2,
+    generatedAt: jobId === JOB_ID ? "2026-10-15T08:01:00Z" : "2026-10-15T09:01:00Z" });
+  async function publish(jobId: string, keys: string[]) {
+    const selection = (await reserveDeckNumberingSelection("chapter"))!;
+    expect(await recordDeckNumberingDefinitions("chapter", jobId, jobId === JOB_ID ? definitions : [...definitions].reverse(), selection)).toBe(true);
+    expect(await cacheDeckNumberingIfNewer(update(jobId, keys), { selection })).toBe(true);
+  }
+  await publish(JOB_ID, ["a", "b"]);
+  await publish(otherId, ["b", "a"]);
+  const heldReads: { signal: AbortSignal; snapshot: unknown; gate: ReturnType<typeof deferred> }[] = [];
+  const gates = [deferred(), deferred()];
+  const fixtureFetch = globalThis.fetch;
+  vi.stubGlobal("fetch", async (input: string | URL | Request, init?: RequestInit) => {
+    const url = String(input);
+    if (url.includes("slide-definitions?")) {
+      const cache = parseCachedDeckNumbering(numberingStore.raw)!;
+      const snapshot = { data: rows, sections: ["Opening"], numbering: buildNumberingFromCache(cache),
+        numberingStale: isDeckNumberingStale(cache, definitions), numberingGeneratedAt: cache.generatedAt, numberingSlidesCount: cache.slidesCount };
+      const gate = gates[heldReads.length];
+      heldReads.push({ signal: init!.signal as AbortSignal, snapshot, gate });
+      await gate.promise; // Capture before waiting; deliberately ignore abort.
+      return Response.json(snapshot);
+    }
+    if (url.startsWith("/api/ppt/jobs/")) {
+      statusReads++;
+      const pollToken = await captureDeckNumberingSelection("chapter");
+      expect(await cacheDeckNumberingIfNewer(update(JOB_ID, ["a", "b"]), { pollToken })).toBe(false);
+      return Response.json({ ...job(true), slideKeys: ["a", "b"] });
+    }
+    if (url === "/api/ppt/auto-generate") {
+      submissions++;
+      expect(JSON.parse(String(init?.body))).toMatchObject({ chapterId: "chapter" });
+      await publish(JOB_ID, ["a", "b"]);
+      return Response.json({ ...job(true), slideKeys: ["a", "b"], deduplicated: true }, { status: 202 });
+    }
+    return fixtureFetch(input, init);
+  });
+  const tree = (header: boolean) => <Providers><ProductionCache><SlideManagerPage />{header && <PptDownloadHeaderButton />}</ProductionCache></Providers>;
+  const view = render(tree(false));
+  await screen.findByRole("button", { name: "Preview a" });
+  const pointerKey = storedHeaderJob(); const pointer = localStorage.getItem(pointerKey);
+  const writesBeforeResume = numberingStore.writes;
+  view.rerender(tree(true));
+  await waitFor(() => expect(heldReads).toHaveLength(1));
+  expect(statusReads).toBe(1); expect(submissions).toBe(0);
+  expect(numberingStore.writes).toBe(writesBeforeResume);
+  expect(localStorage.getItem(pointerKey)).toBe(pointer);
+  expect(heldReads[0].snapshot).toMatchObject({ numbering: { a: { start: 2 }, b: { start: 1 } }, numberingStale: true });
+  fireEvent.click(screen.getByRole("button", { name: "Auto Generate PPT" }));
+  await waitFor(() => expect(submissions).toBe(1));
+  await waitFor(() => expect(heldReads).toHaveLength(2));
+  expect(heldReads[0].signal.aborted).toBe(true);
+  expect(heldReads[1].signal.aborted).toBe(false);
+  expect(feedback.success).not.toHaveBeenCalled(); expect(feedback.error).not.toHaveBeenCalled();
+  expect(screen.getAllByTitle(/Out of date, generate to refresh/)).toHaveLength(2);
+  if (responseOrder === "old first") {
+    await act(async () => gates[0].resolve());
+    expect(client.getQueryData(["slide-definitions", "chapter", false, false])).toMatchObject({ numberingStale: true });
+    expect(feedback.success).not.toHaveBeenCalled(); expect(feedback.error).not.toHaveBeenCalled();
+  }
+  await act(async () => gates[1].resolve());
+  await waitFor(() => expect(feedback.success).toHaveBeenCalledTimes(1));
+  if (responseOrder === "old last") await act(async () => gates[0].resolve());
+  expect(client.getQueryData(["slide-definitions", "chapter", false, false])).toMatchObject({ numbering: { a: { start: 1 }, b: { start: 2 } }, numberingStale: false });
+  expect(client.getQueryState(["slide-definitions", "chapter", false, false])?.isInvalidated).toBe(false);
+  expect(screen.getByRole("button", { name: "Preview a" }).parentElement?.parentElement).toHaveTextContent("Slide 1");
+  expect(screen.getByRole("button", { name: "Preview b" }).parentElement?.parentElement).toHaveTextContent("Slide 2");
+  expect(screen.getAllByRole("button", { name: /^Preview [ab]$/ }).map(button => button.getAttribute("aria-label"))).toEqual(["Preview a", "Preview b"]);
+  expect(screen.queryByTitle(/Out of date, generate to refresh/)).not.toBeInTheDocument();
+  await act(async () => openHeader());
+  expect(within(screen.getByRole("dialog")).queryByRole("alert")).not.toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "Download ZIP" })).toHaveAttribute("href", job(true).downloadUrl);
+  expect(feedback.error).not.toHaveBeenCalled(); expect(submissions).toBe(1); expect(statusReads).toBe(1);
+  expect(JSON.parse(localStorage.getItem(pointerKey)!)).toEqual(JSON.parse(pointer!));
+  view.unmount();
+});
+
+describe("K443 concurrent header and page under actual Providers", () => {
+  afterEach(() => cleanup());
+  it.each([false, true].flatMap(strict => ["none", "header", "page"].map(leaving => [strict, leaving] as const)))("both resume; shared read survives READY and departure (StrictMode %s, leaving %s)", async (strict, leaving) => {
+    harness.headerMode = true; fresh = false; storedHeaderJob();
+    const statusGates = [deferred(), deferred(), deferred(), deferred()];
+    const readSignals: AbortSignal[] = [];
+    const fixtureFetch = globalThis.fetch;
+    let statusCalls = 0;
+    vi.stubGlobal("fetch", async (input: string | URL | Request, init?: RequestInit) => {
+      const url = String(input);
+      if (url.startsWith("/api/ppt/jobs/")) {
+        const index = statusCalls++;
+        await statusGates[index].promise;
+      }
+      if (url.includes("slide-definitions?")) readSignals.push(init!.signal as AbortSignal);
+      return fixtureFetch(input, init);
+    });
+    const tree = (showPage = true, showHeader = true) => <Providers><ProductionCache>{showPage && <SlideManagerPage key="page" />}{showHeader && <PptDownloadHeaderButton key="header" />}</ProductionCache></Providers>;
+    // The layout Providers is already mounted when route consumers appear.
+    const shell = <Providers><ProductionCache>{null}</ProductionCache></Providers>;
+    const view = render(strict ? <StrictMode>{shell}</StrictMode> : shell);
+    view.rerender(strict ? <StrictMode>{tree()}</StrictMode> : tree());
+    await waitFor(() => expect(statusCalls).toBe(strict ? 4 : 2));
+    // Effects run page first, header second; StrictMode's first pair is obsolete.
+    await act(async () => { statusGates[strict ? 2 : 0].resolve(); });
+    await waitFor(() => expect(readSignals).toHaveLength(1));
+    await act(async () => { statusGates[strict ? 3 : 1].resolve(); });
+    await waitFor(() => expect(polls.filter(signal => !signal.aborted)).toHaveLength(2));
+    expect(readSignals[0].aborted).toBe(false);
+    expect(readSignals).toHaveLength(1);
+    expect(feedback.success).not.toHaveBeenCalled();
+    if (leaving !== "none") {
+      const remaining = tree(leaving !== "page", leaving !== "header");
+      view.rerender(strict ? <StrictMode>{remaining}</StrictMode> : remaining);
+      expect(readSignals[0].aborted).toBe(false);
+    }
+    await act(async () => { hold.resolve(); statusGates.forEach(gate => gate.resolve()); });
+    await waitFor(() => expect(screen.queryByTitle(/Out of date, generate to refresh/)).not.toBeInTheDocument());
+    await waitFor(() => expect(client.getQueryData(["slide-definitions", "chapter", false, false])).toMatchObject({ numberingStale: false }));
+    expect(feedback.success).toHaveBeenCalledTimes(leaving === "page" ? 0 : 1);
+    expect(feedback.error).not.toHaveBeenCalled();
+    if (leaving !== "header") {
+      openHeader();
+      expect(within(screen.getByRole("dialog")).queryByRole("alert")).not.toBeInTheDocument();
+      expect(screen.getByRole("link", { name: "Download ZIP" })).toHaveAttribute("href", job(true).downloadUrl);
+    }
+    expect(submissions).toBe(0);
+  });
+  it("offline header READY recovers stale page numbering using production reconnect defaults", async () => {
+    harness.headerMode = true; fresh = false;
+    render(<Providers><ProductionCache><SlideManagerPage /></ProductionCache></Providers>);
+    await screen.findByRole("button", { name: "Preview b" });
+    expect(client.getDefaultOptions().queries?.refetchOnReconnect).toBe(false);
+    act(() => onlineManager.setOnline(false)); storedHeaderJob();
+    cleanup();
+    // New actor cache, still offline; both actual consumers resume the durable job.
+    render(<Providers><ProductionCache><SlideManagerPage /><PptDownloadHeaderButton /></ProductionCache></Providers>);
+    await screen.findByRole("link", { name: "Download" }); openHeader();
+    await waitFor(() => expect(within(screen.getByRole("dialog")).getByRole("alert")).toHaveTextContent("PPT is ready, but slide numbering could not be refreshed."));
+    expect(reads).toBe(0);
+    expect(client.getQueryState(["slide-definitions", "chapter", false, false])?.isInvalidated).toBe(true);
+    act(() => onlineManager.setOnline(true));
+    await waitFor(() => expect(reads).toBe(1));
+    await act(async () => { hold.resolve(); });
+    await waitFor(() => expect(client.getQueryData(["slide-definitions", "chapter", false, false])).toMatchObject({ numberingStale: false }));
+    expect(submissions).toBe(0);
+    expect(screen.getByRole("link", { name: "Download ZIP" })).toHaveAttribute("href", job(true).downloadUrl);
   });
 });

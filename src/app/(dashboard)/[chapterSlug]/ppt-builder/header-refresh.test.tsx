@@ -6,7 +6,7 @@ import { useSlideDefinitions } from "@/hooks/useSlideDefinitions";
 import { toast } from "sonner";
 const emptyMembers = { data: [] };
 vi.mock("next/navigation", () => ({ useParams: () => ({ chapterSlug: "test" }) }));
-vi.mock("@/contexts/ChapterContext", () => ({ useChapterContext: () => ({ selectedChapterId: "chapter-1" }) }));
+vi.mock("@/contexts/ChapterContext", () => ({ ChapterProvider: ({ children }: { children: React.ReactNode }) => children, useChapterContext: () => ({ selectedChapterId: "chapter-1" }) }));
 vi.mock("@/hooks/useMembers", () => ({ useMembers: () => ({ data: emptyMembers, refetch: vi.fn() }) }));
 vi.mock("sonner", () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
 const id = "11111111-1111-4111-8111-111111111111";
@@ -84,4 +84,74 @@ it("manual Builder resume never invalidates or publishes chapter order from cust
   expect(invalidate).not.toHaveBeenCalled();
   expect(posts).toBe(0);
   expect(screen.getByLabelText("numbering")).toHaveTextContent("stale");
+});
+
+
+// Preserve the original assertions; additionally exercise production cache defaults.
+vi.mock("next-auth/react", () => ({ SessionProvider: ({ children }: { children: React.ReactNode }) => children,
+  useSession: () => ({ status: "authenticated", data: { user: { id: "admin", role: "SUPER_ADMIN", permissionRevision: "allowed" } } }) }));
+vi.mock("next-themes", () => ({ ThemeProvider: ({ children }: { children: React.ReactNode }) => children }));
+vi.mock("@/components/ui/sonner", () => ({ Toaster: () => null }));
+import { Providers } from "@/app/providers";
+import { cleanup } from "@testing-library/react";
+import { usePptAutoGenerate } from "@/hooks/usePptAutoGenerate";
+
+it("legacy auto explicit reselection replaces a same-job resumed read under actual Providers", async () => {
+  const fixtureFetch = vi.mocked(globalThis.fetch).getMockImplementation()!;
+  let armed = false;
+  let oldRelease!: () => void;
+  const oldGate = new Promise<void>(done => { oldRelease = done; });
+  const refreshReads: { signal: AbortSignal; stale: boolean }[] = [];
+  const outcomes: unknown[] = [];
+  function HeaderResume() {
+    const { resume } = usePptAutoGenerate();
+    return <button onClick={() => { void resume({ chapterId: "chapter-1", meetingDate: "2026-10-14" })
+      .then(value => { outcomes.push(value); }, error => { outcomes.push(error); }); }}>Resume header A</button>;
+  }
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+    const url = String(input);
+    if (url === statusUrl) return Response.json(ready); // A's status cannot republish over B.
+    if (url.includes("slide-definitions?") && armed) {
+      reads++;
+      const stale = !generated;
+      const index = refreshReads.length;
+      refreshReads.push({ signal: init!.signal as AbortSignal, stale });
+      await (index === 0 ? oldGate : gate);
+      return Response.json({ data: [], numberingStale: stale });
+    }
+    return fixtureFetch(input, init);
+  });
+  render(<Providers><Probe /><PPTBuilderPage /><HeaderResume /></Providers>);
+  await waitFor(() => expect(screen.getByLabelText("numbering")).toHaveTextContent("stale"));
+  localStorage.setItem("ppt-generation:chapter-1:2026-10-14", JSON.stringify({ chapterId: "chapter-1", meetingDate: "2026-10-14", jobId: id, statusUrl, downloadUrl }));
+  armed = true;
+  fireEvent.click(screen.getByRole("button", { name: "Resume header A" }));
+  await waitFor(() => expect(refreshReads).toHaveLength(1));
+  fireEvent.click(screen.getByRole("button", { name: "Auto Generate PPT" }));
+  await waitFor(() => expect(refreshReads).toHaveLength(2));
+  expect(refreshReads.map(read => read.stale)).toEqual([true, false]);
+  expect(refreshReads[0].signal.aborted).toBe(true);
+  await act(async () => oldRelease());
+  expect(outcomes).toEqual([]);
+  expect(toast.success).not.toHaveBeenCalled(); expect(toast.error).not.toHaveBeenCalled();
+  await act(async () => release());
+  await waitFor(() => expect(toast.success).toHaveBeenCalledTimes(1));
+  expect(outcomes).toHaveLength(1); expect(outcomes[0]).toMatchObject({ jobId: id });
+  expect(screen.getByLabelText("numbering")).toHaveTextContent("fresh");
+  expect(toast.error).not.toHaveBeenCalled(); expect(posts).toBe(1);
+});
+it.each(["explicit", "resume"])("actual Providers legacy auto builder %s awaits reads and retains job download", async flow => {
+  if (flow === "resume") pointer("auto");
+  render(<Providers><Probe /><PPTBuilderPage /></Providers>);
+  if (flow === "explicit") {
+    await waitFor(() => expect(screen.getByLabelText("numbering")).toHaveTextContent("stale"));
+    fireEvent.click(await screen.findByRole("button", { name: "Auto Generate PPT" }));
+  }
+  await screen.findByRole("link", { name: "Download ZIP" });
+  await waitFor(() => expect(reads).toBe(2));
+  expect(toast.success).not.toHaveBeenCalled();
+  await act(async () => release());
+  await waitFor(() => expect(screen.getByLabelText("numbering")).toHaveTextContent("fresh"));
+  expect(posts).toBe(flow === "explicit" ? 1 : 0);
+  cleanup();
 });

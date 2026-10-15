@@ -83,6 +83,8 @@ export function useSlideDefinitions(chapterId: string | null, enabledOnly = fals
       return res.json() as Promise<SlideDefinitionsResponse>;
     },
     enabled: !!chapterId && enabled,
+    // READY can fail immediately offline; recover this stale read on reconnect.
+    refetchOnReconnect: true,
     // Role and layout pickers cannot assign copies; Slide Manager explicitly requests inventory.
     select: (data: SlideDefinitionsResponse) => includeCopies ? data : { ...data, data: data.data.filter(slide => !slide.copyOfSlideId) },
   });

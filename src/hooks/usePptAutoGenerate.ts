@@ -80,7 +80,7 @@ export function usePptAutoGenerate(options: UsePptAutoGenerateOptions = {}) {
     completionEpoch.current += 1;
     completionController.current?.abort();
   }, []);
-  const complete = useCallback(async <T extends { chapterId: string } | null>(pending: Promise<T>, epoch: number): Promise<T> => {
+  const complete = useCallback(async <T extends { chapterId: string; jobId: string } | null>(pending: Promise<T>, epoch: number, explicitAdmission = false): Promise<T> => {
     completionController.current?.abort();
     const controller = new AbortController();
     completionController.current = controller;
@@ -90,7 +90,7 @@ export function usePptAutoGenerate(options: UsePptAutoGenerateOptions = {}) {
     try {
       const result = await pending;
       requireCurrent();
-      if (result) await refreshPptChapterReads(queryClient, result.chapterId, controller.signal);
+      if (result) await refreshPptChapterReads(queryClient, result.chapterId, controller.signal, result.jobId, { explicitAdmission });
       requireCurrent();
       return result;
     } catch (error) {
@@ -99,7 +99,7 @@ export function usePptAutoGenerate(options: UsePptAutoGenerateOptions = {}) {
     }
   }, [queryClient]);
   const submit = useCallback((input: Parameters<typeof submitJob>[0]) =>
-    complete(submitJob(input), ++completionEpoch.current), [complete, submitJob]);
+    complete(submitJob(input), ++completionEpoch.current, true), [complete, submitJob]);
   const clearProgress = useCallback(() => {
     completionEpoch.current += 1;
     completionController.current?.abort();
@@ -110,7 +110,7 @@ export function usePptAutoGenerate(options: UsePptAutoGenerateOptions = {}) {
     completionController.current?.abort();
     resetJob();
   }, [resetJob]);
-  const retry = useCallback(() => complete(retryJob(), ++completionEpoch.current), [complete, retryJob]);
+  const retry = useCallback(() => complete(retryJob(), ++completionEpoch.current, true), [complete, retryJob]);
 
   const generate = useCallback(
     (input: PptAutoGenerateInput) =>
