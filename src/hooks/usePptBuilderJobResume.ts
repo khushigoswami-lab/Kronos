@@ -117,11 +117,23 @@ export function usePptBuilderJobResume({
 }): void {
   const resumedPointerRef = useRef<string | null>(null);
   const chapterRef = useRef<string | null | undefined>(undefined);
+  const resumeTokenRef = useRef(0);
+
+  useEffect(() => () => {
+    resumeTokenRef.current += 1;
+    resumedPointerRef.current = null;
+    // StrictMode replays effects before restored state necessarily commits.
+    // Re-enter the chapter so that replay also restores the saved scope.
+    chapterRef.current = undefined;
+  }, []);
 
   useEffect(() => {
     const chapterChanged = chapterRef.current !== selectedChapterId;
     chapterRef.current = selectedChapterId;
-    if (chapterChanged) resumedPointerRef.current = null;
+    if (chapterChanged) {
+      resumeTokenRef.current += 1;
+      resumedPointerRef.current = null;
+    }
     // Restore the last flow when entering a chapter. Subsequent selections bind
     // their own key rather than forcing the user back to that chapter's pointer.
     const observed = selectedChapterId ? readPointer(selectedChapterId) : null;
@@ -129,12 +141,16 @@ export function usePptBuilderJobResume({
     const pointer = saved ?? (selectedChapterId && isPptMeetingDate(meetingDate)
       ? createPptBuilderJobPointer(selectedChapterId, meetingDate, mode) : null);
     if (!pointer) {
+      resumeTokenRef.current += 1;
       resumedPointerRef.current = null;
       clearProgress();
       return;
     }
     const identity = pointer.storageKey;
     if (resumedPointerRef.current === identity) return;
+    // Own the logical resume, not an effect run: restoring the saved controls
+    // reruns this effect without superseding the still-active operation.
+    const token = ++resumeTokenRef.current;
     resumedPointerRef.current = identity;
     if (saved) {
       setMode(saved.mode);
@@ -144,15 +160,13 @@ export function usePptBuilderJobResume({
     // Scope equality alone cannot distinguish a new build before 202 admission.
     // A missing initial pointer never grants permission to delete a later one.
     const expectedRaw = observed?.pointer.storageKey === pointer.storageKey ? observed.raw : null;
-    let canceled = false;
     const clearObservedPointer = () => {
-      if (!canceled) clearPptBuilderJobPointer(pointer.chapterId, pointer.storageKey, expectedRaw);
+      if (resumeTokenRef.current === token) clearPptBuilderJobPointer(pointer.chapterId, pointer.storageKey, expectedRaw);
     };
     void resume(pointer.storageKey, { chapterId: pointer.chapterId, meetingDate: pointer.meetingDate })
       .then((job) => {
         if (job === null) clearObservedPointer();
       })
       .catch(clearObservedPointer);
-    return () => { canceled = true; };
   }, [clearProgress, meetingDate, mode, resume, selectedChapterId, setMeetingDate, setMode]);
 }

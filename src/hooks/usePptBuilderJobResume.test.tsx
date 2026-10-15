@@ -1,6 +1,6 @@
 import { act, render, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { useCallback } from "react";
+import { StrictMode, useCallback, useState } from "react";
 import { usePptGenerationJob } from "./usePptGenerationJob";
 
 import {
@@ -23,6 +23,16 @@ function deferred() {
 function resumeOptions(resume: (key: string) => Promise<unknown>, mode: "auto" | "manual" = "auto") {
   return { selectedChapterId: CHAPTER_ID, meetingDate: MEETING_DATE, mode,
     resume, clearProgress: vi.fn(), setMode: vi.fn(), setMeetingDate: vi.fn() };
+}
+
+// Match the page: restoration must commit real setter updates before the
+// asynchronous resume settles. Mock setters cannot exercise that lifecycle.
+function useStatefulResume(options: Pick<Parameters<typeof usePptBuilderJobResume>[0], "resume" | "clearProgress">) {
+  const [selectedChapterId, setChapter] = useState<string | null>(CHAPTER_ID);
+  const [mode, setMode] = useState<"auto" | "manual">("auto");
+  const [meetingDate, setMeetingDate] = useState(new Date().toISOString().slice(0, 10));
+  usePptBuilderJobResume({ ...options, selectedChapterId, mode, meetingDate, setMode, setMeetingDate });
+  return { selectedChapterId, mode, meetingDate, setChapter, setMode, setMeetingDate };
 }
 
 function Harness({
@@ -50,11 +60,208 @@ describe("PPT builder persisted current-job pointer", () => {
   beforeEach(() => localStorage.clear());
   afterEach(() => vi.restoreAllMocks());
 
+  describe.each([false, true])("stateful restoration (StrictMode=%s)", (strict) => {
+    it.each(["mode", "date", "both"])("cleans after deferred null with restored %s", async (difference) => {
+      const today = new Date().toISOString().slice(0, 10);
+      const pointer = createPptBuilderJobPointer(CHAPTER_ID, difference === "mode" ? today : MEETING_DATE,
+        difference === "date" ? "auto" : "manual");
+      persistPptBuilderJobPointer(pointer);
+      const pending = deferred();
+      const resume = vi.fn<(key: string) => Promise<unknown>>(() => pending.promise);
+      const clearProgress = vi.fn();
+      const { result } = renderHook(() => useStatefulResume({ resume, clearProgress }),
+        { wrapper: strict ? StrictMode : undefined });
+      expect(result.current).toMatchObject({ mode: pointer.mode, meetingDate: pointer.meetingDate });
+      expect(resume.mock.calls.every(([key]) => key === pointer.storageKey)).toBe(true);
+      await act(async () => { pending.resolve(null); });
+      expect(localStorage.getItem(`ppt-builder-current-job:${CHAPTER_ID}`)).toBeNull();
+    });
+
+    it.each(["mode", "date", "both"])("cleans after deferred rejection with restored %s", async (difference) => {
+      const today = new Date().toISOString().slice(0, 10);
+      const pointer = createPptBuilderJobPointer(CHAPTER_ID, difference === "mode" ? today : MEETING_DATE,
+        difference === "date" ? "auto" : "manual");
+      persistPptBuilderJobPointer(pointer);
+      const pending = deferred();
+      const resume = vi.fn<(key: string) => Promise<unknown>>(() => pending.promise);
+      const clearProgress = vi.fn();
+      const { result } = renderHook(() => useStatefulResume({ resume, clearProgress }),
+        { wrapper: strict ? StrictMode : undefined });
+      expect(result.current).toMatchObject({ mode: pointer.mode, meetingDate: pointer.meetingDate });
+      expect(resume.mock.calls.every(([key]) => key === pointer.storageKey)).toBe(true);
+      await act(async () => { pending.reject(new Error("Job expired")); });
+      expect(localStorage.getItem(`ppt-builder-current-job:${CHAPTER_ID}`)).toBeNull();
+    });
+  });
+
+  it.each(["null", "reject"])("cleans a restored chapter after deferred %s", async (completion) => {
+    const pointer = createPptBuilderJobPointer("chapter-2", MEETING_DATE, "manual");
+    persistPptBuilderJobPointer(pointer);
+    const pending = deferred();
+    const resume = vi.fn().mockResolvedValueOnce({ status: "READY" }).mockImplementation(() => pending.promise);
+    const clearProgress = vi.fn();
+    const { result } = renderHook(() => useStatefulResume({ resume, clearProgress }));
+    act(() => result.current.setChapter("chapter-2"));
+    expect(result.current).toMatchObject({ mode: "manual", meetingDate: MEETING_DATE });
+    expect(resume).toHaveBeenCalledTimes(2);
+    expect(resume).toHaveBeenLastCalledWith(pointer.storageKey, { chapterId: "chapter-2", meetingDate: MEETING_DATE });
+    await act(async () => {
+      if (completion === "null") pending.resolve(null);
+      else pending.reject(new Error("Job missing"));
+    });
+    expect(localStorage.getItem("ppt-builder-current-job:chapter-2")).toBeNull();
+  });
+
+  it.each(["null", "reject"])("StrictMode invalidates the first operation but cleans the replay on %s", async (completion) => {
+    const pointer = createPptBuilderJobPointer(CHAPTER_ID, MEETING_DATE, "manual");
+    const raw = persistPptBuilderJobPointer(pointer);
+    const first = deferred();
+    const replay = deferred();
+    const resume = vi.fn().mockImplementationOnce(() => first.promise).mockImplementation(() => replay.promise);
+    const clearProgress = vi.fn();
+    const { result } = renderHook(() => useStatefulResume({ resume, clearProgress }), { wrapper: StrictMode });
+    expect(result.current).toMatchObject({ mode: "manual", meetingDate: MEETING_DATE });
+    expect(resume).toHaveBeenCalledTimes(2);
+    expect(resume).toHaveBeenNthCalledWith(1, pointer.storageKey, { chapterId: CHAPTER_ID, meetingDate: MEETING_DATE });
+    expect(resume).toHaveBeenNthCalledWith(2, pointer.storageKey, { chapterId: CHAPTER_ID, meetingDate: MEETING_DATE });
+    await act(async () => {
+      if (completion === "null") first.resolve(null);
+      else first.reject(new Error("Obsolete"));
+    });
+    expect(localStorage.getItem(`ppt-builder-current-job:${CHAPTER_ID}`)).toBe(raw);
+    await act(async () => {
+      if (completion === "null") replay.resolve(null);
+      else replay.reject(new Error("Expired"));
+    });
+    expect(localStorage.getItem(`ppt-builder-current-job:${CHAPTER_ID}`)).toBeNull();
+  });
+
+  describe.each(["null", "reject"])("stateful restored %s completion", (completion) => {
+    it.each(["mode", "date", "chapter", "no chapter", "invalid date", "unmount"])("stays canceled after %s round-trip", async (selection) => {
+      const pointer = createPptBuilderJobPointer(CHAPTER_ID, MEETING_DATE, "manual");
+      const raw = persistPptBuilderJobPointer(pointer);
+      const pending = deferred();
+      const resume = vi.fn().mockImplementationOnce(() => pending.promise).mockResolvedValue({ status: "READY" });
+      const clearProgress = vi.fn();
+      const { result, unmount } = renderHook(() => useStatefulResume({ resume, clearProgress }));
+      expect(result.current).toMatchObject({ mode: "manual", meetingDate: MEETING_DATE });
+      if (selection === "unmount") unmount();
+      else {
+        act(() => {
+          if (selection === "mode") result.current.setMode("auto");
+          else if (selection === "date") result.current.setMeetingDate("2026-09-04");
+          else if (selection === "invalid date") result.current.setMeetingDate("");
+          else result.current.setChapter(selection === "no chapter" ? null : "chapter-2");
+        });
+        act(() => {
+          result.current.setChapter(CHAPTER_ID);
+          result.current.setMode("manual");
+          result.current.setMeetingDate(MEETING_DATE);
+        });
+        expect(resume).toHaveBeenLastCalledWith(pointer.storageKey, { chapterId: CHAPTER_ID, meetingDate: MEETING_DATE });
+      }
+      await act(async () => {
+        if (completion === "null") pending.resolve(null);
+        else pending.reject(new DOMException("Aborted", "AbortError"));
+      });
+      expect(localStorage.getItem(`ppt-builder-current-job:${CHAPTER_ID}`)).toBe(raw);
+    });
+
+    it.each(["new intent", "admitted", "no initial pointer"])("preserves %s after state synchronization", async (guard) => {
+      const today = new Date().toISOString().slice(0, 10);
+      const pointer = createPptBuilderJobPointer(CHAPTER_ID, guard === "no initial pointer" ? today : MEETING_DATE,
+        guard === "no initial pointer" ? "auto" : "manual");
+      if (guard !== "no initial pointer") persistPptBuilderJobPointer(pointer);
+      const pending = deferred();
+      const clearProgress = vi.fn();
+      renderHook(() => useStatefulResume({ resume: () => pending.promise, clearProgress }));
+      if (guard !== "admitted") persistPptBuilderJobPointer(pointer);
+      else localStorage.setItem(pointer.storageKey, JSON.stringify({ jobId: "new-admitted-job" }));
+      const raw = localStorage.getItem(`ppt-builder-current-job:${CHAPTER_ID}`);
+      await act(async () => {
+        if (completion === "null") pending.resolve(null);
+        else pending.reject(new DOMException("Aborted", "AbortError"));
+      });
+      expect(localStorage.getItem(`ppt-builder-current-job:${CHAPTER_ID}`)).toBe(raw);
+    });
+  });
+
+  describe.each([false, true])("shared job hook with stateful restoration (StrictMode=%s)", (strict) => {
+    it.each([404, 410, "FAILED", "EXPIRED"] as const)("cleans a restored pointer after deferred %s", async (terminal) => {
+      const pointer = createPptBuilderJobPointer(CHAPTER_ID, MEETING_DATE, "manual");
+      persistPptBuilderJobPointer(pointer);
+      const jobId = "11111111-1111-4111-8111-111111111111";
+      const statusUrl = `/api/ppt/jobs/${jobId}?chapterId=${CHAPTER_ID}`;
+      const downloadUrl = `/api/ppt/jobs/${jobId}/download?chapterId=${CHAPTER_ID}`;
+      localStorage.setItem(pointer.storageKey, JSON.stringify({ jobId, chapterId: CHAPTER_ID,
+        meetingDate: MEETING_DATE, statusUrl, downloadUrl }));
+      let respond!: (response: Response) => void;
+      let signal!: AbortSignal;
+      const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation((_url, init) => new Promise<Response>((resolve, reject) => {
+        // Like native fetch, reject a request already aborted by effect replay.
+        if (init!.signal!.aborted) { reject(init!.signal!.reason); return; }
+        respond = resolve;
+        signal = init!.signal!;
+        signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+      }));
+      const { result } = renderHook(() => {
+        const job = usePptGenerationJob();
+        const selection = useStatefulResume({ resume: job.resume, clearProgress: job.clearProgress });
+        return { ...selection, progress: job.progress };
+      }, { wrapper: strict ? StrictMode : undefined });
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(statusUrl, expect.anything()));
+      expect(result.current).toMatchObject({ mode: "manual", meetingDate: MEETING_DATE });
+      expect(fetchMock.mock.calls.filter(([, init]) => !init!.signal!.aborted)).toHaveLength(1);
+      expect(signal.aborted).toBe(false);
+      await act(async () => {
+        respond(typeof terminal === "number" ? new Response("{}", { status: terminal }) : new Response(JSON.stringify({
+          jobId, chapterId: CHAPTER_ID, status: terminal, phase: terminal.toLowerCase(),
+          queuePosition: null, slidesCount: null, slideKeys: [], filename: null, artifactSize: null, etag: null,
+          createdAt: "2026-08-28T10:00:00Z", startedAt: "2026-08-28T10:00:00Z",
+          completedAt: "2026-08-28T10:01:00Z", expiresAt: null, error: null, statusUrl, downloadUrl,
+        }), { status: 200 }));
+      });
+      expect(result.current.progress.phase).toBe("error");
+      expect(localStorage.getItem(pointer.storageKey)).toBeNull();
+      expect(localStorage.getItem(`ppt-builder-current-job:${CHAPTER_ID}`)).toBeNull();
+    });
+  });
+
+  it.each(["mode", "date", "chapter", "unmount"])("aborts real polling after a stateful %s change", async (selection) => {
+    const pointer = createPptBuilderJobPointer(CHAPTER_ID, MEETING_DATE, "manual");
+    const raw = persistPptBuilderJobPointer(pointer);
+    const jobId = "11111111-1111-4111-8111-111111111111";
+    const statusUrl = `/api/ppt/jobs/${jobId}?chapterId=${CHAPTER_ID}`;
+    const stored = JSON.stringify({ jobId, chapterId: CHAPTER_ID, meetingDate: MEETING_DATE, statusUrl,
+      downloadUrl: `/api/ppt/jobs/${jobId}/download?chapterId=${CHAPTER_ID}` });
+    localStorage.setItem(pointer.storageKey, stored);
+    let signal!: AbortSignal;
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation((_url, init) => new Promise<Response>((_resolve, reject) => {
+      signal = init!.signal!;
+      signal.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")), { once: true });
+    }));
+    const { result, unmount } = renderHook(() => {
+      const job = usePptGenerationJob();
+      return useStatefulResume({ resume: job.resume, clearProgress: job.clearProgress });
+    });
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(statusUrl, expect.anything()));
+    expect(result.current).toMatchObject({ mode: "manual", meetingDate: MEETING_DATE });
+    expect(signal.aborted).toBe(false);
+    await act(async () => {
+      if (selection === "unmount") unmount();
+      else if (selection === "mode") result.current.setMode("auto");
+      else if (selection === "date") result.current.setMeetingDate("2026-09-04");
+      else result.current.setChapter("chapter-2");
+    });
+    expect(signal.aborted).toBe(true);
+    expect(localStorage.getItem(pointer.storageKey)).toBe(stored);
+    expect(localStorage.getItem(`ppt-builder-current-job:${CHAPTER_ID}`)).toBe(raw);
+  });
+
   it.each(["null", "abort"])("keeps a new intent while a real submit awaits 202 after old %s", async (completion) => {
-    const pointer = createPptBuilderJobPointer(CHAPTER_ID, MEETING_DATE, "auto");
+    const pointer = createPptBuilderJobPointer(CHAPTER_ID, MEETING_DATE, "manual");
     persistPptBuilderJobPointer(pointer);
     const gate = deferred();
-    const options = resumeOptions(() => gate.promise);
     const jobId = "11111111-1111-4111-8111-111111111111";
     const statusUrl = `/api/ppt/jobs/${jobId}?chapterId=${CHAPTER_ID}`;
     if (completion === "abort") localStorage.setItem(pointer.storageKey, JSON.stringify({
@@ -76,7 +283,7 @@ describe("PPT builder persisted current-job pointer", () => {
         await gate.promise;
         return resumed;
       }, [resumeJob]);
-      usePptBuilderJobResume({ ...options, resume, clearProgress: job.clearProgress });
+      useStatefulResume({ resume, clearProgress: job.clearProgress });
       return job;
     });
     if (completion === "abort") await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(statusUrl, expect.anything()));
