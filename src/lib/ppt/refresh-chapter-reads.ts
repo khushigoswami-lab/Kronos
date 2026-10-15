@@ -94,11 +94,18 @@ export async function refreshPptChapterReads(queryClient: QueryClient | undefine
   try {
     requireCurrent();
     const queryKey = ["slide-definitions", chapterId];
-    await queryClient.invalidateQueries({ queryKey, refetchType: "none" }, { throwOnError: true });
+    const invalidated = queryClient.invalidateQueries({ queryKey, refetchType: "none" }, { throwOnError: true });
     requireCurrent();
-    await Promise.all(queryClient.getQueryCache().findAll({ queryKey, type: "active" })
-      .filter(query => !query.isDisabled())
-      .map(query => acquireRead(queryClient, query, controller.signal, generation, context?.explicitAdmission)));
+    const ownedReads = ownership.get(queryClient);
+    // Page departure leaves only our disabled observer. Its surviving leases
+    // still need a qualified replacement; unowned inactive variants only stale.
+    const queries = queryClient.getQueryCache().findAll({ queryKey })
+      .filter(query => (query.isActive() && !query.isDisabled()) || !!ownedReads?.get(query)?.leases.size);
+    // Admit synchronously after invalidation, before an old transport can finish
+    // in a microtask and retire the ownership we must transfer. acquireRead keeps
+    // the original observer, leases and 15-second deadline across replacement.
+    await Promise.all([invalidated, ...queries.map(query =>
+      acquireRead(queryClient, query, controller.signal, generation, context?.explicitAdmission))]);
     requireCurrent();
   } catch {
     requireCurrent();
