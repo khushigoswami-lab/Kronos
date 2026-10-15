@@ -30,20 +30,28 @@ include:
 
 # Start template security scans with the branch pipeline's other gates.
 semgrep-sast:
+  interruptible: true
   needs: []
 
 secret_detection:
+  interruptible: true
   needs: []
 
-# Prevent duplicate pipelines: run MR pipeline OR branch pipeline, never both
+# Ordinary feature branches use MR pipelines; hotfix pushes also build SHA images.
 # Deployment branches (main, next) must run branch pipelines to execute build & deploy stages with protected CI variables
 workflow:
+  auto_cancel:
+    on_new_commit: none
   rules:
     - if: $CI_MERGE_REQUEST_SOURCE_BRANCH_NAME == "next" || $CI_MERGE_REQUEST_SOURCE_BRANCH_NAME == "main"
       when: never
     - if: $CI_COMMIT_BRANCH == "main"
     - if: $CI_COMMIT_BRANCH == "next"
+    # Keep this before any open-MR deduplication rule: MR pipelines do not push images.
+    - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH =~ /^hotfix\/.+/'
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+      auto_cancel:
+        on_new_commit: interruptible
     - if: $CI_COMMIT_TAG
 
 # Container Registry retention is enforced by GitLab's native cleanup policy.
@@ -57,10 +65,14 @@ stages:
 # Run the complete portable unit suites before builds and deployment.
 # Native PostgreSQL and deployed-flow receipts remain separate release gates.
 unit-tests:
+  interruptible: true
   extends: .node-setup
   # Native Node tests import TypeScript modules; keep other build jobs unchanged.
   image: node:24-alpine
   stage: validate
+  variables:
+    NPM_CACHE_FAMILY: "node24-alpine-v1"
+    NPM_CACHE_POLICY: "pull-push"
   before_script:
     - apk add --no-cache openssl bash curl
     - npm ci --cache .npm --prefer-offline --no-audit --no-fund
@@ -79,6 +91,7 @@ unit-tests:
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
     - if: '$CI_COMMIT_BRANCH == "next" && $CI_PIPELINE_SOURCE != "schedule"'
     - if: '$CI_COMMIT_BRANCH == "main" && $CI_PIPELINE_SOURCE != "schedule"'
+    - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH =~ /^hotfix\/.+/'
 
 variables:
   CI_REGISTRY_IMAGE: $CI_REGISTRY/$CI_PROJECT_PATH
@@ -86,8 +99,6 @@ variables:
   FF_USE_FASTZIP: "true"
   CACHE_COMPRESSION_LEVEL: "fast"
   ARTIFACT_COMPRESSION_LEVEL: "fast"
-  # Persistent npm cache via Docker volume mount (/npm-cache is mounted from host)
-  npm_config_cache: "/npm-cache"
 
 # --- Shared config for Node.js jobs ---
 
@@ -97,13 +108,15 @@ variables:
     - docker
   variables:
     NEXTAUTH_SECRET: "ci-build-verify-secret-placeholder"
+    NPM_CACHE_FAMILY: "node20-alpine-v1"
+    NPM_CACHE_POLICY: "pull"
   cache:
-    key:
-      files:
-        - package-lock.json
-    paths:
-      - .npm/
-    policy: pull-push
+    - &npm_download_cache
+      key:
+        prefix: "npm-${NPM_CACHE_FAMILY}"
+        files: [package-lock.json]
+      paths: [.npm/]
+      policy: $NPM_CACHE_POLICY
   before_script:
     - apk add --no-cache openssl
     - npm ci --cache .npm --prefer-offline --no-audit --no-fund
@@ -113,13 +126,30 @@ variables:
 
 # Lint + typecheck in one job (one npm ci instead of two)
 lint-and-typecheck:
+  interruptible: true
   stage: validate
   extends: .node-setup
+  variables:
+    NPM_CACHE_POLICY: "pull-push"
+  cache:
+    - *npm_download_cache
+    - key:
+        prefix: "eslint-node20-v1"
+        files: [package-lock.json, eslint.config.mjs]
+      paths: [.eslintcache]
+      policy: pull-push
+    - key:
+        prefix: "tsc-node20-v1"
+        files: [package-lock.json, tsconfig.json]
+      paths: [.ci-cache/tsconfig.tsbuildinfo]
+      policy: pull-push
   rules:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH =~ /^hotfix\/.+/'
   script:
-    - npx eslint
-    - npx tsc --noEmit
+    - npx eslint --cache --cache-strategy content --cache-location .eslintcache
+    - mkdir -p .ci-cache
+    - npx tsc --noEmit --incremental --tsBuildInfoFile .ci-cache/tsconfig.tsbuildinfo
 
 # Run the bash deploy-script test harness on MRs that touch deploy/rollback
 # scripts, the harness itself, or this CI file. The harness uses a PATH-shim
@@ -128,6 +158,7 @@ lint-and-typecheck:
 # the next deploy attempt (and trigger a rollback in prod). Adds ~10s to MRs
 # that touch the deploy surface; skipped entirely on unrelated MRs.
 deploy-helpers-test:
+  interruptible: true
   stage: validate
   image: alpine:latest
   tags:
@@ -144,6 +175,7 @@ deploy-helpers-test:
         - "scripts/tests/test-release-failure-paths.sh"
         - "scripts/tests/test-deploy-helpers.sh"
         - ".gitlab-ci.yml"
+    - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH =~ /^hotfix\/.+/'
   before_script:
     - apk add --no-cache bash git python3 py3-yaml
   script:
@@ -152,6 +184,7 @@ deploy-helpers-test:
 
 # Run Python slide-code tests for ppt-service (gates deploy-next)
 ppt-service-pytest:
+  interruptible: true
   stage: validate
   image: python:3.12-slim
   tags:
@@ -164,11 +197,17 @@ ppt-service-pytest:
       changes:
         - "ppt-service/**/*"
         - "scripts/ci/check-deselect-growth.sh"
+        - "scripts/ci/install-ppt-test-node.py"
+        - "scripts/ci/tests/test_ppt_node_runtime.py"
         - ".gitlab-ci.yml"
     - if: $CI_COMMIT_BRANCH == "next"
+    - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH =~ /^hotfix\/.+/'
   before_script:
     # Arial-compatible metrics for Renewals tests; matches the runtime Dockerfile.
     - apt-get update && apt-get install -y --no-install-recommends ffmpeg git fonts-liberation
+    # Verified official glibc Node 24 for the real JS/TS geometry tests.
+    - python scripts/ci/install-ppt-test-node.py
+    - python scripts/ci/tests/test_ppt_node_runtime.py
     - git fetch --unshallow || true
     - pip install --no-cache-dir pytest -r ppt-service/requirements.txt
   script:
@@ -177,13 +216,15 @@ ppt-service-pytest:
 
 # --- Build stage ---
 
-# Verify the app builds successfully (MR only ? no Docker, no push)
+# Verify the app builds successfully (MR and hotfix checks; no Docker, no push).
 build-verify:
+  interruptible: true
   stage: build
   extends: .node-setup
   needs: []
   rules:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH =~ /^hotfix\/.+/'
   before_script:
     - apk add --no-cache libc6-compat openssl
     - npm ci --cache .npm --prefer-offline --no-audit --no-fund
@@ -228,6 +269,7 @@ build:
 # Build all 3 service images for staging and push to GitLab container registry (next only).
 # Tags images with $CI_COMMIT_SHORT_SHA and `next-latest` ? never collides with prod's `latest`.
 build-next:
+  interruptible: false
   stage: build
   needs: []
   timeout: 60m
@@ -261,9 +303,51 @@ build-next:
 
 # --- Test stage ---
 
+# Build a production candidate at the hotfix branch head, without deployment.
+# Inherit runner/timeout (and S1.1's non-interruptible build policy), but override
+# needs: [] and the staging script. Never write latest or next-latest tags here.
+build-hotfix:
+  extends: build-next
+  # Security templates use the test stage; same-stage needs wait for their scans.
+  stage: test
+  needs:
+    - unit-tests
+    - lint-and-typecheck
+    - deploy-helpers-test
+    - ppt-service-pytest
+    - build-verify
+    - job: semgrep-sast
+      optional: true
+    - job: secret_detection
+      optional: true
+  rules:
+    - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH =~ /^hotfix\/.+/'
+  script:
+    # Fail closed if protected/environment-scoped build variables are unavailable.
+    # Do not copy the legacy build-next fallbacks into a new publishing route.
+    - ': "${NEXT_PUBLIC_ZOHO_ACCOUNT_ID:?Configure the hotfix app build variable}"'
+    - ': "${NEXT_PUBLIC_ZOHO_API_KEY:?Configure the hotfix app build variable}"'
+    - docker login -u $CI_REGISTRY_USER -p $CI_REGISTRY_PASSWORD $CI_REGISTRY
+    - docker pull $CI_REGISTRY_IMAGE/app:next-latest || true
+    - >
+      docker build --cache-from $CI_REGISTRY_IMAGE/app:next-latest
+      --build-arg IMAGE_TAG=$CI_COMMIT_SHORT_SHA
+      --build-arg NEXT_PUBLIC_ZOHO_ACCOUNT_ID="$NEXT_PUBLIC_ZOHO_ACCOUNT_ID"
+      --build-arg NEXT_PUBLIC_ZOHO_API_KEY="$NEXT_PUBLIC_ZOHO_API_KEY"
+      -t $CI_REGISTRY_IMAGE/app:$CI_COMMIT_SHORT_SHA .
+    - docker push $CI_REGISTRY_IMAGE/app:$CI_COMMIT_SHORT_SHA
+    - docker pull $CI_REGISTRY_IMAGE/ppt-service:next-latest || true
+    - docker build --cache-from $CI_REGISTRY_IMAGE/ppt-service:next-latest -t $CI_REGISTRY_IMAGE/ppt-service:$CI_COMMIT_SHORT_SHA ./ppt-service
+    - docker push $CI_REGISTRY_IMAGE/ppt-service:$CI_COMMIT_SHORT_SHA
+    - docker pull $CI_REGISTRY_IMAGE/worker:next-latest || true
+    - docker build --cache-from $CI_REGISTRY_IMAGE/worker:next-latest -t $CI_REGISTRY_IMAGE/worker:$CI_COMMIT_SHORT_SHA -f worker/Dockerfile .
+    - docker push $CI_REGISTRY_IMAGE/worker:$CI_COMMIT_SHORT_SHA
+    - sh scripts/ci/check-image-size.sh
+
 # AI-powered code review via Claude Sonnet (advisory only, never blocks merge)
 # Toggle on/off: set AI_REVIEW_ENABLED to "true" or "false" in CI/CD variables
 ai-code-review:
+  interruptible: true
   stage: test
   image: node:20-alpine
   tags:
@@ -347,6 +431,7 @@ cleanup-next-disk:
 # Deploy to staging VM (.60, staging.letsdoitsmartly.com) via SSH (auto-triggers on pushes to next)
 # Zero-downtime deploy ? pulls registry images built by build-next.
 deploy-next:
+  interruptible: false
   stage: deploy
   image: alpine:latest
   tags:
@@ -366,7 +451,7 @@ deploy-next:
     name: staging
     url: https://staging.letsdoitsmartly.com
   before_script:
-    - apk add --no-cache openssh-client
+    - apk add --no-cache openssh-client curl python3
     - if [ -z "$DEPLOY_SSH_KEY_NEXT" ] || [ ! -f "$DEPLOY_SSH_KEY_NEXT" ]; then echo "DEPLOY_SSH_KEY_NEXT variable missing or not a file"; exit 1; fi
     - sed -i 's/\r$//' "$DEPLOY_SSH_KEY_NEXT"
     - chmod 600 "$DEPLOY_SSH_KEY_NEXT"
@@ -376,6 +461,39 @@ deploy-next:
       ssh -i "$DEPLOY_SSH_KEY_NEXT" -o StrictHostKeyChecking=no $DEPLOY_USER_NEXT@$DEPLOY_HOST_NEXT
       "cd ~/bni-tlr && env CI_REGISTRY=$CI_REGISTRY CI_REGISTRY_USER=$CI_REGISTRY_USER CI_REGISTRY_PASSWORD=$CI_REGISTRY_PASSWORD CI_REGISTRY_IMAGE=$CI_REGISTRY_IMAGE DEPLOY_BRANCH=next EXPECTED_COMMIT_SHA=$CI_COMMIT_SHA IMAGE_TAG=$CI_COMMIT_SHORT_SHA DEPLOY_USER=$DEPLOY_USER_NEXT DEPLOY_HOST=$DEPLOY_HOST_NEXT PUBLIC_HOSTNAME=staging.letsdoitsmartly.com PPT_JOB_MIN_FREE_BYTES=8589934592 bash -s"
       < scripts/release-bootstrap.sh
+    - |
+      health_receipt_ok=0
+      for health_attempt in 1 2 3 4 5; do
+        if health_response=$(curl --fail --silent --show-error --max-time 30 --write-out '\n%{http_code}' https://staging.letsdoitsmartly.com/api/health) &&
+           health_receipt=$(printf '%s' "$health_response" | python3 -c '
+      import json, os, re, sys
+      try:
+          body, http_status = sys.stdin.read().rsplit("\n", 1)
+          if http_status != "200":
+              raise ValueError("HTTP status must be 200")
+          health = json.loads(body)
+          if not isinstance(health, dict) or health.get("status") != "ok" or health.get("db") != "connected":
+              raise ValueError("status/DB must be healthy")
+          version = health.get("version")
+          if not isinstance(version, str) or re.fullmatch(r"(?:[0-9a-f]{8}|[0-9a-f]{40})", version) is None:
+              raise ValueError("malformed served version")
+          expected = os.environ.get("CI_COMMIT_SHA", "")
+          if re.fullmatch(r"[0-9a-f]{40}", expected) is None or version not in (expected, expected[:8]):
+              raise ValueError("served version does not match pipeline SHA")
+      except (ValueError, TypeError) as error:
+          sys.exit("Staging health receipt rejected: " + str(error))
+      print("STAGING_SHA=" + version)
+      print(json.dumps(health, separators=(",", ":")))
+      '); then
+          printf '%s\n' "$health_receipt"
+          health_receipt_ok=1
+          break
+        fi
+        if [ "$health_attempt" -lt 5 ]; then
+          sleep 10
+        fi
+      done
+      [ "$health_receipt_ok" -eq 1 ] || exit 1
 
 # Manual rollback job
 rollback:

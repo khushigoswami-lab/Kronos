@@ -15,7 +15,7 @@ from ppt_jobs.routes import create_jobs_blueprint
 from ppt_jobs.store import JobStore
 
 
-CODES = ["SLIDE_OMITTED", "SLIDE_SKIPPED_MISSING_MEDIA", "SLIDE_NOT_IN_DECK_ORDER", "ATTACHMENT_MISSING"]
+CODES = ["SLIDE_OMITTED", "SLIDE_SKIPPED_MISSING_MEDIA", "SLIDE_NOT_IN_DECK_ORDER", "ATTACHMENT_MISSING", "MEMBERSHIP_TENURE_BLOCKED"]
 
 
 @pytest.mark.parametrize("code", CODES)
@@ -125,3 +125,94 @@ def test_data_only_fixture_reaches_isolation_after_asset_validation(tmp_path, fi
         import io
         deck = Presentation(io.BytesIO(archive.read("main.pptx")))
         assert len(deck.slides) == 2
+
+
+@pytest.mark.parametrize('cutoff,expected_cutoff', [
+    (None, None), ('', None), ('2026-08-25', None), ('2026-02-30T16:00:00Z', None),
+    ('2026-08-25T16:00:00', None), ('Traceback C:\\private\\member.jpg', None),
+    ('2026-08-25T16:00:00Z /private/member.jpg', None), (42, None), ({}, None),
+    ('2026-08-25T21:30:00+05:30', '2026-08-25T21:30:00+05:30'),
+])
+def test_runtime_omission_only_persists_valid_explicit_cutoff(tmp_path, cutoff, expected_cutoff):
+    """Async enrichment must use the same safe cutoff policy as synchronous rendering."""
+    import json
+    from pathlib import Path
+    fixture = Path(__file__).parent / 'fixtures' / 'renderer_exception_fixture.json'
+    payload = json.loads(fixture.read_text(encoding='utf-8'))
+    payload.update(report_cutoff=cutoff, meetingDate='2026-12-31')
+    store = JobStore(tmp_path / 'jobs')
+    record, _ = store.create_or_get(JobRequest('e' * 64, 'chapter', 'deck.zip', payload, []))
+    manager = PptJobManager(store, tmp_path / 'downloads', allowed_attachment_roots=[], min_free_bytes=0)
+    manager._run_job(record.job_id)
+    ready = store.load(record.job_id)
+    assert ready.status is JobStatus.READY
+    assert ready.slide_keys == ['fixture_before', 'fixture_after']
+    assert [warning.to_public_dict() for warning in ready.warnings] == [{
+        'code': 'SLIDE_OMITTED', 'slideKey': 'fixture_exception',
+        'label': 'Broken Slide With Exception', 'reason': 'The slide could not be built.',
+        **({'cutoffDate': expected_cutoff} if expected_cutoff is not None else {}),
+    }]
+
+
+def test_warning_with_report_cutoff_date_round_trips():
+    """SC1: A slide warning with report cutoff date round trips and preserves the cutoff date."""
+    public = {
+        "code": "SLIDE_SKIPPED_MISSING_MEDIA",
+        "slideKey": "weekly_video",
+        "label": "Weekly Presenter Video",
+        "reason": "Its required media is missing.",
+        "cutoffDate": "2026-08-26",
+    }
+    warning = JobWarning.from_public_dict(public)
+    assert warning.to_public_dict() == public
+    assert warning.cutoff_date == "2026-08-26"
+    assert JobWarning.from_dict(warning.to_dict()) == warning
+
+
+@pytest.mark.parametrize("cutoff", [None, "2026-12-31T16:00:00.000Z", "2026-12-31T16:11:00.000Z"])
+def test_renderer_exception_fixture_skips_slide_and_builds_rest_of_deck(tmp_path, cutoff):
+    """SC2: A renderer exception on one slide skips that slide and the rest of the deck is built (proved with fixture)."""
+    import json
+    fixture_path = os.path.join(os.path.dirname(__file__), "fixtures", "renderer_exception_fixture.json")
+    assert os.path.isfile(fixture_path), "Fixture must exist on disk"
+    with open(fixture_path, "r", encoding="utf-8") as f:
+        payload = json.load(f)
+    if cutoff is not None:
+        payload["report_cutoff"] = cutoff
+
+    store = JobStore(tmp_path / "jobs")
+    record, _ = store.create_or_get(JobRequest("d" * 64, "chapter", "deck.zip", payload, []))
+    manager = PptJobManager(store, tmp_path / "downloads", allowed_attachment_roots=[tmp_path], min_free_bytes=0)
+    manager._run_job(record.job_id)
+    ready = store.load(record.job_id)
+
+    assert ready.status is JobStatus.READY
+    # Failing slide 'fixture_exception' is safely skipped; 'fixture_before' and 'fixture_after' are preserved
+    assert ready.slide_keys == ["fixture_before", "fixture_after"]
+    warnings = [w.to_public_dict() for w in ready.warnings]
+    expected = {
+        "code": "SLIDE_OMITTED", "slideKey": "fixture_exception",
+        "label": "Broken Slide With Exception", "reason": "The slide could not be built.",
+        **({"cutoffDate": cutoff} if cutoff is not None else {}),
+    }
+    assert warnings == [expected]
+    assert ready.warnings[0].cutoff_date == cutoff
+
+    # Read the actual durable record using a new manager, then the real status
+    # route. Runtime omissions must retain the effective cutoff across restart.
+    reloaded = PptJobManager(JobStore(tmp_path / "jobs"), tmp_path / "downloads",
+                             allowed_attachment_roots=[], min_free_bytes=0)
+    app = Flask(__name__)
+    app.register_blueprint(create_jobs_blueprint(reloaded))
+    with app.test_client() as client:
+        status = client.get(f"/jobs/{record.job_id}")
+        assert status.status_code == 200
+        assert status.json["status"] == "READY"
+        assert status.json["slideKeys"] == ["fixture_before", "fixture_after"]
+        assert status.json["warnings"] == [expected]
+
+    with ZipFile(ready.artifact_path) as archive:
+        import io
+        deck = Presentation(io.BytesIO(archive.read("main.pptx")))
+        assert len(deck.slides) == 2
+

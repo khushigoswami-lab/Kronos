@@ -19,6 +19,7 @@ import { collectSkipSafeAttachments } from "@/lib/ppt/jobs/attachments";
 import { slideWarning } from "@/lib/ppt/jobs/warnings";
 import { applySlideStyleOverrides } from "@/lib/ppt/slide-style-overrides";
 import { buildEnabledDict } from "@/lib/ppt/build-enabled-dict";
+import { isEmptyDesignationSlide } from "@/lib/ppt/generators/designation-core.mjs";
 import {
   slideHasMissingRequiredAsset,
   isInterleaveOnlySlide,
@@ -416,6 +417,7 @@ export async function POST(request: NextRequest) {
       throw err;
     }
     const cutoff = deckCutoff.cutoff;
+    const reportCutoff = cutoff?.toISOString();
     if (cutoff) {
       console.info("[ppt] applying slip-cutoff filter", {
         meetingDate: body.meetingDate,
@@ -587,6 +589,8 @@ export async function POST(request: NextRequest) {
     // 5. Merge with any manual overrides from the request body
     const manualSlides = body.slides || {};
     for (const [slideId, data] of Object.entries(manualSlides)) {
+      // Stale client content follows the same ownership rule as saved config.
+      if (isEmptyDesignationSlide(slides, slideId)) continue;
       if (data && Object.keys(data as Record<string, unknown>).length > 0) {
         // Merge on top of generator output so callers can override a single
         // field (e.g. title) without wiping members/photo payloads.
@@ -626,20 +630,21 @@ export async function POST(request: NextRequest) {
       if (def.isEnabled && !def.isArchived && !isInterleaveOnlySlide(def.slideKey, def.templateKey)) {
         if (!deckAllowed) {
           generationWarnings.push(slideWarning("SLIDE_NOT_IN_DECK_ORDER", def.slideKey,
-            def.label, "It is not in the selected deck order."));
+            def.label, "It is not in the selected deck order.", reportCutoff));
         } else if (!effectiveDef) {
           generationWarnings.push(slideWarning("SLIDE_OMITTED", def.slideKey,
-            def.label, "Its original slide is unavailable."));
+            def.label, "Its original slide is unavailable.", reportCutoff));
         } else if (skipFromDeck) {
           generationWarnings.push(slideWarning("SLIDE_SKIPPED_MISSING_MEDIA", def.slideKey,
-            def.label, "Its required media is missing."));
+            def.label, "Its required media is missing.", reportCutoff));
         }
       }
       return {
         slideKey: def.slideKey,
         isEnabled: applyAutoGeneratePayloadVisibility(
           effectiveDef?.slideKey ?? def.slideKey,
-          def.isEnabled && !def.isArchived && Boolean(effectiveDef) && !skipFromDeck && deckAllowed,
+          def.isEnabled && !def.isArchived && Boolean(effectiveDef) && !skipFromDeck && deckAllowed &&
+            !isEmptyDesignationSlide(slides, effectiveDef?.slideKey ?? def.slideKey),
           finalSlideData,
         ),
       };
@@ -669,6 +674,7 @@ export async function POST(request: NextRequest) {
       slide_labels: Object.fromEntries(allSlideDefs.map((def) => [def.slideKey, def.label])),
       ...(slideCopies.length ? { slide_copies: slideCopies } : {}),
       warnings: generationWarnings,
+      ...(reportCutoff ? { report_cutoff: reportCutoff } : {}),
     };
     markAutoGenerateStep("meeting-data-built", {
       slideKeys: Object.keys(slides).length,
@@ -832,11 +838,12 @@ export async function POST(request: NextRequest) {
       const missingCopiedAttachments = copiedAttachmentGroups.filter(group =>
         !attachments.some(attachment => attachment.memberName === `presentations/${group.rootKey}.pptx`));
       generationWarnings.push(...attachmentWarnings.filter(warning =>
-        !missingCopiedAttachments.some(group => group.keys.has(warning.slideKey))));
+        !missingCopiedAttachments.some(group => group.keys.has(warning.slideKey)))
+        .map(warning => ({ ...warning, ...(reportCutoff ? { cutoffDate: reportCutoff } : {}) })));
       for (const group of missingCopiedAttachments) {
         for (const definition of group.requested) {
           generationWarnings.push(slideWarning("ATTACHMENT_MISSING", definition.slideKey,
-            definition.label, "Its linked PowerPoint file is missing."));
+            definition.label, "Its linked PowerPoint file is missing.", reportCutoff));
         }
       }
       payloadToSubmit = { ...payloadToSubmit, warnings: generationWarnings };

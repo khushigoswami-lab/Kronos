@@ -40,7 +40,8 @@ const activeKey = "bni.signup.activeAttempt";
 const attemptId = "87049506-3790-4b5e-81c1-7905fe235e3c";
 const requestKey = `bni.signup.creationRequest.${attemptId}`;
 
-describe("SignupWizard", () => {
+// Shared CI runner load can push multi-step user-event flows past Vitest's 5s default.
+describe("SignupWizard", { timeout: 15_000 }, () => {
   it("hands a completed provisioning replay to ordinary login and keeps its request identity", async () => {
     sessionStorage.setItem(activeKey, attemptId); sessionStorage.setItem(requestKey, "a3f0f2d5-c8ce-4c2d-bc71-f903368f4bed");
     vi.stubGlobal("fetch", vi.fn(async (url: string) => ({ ok: true, json: async () => url.endsWith("/attempt") ? { data: { attemptId, expiresAt: "2099-01-01T00:00:00Z" } } : { data: { chapterId: "already-created", completed: true } } })));

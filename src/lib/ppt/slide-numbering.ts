@@ -5,7 +5,9 @@ import { computeSlideNumberingPure as _computeSlideNumberingPure } from "./slide
 import {
   computeDesignationSlideCount,
   SPONSOR_SEQUENCE_TEMPLATES,
+  MULTI_MEMBER_TEMPLATES,
 } from "./designation-slide-count.mjs";
+import { designationRolePageSizes, resolveSponsorVideoUrl } from "./generators/designation-core.mjs";
 import { resolveMaxSlidePages } from "./resolve-max-slide-pages.mjs";
 import { slideHasMissingRequiredAsset } from "./slide-asset-check.mjs";
 import {
@@ -48,6 +50,7 @@ export interface NumberingSlideDef {
   slideType: string;
   templateKey: string;
   isEnabled: boolean;
+  isArchived?: boolean;
 }
 
 /**
@@ -59,7 +62,9 @@ export function computeSlideNumberingPure(
   defs: NumberingSlideDef[],
   counts: Record<string, number>
 ): Record<string, SlideRange> {
-  return _computeSlideNumberingPure(defs, counts) as Record<string, SlideRange>;
+  return _computeSlideNumberingPure(
+    defs.map(def => def.isArchived ? { ...def, isEnabled: false } : def), counts,
+  ) as Record<string, SlideRange>;
 }
 
 // DATA_DRIVEN slides that iterate over a `_cards` array and produce ONE
@@ -108,7 +113,7 @@ export async function fetchSlideNumbering(
   // C18: load power slot config so that slide_46a_power_slots contributes its
   // slot count to the slide numbering (each slot = 1 rendered slide position).
   const psRow = await prisma.slideDefinition.findUnique({
-    where: { chapterId_slideKey: { chapterId, slideKey: "slide_46a_power_slots" } },
+    where: { chapterId_slideKey: { chapterId, slideKey: "slide_46a_power_slots" }, isArchived: false },
     select: { isEnabled: true, config: true },
   });
   const powerSlotCount: number = (() => {
@@ -131,36 +136,49 @@ export async function fetchSlideNumbering(
         select: {
           maxPerSlide: true,
           maxSlidePages: true,
-          _count: { select: { designations: true } },
+          _count: {
+            select: {
+              designations: {
+                where: { member: { status: "ACTIVE" } },
+              },
+            },
+          },
         },
       },
     },
   });
   const mappingBySlideKey = new Map(mappings.map((m) => [m.slideId, m]));
 
-  // For sponsor_video_sequence mappings we need per-role video counts (how
-  // many assigned members have a non-empty productServiceVideo). Load once
-  // up-front so the counts loop below stays sync/cheap.
-  const sponsorRoleIds = mappings
-    .filter((m) => SPONSOR_SEQUENCE_TEMPLATES.has((m.templateKey ?? "") as string))
-    .map((m) => m.roleDefinitionId);
-  const videoCountsByRoleId = new Map<string, number>();
-  if (sponsorRoleIds.length > 0) {
+  // Video overrides belong to a mapping's slide, so count per slide rather
+  // than per role. Use exactly the generator's slot/profile source resolver.
+  const sponsorMappings = mappings.filter((m) => SPONSOR_SEQUENCE_TEMPLATES.has(
+    m.templateKey ?? defs.find((def) => def.slideKey === m.slideId)?.templateKey ?? "",
+  ));
+  const sponsorRoleIds = [...new Set(sponsorMappings.map((m) => m.roleDefinitionId))];
+  const videoCountsBySlideKey = new Map<string, number>();
+  if (sponsorMappings.length > 0) {
     const sponsorDesignations = await prisma.chapterDesignation.findMany({
-      where: { chapterId, roleDefinitionId: { in: sponsorRoleIds } },
+      where: {
+        chapterId,
+        roleDefinitionId: { in: sponsorRoleIds },
+        member: { status: "ACTIVE" },
+      },
       select: {
         roleDefinitionId: true,
-        member: { select: { profile: { select: { productServiceVideo: true } } } },
+        member: { select: { id: true, profile: { select: { productServiceVideo: true } } } },
       },
     });
-    for (const d of sponsorDesignations) {
-      const video = d.member?.profile?.productServiceVideo;
-      if (video && video.trim()) {
-        videoCountsByRoleId.set(
-          d.roleDefinitionId,
-          (videoCountsByRoleId.get(d.roleDefinitionId) ?? 0) + 1
-        );
-      }
+    const sponsorConfigs = await prisma.slideDefinition.findMany({
+      where: { chapterId, slideKey: { in: sponsorMappings.map((m) => m.slideId) } },
+      select: { slideKey: true, config: true },
+    });
+    const configBySlideKey = new Map(sponsorConfigs.map((row) => [row.slideKey, row.config]));
+    for (const mapping of sponsorMappings) {
+      const videoCount = sponsorDesignations.filter((d) =>
+        d.roleDefinitionId === mapping.roleDefinitionId
+        && resolveSponsorVideoUrl(d.member, configBySlideKey.get(mapping.slideId)),
+      ).length;
+      videoCountsBySlideKey.set(mapping.slideId, videoCount);
     }
   }
 
@@ -175,7 +193,7 @@ export async function fetchSlideNumbering(
   const assetMissingKeys = new Set<string>();
   const assetCheckTemplates = new Set(["image_slide", "video"]);
   const assetCheckCandidates = defs.filter(
-    (d) => d.isEnabled && assetCheckTemplates.has(d.templateKey)
+    (d) => d.isEnabled && !d.isArchived && assetCheckTemplates.has(d.templateKey)
   );
   if (assetCheckCandidates.length > 0) {
     const configs = await prisma.slideDefinition.findMany({
@@ -194,7 +212,7 @@ export async function fetchSlideNumbering(
 
   const counts: Record<string, number> = {};
   for (const def of defs) {
-    if (!def.isEnabled) {
+    if (!def.isEnabled || def.isArchived) {
       counts[def.slideKey] = 0;
       continue;
     }
@@ -279,8 +297,12 @@ export async function fetchSlideNumbering(
       const memberCount = mapping.roleDefinition._count.designations;
       const templateKey = (mapping.templateKey ?? def.templateKey) as string;
       const videoCount = SPONSOR_SEQUENCE_TEMPLATES.has(templateKey)
-        ? videoCountsByRoleId.get(mapping.roleDefinitionId) ?? 0
+        ? videoCountsBySlideKey.get(def.slideKey) ?? 0
         : 0;
+      if (MULTI_MEMBER_TEMPLATES.has(templateKey)) {
+        counts[def.slideKey] = designationRolePageSizes(memberCount, templateKey, mapping.roleDefinition.maxPerSlide).length;
+        continue;
+      }
       counts[def.slideKey] = computeDesignationSlideCount({
         templateKey,
         memberCount,

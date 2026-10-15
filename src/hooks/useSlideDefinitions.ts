@@ -18,6 +18,9 @@ export interface SlideDefinition {
   displayOrder: number;
   isEnabled: boolean;
   isCustom: boolean;
+  isArchived?: boolean;
+  archiveBatchId?: string | null;
+  archivedAt?: string | null;
   config: Record<string, unknown>;
   /** Per-slide layout override — null means "inherit the chapter's active layout". */
   masterLayoutId: string | null;
@@ -68,17 +71,18 @@ export interface SlideDefinitionsResponse {
   numberingStale?: boolean;
 }
 
-export function useSlideDefinitions(chapterId: string | null, enabledOnly = false, includeCopies = false) {
+export function useSlideDefinitions(chapterId: string | null, enabledOnly = false, includeCopies = false, includeArchived = false, enabled = true) {
   return useQuery({
-    queryKey: ["slide-definitions", chapterId, enabledOnly],
+    queryKey: ["slide-definitions", chapterId, enabledOnly, includeArchived],
     queryFn: async () => {
       const params = new URLSearchParams();
       if (!enabledOnly) params.set("enabledOnly", "false");
+      if (includeArchived) params.set("includeArchived", "true");
       const res = await fetch(`/api/chapters/${chapterId}/slide-definitions?${params}`);
       if (!res.ok) throw new Error("Failed to fetch slide definitions");
       return res.json() as Promise<SlideDefinitionsResponse>;
     },
-    enabled: !!chapterId,
+    enabled: !!chapterId && enabled,
     // Role and layout pickers cannot assign copies; Slide Manager explicitly requests inventory.
     select: (data: SlideDefinitionsResponse) => includeCopies ? data : { ...data, data: data.data.filter(slide => !slide.copyOfSlideId) },
   });
@@ -141,18 +145,63 @@ export function useUpdateSlide(chapterId: string | null) {
 export function useDeleteSlide(chapterId: string | null) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async (slideId: string) => {
-      const res = await fetch(`/api/chapters/${chapterId}/slide-definitions/${slideId}`, {
+    mutationFn: async (args: string | { slideId: string; deleteAllCopies?: boolean }) => {
+      const slideId = typeof args === "string" ? args : args.slideId;
+      const deleteAllCopies = typeof args === "object" && args.deleteAllCopies;
+      const url = `/api/chapters/${chapterId}/slide-definitions/${slideId}${deleteAllCopies ? "?deleteAllCopies=true" : ""}`;
+      const res = await fetch(url, {
         method: "DELETE",
       });
+      const body = await res.json().catch(() => ({}));
       if (!res.ok) {
-        const body = await res.json();
-        throw new Error(body.error || "Failed to delete slide");
+        const error = new Error(body.error || "Failed to delete slide") as Error & { code?: string; copies?: Array<{ id: string; label: string }> };
+        error.code = body.code;
+        error.copies = body.copies;
+        throw error;
       }
-      return res.json();
+      return body;
     },
     onSuccess: () => {
-      return queryClient.invalidateQueries({ queryKey: ["slide-definitions", chapterId] });
+      return Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["slide-definitions", chapterId] }),
+        queryClient.invalidateQueries({ queryKey: [SLIDE_PREVIEW_QUERY_KEY, chapterId] }),
+      ]);
+    },
+  });
+}
+
+export function useRestoreSlides(chapterId: string | null) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (slideIds: string[]) => {
+      const res = await fetch(`/api/chapters/${chapterId}/slide-definitions/restore`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ slideIds }),
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(body.error || "Failed to restore slides");
+      }
+      return body as { restoredSlideIds: string[]; data: SlideDefinition[] };
+    },
+    onSuccess: (result) => {
+      // Restore is authoritative even if the follow-up GET fails. Refresh every
+      // inventory variant without leaking archives into normal role/layout lists.
+      for (const [key, current] of queryClient.getQueriesData<SlideDefinitionsResponse>({ queryKey: ["slide-definitions", chapterId] })) {
+        if (!current) continue;
+        const rows = new Map(current.data.map(slide => [slide.id, slide]));
+        for (const slide of result.data ?? []) {
+          if (key[2] === true && !slide.isEnabled) rows.delete(slide.id);
+          else rows.set(slide.id, { ...rows.get(slide.id), ...slide });
+        }
+        const data = [...rows.values()].sort((a, b) => a.displayOrder - b.displayOrder);
+        queryClient.setQueryData(key, { ...current, data, sections: [...new Set(data.map(slide => slide.section))] });
+      }
+      return Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["slide-definitions", chapterId] }),
+        queryClient.invalidateQueries({ queryKey: [SLIDE_PREVIEW_QUERY_KEY, chapterId] }),
+      ]);
     },
   });
 }

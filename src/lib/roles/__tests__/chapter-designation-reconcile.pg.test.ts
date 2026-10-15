@@ -64,12 +64,19 @@ describe.skipIf(!testUrl).sequential("chapter designation reconciliation against
     expect(events.every((event) => event.chapterId === data.chapter.id && event.actorUserId === data.actor.id)).toBe(true);
   });
 
-  it("serializes same-scope concurrent reconciliation so a retry makes no duplicate row or event", async () => {
+  it("serializes full-chapter saves while retaining an inactive local active-role holder", async () => {
     const data = await designationFixture("race");
+    const retained = await db.chapterDesignation.create({
+      data: { chapterId: data.chapter.id, memberId: data.memberA.id, roleDefinitionId: data.president.id, title: "Historical", isPrimary: true, order: 0 },
+    });
+    await db.member.update({ where: { id: data.memberA.id }, data: { status: "INACTIVE" } });
     const requestId = randomUUID();
     const command = {
-      scope: { kind: "MEMBER" as const, chapterId: data.chapter.id, memberId: data.memberA.id },
-      desired: [{ memberId: data.memberA.id, roleDefinitionId: data.president.id, title: null, isPrimary: true, order: 0 }],
+      scope: { kind: "CHAPTER" as const, chapterId: data.chapter.id },
+      desired: [
+        { id: retained.id, memberId: data.memberA.id, roleDefinitionId: data.president.id, title: "Historical", isPrimary: true, order: 0 },
+        { memberId: data.memberB.id, roleDefinitionId: data.vp.id, title: null, isPrimary: true, order: 1 },
+      ],
       actorUserId: data.actor.id,
       requestId,
     };
@@ -79,8 +86,11 @@ describe.skipIf(!testUrl).sequential("chapter designation reconciliation against
     ]);
 
     expect(outcomes.flatMap((plan) => plan.creates)).toHaveLength(1);
-    expect(await db.chapterDesignation.count({ where: { chapterId: data.chapter.id, memberId: data.memberA.id, roleDefinitionId: data.president.id } })).toBe(1);
+    expect(outcomes.flatMap((plan) => plan.unchanged).map((row) => row.id)).toContain(retained.id);
+    expect(await db.chapterDesignation.findUniqueOrThrow({ where: { id: retained.id } })).toMatchObject({ memberId: data.memberA.id, roleDefinitionId: data.president.id, title: "Historical", isPrimary: true, order: 0 });
+    expect(await db.chapterDesignation.count({ where: { chapterId: data.chapter.id, memberId: data.memberB.id, roleDefinitionId: data.vp.id } })).toBe(1);
     expect(await db.roleAssignmentEvent.count({ where: { chapterId: data.chapter.id, requestId, eventType: "ADD" } })).toBe(1);
+    expect(await db.roleAssignmentEvent.count({ where: { chapterId: data.chapter.id, requestId, designationId: retained.id } })).toBe(0);
   });
 
   it("keeps omitted inactive-role holders intact and writes no implicit removal history", async () => {

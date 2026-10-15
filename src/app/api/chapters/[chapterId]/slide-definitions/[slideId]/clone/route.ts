@@ -25,7 +25,8 @@ export async function POST(_request: NextRequest, { params }: RouteParams) {
       if (!root || source.isArchived || NON_COPYABLE_SLIDE_KEYS.has(root.slideKey)) {
         return NextResponse.json({ code: 'SLIDE_CANNOT_BE_COPIED', error: 'This slide cannot be used again. Its original must be an available, copyable slide in this chapter.' }, { status: 409 });
       }
-      await tx.slideDefinition.updateMany({ where: { chapterId, displayOrder: { gt: source.displayOrder } }, data: { displayOrder: { increment: 1 } } });
+      // Archived rows retain their exact saved order throughout recovery.
+      await tx.slideDefinition.updateMany({ where: { chapterId, isArchived: false, displayOrder: { gt: source.displayOrder } }, data: { displayOrder: { increment: 1 } } });
       const copy = await tx.slideDefinition.create({ data: {
         chapterId, slideKey: `slide_copy_${randomBytes(6).toString('hex')}`,
         copyOfSlideId: root.id, label: `${root.label} (Copy)`, section: source.section,
@@ -37,6 +38,9 @@ export async function POST(_request: NextRequest, { params }: RouteParams) {
       return NextResponse.json({ data: copy }, { status: 201 });
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
   } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2034') {
+      return NextResponse.json({ code: 'SLIDE_CHANGED', error: 'Slides changed while copying. Refresh and retry.' }, { status: 409 });
+    }
     console.error('Error using slide again:', error);
     return NextResponse.json({ error: 'This slide could not be used again. Refresh and retry.' }, { status: 500 });
   }

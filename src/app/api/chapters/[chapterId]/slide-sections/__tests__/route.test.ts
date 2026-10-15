@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 
 vi.mock("@/lib/auth", () => ({ auth: vi.fn() }));
 const mockAuthorize = vi.hoisted(() => vi.fn());
+const mockSlideCount = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/ppt/jobs/authorization", () => ({
   authorizePptChapterAction: mockAuthorize,
   pptAuthErrorResponse: (authorization: { status: number; error: string }) =>
@@ -15,7 +16,7 @@ vi.mock("@/lib/prisma", () => ({
       update: vi.fn(),
     },
     slideDefinition: {
-      count: vi.fn(),
+      count: mockSlideCount,
       updateMany: vi.fn(),
       findMany: vi.fn(),
       update: vi.fn((args) => args),
@@ -51,6 +52,16 @@ describe("API /api/chapters/[chapterId]/slide-sections", () => {
 
   afterEach(() => {
     vi.resetAllMocks();
+  });
+
+  it('allows deletion of a section that contains only archived slides', async () => {
+    vi.mocked(auth).mockResolvedValue({ user: { role: 'SUPER_ADMIN' } } as never);
+    vi.mocked(prisma.chapter.findUnique).mockResolvedValue({ id: 'ch-1', settings: { slideSections: ['Opening', 'Deleted section'] } } as never);
+    mockSlideCount.mockImplementation(async ({ where }) => where.isArchived === false ? 0 : 1);
+    vi.mocked(prisma.chapter.update).mockResolvedValue({} as never);
+    const response = await DELETE(makeReq('DELETE', { name: 'Deleted section' }), params());
+    expect(response.status).toBe(200);
+    expect((await response.json()).sections).toEqual(['Opening']);
   });
 
   it("GET returns default sections when none configured", async () => {

@@ -37,6 +37,25 @@ import { usePptAutoGenerate } from "@/hooks/usePptAutoGenerate";
 import { usePptSequences } from "@/hooks/usePptSequences";
 import { useThemePresets } from "@/hooks/useThemePresets";
 import { PptGenerationProgress } from "./PptGenerationProgress";
+import { DeckWarnings } from "./DeckWarnings";
+import type { PptJobWarning } from "@/lib/ppt/jobs/types";
+import { membershipTenureWarningReason, publicWarningText } from "@/lib/ppt/jobs/warnings";
+
+function GenerationWarnings({ warnings = [] }: { warnings?: readonly PptJobWarning[] }) {
+  const tenure = warnings.filter((warning) => warning.code === "MEMBERSHIP_TENURE_BLOCKED");
+  return <>
+    <DeckWarnings warnings={warnings.filter((warning) => warning.code !== "MEMBERSHIP_TENURE_BLOCKED")} />
+    {tenure.length > 0 && <div role="alert" aria-label="Membership Tenure Warnings"
+      className="rounded-md border border-border bg-muted/40 p-3 text-sm text-foreground break-words">
+      <ul className="list-disc pl-5 space-y-1">
+        {tenure.map((warning, index) => <li key={`${warning.slideKey}:${index}`}>
+          <span className="font-medium">{publicWarningText("label" in warning ? warning.label : undefined, "Member Slide")}</span>
+          {": "}{membershipTenureWarningReason(warning)}
+        </li>)}
+      </ul>
+    </div>}
+  </>;
+}
 
 /** Select value for "no saved deck": generate from the current slide order. */
 const CURRENT_SLIDE_ORDER = "current";
@@ -275,12 +294,17 @@ export function GenerateDeckPanel({
             </Button>
 
             <div className="w-full flex-none min-w-0 flex flex-col justify-end gap-1">
-              {!slipsAuditModalOpen && progress.phase !== "idle" && (
-                <PptGenerationProgress
-                  progress={progress}
-                  onRetry={handleGenerate}
-                  downloadLabel="Download"
-                />
+              {!slipsAuditModalOpen && (
+                <>
+                  <GenerationWarnings warnings={progress.warnings} />
+                  {progress.phase !== "idle" && (
+                    <PptGenerationProgress
+                      progress={{ ...progress, warnings: [] }}
+                      onRetry={handleGenerate}
+                      downloadLabel="Download"
+                    />
+                  )}
+                </>
               )}
             </div>
           </div>
@@ -369,8 +393,9 @@ export function GenerateDeckPanel({
               )}
             </div>
 
+            <GenerationWarnings warnings={progress.warnings} />
             {progress.phase !== "idle" && (
-              <PptGenerationProgress progress={progress} onRetry={handleGenerate} downloadLabel="Download" />
+              <PptGenerationProgress progress={{ ...progress, warnings: [] }} onRetry={handleGenerate} downloadLabel="Download" />
             )}
           </div>
 

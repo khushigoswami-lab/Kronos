@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
+import { writeFileSync } from "node:fs";
+import path from "node:path";
 
 import type {
   PptExternalAttachment,
@@ -126,6 +128,98 @@ function definitions() {
 }
 
 describe("POST /api/ppt/generate-bundle job submission", () => {
+  it.each([
+    { name: "UTC", report_cutoff: "2026-08-25T16:00:00.000Z", cutoff: "2026-08-25T16:00:00.000Z" },
+    { name: "explicit offset", report_cutoff: "2026-08-25T21:30:00+05:30", cutoff: "2026-08-25T21:30:00+05:30" },
+    { name: "absent", cutoff: undefined },
+    { name: "null", report_cutoff: null, cutoff: undefined },
+    ...["", "2026-08-25", "2026-02-30T16:00:00Z", "2026-08-25T16:00:00", "2026-08-25T16:00:00Z /private/member.jpg", "Traceback C:\\private\\member.jpg", 42, {}].map((report_cutoff) => ({ name: `invalid ${JSON.stringify(report_cutoff)}`, report_cutoff, cutoff: undefined })),
+  ])("uses only a valid explicit cutoff for manual omissions ($name)", async (entry) => {
+    mocks.prisma.slideDefinition.findMany.mockResolvedValue([
+      { slideKey: "test_image", label: "Test Image", isEnabled: true, templateKey: "image_slide", config: {} },
+      { slideKey: "slide_9", label: "Test Linked Deck", isEnabled: true, templateKey: "external_pptx", config: {} },
+      { slideKey: "neighbor", label: "Neighbor", isEnabled: true, templateKey: "title_only", config: {} },
+    ]);
+    mocks.collectExternalAttachments.mockRejectedValue(Object.assign(new Error("private /app/uploads/slide_9.pptx"), { code: "ENOENT" }));
+    const input = {
+      meetingDate: "2026-08-26T00:00:00.000Z",
+      ...(Object.hasOwn(entry, "report_cutoff") ? { report_cutoff: entry.report_cutoff } : {}),
+      slides: { slide_9: { pptx_path: "/uploads/slide_9.pptx", pptx_rel_target: "./presentations/slide_9.pptx" }, neighbor: { title: "Before and after" } },
+      slide_order: ["neighbor", "test_image", "slide_9"],
+    };
+    expect((await POST(manualRequest(input))).status).toBe(202);
+    const submitted = mocks.submitPptJob.mock.calls[0][0];
+    const context = entry.cutoff ? { cutoffDate: entry.cutoff } : {};
+    expect(submitted.payload.warnings).toEqual([
+      { code: "SLIDE_SKIPPED_MISSING_MEDIA", slideKey: "test_image", label: "Test Image", reason: "Its required media is missing.", ...context },
+      { code: "ATTACHMENT_MISSING", slideKey: "slide_9", label: "Test Linked Deck", reason: "Its linked PowerPoint file is missing.", ...context },
+    ]);
+    expect(submitted.attachments).toEqual([]);
+    expect(submitted.payload.enabled).toEqual({ test_image: false, slide_9: false, neighbor: true });
+    expect(submitted.payload.slide_order).toEqual(input.slide_order);
+    expect(submitted.payload.slides.neighbor).toEqual(input.slides.neighbor);
+    if (entry.cutoff) expect(submitted.payload.report_cutoff).toBe(entry.cutoff);
+    else if (Object.hasOwn(entry, "report_cutoff") && entry.report_cutoff === null) expect(submitted.payload.report_cutoff).toBeNull();
+    else expect(submitted.payload).not.toHaveProperty("report_cutoff");
+  });
+
+  it.each(["live", "saved"])("excludes archived ordinary/custom/role/copy definitions from the submitted %s snapshot", async (context) => {
+    const actual = await vi.importActual<typeof import("@/lib/ppt/bundle")>("@/lib/ppt/bundle");
+    mocks.prepareExternalPptxPayload.mockImplementation(actual.prepareExternalPptxPayload);
+    mocks.resolveAssetPathsDeep.mockImplementation(actual.resolveAssetPathsDeep);
+    mocks.collectExternalAttachments.mockResolvedValue([]);
+    const archived = [
+      { slideKey: "ordinary", templateKey: "title_only", config: { title: "Archived Ordinary" } },
+      { slideKey: "custom", templateKey: "external_pptx", config: { pptx_path: "/uploads/archived.pptx" } },
+      { slideKey: "role", templateKey: "multi_person", config: { sourceType: "DESIGNATION", people: [{ name: "Archived Holder" }] } },
+      { slideKey: "ordinary__copy1", templateKey: "title_only", config: { title: "Archived Copy", copyOf: "ordinary" } },
+      { slideKey: "missing_image", templateKey: "image_slide", config: {} },
+    ].map((definition) => ({ ...definition, isArchived: true, isEnabled: true }));
+    const visible = [
+      { slideKey: "valid_static", templateKey: "multi_person", config: { sourceType: "STATIC", people: [{ name: "Static Person" }] }, isEnabled: true },
+      { slideKey: "valid_custom", templateKey: "title_only", config: { title: "Valid Custom" }, isEnabled: true },
+      { slideKey: "valid_image", templateKey: "image_slide", config: { image: "/uploads/valid.png" }, isEnabled: true },
+      { slideKey: "disabled_source", templateKey: "title_only", config: { title: "Disabled Source" }, isEnabled: false },
+      { slideKey: "disabled_source__copy1", templateKey: "title_only", config: { title: "Enabled Copy", copyOf: "disabled_source" }, isEnabled: true },
+    ].map((definition) => ({ ...definition, isArchived: false }));
+    const catalog = [...archived, ...visible];
+    mocks.prisma.slideDefinition.findMany.mockResolvedValue(catalog);
+    const slideOrder = ["custom", "valid_static", "ordinary", "disabled_source", "disabled_source__copy1", "role", "valid_custom", "ordinary__copy1", "missing_image", "valid_image", "client_custom"];
+    const response = await POST(manualRequest({
+      slides: {
+        ...(context === "live" ? Object.fromEntries(catalog.map((definition) => [definition.slideKey, definition.config])) : {}),
+        client_custom: { title: "Client Custom" },
+      },
+      // Stale live/saved flags must lose to catalog state in both directions.
+      enabled: Object.fromEntries([...catalog.map((definition) => [definition.slideKey, !definition.isEnabled || definition.isArchived]), ["client_custom", true]]),
+      custom_slide_defs: catalog.map((definition) => ({ id: definition.slideKey, template: definition.templateKey })),
+      slide_order: slideOrder,
+    }));
+    expect(response.status).toBe(202);
+    expect(mocks.submitPptJob).toHaveBeenCalledTimes(1);
+    const submitted = mocks.submitPptJob.mock.calls[0][0];
+    const payload = submitted.payload;
+    if (process.env.K14_MANUAL_EVIDENCE) {
+      writeFileSync(path.join(process.env.K14_MANUAL_EVIDENCE, `manual-${context}.json`), JSON.stringify(submitted, null, 2));
+    }
+    expect(payload.enabled).toEqual({
+      ordinary: false, custom: false, role: false, ordinary__copy1: false, missing_image: false,
+      valid_static: true, valid_custom: true, valid_image: true,
+      disabled_source: false, disabled_source__copy1: true, client_custom: true,
+    });
+    expect(payload.slide_order).toEqual(slideOrder);
+    expect(payload.slide_order.filter((key: string) => payload.enabled[key])).toEqual([
+      "valid_static", "disabled_source__copy1", "valid_custom", "valid_image", "client_custom",
+    ]);
+    expect(payload.custom_slide_defs).toEqual(catalog.map((definition) => ({ id: definition.slideKey, template: definition.templateKey })));
+    expect(payload.warnings).toEqual([]);
+    expect(submitted.attachments).toEqual([]);
+    expect(mocks.prepareExternalPptxPayload.mock.results[0].value).toEqual({});
+    expect(mocks.prisma.slideDefinition.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { chapterId: CHAPTER_ID }, select: expect.objectContaining({ isArchived: true }),
+    }));
+  });
+
   it("skips a missing manual attachment with a named warning and preserves download submission", async () => {
     mocks.prisma.slideDefinition.findMany.mockResolvedValue([
       { slideKey: "slide_9", label: "Test Linked Deck", isEnabled: true, templateKey: "external_pptx", config: {} },

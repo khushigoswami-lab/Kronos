@@ -34,6 +34,7 @@ import {
   PPT_DECK_TYPES,
   type PptDeckType,
 } from "@/lib/ppt/deck-type";
+import { canGeneratePpt } from "@/lib/authorization/ppt-generate-access";
 
 /** Traffic Lights module pages — hide header Download PPT on these routes. */
 const TRAFFIC_LIGHTS_MODULE_PATHS = [
@@ -98,29 +99,22 @@ export function PptDownloadHeaderButton() {
     };
   }, [open, chapterId]);
 
-  // Permissions check:
-  // Accessible only to President, VP, and LT when the chapter has the 'ppt' plan.
-  // Showrunner retains editing access but does not automatically receive download permission
-  // unless separately assigned (e.g. as President/VP/LT).
+  // Permissions check (K1.2): the button is shown exactly to the users the
+  // server lets generate (`ppt.generate` in authorizeChapterAction), through
+  // the shared `canGeneratePpt` rule, and only when the chapter has the 'ppt'
+  // plan. Chapter Admin and Showrunner see it; an LT member without generate
+  // rights (e.g. President/VP with no Showrunner grant) does not, instead of
+  // getting a 403 "You do not have access to this PPT job" after clicking.
   const isAuthorized = useMemo(() => {
     if (!session?.user) return false;
     const planKeys = session.user.planKeys ?? [];
     if (!planKeys.includes("ppt")) return false;
-
-    // Super admin can download
-    if (session.user.role === "SUPER_ADMIN") return true;
-
-    // Must be LT_MEMBER or have President, VP, or LT designations
-    const designations = session.user.designations ?? [];
-    const isPresident = designations.includes("president");
-    const isVp = designations.includes("vice-president") || designations.includes("vp");
-    const isLtMember = session.user.role === "LT_MEMBER";
-
-    // If user's only designation is showrunner, exclude unless they have LT/President/VP
-    const isOnlyShowrunner = designations.length === 1 && designations[0] === "showrunner";
-    if (isOnlyShowrunner) return false;
-
-    return isPresident || isVp || isLtMember;
+    return canGeneratePpt({
+      role: session.user.role,
+      memberId: session.user.memberId,
+      allowedPages: session.user.allowedPages,
+      designations: session.user.designations,
+    });
   }, [session]);
 
   useEffect(() => {

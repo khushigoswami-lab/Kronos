@@ -22,16 +22,27 @@ if PPT_SERVICE_DIR not in sys.path:
     sys.path.insert(0, PPT_SERVICE_DIR)
 
 import theme_keepout
+import json
 import theme_runtime
 from slide_templates import build_full_presentation
 from templates_weekly import _member_width_in
 from theme import THEME_PATH, SLIDE_W, SLIDE_H, _add_title, RED
 
 EMU = 914400
-LT20_ZONES = [
-    {"xIn": 0.0, "yIn": 0.0, "widthIn": 2.588, "heightIn": 1.113},
-    {"xIn": 9.895, "yIn": 0.17, "widthIn": 3.093, "heightIn": 1.11},
-]
+FIXTURE_PATH = os.path.join(THIS_DIR, "fixtures", "lt20_keepout.json")
+with open(FIXTURE_PATH, "r", encoding="utf-8") as _f:
+    LT20_ZONES = json.load(_f)
+
+
+def test_lt20_keepout_fixture_contract():
+    """SC3: The keep-out fixture exists, matches contract, and is used."""
+    assert os.path.isfile(FIXTURE_PATH), "lt20_keepout.json fixture must exist"
+    with open(FIXTURE_PATH, "r", encoding="utf-8") as f:
+        data = json.load(f)
+    assert isinstance(data, list) and len(data) >= 2
+    assert data[0]["widthIn"] == pytest.approx(2.588)
+    assert data[1]["xIn"] == pytest.approx(9.895)
+    assert LT20_ZONES == data
 
 
 def _theme(**kw):

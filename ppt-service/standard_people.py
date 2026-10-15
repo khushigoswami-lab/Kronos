@@ -154,6 +154,7 @@ def render_standard_people_slide(
     title_italic: bool = False,
     bindings: Mapping[str, str | None] | None = None,
     member_fields: Mapping[str, bool] | None = None,
+    layout_count: int | None = None,
 ):
     """Render one rect-mode people page through the P1.1 LT20 grid engine.
 
@@ -164,6 +165,9 @@ def render_standard_people_slide(
     """
     if not 1 <= len(people) <= 8:
         raise ValueError("standard people slides accept between 1 and 8 members")
+    count = len(people) if layout_count is None else layout_count
+    if isinstance(count, bool) or not isinstance(count, int) or not len(people) <= count <= 8:
+        raise ValueError('standard people layout_count must hold the page and be at most 8')
     if len(detail_fields) > 2 or any(field not in _CANONICAL_DETAIL_FIELDS for field in detail_fields):
         raise ValueError("standard people slides accept only detail and company captions")
 
@@ -181,7 +185,7 @@ def render_standard_people_slide(
     if title:
         title_shape = _add_title(slide, title, font_size=title_font_size, color=title_color,
                                  top=title_top, italic=title_italic)
-        if photo_rect_mode() and 2 <= len(people) <= 8:
+        if photo_rect_mode() and 2 <= count <= 8:
             place_lt20_grid_title(title_shape, title)
         if (key := bindings.get("title", "title")):
             register_shape(slide, key, title_shape)
@@ -190,21 +194,40 @@ def render_standard_people_slide(
     # family does not populate one of them. This keeps same-count portraits,
     # names, and semantic caption positions identical across slide families.
     fields = list(_CANONICAL_DETAIL_FIELDS)
-    if len(people) == 1:
+    if count == 1:
         geometry = reference_card_geometry(1, fields, LT20_PEOPLE_BBOX, style="lt20")
         sizes = _hero_uniform_sizes(people, geometry, explicit=explicit)
     else:
-        card_width = lt20_card_width(len(people), LT20_PEOPLE_BBOX)
+        card_width = lt20_card_width(count, LT20_PEOPLE_BBOX)
         lines = _caption_lines(people, fields, card_width)
         sizes = _uniform_sizes(people, fields, card_width, lines, explicit=explicit)
         geometry = reference_card_geometry(
-            len(people), fields, LT20_PEOPLE_BBOX, style="lt20",
+            count, fields, LT20_PEOPLE_BBOX, style="lt20",
             name_pt=_NAME_PT, detail_pt=_DETAIL_PT, caption_lines=lines,
             caption_sizes=[sizes[field] for field in ("name", *fields)],
         )
 
+    slots = [(index, 0.) for index in range(len(people))]
+    if layout_count is not None and count > 1:
+        from templates_champions import _centred_grid_slots, _register_grid_bounds
+        from reference_member_cards import LT20_COLUMN_GAP
+        groups = {}
+        for card in geometry['cards']:
+            if (key := bindings.get('photo', 'photo')):
+                groups.setdefault(key, []).append(tuple(card['portrait']['bbox'][k] for k in ('x', 'y', 'w', 'h')))
+            for caption in card['text']:
+                if (key := bindings.get(caption['field'], caption['field'])):
+                    groups.setdefault(key, []).append(tuple(caption['bbox'][k] for k in ('x', 'y', 'w', 'h')))
+        _register_grid_bounds(slide, groups)
+        slots = _centred_grid_slots(count, len(people), card_width + LT20_COLUMN_GAP)
+
     primary, muted, text_color = _theme_colors()
-    for card, person in zip(geometry["cards"], people):
+    for (index, offset), person in zip(slots, people):
+        card = geometry['cards'][index]
+        if offset:
+            card['portrait']['bbox']['x'] += offset
+            for caption in card['text']:
+                caption['bbox']['x'] += offset
         photo = _add_rounded_photo(
             slide, person.get("photo", ""),
             Inches(card["portrait"]["bbox"]["x"]), Inches(card["portrait"]["bbox"]["y"]),
