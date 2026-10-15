@@ -97,11 +97,29 @@ function readyStatus() {
 }
 
 describe("resumed completion lifecycle", () => {
-  it("does not call onGenerated when there is no stored job", async () => {
+  it.each([false, true])("awaits read completion before feedback and calls business completion only for an explicit submission (resume: %s)", async resume => {
+    if (resume) storedReadyPointer();
+    let release!: () => void;
+    const pending = new Promise<void>(resolve => { release = resolve; });
+    const onReady = vi.fn(() => pending);
     const onGenerated = vi.fn();
-    render(<GenerateDeckPanel meetingDate="2026-08-26" onGenerated={onGenerated} />);
-    await act(async () => {});
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json(resume ? readyStatus() : readyAdmission(), { status: resume ? 200 : 202 }));
+    render(<StrictMode><GenerateDeckPanel meetingDate="2026-08-26" onReady={onReady} onGenerated={onGenerated} /></StrictMode>);
+    if (!resume) fireEvent.click(screen.getByRole("button", { name: "Auto Generate PPT" }));
+    await waitFor(() => expect(onReady).toHaveBeenCalledTimes(1));
     expect(onGenerated).not.toHaveBeenCalled();
+    expect(mocks.success).not.toHaveBeenCalled();
+    await act(async () => { release(); });
+    await waitFor(() => expect(mocks.success).toHaveBeenCalledTimes(1));
+    expect(onGenerated).toHaveBeenCalledTimes(resume ? 0 : 1);
+    expect(onReady).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not call onReady when there is no stored job", async () => {
+    const onReady = vi.fn();
+    render(<GenerateDeckPanel meetingDate="2026-08-26" onReady={onReady} />);
+    await act(async () => {});
+    expect(onReady).not.toHaveBeenCalled();
     expect(mocks.success).not.toHaveBeenCalled();
   });
 
@@ -109,10 +127,10 @@ describe("resumed completion lifecycle", () => {
     storedReadyPointer();
     let release!: () => void;
     const pending = new Promise<void>(resolve => { release = resolve; });
-    const onGenerated = vi.fn(() => pending);
+    const onReady = vi.fn(() => pending);
     const fetcher = vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json(readyStatus()));
-    render(<StrictMode><GenerateDeckPanel meetingDate="2026-08-26" onGenerated={onGenerated} /></StrictMode>);
-    await waitFor(() => expect(onGenerated).toHaveBeenCalledTimes(1));
+    render(<StrictMode><GenerateDeckPanel meetingDate="2026-08-26" onReady={onReady} /></StrictMode>);
+    await waitFor(() => expect(onReady).toHaveBeenCalledTimes(1));
     expect(mocks.success).not.toHaveBeenCalled();
     await act(async () => { release(); });
     await waitFor(() => expect(mocks.success).toHaveBeenCalledTimes(1));
@@ -122,12 +140,12 @@ describe("resumed completion lifecycle", () => {
 
   it.each([false, true])("sanitizes a refetch rejection and never announces success (resume: %s)", async resume => {
     if (resume) storedReadyPointer();
-    const onGenerated = vi.fn().mockRejectedValue(new Error("private-response /private/file token=fixture-private"));
+    const onReady = vi.fn().mockRejectedValue(new Error("private-response /private/file token=fixture-private"));
     vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json(resume ? readyStatus() : readyAdmission(), { status: resume ? 200 : 202 }));
-    render(<GenerateDeckPanel meetingDate="2026-08-26" onGenerated={onGenerated} />);
+    render(<GenerateDeckPanel meetingDate="2026-08-26" onReady={onReady} />);
     if (!resume) fireEvent.click(screen.getByRole("button", { name: "Auto Generate PPT" }));
     await waitFor(() => expect(mocks.error).toHaveBeenCalledTimes(1));
-    expect(onGenerated).toHaveBeenCalledTimes(1);
+    expect(onReady).toHaveBeenCalledTimes(1);
     expect(mocks.error.mock.calls[0][0]).toMatch(/numbering.*refresh/i);
     expect(mocks.error.mock.calls[0][0]).not.toMatch(/private|token=/);
     expect(mocks.success).not.toHaveBeenCalled();
@@ -143,12 +161,12 @@ describe("resumed completion lifecycle", () => {
       return new Promise(resolve => { release = resolve; });
     });
     const oldCallback = vi.fn(); const newCallback = vi.fn();
-    const view = render(<GenerateDeckPanel meetingDate="2026-08-26" onGenerated={oldCallback} />);
+    const view = render(<GenerateDeckPanel meetingDate="2026-08-26" onReady={oldCallback} />);
     await waitFor(() => expect(signal).toBeDefined());
     if (change === "unmount") view.unmount();
     else {
       if (change === "chapter") mocks.chapterId = "other";
-      view.rerender(<GenerateDeckPanel meetingDate={change === "date" ? "2026-09-02" : "2026-08-26"} onGenerated={newCallback} />);
+      view.rerender(<GenerateDeckPanel meetingDate={change === "date" ? "2026-09-02" : "2026-08-26"} onReady={newCallback} />);
     }
     expect(signal!.aborted).toBe(true);
     await act(async () => { release(Response.json(readyAdmission())); });
@@ -162,17 +180,17 @@ describe("resumed completion lifecycle", () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json(readyStatus()));
     let release!: () => void;
     const pending = new Promise<void>(resolve => { release = resolve; });
-    const onGenerated = vi.fn(() => pending);
-    const view = render(<GenerateDeckPanel meetingDate="2026-08-26" onGenerated={onGenerated} />);
-    await waitFor(() => expect(onGenerated).toHaveBeenCalledTimes(1));
+    const onReady = vi.fn(() => pending);
+    const view = render(<GenerateDeckPanel meetingDate="2026-08-26" onReady={onReady} />);
+    await waitFor(() => expect(onReady).toHaveBeenCalledTimes(1));
     if (change === "unmount") view.unmount();
     else {
       if (change === "chapter") mocks.chapterId = "other";
-      view.rerender(<GenerateDeckPanel meetingDate={change === "date" ? "2026-09-02" : "2026-08-26"} onGenerated={onGenerated} />);
+      view.rerender(<GenerateDeckPanel meetingDate={change === "date" ? "2026-09-02" : "2026-08-26"} onReady={onReady} />);
     }
     await act(async () => { release(); });
     expect(mocks.success).not.toHaveBeenCalled(); expect(mocks.error).not.toHaveBeenCalled();
-    expect(onGenerated).toHaveBeenCalledTimes(1);
+    expect(onReady).toHaveBeenCalledTimes(1);
   });
 });
 
