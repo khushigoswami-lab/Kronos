@@ -40,7 +40,7 @@ async function guardCopyDependencies(tx: Prisma.TransactionClient, chapterId: st
   // A corrupt self-FK may cross chapters. Detect existence without exposing metadata.
   const foreign = await tx.slideDefinition.findFirst({ where: { copyOfSlideId: slideId, chapterId: { not: chapterId } }, select: { id: true } });
   if (foreign) return copyIntegrityResponse();
-  const copies = await tx.slideDefinition.findMany({ where: { chapterId, copyOfSlideId: slideId }, select: { id: true, label: true, section: true, displayOrder: true }, orderBy: { displayOrder: 'asc' } });
+  const copies = await tx.slideDefinition.findMany({ where: { chapterId, copyOfSlideId: slideId, isArchived: false }, select: { id: true, label: true, section: true, displayOrder: true }, orderBy: { displayOrder: 'asc' } });
   return copies.length ? NextResponse.json({ code: 'HAS_COPIES', error: `Remove these copies first: ${copies.map(copy => copy.label).join(', ')}.`, copies }, { status: 409 }) : null;
 }
 

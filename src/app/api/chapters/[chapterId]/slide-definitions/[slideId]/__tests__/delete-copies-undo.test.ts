@@ -128,9 +128,9 @@ describe("K1.4: Slide copies delete all with Undo", () => {
 
   it("SC2: POST /restore restores all archived slides with their original settings", async () => {
     vi.mocked(prisma.slideDefinition.findMany).mockResolvedValue([
-      { id: ROOT_ID, isArchived: true, label: "Custom Original" },
-      { id: COPY_1_ID, isArchived: true, label: "Copy 1" },
-      { id: COPY_2_ID, isArchived: true, label: "Copy 2" },
+      { id: ROOT_ID, chapterId: CHAPTER_ID, slideKey: 'custom_original', displayOrder: 4, isArchived: true, label: "Custom Original" },
+      { id: COPY_1_ID, chapterId: CHAPTER_ID, slideKey: 'copy_1', copyOfSlideId: ROOT_ID, displayOrder: 5, isArchived: true, label: "Copy 1" },
+      { id: COPY_2_ID, chapterId: CHAPTER_ID, slideKey: 'copy_2', copyOfSlideId: ROOT_ID, displayOrder: 9, isArchived: true, label: "Copy 2" },
     ] as never);
     vi.mocked(prisma.slideDefinition.updateMany).mockResolvedValueOnce({ count: 3 } as never);
 

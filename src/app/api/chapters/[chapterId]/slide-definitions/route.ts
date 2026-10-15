@@ -348,6 +348,9 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
 
     return NextResponse.json({ data: slide }, { status: 201 });
   } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+      return NextResponse.json({ code: 'SLIDE_KEY_CONFLICT', error: 'A slide with this key already exists, including Deleted slides. Restore it or choose a different key.' }, { status: 409 });
+    }
     if (error instanceof z.ZodError) {
       return NextResponse.json({ error: "Validation error", details: error.flatten() }, { status: 400 });
     }
