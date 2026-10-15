@@ -288,6 +288,7 @@ export async function POST(request: NextRequest) {
       }
 
       const receipt = {
+        acceptedReportTypes: expectedReportTypes,
         refreshed,
         skippedUnknown,
         skippedAmbiguous,
@@ -296,11 +297,14 @@ export async function POST(request: NextRequest) {
         rosterCount: rosterMembers.length,
         trainingCount: trainingMembers.length,
       };
-      await tx.bniFetchHistory.create({
-        data: {
+      // Each submitted type needs durable acceptance in this same transaction
+      // as the profile changes and PROFILE_SYNC receipt. Worker scrape history
+      // finalization and delivery of the HTTP response can both fail later.
+      for (const reportType of expectedReportTypes) {
+        await tx.bniFetchHistory.create({ data: {
           chapterId: job.chapterId,
           jobId: job.id,
-          reportType: rosterHtml ? "CHAPTER_ROSTER" : "MEMBER_TRAINING",
+          reportType,
           reportMonth: job.reportMonth ?? new Date().toISOString().slice(0, 7),
           success: true,
           recordsFound: merged.size,
@@ -308,8 +312,8 @@ export async function POST(request: NextRequest) {
           startedAt: new Date(),
           completedAt: new Date(),
           metadata: receipt,
-        },
-      });
+        } });
+      }
       return receipt;
     });
 

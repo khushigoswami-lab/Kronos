@@ -335,7 +335,10 @@ export async function processJob(
           // the proof the lock needs.
           if (rtLockTarget && reportType === "SLIPS_AUDIT") {
             const stamp = slipsStampFromResults(new Map([[reportType, downloadResult]]));
-            if (stamp) await persistRtLockSlipsStamp(job, stamp);
+            const persisted = stamp ? await persistRtLockSlipsStamp(job, stamp) : false;
+            if (downloadResult.slipsOutcome === "MEETING_COMPLETE" && !persisted) {
+              throw new Error("Terminal Slips Audit meeting stamp was not persisted; retry required");
+            }
           }
 
           // Submit scraped HTML to main app for processing
@@ -490,19 +493,32 @@ async function createAttemptHistory(job: ClaimedJob, args: Pick<Prisma.BniFetchH
   return history;
 }
 
-/** Latest successful history is retry eligibility, with the existing R&T cutoff rule. */
+/** Latest successful history is retry eligibility, with the existing R&T cutoff
+ * rule. App profile acceptance is authoritative even if a later worker failure
+ * row records response loss: re-submitting only half a combined canonical
+ * payload would conflict with the durable PROFILE_SYNC receipt. */
 export async function loadCompletedReports(job: ClaimedJob, cutoffAt?: Date) {
   const historyRows = await prisma.bniFetchHistory.findMany({
     where: { jobId: job.id },
     orderBy: { createdAt: "desc" },
-    select: { reportType: true, success: true, startedAt: true },
+    select: { reportType: true, success: true, startedAt: true, metadata: true },
   });
   const latestByType = new Map<string, { success: boolean; startedAt: Date | null }>();
+  const acceptedProfiles = new Map<string, { success: boolean; startedAt: Date | null }>();
   for (const row of historyRows) {
     if (!latestByType.has(row.reportType)) {
       latestByType.set(row.reportType, { success: row.success, startedAt: row.startedAt ?? null });
     }
+    // Only app-created acceptance histories carry this receipt field. Scrape
+    // success and unrelated import history must retain their latest-row rules.
+    if (row.success && (row.reportType === "CHAPTER_ROSTER" || row.reportType === "MEMBER_TRAINING")
+      && row.metadata && typeof row.metadata === "object" && !Array.isArray(row.metadata)
+      && Array.isArray(row.metadata.acceptedReportTypes) && row.metadata.acceptedReportTypes.includes(row.reportType)
+      && !acceptedProfiles.has(row.reportType)) {
+      acceptedProfiles.set(row.reportType, { success: true, startedAt: row.startedAt ?? null });
+    }
   }
+  for (const [type, acceptance] of acceptedProfiles) latestByType.set(type, acceptance);
   const completedReportTypes = new Set<BniReportType>();
   const priorReadStartedAt = new Map<BniReportType, Date>();
   const readBeforeCutoff: BniReportType[] = [];
@@ -524,9 +540,11 @@ export async function loadCompletedReports(job: ClaimedJob, cutoffAt?: Date) {
  * Merges the Slips Audit stamp into the persisted `rtLock` marker while this worker still owns the
  * claim. The worker is the only writer between claim and completion except the app's own submit
  * (which it awaits), and the app's receipt write spreads the previous resultData, so the stamp
- * survives. Lost claims throw and stop processing; other stamp failures leave the lock ineffective.
+ * survives. Lost claims throw and stop processing. Ordinary errors return false;
+ * terminal no-HTML history must remain retryable until this confirms the stamp.
  */
-export async function persistRtLockSlipsStamp(job: ClaimedJob, stamp: RtLockSlipsStamp): Promise<void> {
+export async function persistRtLockSlipsStamp(job: ClaimedJob, stamp: RtLockSlipsStamp): Promise<boolean> {
+  let stamped = false;
   try {
     await withClaimedJob(job, (row) => {
       const base = row.resultData;
@@ -538,14 +556,17 @@ export async function persistRtLockSlipsStamp(job: ClaimedJob, stamp: RtLockSlip
         logger.warn("RT lock Slips Audit stamp not persisted: the job has no rtLock marker", { jobId: job.id });
         return {};
       }
+      stamped = true;
       return { resultData: next as Prisma.InputJsonValue };
     });
+    return stamped;
   } catch (error) {
     if (error instanceof LostClaimError) throw error;
     logger.warn("Could not persist the RT lock Slips Audit stamp", {
       jobId: job.id,
       error: error instanceof Error ? error.message : String(error),
     });
+    return false;
   }
 }
 
