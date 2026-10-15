@@ -6,7 +6,7 @@ import { useSlideDefinitions } from "@/hooks/useSlideDefinitions";
 import { toast } from "sonner";
 const emptyMembers = { data: [] };
 vi.mock("next/navigation", () => ({ useParams: () => ({ chapterSlug: "test" }) }));
-vi.mock("@/contexts/ChapterContext", () => ({ useChapterContext: () => ({ selectedChapterId: "chapter-1" }) }));
+vi.mock("@/contexts/ChapterContext", () => ({ ChapterProvider: ({ children }: { children: React.ReactNode }) => children, useChapterContext: () => ({ selectedChapterId: "chapter-1" }) }));
 vi.mock("@/hooks/useMembers", () => ({ useMembers: () => ({ data: emptyMembers, refetch: vi.fn() }) }));
 vi.mock("sonner", () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
 const id = "11111111-1111-4111-8111-111111111111";
@@ -79,4 +79,29 @@ it.each(["explicit", "resume"])("MeetingBuildPanel %s retains READY on sanitized
   expect(screen.getByRole("link", { name: "Review deck" })).toHaveAttribute("href", downloadUrl);
   expect(toast.success).not.toHaveBeenCalled();
   expect(posts).toBe(flow === "explicit" ? 1 : 0);
+});
+
+
+// Preserve the original assertions; additionally exercise production cache defaults.
+vi.mock("next-auth/react", () => ({ SessionProvider: ({ children }: { children: React.ReactNode }) => children,
+  useSession: () => ({ status: "authenticated", data: { user: { id: "admin", role: "SUPER_ADMIN", permissionRevision: "allowed" } } }) }));
+vi.mock("next-themes", () => ({ ThemeProvider: ({ children }: { children: React.ReactNode }) => children }));
+vi.mock("@/components/ui/sonner", () => ({ Toaster: () => null }));
+import { Providers } from "@/app/providers";
+import { cleanup } from "@testing-library/react";
+it.each(["explicit", "resume"])("actual Providers MeetingBuildPanel %s awaits reads; resume never advances build", async flow => {
+  if (flow === "resume") pointer();
+  render(<Providers><Probe /><MeetingBuildPanel chapterId="chapter-1" /></Providers>);
+  if (flow === "explicit") {
+    await waitFor(() => expect(screen.getByLabelText("numbering")).toHaveTextContent("stale"));
+    fireEvent.click(await screen.findByRole("button", { name: "Generate deck" }));
+  }
+  await screen.findByRole("link", { name: "Review deck" });
+  await waitFor(() => expect(reads).toBe(2));
+  expect(toast.success).not.toHaveBeenCalled();
+  await act(async () => release());
+  await waitFor(() => expect(screen.getByLabelText("numbering")).toHaveTextContent("fresh"));
+  expect(posts).toBe(flow === "explicit" ? 1 : 0);
+  await waitFor(() => expect(patches).toBe(flow === "explicit" ? 1 : 0));
+  cleanup();
 });
