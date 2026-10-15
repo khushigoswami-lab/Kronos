@@ -136,8 +136,14 @@ describe("processJob submit history on retry", () => {
     expect(retry.results.get("PALMS")?.htmlContent).toBe("(already fetched)");
   });
 
-  test("re-downloads both profile reports after their combined submit is rejected", async () => {
-    fetchStub.mockResolvedValueOnce(new Response("profile rejected", { status: 422 }));
+  test.each(["HTTP rejection", "application rejection", "transport failure"])("re-downloads both profile reports after combined %s", async (failure) => {
+    if (failure === "HTTP rejection") {
+      fetchStub.mockResolvedValueOnce(new Response("profile rejected", { status: 422 }));
+    } else if (failure === "application rejection") {
+      fetchStub.mockResolvedValueOnce(new Response(JSON.stringify({ success: false })));
+    } else {
+      fetchStub.mockRejectedValueOnce(new Error("submit unavailable"));
+    }
     const job = makeJob(["MEMBER_TRAINING", "CHAPTER_ROSTER"]);
     expect((await processJob(job, browserManager)).success).toBe(false);
     expect((await processJob({ ...job, attempts: 2 }, browserManager)).success).toBe(true);
@@ -160,6 +166,35 @@ describe("processJob submit history on retry", () => {
     expect(result.results.get("MEMBER_TRAINING")?.success).toBe(false);
     expect(history.map((row) => row.success)).toEqual([false, false]);
     expect(history.every((row) => Boolean(row.errorMessage))).toBe(true);
+  });
+
+  test.each(["first", "second"])("re-downloads rejected profiles when the %s history correction fails", async (failedRow) => {
+    const updateHistory = vi.mocked(prisma.bniFetchHistory.update).getMockImplementation()!;
+    if (failedRow === "second") {
+      vi.mocked(prisma.bniFetchHistory.update).mockImplementationOnce(updateHistory);
+    }
+    vi.mocked(prisma.bniFetchHistory.update).mockRejectedValueOnce(new Error("history update unavailable"));
+    fetchStub.mockResolvedValueOnce(accepted());
+    fetchStub.mockResolvedValueOnce(new Response("profile rejected", { status: 422 }));
+    const job = makeJob(["PALMS", "CHAPTER_ROSTER", "MEMBER_TRAINING"]);
+
+    const first = await processJob(job, browserManager);
+    expect(first.success).toBe(false);
+    expect(first.results.get("PALMS")?.success).toBe(true);
+    for (const reportType of ["CHAPTER_ROSTER", "MEMBER_TRAINING"] as const) {
+      expect(first.results.get(reportType)).toMatchObject({ success: false, error: "HTTP 422: profile rejected" });
+      expect(history.filter((row) => row.reportType === reportType).at(-1)).toMatchObject({
+        success: false, errorMessage: "HTTP 422: profile rejected",
+      });
+    }
+
+    const retry = await processJob({ ...job, attempts: 2 }, browserManager);
+    expect(retry.success).toBe(true);
+    expect(vi.mocked(downloadReport).mock.calls.map((call) => call[1])).toEqual([
+      "PALMS", "CHAPTER_ROSTER", "MEMBER_TRAINING", "CHAPTER_ROSTER", "MEMBER_TRAINING",
+    ]);
+    expect(retry.results.get("PALMS")?.htmlContent).toBe("(already fetched)");
+    expect(fetchStub).toHaveBeenCalledTimes(3);
   });
 
   test("does not resubmit successful profile placeholders on retry", async () => {
