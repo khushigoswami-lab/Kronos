@@ -280,6 +280,12 @@ test("RULES_BASED slide_86 visitors>0 → OK", () => {
   assert.equal(r.status, "OK");
 });
 
+test("unlinked custom STATIC slide reports missing role without changing its type", () => {
+  const r = computeSlideStatus(slide({ type: "STATIC", isCustom: true, mappings: [] }));
+  assert.equal(r.status, "UNMAPPED");
+  assert.match(r.issue, /No role linked/);
+});
+
 test("STATIC slide → always OK", () => {
   const r = computeSlideStatus(slide({ type: "STATIC", mappings: [] }));
   assert.equal(r.status, "OK");

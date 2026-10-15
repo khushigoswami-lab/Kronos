@@ -135,16 +135,6 @@ const TYPE_CONFIG = {
   STATIC: { label: "Static", icon: FileText, color: "text-slate-500", bg: "bg-slate-500/10" },
 } as const;
 
-// R12 / Change B2 — friendly labels surfaced in the InfoChip column for
-// custom STATIC slides. Falls back to "Custom" if a templateKey is added
-// later that doesn't appear here.
-const TEMPLATE_LABEL_MAP: Record<string, string> = {
-  image_slide: "Image slide",
-  title_only: "Title only",
-  text_content: "Text + bullets",
-  big_value: "Big value",
-};
-
 // ── Sortable Slide Item ──
 
 interface SortableSlideProps {
@@ -189,6 +179,10 @@ function SortableSlide({ slide, onToggle, onDelete, onClone, onEditContent, onPr
   // override the type-specific chip so red flags always win the slot.
   const infoChip = (() => {
     if (slide.copyOfSlideId) return <span className="text-xs text-muted-foreground">Follows Original</span>;
+    if (slide.isCustom && slide.slideType === "STATIC" && !linkedRole &&
+      (!health || health.status === "OK" || health.status === "UNMAPPED")) {
+      return <Link href="/assignments" className="text-[10px] text-muted-foreground underline underline-offset-2 rounded-md focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2">No role linked</Link>;
+    }
     if (health && health.status !== "OK") {
       return <SlideHealthPill status={health.status} issue={health.issue} />;
     }
@@ -254,18 +248,6 @@ function SortableSlide({ slide, onToggle, onDelete, onClone, onEditContent, onPr
           </Link>
         );
       case "STATIC":
-        if (slide.isCustom) {
-          const templateLabel =
-            TEMPLATE_LABEL_MAP[slide.templateKey ?? ""] ?? "Custom";
-          return (
-            <Badge
-              variant="outline"
-              className="text-[10px] px-1.5 py-0 h-4 shrink-0 font-normal"
-            >
-              {templateLabel}
-            </Badge>
-          );
-        }
         return null;
       case "RULES_BASED":
         if (range && range.start > 0) {

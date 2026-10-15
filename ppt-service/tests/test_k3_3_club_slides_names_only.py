@@ -17,10 +17,10 @@ def _new_presentation():
     return Presentation(THEME_PATH)
 
 
-def test_build_multi_person_slide_strips_company_on_recognition_titles():
+def test_build_multi_person_slide_preserves_custom_captions_despite_recognition_title():
     prs = _new_presentation()
     data = {
-        "title": "Silver Club Members",
+        "title": "Gold Club Sponsor Committee",
         "people": [
             {
                 "name": "Alice Adams",
@@ -49,10 +49,21 @@ def test_build_multi_person_slide_strips_company_on_recognition_titles():
 
     assert "Alice Adams" in texts
     assert "Bob Baker" in texts
-    for t in texts:
-        assert "Forbidden Role" not in t
-        assert "Forbidden Company" not in t
-        assert "Forbidden Category" not in t
+    assert "Gold Club Sponsor Committee" in texts
+    assert "Forbidden Role" in texts
+
+
+def test_custom_deck_entry_preserves_captions_and_recognition_title():
+    result = build_full_presentation([{
+        "_origin_id": "custom_sponsor_committee", "template": "multi_person",
+        "data": {"title": "Gold Club Sponsor Committee", "people": [
+            {"name": "Alice Adams", "role": "Sponsor Lead", "photo": ""},
+        ]},
+    }])
+    prs = Presentation(result)
+    text = "\n".join(shape.text for slide in prs.slides for shape in slide.shapes if shape.has_text_frame)
+    assert "Gold Club Sponsor Committee" in text
+    assert "Sponsor Lead" in text
 
 
 def test_build_full_presentation_strips_company_for_all_recognition_slide_keys():

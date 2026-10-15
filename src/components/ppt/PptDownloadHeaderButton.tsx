@@ -109,13 +109,15 @@ export function PptDownloadHeaderButton() {
     if (!session?.user) return false;
     const planKeys = session.user.planKeys ?? [];
     if (!planKeys.includes("ppt")) return false;
+    if (session.user.role === "LT_MEMBER" && session.user.chapterId !== chapterId) return false;
     return canGeneratePpt({
       role: session.user.role,
       memberId: session.user.memberId,
+      pptMemberActive: session.user.pptMemberActive,
       allowedPages: session.user.allowedPages,
       designations: session.user.designations,
     });
-  }, [session]);
+  }, [session, chapterId]);
 
   useEffect(() => {
     if (!isAuthorized || !chapterId) return;
