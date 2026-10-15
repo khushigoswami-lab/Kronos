@@ -38,7 +38,8 @@ export type PptSlideWarningCode =
   | "SLIDE_OMITTED"
   | "SLIDE_SKIPPED_MISSING_MEDIA"
   | "SLIDE_NOT_IN_DECK_ORDER"
-  | "ATTACHMENT_MISSING";
+  | "ATTACHMENT_MISSING"
+  | "MEMBERSHIP_TENURE_BLOCKED";
 
 export interface PptSlideWarning {
   code: PptSlideWarningCode;
@@ -99,6 +100,7 @@ const PPT_JOB_STATES = new Set<PptJobState>([
 const PPT_SLIDE_WARNING_CODES = new Set<string>([
   "SLIDE_OMITTED", "SLIDE_SKIPPED_MISSING_MEDIA",
   "SLIDE_NOT_IN_DECK_ORDER", "ATTACHMENT_MISSING",
+  "MEMBERSHIP_TENURE_BLOCKED",
 ]);
 
 const STATUS_KEYS = [

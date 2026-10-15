@@ -1,5 +1,14 @@
 import { z } from "zod";
-import type { PptSlideWarning, PptSlideWarningCode } from "./types";
+import type { PptJobWarning, PptSlideWarning, PptSlideWarningCode } from "./types";
+
+export const MEMBERSHIP_TENURE_COLLISION_REASON = "The membership tenure could not be shown because its area is occupied.";
+export const MEMBERSHIP_TENURE_MISMATCH_REASON = "The existing membership tenure does not match the current member tenure.";
+
+export function membershipTenureWarningReason(warning: PptJobWarning): string | null {
+  if (warning.code !== "MEMBERSHIP_TENURE_BLOCKED") return null;
+  return "reason" in warning && warning.reason === MEMBERSHIP_TENURE_MISMATCH_REASON
+    ? MEMBERSHIP_TENURE_MISMATCH_REASON : MEMBERSHIP_TENURE_COLLISION_REASON;
+}
 
 const reportCutoffSchema = z.iso.datetime({ offset: true });
 

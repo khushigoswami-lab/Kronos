@@ -57,6 +57,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
             lastName: true,
             company: true,
             category: true,
+            status: true,
           },
         },
       },

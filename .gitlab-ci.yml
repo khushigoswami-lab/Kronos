@@ -197,12 +197,17 @@ ppt-service-pytest:
       changes:
         - "ppt-service/**/*"
         - "scripts/ci/check-deselect-growth.sh"
+        - "scripts/ci/install-ppt-test-node.py"
+        - "scripts/ci/tests/test_ppt_node_runtime.py"
         - ".gitlab-ci.yml"
     - if: $CI_COMMIT_BRANCH == "next"
     - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH =~ /^hotfix\/.+/'
   before_script:
     # Arial-compatible metrics for Renewals tests; matches the runtime Dockerfile.
     - apt-get update && apt-get install -y --no-install-recommends ffmpeg git fonts-liberation
+    # Verified official glibc Node 24 for the real JS/TS geometry tests.
+    - python scripts/ci/install-ppt-test-node.py
+    - python scripts/ci/tests/test_ppt_node_runtime.py
     - git fetch --unshallow || true
     - pip install --no-cache-dir pytest -r ppt-service/requirements.txt
   script:

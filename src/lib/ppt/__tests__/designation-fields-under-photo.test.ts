@@ -70,7 +70,7 @@ describe("real designation wrapper forwards saved under-photo selections", () =>
         const people = Array.from({ length: 7 }, (_, index) => ({
           name: `Alex Reed ${index + 1}`, photo: "", ...crop, subtitle: "", ...captions,
         }));
-        const expected = template === "multi_person"
+        const expected: Record<string, SlideData> = template === "multi_person"
           ? {
             team: { title: "Team", roleDisplayMode: mode, memberFields: fields, people: people.slice(0, 3), memberCardFacts: Array.from({ length: 3 }, () => ({ assignment: "Team Guide", category: "Design", company: "Acorn Studio" })), _template_key: template },
             team__2: { title: "Team", roleDisplayMode: mode, memberFields: fields, people: people.slice(3, 5), memberCardFacts: Array.from({ length: 2 }, () => ({ assignment: "Team Guide", category: "Design", company: "Acorn Studio" })), _template_key: template },
@@ -80,6 +80,10 @@ describe("real designation wrapper forwards saved under-photo selections", () =>
             index === 0 ? "team" : `team__${index + 1}`,
             { memberFields: fields, ...person, _template_key: template },
           ]));
+        if (template === "multi_person") {
+          // Seven holders at capacity three share their 3+2+2 page grid.
+          for (const page of Object.values(expected)) page._designation_layout_count = 3;
+        }
         expect(slides).toEqual(expected);
       }
     });
@@ -148,9 +152,9 @@ describe("real designation wrapper retains legacy and independent generators", (
       name: `Alex Reed ${index + 1}`, role: "Acorn Studio", company: "Acorn Studio", photo: "", ...crop,
     }));
     expect(slides).toEqual({
-      champions: { members: members.slice(0, 6), _template_key: "champions_auto" },
-      champions__2: { members: members.slice(6, 12), _template_key: "champions_auto" },
-      champions__3: { members: members.slice(12, 14), _template_key: "champions_auto" },
+      champions: { members: members.slice(0, 5), _template_key: "champions_auto", _designation_layout_count: 5 },
+      champions__2: { members: members.slice(5, 10), _template_key: "champions_auto", _designation_layout_count: 5 },
+      champions__3: { members: members.slice(10, 14), _template_key: "champions_auto", _designation_layout_count: 5 },
     });
   });
 
