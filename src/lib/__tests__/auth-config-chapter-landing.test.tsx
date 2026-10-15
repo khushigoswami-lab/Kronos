@@ -137,10 +137,16 @@ describe("S5.5 actual middleware dispatch", () => {
     const result = await authorize("/slide-manager");
     expect((result as Response).headers.get("location")).toBe(origin + "/test-kronos/slide-manager");
   });
-  it("keeps the page Off gate effective at the bare landing resolver", async () => {
+  it("applies page Off after the bare landing resolves an active chapter", async () => {
     h.session.user.chapterSlug = null;
     h.session.user.pagePlanMap = { "/traffic-lights": "off" };
-    expect(await followMiddleware("/traffic-lights")).toEqual(["/traffic-lights", "/members"]);
+    expect(await followMiddleware("/traffic-lights" + query)).toEqual(["/traffic-lights" + query]);
+    enter("/traffic-lights" + query);
+    render(<ChapterProvider><TrafficLightsPage /></ChapterProvider>);
+    await waitFor(() => expect(h.replace).toHaveBeenCalledWith("/kronos/traffic-lights" + query));
+    expect(await followMiddleware("/kronos/traffic-lights" + query)).toEqual([
+      "/kronos/traffic-lights" + query, "/kronos/members",
+    ]);
   });
   it.each(["/traffic-lights", "/dashboard", "/admin/chapters", "/kronos/traffic-lights"])("keeps %s protected when logged out", async (path) => {
     expect(await authorize(path, null)).toBe(false);
