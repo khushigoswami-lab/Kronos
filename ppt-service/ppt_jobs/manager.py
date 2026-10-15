@@ -441,10 +441,7 @@ class PptJobManager:
             result = self.renderer(render_payload, str(intermediate))
             record.slides_count = result.slides_count
             record.slide_keys = list(result.slide_keys)
-            runtime_warnings = generation_warnings(result)
-            for warning in runtime_warnings:
-                if warning["code"] == "SLIDE_OMITTED" and render_payload.get("report_cutoff") is not None:
-                    warning["cutoffDate"] = render_payload["report_cutoff"]
+            runtime_warnings = generation_warnings(result, report_cutoff=render_payload.get("report_cutoff"))
             record.warnings.extend(
                 JobWarning.from_public_dict(warning) for warning in runtime_warnings
             )
