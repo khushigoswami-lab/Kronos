@@ -7,7 +7,7 @@ import { resolveChapterByToken } from "@/lib/public-token";
 import { requirePublicPin, getClientIp } from "@/lib/public-pin";
 import {
   loadPublicRntLock, readRntBody, RntBodyTooLarge, RNT_MAX_UPLOAD_BYTES, rntSwapSummarySchema,
-  loadLockedMemberStats,
+  loadLockedMemberStats, RntLockedMetricsError,
   validatePptxUploadBytes,
 } from "@/lib/rnt-public";
 
@@ -158,6 +158,9 @@ export async function POST(
     });
   } catch (err) {
     if (err instanceof RntBodyTooLarge) return NextResponse.json({ error: "Presentation exceeds 100 MB" }, { status: 413 });
+    if (err instanceof RntLockedMetricsError) return NextResponse.json({
+      error: "Locked report contains incomplete or invalid metrics. No slide values were changed; ask a chapter administrator to check the report.",
+    }, { status: 409 });
     return NextResponse.json(
       { error: "Internal Server Error" },
       { status: 500 },

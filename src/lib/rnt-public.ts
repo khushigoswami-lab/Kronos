@@ -10,6 +10,12 @@ import { z } from "zod";
 
 export const RNT_MAX_UPLOAD_BYTES = 100 * 1024 * 1024; // 100 MB
 export const RNT_MIN_PPTX_BYTES = 6 * 1024; // 6 KB
+export class RntLockedMetricsError extends Error {}
+const lockedMetricsSchema = z.object({
+  oneToOnes: z.number().finite().min(0).max(1000000),
+  referralsGiven: z.number().finite().min(0).max(1000000),
+  ceus: z.number().finite().min(0).max(1000000),
+});
 
 export async function loadPublicRntLock(chapter: RtLockChapter & { id: string }, now = new Date(), db = prisma) {
   const cycle = getRtLockCycle(now, chapter);
@@ -58,6 +64,35 @@ function crc32(data: Buffer): number {
   return (crc ^ 0xffffffff) >>> 0;
 }
 
+// Conservative security scan, in addition to the renderer's hardened XML
+// parser. XML entity references in attribute values must not hide OPC types.
+function inspectPackageXml(bytes: Buffer): string {
+  if (bytes.length > 8 * 1024 * 1024) throw new Error("XML entry limit exceeded");
+  const xml = bytes.toString("utf8");
+  if (xml.includes("\ufffd") || xml.includes("\0") || /<!DOCTYPE|<!ENTITY/i.test(xml) || !xml.trim().startsWith("<")) {
+    throw new Error("Invalid package XML");
+  }
+  if (/<(?:[^\s<>/:]+:)?(?:oleObj|control|controls|ocx|script)(?=[\s/>])/iu.test(xml)) {
+    throw new Error("Active presentation content");
+  }
+  for (const match of xml.matchAll(/\b(?:ContentType|Type|action)\s*=\s*(["'])([\s\S]*?)\1/gi)) {
+    const value = decodeXmlAttribute(match[2]).toLowerCase();
+    if (/oleobject|activex|vbaproject|vbadata|macroenabled/.test(value) ||
+        /\/(?:control|attachedtemplate)$/.test(value) || /^ppaction:\/\/(?:program|ole)/.test(value)) {
+      throw new Error("Active package content");
+    }
+  }
+  return xml;
+}
+
+function decodeXmlAttribute(value: string): string {
+  return value.replace(/&#(x[0-9a-f]+|[0-9]+);/gi, (_, code: string) => {
+    const point = code[0].toLowerCase() === "x" ? parseInt(code.slice(1), 16) : parseInt(code, 10);
+    if (point > 0x10ffff || point === 0 || (point >= 0xd800 && point <= 0xdfff)) throw new Error("Invalid XML character");
+    return String.fromCodePoint(point);
+  }).replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+}
+
 /** Bounded ZIP reader: no extraction; reject ambiguous archives before parsing any XML. */
 function validatePptxPackage(buf: Buffer): void {
   const bad = () => { throw new Error("Invalid package"); };
@@ -74,6 +109,7 @@ function validatePptxPackage(buf: Buffer): void {
   const names = new Set<string>();
   const ranges: [number, number][] = [];
   const required = new Map<string, string>();
+  const parts = new Map<string, { compressed: Buffer; method: number; size: number }>();
   for (let i = 0; i < count; i++) {
     if (cursor + 46 > end || buf.readUInt32LE(cursor) !== 0x02014b50) bad();
     const flags = buf.readUInt16LE(cursor + 8), method = buf.readUInt16LE(cursor + 10);
@@ -99,12 +135,11 @@ function validatePptxPackage(buf: Buffer): void {
     if (start + packed > centralStart) bad();
     ranges.push([offset, start + packed]);
     const compressed = buf.subarray(start, start + packed);
+    parts.set(name, { compressed, method, size });
     const bytes = method === 0 ? compressed : inflateRawSync(compressed, { maxOutputLength: Math.max(1, size) });
     if (bytes.length !== size || crc32(bytes) !== crc) bad();
     if (/\.(xml|rels)$/i.test(name) || name === "[Content_Types].xml") {
-      if (size > 8 * 1024 * 1024) bad();
-      const xml = bytes.toString("utf8");
-      if (xml.includes("\ufffd") || /<!DOCTYPE|<!ENTITY/i.test(xml) || !xml.trim().startsWith("<")) bad();
+      const xml = inspectPackageXml(bytes);
       if (name.endsWith(".rels") && /Target\s*=\s*["'](?:file:|\\|\/\/)/i.test(xml)) bad();
       if (["[Content_Types].xml", "_rels/.rels", "ppt/presentation.xml"].includes(name)) required.set(name, xml);
     }
@@ -116,6 +151,21 @@ function validatePptxPackage(buf: Buffer): void {
   if (cursor !== end || !required.get("[Content_Types].xml")?.includes("application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml") ||
       !required.get("_rels/.rels")?.includes("relationships/officeDocument") ||
       !required.get("ppt/presentation.xml")?.includes("http://schemas.openxmlformats.org/presentationml/2006/main")) bad();
+  // XML parts can have any extension. Follow both Override and Default content
+  // declarations rather than trusting directory names or suffixes.
+  const xmlNames = new Set<string>(), xmlExtensions = new Set<string>();
+  for (const tag of required.get("[Content_Types].xml")!.matchAll(/<(?:[^\s<>/:]+:)?(Override|Default)\b([^<>]*)\/?\s*>/giu)) {
+    const attributes = new Map<string, string>();
+    for (const attr of tag[2].matchAll(/([^\s=]+)\s*=\s*(["'])([\s\S]*?)\2/g)) attributes.set(attr[1], decodeXmlAttribute(attr[3]));
+    if (!/(?:\+xml|\/xml)$/i.test(attributes.get("ContentType") || "")) continue;
+    if (tag[1].toLowerCase() === "override") xmlNames.add((attributes.get("PartName") || "").replace(/^\//, ""));
+    else xmlExtensions.add((attributes.get("Extension") || "").toLowerCase());
+  }
+  for (const [name, part] of parts) {
+    if (/\.(xml|rels)$/i.test(name) || (!xmlNames.has(name) && !xmlExtensions.has(name.split(".").pop()!.toLowerCase()))) continue;
+    if (part.size > 8 * 1024 * 1024) bad();
+    inspectPackageXml(part.method === 0 ? part.compressed : inflateRawSync(part.compressed, { maxOutputLength: Math.max(1, part.size) }));
+  }
 }
 
 export interface PptxValidationResult {
@@ -247,16 +297,18 @@ export async function loadLockedMemberStats(
   for (const row of rows) {
     if (!row.member) continue;
     const rawData = row.rawRowData as Record<string, unknown> | null;
-    const slipsDraft = rawData?.slipsDraft as Record<string, number> | undefined;
-    if (!slipsDraft || typeof slipsDraft !== "object" || Array.isArray(slipsDraft)) continue;
+    const slipsDraft = rawData?.slipsDraft;
+    if (slipsDraft === undefined || slipsDraft === null) continue;
+    const metrics = lockedMetricsSchema.safeParse(slipsDraft);
+    if (!metrics.success) throw new RntLockedMetricsError("Locked report contains incomplete or invalid slipsDraft metrics");
     const exactName = `${row.member.firstName} ${row.member.lastName}`.trim();
     if (!exactName) continue;
     if (Object.hasOwn(stats, exactName)) throw new Error("Locked report has ambiguous exact names");
 
     stats[exactName] = {
-      oneToOnes: slipsDraft?.oneToOnes ?? 0,
-      referrals: slipsDraft?.referralsGiven ?? 0,
-      ceus: slipsDraft?.ceus ?? 0,
+      oneToOnes: metrics.data.oneToOnes,
+      referrals: metrics.data.referralsGiven,
+      ceus: metrics.data.ceus,
     };
   }
 

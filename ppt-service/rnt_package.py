@@ -16,6 +16,29 @@ R = "http://schemas.openxmlformats.org/package/2006/relationships"
 C = "http://schemas.openxmlformats.org/package/2006/content-types"
 
 
+def _xml_root(xml):
+    if b"<!DOCTYPE" in xml.upper() or b"<!ENTITY" in xml.upper():
+        raise ValueError("XML declarations are not allowed")
+    root = etree.fromstring(xml, etree.XMLParser(resolve_entities=False, no_network=True, load_dtd=False, huge_tree=False))
+    if root.getroottree().docinfo.doctype:
+        raise ValueError("XML document types are not allowed")
+    for node in root.iter():
+        if not isinstance(node.tag, str):
+            continue
+        if (etree.QName(node).localname.lower() in {"oleobj", "control", "controls", "ocx", "script"} or
+                node.get("action", "").lower().startswith(("ppaction://program", "ppaction://ole"))):
+            raise ValueError("Active presentation content is not supported")
+        for attribute, value in node.attrib.items():
+            local = etree.QName(attribute).localname.lower()
+            if local in {"contenttype", "type"} and (_active_type(value) or value.rsplit("/", 1)[-1].lower() in {"control", "attachedtemplate"}):
+                raise ValueError("Active package content is not supported")
+    return root
+
+
+def _active_type(value):
+    return any(token in value.lower() for token in ("oleobject", "activex", "vbaproject", "vbadata", "macroenabled"))
+
+
 def validate_pptx_bytes(raw: bytes) -> None:
     if len(raw) > MAX_UPLOAD or not raw.startswith(b"PK\x03\x04"):
         raise ValueError("Upload must be a real .pptx presentation, at most 100 MB")
@@ -24,6 +47,26 @@ def validate_pptx_bytes(raw: bytes) -> None:
             entries = archive.infolist()
             if not entries or len(entries) > 10000:
                 raise ValueError("Invalid package entry count")
+            # Content types are semantic authority even when a part is renamed
+            # to .bin. Bound this preliminary metadata read before XML parsing.
+            metadata = archive.getinfo("[Content_Types].xml")
+            if metadata.file_size > MAX_XML or metadata.file_size / max(1, metadata.compress_size) > 200:
+                raise ValueError("XML entry limit exceeded")
+            with archive.open(metadata) as stream:
+                content_xml = stream.read(MAX_XML + 1)
+            if len(content_xml) > MAX_XML:
+                raise ValueError("XML entry limit exceeded")
+            content_root = _xml_root(content_xml)
+            xml_parts, xml_extensions = set(), set()
+            for entry in content_root:
+                content_type = entry.get("ContentType", "")
+                if _active_type(content_type):
+                    raise ValueError("Active package content type is not supported")
+                if content_type.lower().endswith(("+xml", "/xml")):
+                    if entry.tag == f"{{{C}}}Override":
+                        xml_parts.add(unquote(entry.get("PartName", "")).lstrip("/").casefold())
+                    elif entry.tag == f"{{{C}}}Default":
+                        xml_extensions.add(entry.get("Extension", "").casefold())
             names, expanded, roots, targets = set(), 0, {}, []
             for info in entries:
                 name = info.filename
@@ -50,7 +93,8 @@ def validate_pptx_bytes(raw: bytes) -> None:
                     raise ValueError("Active package content is not supported")
                 # Read through EOF in fixed chunks: validate actual size and CRC, not just declared sizes.
                 actual, chunks = 0, []
-                is_xml = name.endswith((".xml", ".rels")) or name == "[Content_Types].xml"
+                is_xml = (name.lower().endswith((".xml", ".rels")) or name == "[Content_Types].xml" or
+                          name.casefold() in xml_parts or name.rsplit(".", 1)[-1].casefold() in xml_extensions)
                 if is_xml and info.file_size > MAX_XML:
                     raise ValueError("XML entry limit exceeded")
                 with archive.open(info) as stream:
@@ -65,19 +109,16 @@ def validate_pptx_bytes(raw: bytes) -> None:
                 if not is_xml:
                     continue
                 xml = b"".join(chunks)
-                if b"<!DOCTYPE" in xml.upper() or b"<!ENTITY" in xml.upper():
-                    raise ValueError("XML declarations are not allowed")
-                root = etree.fromstring(xml, etree.XMLParser(resolve_entities=False, no_network=True, load_dtd=False, huge_tree=False))
-                if root.getroottree().docinfo.doctype:
-                    raise ValueError("XML document types are not allowed")
-                if any(node.get("action", "").startswith(("ppaction://program", "ppaction://ole")) for node in root.iter()):
-                    raise ValueError("Active presentation action is not supported")
+                root = _xml_root(xml)
                 if name in {"[Content_Types].xml", "_rels/.rels", "ppt/presentation.xml"}:
                     roots[name] = root
                 if name.endswith(".rels"):
                     if root.tag != f"{{{R}}}Relationships":
                         raise ValueError("Invalid relationships")
                     for rel in root:
+                        rel_type = rel.get("Type", "")
+                        if _active_type(rel_type) or rel_type.rsplit("/", 1)[-1].lower() in {"control", "attachedtemplate"}:
+                            raise ValueError("Active package relationship is not supported")
                         target = unquote(rel.get("Target", ""))
                         if rel.get("TargetMode") == "External":
                             # Existing generated bundles use this reviewed sibling presentation contract.

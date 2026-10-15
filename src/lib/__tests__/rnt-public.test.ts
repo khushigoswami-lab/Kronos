@@ -9,6 +9,15 @@ import {
 } from "../rnt-public";
 
 describe("validatePptxUploadBytes", () => {
+  test.each(["relocated-ole", "ole-content-type", "activex-content-type", "macro-content-type",
+    "ole-relationship", "control-relationship", "vba-relationship", "ole-element", "control-element",
+    "encoded-ole-type", "relocated-xml", "relocated-relationship-xml"])(
+    "rejects inert active semantics regardless of part name: %s", (signal) => {
+      expect(validatePptxUploadBytes(readFileSync(`tests/fixtures/k4/${signal}.pptx`), "deck.pptx").ok).toBe(false);
+    });
+  test("retains legitimate generic package parts", () => {
+    expect(validatePptxUploadBytes(readFileSync("tests/fixtures/k4/legitimate-package.pptx"), "deck.pptx").ok).toBe(true);
+  });
   test("accepts an actual synthetic PPTX package", () => {
     const buf = readFileSync("tests/fixtures/k4/valid.pptx");
     const res = validatePptxUploadBytes(buf, "deck.pptx");
@@ -74,6 +83,34 @@ describe("computeScheduledLockTime", () => {
 });
 
 describe("loadLockedMemberStats", () => {
+  test.each([
+    { ceus: 2 },
+    { oneToOnes: 1, referralsGiven: 2 },
+    { oneToOnes: null, referralsGiven: 2, ceus: 3 },
+    { oneToOnes: "1", referralsGiven: 2, ceus: 3 },
+    { oneToOnes: true, referralsGiven: 2, ceus: 3 },
+    { oneToOnes: -1, referralsGiven: 2, ceus: 3 },
+    { oneToOnes: Number.NaN, referralsGiven: 2, ceus: 3 },
+    { oneToOnes: Infinity, referralsGiven: 2, ceus: 3 },
+    { oneToOnes: 1000001, referralsGiven: 2, ceus: 3 },
+    { oneToOnes: 1, referralsGiven: -1, ceus: 3 },
+    { oneToOnes: 1, referralsGiven: 2, ceus: "2" },
+    [],
+    "invalid",
+  ])("reports incomplete or invalid locked metrics without mapping fabricated zeros (%#)", async (slipsDraft) => {
+    const db = { rawActivityData: { findFirst: async () => ({ reportMonth: "2026-10" }), findMany: async () => [
+      { member: { firstName: "Synthetic", lastName: "Member" }, rawRowData: { slipsDraft } },
+    ] } };
+    await expect(loadLockedMemberStats("synthetic", new Date("2026-10-13T16:05:00Z"), db as never))
+      .rejects.toThrow(/incomplete or invalid.*metrics/i);
+  });
+  test("retains explicit zeros, finite fractions and the renderer upper bound", async () => {
+    const db = { rawActivityData: { findFirst: async () => ({ reportMonth: "2026-10" }), findMany: async () => [
+      { member: { firstName: "Synthetic", lastName: "Member" }, rawRowData: { slipsDraft: { oneToOnes: 0, referralsGiven: 1000000, ceus: 0.5 } } },
+    ] } };
+    expect(await loadLockedMemberStats("synthetic", new Date("2026-10-13T16:05:00Z"), db as never))
+      .toEqual({ "Synthetic Member": { oneToOnes: 0, referrals: 1000000, ceus: 0.5 } });
+  });
   test("does not invent zero stats when the locked report has no slipsDraft", async () => {
     const db = { rawActivityData: { findFirst: async () => ({ reportMonth: "2026-10" }), findMany: async () => [{ member: { firstName: "Synthetic", lastName: "Member" }, rawRowData: {} }] } };
     expect(await loadLockedMemberStats("synthetic", new Date("2026-10-13T16:05:00Z"), db as never)).toEqual({});

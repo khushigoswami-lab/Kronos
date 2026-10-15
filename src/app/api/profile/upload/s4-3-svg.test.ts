@@ -37,10 +37,23 @@ function request(file: File, type: string, pinChapter: string | null = "s4-3-cha
 }
 
 describe.each(["member-photo", "company-logo"])("S4.3 legacy %s upload", (kind) => {
+  it("requires real OTP access before inspecting a Unicode SVG", async () => {
+    vi.stubEnv("PROFILE_ACCESS_SIGNING_KEY", "synthetic-k4-otp-key");
+    vi.mocked(prisma.memberProfile.findUnique).mockResolvedValue({
+      id: "s4-3-profile", member: { id: "s4-3-member", chapterId: "s4-3-chapter", email: "fixture@example.test", status: "ACTIVE", chapter: withTestPublicPin({ id: "s4-3-chapter", status: "ACTIVE", settings: { requireProfileOtp: true } }) },
+    } as never);
+    const response = await POST(request(new File(['<é:svg xmlns:é="http://www.w3.org/2000/svg"/>'], "photo.png", { type: "image/png" }), kind));
+    expect(response.status).toBe(401);
+    expect((await response.json()).error).toMatch(/verification/i);
+    expect(mkdir).not.toHaveBeenCalled();
+    expect(writeFile).not.toHaveBeenCalled();
+  });
   it.each([
     ["upper-case extension", "photo.SVG", "image/png", Buffer.from(svg)],
     ["SVG MIME with PNG name", "photo.png", "image/svg+xml", Buffer.from(svg)],
     ["renamed SVG", "photo.jpg", "image/jpeg", Buffer.from(svg)],
+    ["Unicode namespace", "photo.png", "image/png", Buffer.from('<é:svg xmlns:é="http://www.w3.org/2000/svg"/>')],
+    ["Unicode supplementary namespace", "photo.png", "image/png", Buffer.from('<𐀀:svg xmlns:𐀀="http://www.w3.org/2000/svg"/>')],
     ["UTF-16 SVG", "photo.png", "image/png", Buffer.from(`\ufeff${svg}`, "utf16le")],
     ["XML preamble beyond header sniff", "photo.png", "image/png", Buffer.from(`<!--${"x".repeat(9000)}--><s:svg xmlns:s="http://www.w3.org/2000/svg"/>`)],
   ])("refuses %s clearly without creating a directory or writing", async (_label, name, type, bytes) => {

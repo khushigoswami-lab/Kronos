@@ -147,6 +147,24 @@ describe("R&T Public Routes (K4.3)", () => {
   });
 
   describe("SC2, SC4, SC5, SC6: Successful Swap Flow", () => {
+    test("reports an incomplete locked report and never calls the renderer or writes a log", async () => {
+      vi.spyOn(rtLock, "findEffectiveRtLock").mockResolvedValue({
+        id: "synthetic-lock", completedAt: new Date("2026-10-13T16:00:00Z"), triggerType: "RT_LOCK",
+      });
+      vi.mocked(prisma.rawActivityData.findFirst).mockResolvedValue({ reportMonth: "2026-10" } as never);
+      vi.mocked(prisma.rawActivityData.findMany).mockResolvedValue([
+        { member: { firstName: "Synthetic", lastName: "Member" }, rawRowData: { slipsDraft: { ceus: 2 } } },
+      ] as never);
+      const renderer = vi.fn(() => { throw new Error("Renderer must not be called"); });
+      vi.stubGlobal("fetch", renderer);
+      const form = new FormData();
+      form.set("file", new Blob([readFileSync("tests/fixtures/k4/valid.pptx")]), "deck.pptx");
+      const response = await uploadRnt(new NextRequest("http://localhost/api/public/token/rnt/upload", { method: "POST", body: form }), { params: Promise.resolve({ token }) });
+      expect(response.status).toBe(409);
+      expect((await response.json()).error).toMatch(/incomplete or invalid.*metrics/i);
+      expect(renderer).not.toHaveBeenCalled();
+      expect(prisma.rntUploadLog.create).not.toHaveBeenCalled();
+    });
     test("swaps numbers, records log row, and returns results summary with meeting date and lock time", async () => {
       const lockCompletedAt = new Date("2026-10-13T16:00:00Z");
       vi.spyOn(rtLock, "findEffectiveRtLock").mockResolvedValue({

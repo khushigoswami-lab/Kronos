@@ -69,6 +69,8 @@ describe.each(["photo", "logo"] as const)("S4.3 public %s upload", (category) =>
 
   it.each([
     ["UTF-8", Buffer.from(svg)],
+    ["Unicode namespace", Buffer.from('<é:svg xmlns:é="http://www.w3.org/2000/svg"/>')],
+    ["Unicode supplementary namespace", Buffer.from('<𐀀:svg xmlns:𐀀="http://www.w3.org/2000/svg"/>')],
     ["UTF-16", Buffer.from(`\ufeff${svg}`, "utf16le")],
     ["long prefixed XML", Buffer.from(`<!--${"x".repeat(9000)}--><s:svg xmlns:s="http://www.w3.org/2000/svg"/>`)],
   ])("returns actionable 400 for disguised %s SVG bytes before storage with a valid PIN", async (_label, bytes) => {
@@ -115,9 +117,17 @@ describe.each(["photo", "logo"] as const)("S4.3 public %s upload", (category) =>
 });
 
 describe("S4.3 storage guard", () => {
+  it.each(["é", "𐀀"])("rejects Unicode namespace %s for direct photo storage", async (prefix) => {
+    const bytes = Buffer.from(`<${prefix}:svg xmlns:${prefix}="http://www.w3.org/2000/svg"/>`);
+    await expect(saveFile(new File([bytes], "portrait.png", { type: "image/png" }), "s4-3-chapter", "s4-3-member", "photo"))
+      .rejects.toThrow(/SVG.*(?:PNG|JPG)/i);
+    expectNoStorage();
+  });
   it.each([
     ["metadata", "logo.svg", "image/svg+xml", Buffer.from(svg)],
     ["disguised UTF-8", "logo.png", "image/png", Buffer.from(svg)],
+    ["Unicode namespace", "logo.png", "image/png", Buffer.from('<é:svg xmlns:é="http://www.w3.org/2000/svg"/>')],
+    ["Unicode supplementary namespace", "logo.png", "image/png", Buffer.from('<𐀀:svg xmlns:𐀀="http://www.w3.org/2000/svg"/>')],
     ["disguised UTF-16", "logo.png", "image/png", Buffer.from(`\ufeff${svg}`, "utf16le")],
     ["full buffer", "logo.jpg", "image/jpeg", Buffer.from(`<!--${"x".repeat(9000)}--><svg/>`)],
   ])("rejects %s SVG even when saveFile is called without validateFile", async (_label, name, type, bytes) => {

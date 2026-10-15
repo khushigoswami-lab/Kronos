@@ -34,7 +34,9 @@ export function memberImageSvgError(
     // precede the root. Removing NULs also exposes ASCII markup in UTF-16/32;
     // the optional replacement pair accounts for their byte-order marks.
     const text = Buffer.from(bytes).toString("utf8").replace(/\0/g, "");
-    if (/^\s*(?:\uFFFD{2})?\s*</.test(text) && /<(?:[\w.-]+:)?svg(?=[\s/>])/i.test(text)) {
+    // Conservatively accept any bounded XML prefix token here, including all
+    // Unicode XML Name characters, rather than ASCII-only JavaScript \w.
+    if (/^\s*(?:\uFFFD{2})?\s*</.test(text) && /<(?:[^\s<>/:]+:)?svg(?=[\s/>])/iu.test(text)) {
       return SVG_UPLOAD_ERROR;
     }
   }
