@@ -20,18 +20,10 @@ The existing migration `20261014122425_s2_2_removed_by_admin` remains the only m
 
 **Rolling down permanently loses all removal timestamps and private reasons.** Reapplying the additive migration creates null overrides; it does not restore protection. Before an owner-approved rollback, privately export each affected member ID, chapter ID, timestamp and reason, pause roster imports, and record the export hash. Roll back the corresponding application code with the schema. Restore override values from the protected export before resuming imports after reapplying; verify removed members are INACTIVE. Do not assume reapplying the migration restores lost values. No staging or production SQL was executed by this worker.
 
-## Offline comparison
+## Owner PALMS comparison gate
 
-Run only against an explicitly provided private JSON file. The command never opens Prisma, an env file, a network connection or a database. Input shape:
+The owner requires a faithful comparison of the actual deployed original and candidate `processPalmsHtml` routes, including report decisions and roster activation/deactivation. Acceptance requires **zero differences**; any difference blocks !457. Expected-delta allowances and unit/transaction test results cannot satisfy this gate.
 
-```json
-{"members":[{"id":"fiction-1","firstName":"Kavish","lastName":"Vora","email":"fiction@example.test","waitingForBni":false}],"rows":[{"fullName":"Kavish Vora","firstName":"Kavish","lastName":"Vora"}],"expectedDeltas":[]}
-```
+The former checked-in simulator and its dedicated fictional JSON fixtures have been retired, with originals and removal provenance preserved privately under `artifacts/pathway-S/S457-CLI-RETIRE`. The simulator used an inaccurate model of the deployed matcher, omitted deactivation and allowed differences to be accepted.
 
-Use the actual parser's first/last name fields, current stored roster and only the same chapter's PALMS rows. Keep the corpus private, outside Git. From a checkout with existing dependencies:
-
-```sh
-node scripts/tests/compare-palms-roster-offline.cjs --input /explicit/private/corpus.json --output /explicit/private/new-comparison.json
-```
-
-The comparison models the prior case/whitespace matcher, its suggestion-blocked creation and strict email behavior against the corrected decisions. Output contains row/member ordinals, before/after decisions, classified deltas and input SHA256; no names, emails or raw IDs. A delta is never self-approved: only exact owner-enumerated `expectedDeltas` remove it from the unintended count. Without that list every change is unintended. Exit 0 requires zero unintended differences and no missing expected delta; exit 1 means comparison differences, exit 2 means invalid/missing input or output. This models decisions; actual route/transaction tests separately prove writes. The current Kronos comparison remains unproven until the controller supplies the corpus and the command runs.
+The separate private, artifact-only corpus harness and receipts remain under `artifacts/pathway-S/S457-CORPUS` and `artifacts/pathway-S/S457-ASTRA-FIX`. The existing comparison reports **five primary differences** (two report decisions and three roster transitions), so !457 remains **BLOCKED**. Retirement does not rerun or supersede those receipts. See `S457-ASTRA-FIX/IMPLEMENTATION.md` and `RESULT.md` within that private artifact tree for source provenance, evidence and validity limits. Keep real report inputs, roster data and detailed comparison outputs private and outside Git. The controller owns fresh CI and independent Astra re-review; a code verdict does not lift the owner comparison block.

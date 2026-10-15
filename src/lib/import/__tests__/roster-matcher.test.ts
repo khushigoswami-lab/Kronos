@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { matchRosterNames, normalizeRosterName } from "../roster-matcher";
-import { compareRoster } from "../../../../scripts/tests/compare-palms-roster-offline";
 
 describe("deterministic roster identities", () => {
   it.each(["DR.KAVISH VORA", "Dr. Kavish   Vora", " CA. Dr. Kavish Vora ", "Adv.Kavish Vora", "Kavish-Vora"])(
@@ -41,12 +40,5 @@ describe("deterministic roster identities", () => {
     expect(result.matched).toEqual([]);
     expect(result.unmatched[0]).toMatchObject({ resolution: "ambiguous" });
     expect(result.unmatched[0].suggestions?.map(s => s.memberId)).toEqual(["fiction-1", "fiction-2"]);
-  });
-  it("reports classified offline changes using row/member ordinals without PII", () => {
-    const result = compareRoster({ members: [{ id: "fiction-1", firstName: "Dr. Kavish", lastName: "Vora", email: "fiction@example.test", waitingForBni: false }],
-      rows: [{ fullName: "DR.KAVISH VORA", firstName: "DR.KAVISH", lastName: "VORA" }] });
-    expect(result).toEqual([{ row: 0, before: { action: "review", member: null }, after: { action: "link", member: 0 }, classification: "deterministic-normalization" }]);
-    expect(JSON.stringify(result)).not.toContain("Kavish");
-    expect(JSON.stringify(result)).not.toContain("fiction");
   });
 });
