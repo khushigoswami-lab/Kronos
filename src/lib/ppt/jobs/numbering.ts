@@ -1,6 +1,7 @@
 import type { Prisma } from "@prisma/client";
 
 import { prisma } from "@/lib/prisma";
+import { parseDeckNumberingDefinitions, type DeckNumberingDefinition } from "../deck-numbering-from-cache";
 
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -20,6 +21,7 @@ interface PersistedPptDeckNumbering {
   slideKeys: Array<string | null>;
   slidesCount: number;
   generatedAt: string;
+  enabledDefinitions?: DeckNumberingDefinition[];
 }
 
 function validTimestamp(value: unknown): value is string {
@@ -60,11 +62,13 @@ function parsePersistedNumbering(
   ) {
     return null;
   }
+  const enabledDefinitions = parseDeckNumberingDefinitions(record.enabledDefinitions);
   return {
     ...(hasJobId ? { jobId: record.jobId as string } : {}),
     slideKeys: [...record.slideKeys],
     slidesCount: record.slidesCount as number,
     generatedAt: record.generatedAt,
+    ...(enabledDefinitions ? { enabledDefinitions } : {}),
   };
 }
 
@@ -126,12 +130,75 @@ export async function cacheDeckNumberingIfNewer(
       return false;
     }
 
+    const pending = pendingSnapshots(chapter.lastDeckNumbering);
+    // The status endpoint has only rendered origins. Resolve inputs by this
+    // exact job ID; never reload today's definitions at completion time.
+    const enabledDefinitions = pending[update.jobId];
+    if (enabledDefinitions) next.enabledDefinitions = enabledDefinitions;
+    delete pending[update.jobId];
+
     await tx.chapter.update({
       where: { id: update.chapterId },
       data: {
-        lastDeckNumbering: next as unknown as Prisma.InputJsonObject,
+        lastDeckNumbering: { ...next, ...(Object.keys(pending).length ? { pendingDefinitionSnapshots: pending } : {}) } as unknown as Prisma.InputJsonObject,
       },
     });
+    return true;
+  });
+}
+
+function pendingSnapshots(raw: unknown): Record<string, DeckNumberingDefinition[]> {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+  const pending = (raw as Record<string, unknown>).pendingDefinitionSnapshots;
+  if (!pending || typeof pending !== "object" || Array.isArray(pending)) return {};
+  const result: Record<string, DeckNumberingDefinition[]> = {};
+  for (const [jobId, value] of Object.entries(pending)) {
+    const definitions = parseDeckNumberingDefinitions(value);
+    if (UUID_RE.test(jobId) && definitions) result[jobId] = definitions;
+  }
+  return result;
+}
+
+/** Retain submitted inputs durably without replacing the last successful deck.
+ * The fingerprint includes these inputs, so deduplicated admissions share the
+ * same snapshot. Cap abandoned/failed jobs at 32; an evicted job stays stale.
+ */
+export async function recordDeckNumberingDefinitions(
+  chapterId: string,
+  jobId: string,
+  definitions: readonly DeckNumberingDefinition[],
+): Promise<boolean> {
+  const snapshot = parseDeckNumberingDefinitions(definitions);
+  if (!chapterId || !UUID_RE.test(jobId) || !snapshot) {
+    throw new TypeError("PPT numbering definition snapshot is invalid");
+  }
+  return prisma.$transaction(async tx => {
+    const rows = await tx.$queryRaw<Array<{ id: string }>>`
+      SELECT "id" FROM "Chapter" WHERE "id" = ${chapterId} FOR UPDATE
+    `;
+    if (!rows.length) return false;
+    const chapter = await tx.chapter.findUnique({ where: { id: chapterId }, select: { lastDeckNumbering: true } });
+    if (!chapter) return false;
+    const raw = chapter.lastDeckNumbering;
+    const current = parsePersistedNumbering(raw);
+    const pending = pendingSnapshots(raw);
+    let next: Record<string, unknown>;
+    if (current?.jobId === jobId) {
+      // A different caller can poll READY before this admission is recorded.
+      if (current.enabledDefinitions) return false;
+      next = { ...current, enabledDefinitions: snapshot };
+      delete pending[jobId];
+    } else {
+      if (pending[jobId]) return false;
+      pending[jobId] = snapshot;
+      next = raw && typeof raw === "object" && !Array.isArray(raw) ? { ...raw } : {};
+    }
+    const bounded = Object.fromEntries(Object.entries(pending).slice(-32));
+    delete next.pendingDefinitionSnapshots;
+    if (Object.keys(bounded).length) next.pendingDefinitionSnapshots = bounded;
+    await tx.chapter.update({ where: { id: chapterId }, data: {
+      lastDeckNumbering: next as Prisma.InputJsonObject,
+    } });
     return true;
   });
 }

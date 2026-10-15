@@ -1,8 +1,7 @@
 import type { SlideRange } from "@/hooks/useSlideDefinitions";
 
 /**
- * Cache shape persisted on Chapter.lastDeckNumbering. Written by
- * /api/ppt/auto-generate after a successful /generate-full response.
+ * Cache shape persisted on Chapter.lastDeckNumbering when a PPT job is READY.
  *
  * `slideKeys` is aligned 1:1 with the rendered .pptx — index i (0-based)
  * is the SlideDefinition slideKey that produced position i+1 in the deck.
@@ -13,6 +12,28 @@ export interface CachedDeckNumbering {
   slideKeys: (string | null)[];
   slidesCount: number;
   generatedAt: string;
+  /** Enabled definitions in submitted order, BEFORE data-dependent omissions.
+   * Absent on legacy caches: rendered origins alone cannot prove freshness. */
+  enabledDefinitions?: DeckNumberingDefinition[];
+}
+
+export interface DeckNumberingDefinition {
+  slideKey: string;
+  section: string;
+}
+
+/** Reject incomplete snapshots rather than guessing omitted membership. */
+export function parseDeckNumberingDefinitions(raw: unknown): DeckNumberingDefinition[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const seen = new Set<string>();
+  const definitions: DeckNumberingDefinition[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== "object" || typeof item.slideKey !== "string" || !item.slideKey ||
+      typeof item.section !== "string" || !item.section || seen.has(item.slideKey)) return undefined;
+    seen.add(item.slideKey);
+    definitions.push({ slideKey: item.slideKey, section: item.section });
+  }
+  return definitions;
 }
 
 /**
@@ -53,31 +74,25 @@ export function buildNumberingFromCache(
  * K1.1: true when the "Slide N" numbers cached from the last generation no
  * longer match the live Slide Manager state.
  *
- * `currentSlideKeys` is the live order (SlideDefinition.displayOrder asc) of
- * the slides that can be rendered, i.e. not archived and enabled. The numbers
- * are stale when the live membership or order differs from the cached origins.
- * An enabled key absent from the cache may render on the next generation;
- * the rendered cache cannot prove it will still emit nothing.
+ * Compare enabled, non-archived definitions (displayOrder asc) against the
+ * generation inputs, including definitions that intentionally emitted no pages.
+ * Origins remain authoritative ONLY for physical numbers. Section membership
+ * is included so moving a definition without changing key order is detected.
  *
  * Returns false when nothing has been generated yet (no cache): there are no
  * numbers to be out of date.
  */
 export function isDeckNumberingStale(
   cache: CachedDeckNumbering | null | undefined,
-  currentSlideKeys: readonly string[],
+  currentDefinitions: readonly DeckNumberingDefinition[],
 ): boolean {
   if (!cache || !Array.isArray(cache.slideKeys)) return false;
 
-  const cachedOrder: string[] = [];
-  const seen = new Set<string>();
-  for (const key of cache.slideKeys) {
-    if (typeof key !== "string" || key.length === 0 || seen.has(key)) continue;
-    seen.add(key);
-    cachedOrder.push(key);
-  }
-
-  return currentSlideKeys.length !== cachedOrder.length ||
-    currentSlideKeys.some((key, index) => key !== cachedOrder[index]);
+  const snapshot = parseDeckNumberingDefinitions(cache.enabledDefinitions);
+  if (!snapshot) return true;
+  return currentDefinitions.length !== snapshot.length ||
+    currentDefinitions.some((definition, index) =>
+      definition.slideKey !== snapshot[index].slideKey || definition.section !== snapshot[index].section);
 }
 
 /**
@@ -97,5 +112,6 @@ export function parseCachedDeckNumbering(
     typeof obj.slidesCount === "number" ? obj.slidesCount : slideKeys.length;
   const generatedAt =
     typeof obj.generatedAt === "string" ? obj.generatedAt : new Date(0).toISOString();
-  return { slideKeys, slidesCount, generatedAt };
+  const enabledDefinitions = parseDeckNumberingDefinitions(obj.enabledDefinitions);
+  return { slideKeys, slidesCount, generatedAt, ...(enabledDefinitions ? { enabledDefinitions } : {}) };
 }

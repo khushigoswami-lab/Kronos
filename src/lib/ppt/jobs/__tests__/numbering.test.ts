@@ -6,7 +6,7 @@ vi.mock("@/lib/prisma", () => ({
   prisma: { $transaction: mocks.transaction },
 }));
 
-import { cacheDeckNumberingIfNewer } from "../numbering";
+import { cacheDeckNumberingIfNewer, recordDeckNumberingDefinitions } from "../numbering";
 
 const CHAPTER_ID = "chapter-1";
 const OLDER_JOB_ID = "11111111-1111-4111-8111-111111111111";
@@ -55,6 +55,53 @@ describe("cacheDeckNumberingIfNewer", () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
+
+  it("records queued inputs under the chapter lock without replacing the last successful deck", async () => {
+    const existing = { ...numbering(), jobId: OLDER_JOB_ID };
+    const { events, update } = installTransaction(existing);
+    await expect(recordDeckNumberingDefinitions(CHAPTER_ID, NEWER_JOB_ID,
+      [{ slideKey: "empty", section: "Roles" }])).resolves.toBe(true);
+    expect(events).toEqual(["begin", "lock", "read", "update", "commit"]);
+    expect(update.mock.calls[0][0].data.lastDeckNumbering).toEqual({ ...existing,
+      pendingDefinitionSnapshots: { [NEWER_JOB_ID]: [{ slideKey: "empty", section: "Roles" }] } });
+  });
+
+  it("consumes only the completing job's inputs, keeping another in-flight snapshot", async () => {
+    const { update } = installTransaction({ pendingDefinitionSnapshots: {
+      [OLDER_JOB_ID]: [{ slideKey: "old", section: "Opening" }],
+      [NEWER_JOB_ID]: [{ slideKey: "empty", section: "Roles" }],
+    } });
+    await expect(cacheDeckNumberingIfNewer(numbering())).resolves.toBe(true);
+    expect(update.mock.calls[0][0].data.lastDeckNumbering).toEqual({
+      jobId: NEWER_JOB_ID, slideKeys: ["opening", null, "closing"], slidesCount: 3,
+      generatedAt: "2026-08-26T10:00:00.000Z",
+      enabledDefinitions: [{ slideKey: "empty", section: "Roles" }],
+      pendingDefinitionSnapshots: { [OLDER_JOB_ID]: [{ slideKey: "old", section: "Opening" }] },
+    });
+  });
+
+  it("bounds abandoned input snapshots while retaining the newly admitted one", async () => {
+    const pending = Object.fromEntries(Array.from({ length: 32 }, (_, i) => [
+      `aaaaaaaa-aaaa-4aaa-8aaa-${i.toString().padStart(12, "0")}`,
+      [{ slideKey: `slide_${i}`, section: "Opening" }],
+    ]));
+    const { update } = installTransaction({ pendingDefinitionSnapshots: pending });
+    await recordDeckNumberingDefinitions(CHAPTER_ID, NEWER_JOB_ID, []);
+    const saved = update.mock.calls[0][0].data.lastDeckNumbering as {
+      pendingDefinitionSnapshots: Record<string, unknown>;
+    };
+    expect(Object.keys(saved.pendingDefinitionSnapshots)).toHaveLength(32);
+    expect(saved.pendingDefinitionSnapshots["aaaaaaaa-aaaa-4aaa-8aaa-000000000000"]).toBeUndefined();
+    expect(saved.pendingDefinitionSnapshots[NEWER_JOB_ID]).toEqual([]);
+  });
+
+  it.each([null, [{ slideKey: "a" }], [{ slideKey: "a", section: "Opening" }, { slideKey: "a", section: "Closing" }]])(
+    "rejects malformed snapshots before opening a transaction: %j", async snapshot => {
+      await expect(recordDeckNumberingDefinitions(CHAPTER_ID, NEWER_JOB_ID,
+        snapshot as never)).rejects.toThrow(TypeError);
+      expect(mocks.transaction).not.toHaveBeenCalled();
+    },
+  );
 
   it("locks the chapter row before reading and updates inside one transaction", async () => {
     const { events, tx, update } = installTransaction(null);
