@@ -34,20 +34,28 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
         prisma.importBatch.findFirst({ where: { chapterId, fileName: { startsWith: prefix } },
           orderBy: [{ importedAt: "desc" }, { id: "desc" }], select: { errors: true } })));
       const review = new Map<string, Set<string>>();
+      const spellingHints = new Map<string, { name: string; memberId: string; candidates: Set<string> }>();
       for (const batch of latest) {
         if (!Array.isArray(batch?.errors)) continue;
         for (const error of batch.errors) {
           if (!error || typeof error !== "object" || Array.isArray(error)
-            || error.kind !== "BNI_NAME_REVIEW" || typeof error.name !== "string") continue;
-          const candidates = review.get(error.name) ?? new Set<string>();
+            || typeof error.name !== "string") continue;
+          const informational = error.kind === "BNI_NAME_SPELLING_HINT" && typeof error.memberId === "string";
+          if (error.kind !== "BNI_NAME_REVIEW" && !informational) continue;
+          const hintKey = `${error.name}\0${error.memberId}`;
+          const candidates = (informational ? spellingHints.get(hintKey)?.candidates : review.get(error.name)) ?? new Set<string>();
           if (Array.isArray(error.suggestions)) for (const suggestion of error.suggestions) {
             if (suggestion && typeof suggestion === "object" && !Array.isArray(suggestion)
               && typeof suggestion.memberName === "string") candidates.add(suggestion.memberName);
           }
-          review.set(error.name, candidates);
+          if (informational) spellingHints.set(hintKey, { name: error.name, memberId: error.memberId as string, candidates });
+          else review.set(error.name, candidates);
         }
       }
-      return NextResponse.json({ review: [...review].map(([name, candidates]) => ({ name, candidates: [...candidates] })) });
+      return NextResponse.json({
+        review: [...review].map(([name, candidates]) => ({ name, candidates: [...candidates] })),
+        spellingHints: [...spellingHints.values()].map(hint => ({ ...hint, candidates: [...hint.candidates] })),
+      });
     }
     const query = memberQuerySchema.parse({
       status: searchParams.get("status") || undefined,

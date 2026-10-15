@@ -5,6 +5,7 @@ const { mockWithClaimedSubmission, mockTx, mockRecalculate } = vi.hoisted(() => 
   mockWithClaimedSubmission: vi.fn(),
   mockRecalculate: vi.fn().mockResolvedValue(undefined),
   mockTx: {
+    $executeRaw: vi.fn().mockResolvedValue(1),
     chapter: { findUnique: vi.fn() },
     member: { findMany: vi.fn() },
     rawActivityData: { findFirst: vi.fn(), update: vi.fn(), updateMany: vi.fn(), create: vi.fn() },
@@ -181,6 +182,22 @@ beforeEach(() => {
       },
     }),
   }));
+});
+
+describe("Slips chapter verification", () => {
+  it.each(["Other Chapter", ""])("rejects metadata %j before roster access", async chapterName => {
+    const { parseHtmlPalmsReport } = await import("@/lib/import/html-parser");
+    vi.mocked(parseHtmlPalmsReport).mockReturnValueOnce({ success: true, warnings: [], data: {
+      type: "PALMS", metadata: { chapterName, dateFrom: "2026-10-07", dateTo: "2026-10-07", headerRow: 0 }, members: [], totalRows: 0,
+    } });
+    const response = await POST(buildRequest({ reportType: "SLIPS_AUDIT" }));
+    expect(response.status).toBe(409);
+    expect((await response.json()).error).toMatch(/chapter/i);
+    expect(mockTx.member.findMany).not.toHaveBeenCalled();
+    expect(mockTx.bniFetchHistory.create).not.toHaveBeenCalled();
+    expect(mockRecalculate).not.toHaveBeenCalled();
+    expect(checkFetchTransitionAndAlert).not.toHaveBeenCalled();
+  });
 });
 
 describe("POST /api/internal/bni-fetch/submit — claimed report receipt boundary", () => {

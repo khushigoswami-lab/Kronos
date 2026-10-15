@@ -12,6 +12,7 @@ vi.mock("@/lib/prisma", () => ({
   prisma: {
     chapter: { findUnique: vi.fn() },
     member: { findMany: vi.fn(), count: vi.fn() },
+    importBatch: { findFirst: vi.fn() },
   },
 }));
 
@@ -105,5 +106,24 @@ describe("GET /api/chapters/:chapterId/members — limit cap", () => {
     expect(res.status).toBe(400);
     const json = await res.json();
     expect(json.error).toBe("Validation error");
+  });
+
+  it("keeps informational spelling hints separate from unresolved identities across report sources", async () => {
+    vi.mocked(prisma.importBatch.findFirst)
+      .mockResolvedValueOnce({ errors: [
+        { kind: "BNI_NAME_REVIEW", name: "Duplicate Name", suggestions: [{ memberName: "Duplicate Name" }] },
+        { kind: "BNI_NAME_SPELLING_HINT", name: "John Patell", memberId: "created-id", suggestions: [{ memberName: "John Patel" }] },
+      ] } as never)
+      .mockResolvedValueOnce({ errors: [
+        { kind: "BNI_NAME_SPELLING_HINT", name: "John Patell", memberId: "created-id", suggestions: [{ memberName: "John Patel" }] },
+        { kind: "UNKNOWN", name: "Ignore" },
+      ] } as never);
+    const response = await GET(makeRequest(`http://localhost/api/chapters/${CHAPTER_ID}/members?bniReview=1`),
+      { params: Promise.resolve({ chapterId: CHAPTER_ID }) });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      review: [{ name: "Duplicate Name", candidates: ["Duplicate Name"] }],
+      spellingHints: [{ name: "John Patell", memberId: "created-id", candidates: ["John Patel"] }],
+    });
   });
 });

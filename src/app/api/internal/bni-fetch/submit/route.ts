@@ -298,6 +298,36 @@ function rosterReviewErrors(unmatched: MemberMatch[]): string[] {
     (match.suggestions ?? []).map(candidate => candidate.memberName).join(", "));
 }
 
+async function rosterReviewRecords(
+  tx: Prisma.TransactionClient,
+  chapterId: string,
+  filePrefix: string,
+  matches: { matched: MemberMatch[]; unmatched: MemberMatch[] },
+): Promise<Prisma.InputJsonObject[]> {
+  const records: Prisma.InputJsonObject[] = [];
+  const hints = new Map<string, Prisma.InputJsonObject>();
+  // An exact repeat fetch no longer enters unmatched. Retain its informational
+  // hint only while this report still resolves the same name to the same identity.
+  const previous = await tx.importBatch.findFirst({ where: { chapterId, fileName: { startsWith: filePrefix } },
+    orderBy: [{ importedAt: "desc" }, { id: "desc" }], select: { errors: true } });
+  if (Array.isArray(previous?.errors)) for (const entry of previous.errors) {
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)
+      || entry.kind !== "BNI_NAME_SPELLING_HINT" || typeof entry.name !== "string"
+      || typeof entry.memberId !== "string" || !Array.isArray(entry.suggestions)) continue;
+    if (matches.matched.some(match => match.inputName === entry.name && match.memberId === entry.memberId)) {
+      hints.set(entry.name, { kind: entry.kind, name: entry.name, memberId: entry.memberId, suggestions: entry.suggestions });
+    }
+  }
+  for (const match of matches.unmatched) {
+    const resolved = matches.matched.find(candidate => candidate.inputName === match.inputName);
+    if (!resolved) records.push({ kind: "BNI_NAME_REVIEW", name: match.inputName, suggestions: match.suggestions ?? [] });
+    else if (match.suggestions?.length && resolved.memberId) hints.set(match.inputName, {
+      kind: "BNI_NAME_SPELLING_HINT", name: match.inputName, memberId: resolved.memberId, suggestions: match.suggestions,
+    });
+  }
+  return [...records, ...hints.values()];
+}
+
 async function processPalmsHtml(
   tx: Prisma.TransactionClient,
   chapterId: string,
@@ -435,6 +465,7 @@ async function processPalmsHtml(
   }
 
   const unresolved = palmsMatch.unmatched.filter(match => !palmsMatch.matched.some(resolved => resolved.inputName === match.inputName));
+  const reviewRecords = await rosterReviewRecords(tx, chapterId, "PALMS_BNI_", palmsMatch);
   const importBatch = await tx.importBatch.create({
     data: {
       chapterId,
@@ -444,7 +475,7 @@ async function processPalmsHtml(
       rowsTotal: palmsData.members.length,
       rowsSuccessful: palmsMatch.matched.length,
       rowsFailed: unresolved.length,
-      errors: unresolved.length ? unresolved.map(match => ({ kind: "BNI_NAME_REVIEW", name: match.inputName, suggestions: match.suggestions ?? [] })) : undefined,
+      errors: reviewRecords.length ? reviewRecords : undefined,
       importedBy: resolveImportUser(userId),
     },
   });
@@ -947,6 +978,16 @@ async function processSlipsAuditHtml(
 
   await tx.$executeRaw(Prisma.sql`SELECT 1 FROM "Chapter" WHERE "id" = ${chapterId} FOR UPDATE`);
 
+  const chapter = await tx.chapter.findUnique({ where: { id: chapterId },
+    select: { name: true, bniCredential: { select: { bniConnectChapterName: true } } } });
+  if (!chapter) throw new InternalBniSubmissionConflictError(`Chapter not found: ${chapterId}`);
+  const chapterValidation = validateChapterName(slipsData.metadata.chapterName,
+    resolveBniConnectChapterName(chapter.name, chapter.bniCredential?.bniConnectChapterName));
+  if (!chapterValidation.isValid) {
+    // Throw inside the claim transaction so even job/history receipts stay unchanged.
+    throw new InternalBniSubmissionConflictError(chapterValidation.errors.map(error => error.message).join("; "));
+  }
+
   // Extract meeting date from metadata (dateFrom = meeting date for Slips Audit)
   const meetingDate = slipsData.metadata?.dateFrom || null;
   const meetingMonth = meetingDate && /^\d{4}-\d{2}/.test(meetingDate)
@@ -1035,6 +1076,7 @@ async function processSlipsAuditHtml(
     (m) => m.status === "ACTIVE" && !m.waitingForBni && matchedMemberIds.has(m.id)
   ).length;
   const unresolved = slipsMatch.unmatched.filter(match => !slipsMatch.matched.some(resolved => resolved.inputName === match.inputName));
+  const reviewRecords = await rosterReviewRecords(tx, chapterId, "SLIPS_AUDIT_", slipsMatch);
   const skipDeactivation = unresolved.length > 0 || shouldSkipDeactivation(currentActiveCount, matchedActiveCount);
 
   if (unresolved.length) {
@@ -1064,9 +1106,7 @@ async function processSlipsAuditHtml(
       rowsTotal: slipsData.members.length,
       rowsSuccessful: slipsMatch.matched.length,
       rowsFailed: unresolved.length,
-      errors: unresolved.length > 0
-        ? unresolved.map(m => ({ kind: "BNI_NAME_REVIEW", name: m.inputName, suggestions: m.suggestions ?? [] }))
-        : undefined,
+      errors: reviewRecords.length ? reviewRecords : undefined,
       importedBy: resolveImportUser(userId),
     },
   });
