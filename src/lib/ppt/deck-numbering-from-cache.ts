@@ -55,10 +55,9 @@ export function buildNumberingFromCache(
  *
  * `currentSlideKeys` is the live order (SlideDefinition.displayOrder asc) of
  * the slides that can be rendered, i.e. not archived and enabled. The numbers
- * are stale when, over the slides both lists know, the order differs, or when
- * a slide that was rendered has since been disabled, archived or removed.
- * Slides added or enabled after the last generation have no cached position
- * and already render as a dash, so they do not count as stale here.
+ * are stale when the live membership or order differs from the cached origins.
+ * An enabled key absent from the cache may render on the next generation;
+ * the rendered cache cannot prove it will still emit nothing.
  *
  * Returns false when nothing has been generated yet (no cache): there are no
  * numbers to be out of date.
@@ -77,11 +76,8 @@ export function isDeckNumberingStale(
     cachedOrder.push(key);
   }
 
-  const currentSet = new Set(currentSlideKeys);
-  if (cachedOrder.some((key) => !currentSet.has(key))) return true;
-
-  const currentCommon = currentSlideKeys.filter((key) => seen.has(key));
-  return currentCommon.some((key, index) => key !== cachedOrder[index]);
+  return currentSlideKeys.length !== cachedOrder.length ||
+    currentSlideKeys.some((key, index) => key !== cachedOrder[index]);
 }
 
 /**

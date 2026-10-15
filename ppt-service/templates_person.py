@@ -989,18 +989,9 @@ def build_multi_person_slide(prs, data=None):
     title = data.get('title', '')
     people = data.get('people', [])
     people = [p for p in people if p.get('name') or p.get('photo') or p.get('role')]
-    # K3.3: Club recognition slides and Green Smiley strictly display photos plus
-    # names only, sorted A-Z. Never allow company or role text to appear.
-    title_lower = str(title or '').strip().lower()
-    is_club_or_recognition = any(
-        term in title_lower
-        for term in ('silver club', 'gold club', 'vilfredo club', 'diamond club', 'diamonds club', 'green smiley')
-    )
-    if is_club_or_recognition:
-        data['roleDisplayMode'] = 'MEMBER_NAME'
-        data['memberFields'] = {'role': False, 'company': False, 'category': False}
-        people = [{**p, 'role': '', 'company': '', 'category': '', 'subtitle': ''} for p in people]
-    elif data.get('memberFields') is None and str(data.get('roleDisplayMode') or '').upper() in ('MEMBER_NAME', 'BLANK'):
+    # Recognition policy is applied by exact origin key in slide_templates.
+    # A custom title containing a club name must retain its configured captions.
+    if data.get('memberFields') is None and str(data.get('roleDisplayMode') or '').upper() in ('MEMBER_NAME', 'BLANK'):
         people = [{**p, 'role': ''} for p in people]
     tc_str = str(data.get('title_color', '')).lower()
     title_color = BLACK if tc_str == 'black' else None

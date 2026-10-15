@@ -100,6 +100,7 @@ export const authConfig: NextAuthConfig = {
         session.user.renewalLockoutAt = null;
         session.user.pptSetupCompleted = token.pptSetupCompleted;
         session.user.memberId = (token.memberId as string | null) ?? null;
+        session.user.pptMemberActive = token.pptMemberActive === true;
         session.user.designations = (token.designations as string[]) ?? [];
         session.user.allowedPages = (token.allowedPages as string[]) ?? [];
         session.user.seatLimitExceeded = (token.seatLimitExceeded as boolean) ?? false;

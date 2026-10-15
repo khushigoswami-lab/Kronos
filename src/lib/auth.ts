@@ -236,6 +236,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
           firstName: true,
           lastName: true,
           memberId: true,
+          member: { select: { chapterId: true, status: true } },
           allowedPages: true,
           updatedAt: true,
         },
@@ -322,6 +323,11 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
         }
       }
       token.chapterId = activeChapterId ?? null;
+      token.pptMemberActive = Boolean(
+        currentUser.memberId && activeChapterId &&
+        currentUser.member?.chapterId === activeChapterId &&
+        currentUser.member.status === "ACTIVE",
+      );
 
       const designationRevision = await refreshDesignationToken(
         token as Record<string, unknown>,
@@ -437,6 +443,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
         session.user.renewalLockoutAt = null;
         session.user.pptSetupCompleted = token.pptSetupCompleted;
         session.user.memberId = (token.memberId as string | null) ?? null;
+        session.user.pptMemberActive = token.pptMemberActive === true;
         session.user.designations = (token.designations as string[]) ?? [];
         session.user.allowedPages = (token.allowedPages as string[]) ?? [];
         session.user.seatLimitExceeded = Boolean(token.seatLimitExceeded);
