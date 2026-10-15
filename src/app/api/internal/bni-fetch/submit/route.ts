@@ -24,6 +24,7 @@ import {
   type SlipsDraft,
 } from "./aggregate";
 import { validateChapterName } from "@/lib/import/validator";
+import { validateSlipsChapterName } from "@/lib/import/slips-chapter-validator";
 import { resolveBniConnectChapterName } from "@/lib/bni-connect-chapter-name";
 import {
   parseRetainedLifetimeSponsorship,
@@ -981,7 +982,7 @@ async function processSlipsAuditHtml(
   const chapter = await tx.chapter.findUnique({ where: { id: chapterId },
     select: { name: true, bniCredential: { select: { bniConnectChapterName: true } } } });
   if (!chapter) throw new InternalBniSubmissionConflictError(`Chapter not found: ${chapterId}`);
-  const chapterValidation = validateChapterName(slipsData.metadata.chapterName,
+  const chapterValidation = validateSlipsChapterName(slipsData.metadata.chapterName,
     resolveBniConnectChapterName(chapter.name, chapter.bniCredential?.bniConnectChapterName));
   if (!chapterValidation.isValid) {
     // Throw inside the claim transaction so even job/history receipts stay unchanged.

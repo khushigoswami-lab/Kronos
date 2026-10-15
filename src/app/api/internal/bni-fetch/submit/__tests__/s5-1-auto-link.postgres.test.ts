@@ -273,6 +273,43 @@ describe.sequential("S5.1 local member-create and claimed report import", () => 
     expect((await submit("SLIPS_AUDIT", ["Legitimate Joiner"])).membersCreated).toBe(1);
   });
 
+  it.each([
+    ["Kronos", "BNI Kronos East"], ["Kronos", "BNI East Kronos"],
+    ["Kronos East", "BNI Kronos"], ["East Kronos", "BNI Kronos"],
+  ])("strict Slips boundary preserves every table for configured %j and report %j", async (configured, reportChapter) => {
+    await prisma.bniCredential.create({ data: { chapterId, encryptedUsername: "local-fixture", encryptedPassword: "local-fixture", iv: "local-fixture", createdBy: adminId,
+      bniConnectChapterName: configured } });
+    const active = await Promise.all(Array.from({ length: 10 }, (_, i) => seed(`Established${i}`, "Fixture")));
+    const job = await prisma.bniFetchJob.create({ data: { chapterId, reportTypes: ["SLIPS_AUDIT"],
+      reportMonth: "2026-10", status: "PROCESSING", lockedAt: new Date(), lockedBy: workerId,
+      triggeredBy: "BNI_WORKER", triggerType: "MANUAL" } });
+    const content = html("SLIPS_AUDIT", [...active.slice(0, 5).map(m => `${m.firstName} ${m.lastName}`), "Foreign Joiner"])
+      .replace(`<td>${chapterName}</td>`, `<td>${reportChapter}</td>`);
+    const before = await allTableContents();
+    const response = await submitPOST(request("/api/internal/bni-fetch/submit", {
+      jobId: job.id, workerId, reportType: "SLIPS_AUDIT", reportMonth: "2026-10", htmlContent: content,
+    }));
+    const after = await allTableContents();
+    const unchangedTables = Object.keys(before).filter(table => JSON.stringify(before[table]) === JSON.stringify(after[table]));
+    writeFileSync(join(process.env.S457_PRIVATE_RECEIPT_DIR || tmpdir(),
+      `strict-slips-${process.env.S457_RECEIPT_SLUG}-${job.id}.json`), JSON.stringify({
+      configured, reportChapter, status: response.status, tables: Object.keys(before).length,
+      unchangedTables, changedTables: Object.keys(before).filter(table => !unchangedTables.includes(table)),
+      chapterId, jobId: job.id,
+    }, null, 2), { flag: "wx" });
+    expect(after).toEqual(before);
+    expect(response.status).toBe(409);
+    expect((await response.json()).error).toMatch(/chapter/i);
+    expect(checkFetchTransitionAndAlert).not.toHaveBeenCalled();
+  }, 60_000);
+
+  it.each(["  bNi   KRONOS  ", "kronos"])("strict Slips boundary accepts supported label %j for configured Kronos", async reportChapter => {
+    await prisma.bniCredential.create({ data: { chapterId, encryptedUsername: "local-fixture", encryptedPassword: "local-fixture", iv: "local-fixture", createdBy: adminId,
+      bniConnectChapterName: "Kronos" } });
+    chapterName = reportChapter;
+    expect((await submit("SLIPS_AUDIT", ["Nikunj Trivedi"])).membersCreated).toBe(1);
+  });
+
   it.each(["PALMS", "SLIPS_AUDIT"] as const)("%s exposes informational spelling hints over two fetches without affecting G50 or the waiting identity", async type => {
     const waiting = await seed("John", "Patel", { waitingForBni: true });
     const established = await Promise.all(Array.from({ length: 10 }, (_, i) => seed(`Established${i}`, "Fixture")));

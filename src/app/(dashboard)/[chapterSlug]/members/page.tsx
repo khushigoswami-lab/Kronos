@@ -37,23 +37,40 @@ function BniNameReview({ chapterId, actorScope }: { chapterId: string; actorScop
     queryFn: async () => {
       const response = await fetch(`/api/chapters/${chapterId}/members?bniReview=1`);
       if (!response.ok) throw new Error("BNI name review could not be loaded.");
-      return response.json() as Promise<{ review?: { name: string; candidates: string[] }[] }>;
+      return response.json() as Promise<{
+        review?: { name: string; candidates: string[] }[];
+        spellingHints?: { name: string; memberId: string; candidates: string[] }[];
+      }>;
     },
   });
   if (review.error) return <p role="alert" className="mb-4 text-sm text-destructive">
     BNI name review could not be loaded. <Button variant="link" onClick={() => void review.refetch()}>Retry</Button>
   </p>;
-  if (!review.data?.review?.length) return null;
-  return <section aria-label="BNI names needing review" className="mb-4 rounded-lg border bg-card p-4 space-y-2">
-    <h2 className="font-semibold">BNI names needing review</h2>
-    <p className="text-sm text-muted-foreground">These report names have no unique exact match. Review the spelling before the next import.</p>
-    <ul className="space-y-2 text-sm">
-      {review.data.review.map(entry => <li key={entry.name}>
-        <span className="font-medium">{entry.name}</span>
-        {entry.candidates.length > 0 && <span className="text-muted-foreground"> — Stored names: {entry.candidates.join(", ")}</span>}
-      </li>)}
-    </ul>
-  </section>;
+  const unresolved = review.data?.review ?? [];
+  const spellingHints = review.data?.spellingHints ?? [];
+  if (!unresolved.length && !spellingHints.length) return null;
+  return <>
+    {unresolved.length > 0 && <section aria-label="BNI names needing review" className="mb-4 rounded-lg border bg-card p-4 space-y-2">
+      <h2 className="font-semibold">BNI names needing review</h2>
+      <p className="text-sm text-muted-foreground">These report names have no unique exact match. Review the spelling before the next import.</p>
+      <ul className="space-y-2 text-sm">
+        {unresolved.map(entry => <li key={entry.name}>
+          <span className="font-medium">{entry.name}</span>
+          {entry.candidates.length > 0 && <span className="text-muted-foreground"> — Stored names: {entry.candidates.join(", ")}</span>}
+        </li>)}
+      </ul>
+    </section>}
+    {spellingHints.length > 0 && <section aria-label="BNI spelling hints" className="mb-4 rounded-lg border bg-card p-4 space-y-2">
+      <h2 className="font-semibold">BNI spelling hints</h2>
+      <p className="text-sm text-muted-foreground">Informational only. These report identities were created or reused. Similar stored names are shown for spelling reference; they do not require resolution.</p>
+      <ul className="space-y-2 text-sm">
+        {spellingHints.map(entry => <li key={`${entry.name}:${entry.memberId}`}>
+          <span className="font-medium">{entry.name}</span>
+          {entry.candidates.length > 0 && <span className="text-muted-foreground"> — Similar stored names: {entry.candidates.join(", ")}</span>}
+        </li>)}
+      </ul>
+    </section>}
+  </>;
 }
 
 function MemberRemovalControls({ chapterId, member }: { chapterId: string; member: Member }) {
