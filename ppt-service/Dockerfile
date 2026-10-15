@@ -2,7 +2,7 @@ FROM python:3.12-slim
 
 # Install FFmpeg for video processing + LibreOffice Impress for slide-preview PNG rendering
 RUN apt-get update && \
-    apt-get install -y --no-install-recommends ffmpeg wget libreoffice-impress fonts-liberation && \
+    apt-get install -y --no-install-recommends ffmpeg wget libreoffice-impress fonts-liberation fonts-crosextra-carlito && \
     rm -rf /var/lib/apt/lists/*
 
 # Additional fonts for better LibreOffice PPTX rendering accuracy:

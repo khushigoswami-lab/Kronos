@@ -22,8 +22,8 @@ import { authorizePptChapterAction } from "@/lib/ppt/jobs/authorization";
 import { PptJobHttpError, PptJobTimeoutError, submitPptJob } from "@/lib/ppt/jobs/client";
 import { createPptJobFingerprint } from "@/lib/ppt/jobs/fingerprint";
 import { addPublicPptJobUrls, type PptJobWarning } from "@/lib/ppt/jobs/types";
-import { collectSkipSafeAttachments } from "@/lib/ppt/jobs/attachments";
-import { slideWarning } from "@/lib/ppt/jobs/warnings";
+import { collectSkipSafeAttachments, stablePublicSlideKey } from "@/lib/ppt/jobs/attachments";
+import { reportCutoffFromPayload, slideWarning } from "@/lib/ppt/jobs/warnings";
 import { buildZipDownloadFilename } from "../auto-generate/cutoff";
 import {
   expandLinkedLayoutKeys,
@@ -50,6 +50,7 @@ export const runtime = "nodejs";
 type SlideDefinition = {
   slideKey: string;
   isEnabled: boolean;
+  isArchived: boolean;
   templateKey: string | null;
   config: unknown;
   label?: string | null;
@@ -136,6 +137,8 @@ export async function POST(request: NextRequest) {
     // chapterId selects the authorized data boundary; it is not renderer data.
     const payload: Record<string, unknown> = { ...incoming };
     delete payload.chapterId;
+    const reportCutoff = reportCutoffFromPayload(payload);
+    if (payload.report_cutoff != null && !reportCutoff) delete payload.report_cutoff;
     const generationWarnings: PptJobWarning[] = Array.isArray(payload.warnings)
       ? [...payload.warnings] : [];
 
@@ -148,6 +151,7 @@ export async function POST(request: NextRequest) {
         select: {
           slideKey: true,
           isEnabled: true,
+          isArchived: true,
           templateKey: true,
           config: true,
           label: true,
@@ -159,6 +163,10 @@ export async function POST(request: NextRequest) {
       const bodySlides =
         (payload.slides as Record<string, unknown> | undefined) ?? {};
       const effectiveDefinitions = slideDefinitions.map((definition) => {
+        // Archive retains isEnabled for Undo, but must never reach the deck.
+        if (definition.isArchived) {
+          return { slideKey: definition.slideKey, isEnabled: false };
+        }
         const liveSlide = bodySlides[definition.slideKey];
         const config =
           liveSlide &&
@@ -174,7 +182,7 @@ export async function POST(request: NextRequest) {
         );
         if (definition.isEnabled && skipFromDeck && !isInterleaveOnlySlide(definition.slideKey, definition.templateKey)) {
           generationWarnings.push(slideWarning("SLIDE_SKIPPED_MISSING_MEDIA", definition.slideKey,
-            definition.label, "Its required media is missing."));
+            definition.label, "Its required media is missing.", reportCutoff));
         }
         return {
           slideKey: definition.slideKey,
@@ -218,7 +226,15 @@ export async function POST(request: NextRequest) {
       return errorResponse("Invalid chapter layout asset", 400);
     }
 
-    const externalMap = prepareExternalPptxPayload(payloadWithPrivateAssets);
+    const definitionLabels = Object.fromEntries(slideDefinitions.map(def => [def.slideKey, def.label ?? def.slideKey]));
+    const externalMap = prepareExternalPptxPayload(payloadWithPrivateAssets, {
+      templateKeys: Object.fromEntries(slideDefinitions.map(def => [def.slideKey, def.templateKey])),
+      onMissingPresentation: ({ slideKey, attachmentKey, reason }) => {
+        const publicKey = stablePublicSlideKey(slideKey);
+        generationWarnings.push(slideWarning("ATTACHMENT_MISSING", publicKey,
+          `${definitionLabels[publicKey] || publicKey}${attachmentKey !== slideKey ? " (Power Slot)" : ""}`, reason, reportCutoff));
+      },
+    });
     const resolvedPayload = resolveAssetPathsDeep(payloadWithPrivateAssets) as Record<string, unknown>;
 
     const enabled = resolvedPayload.enabled;

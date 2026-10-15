@@ -1,4 +1,4 @@
-import { describe, test, expect } from "vitest";
+import { describe, test, expect, vi } from "vitest";
 import path from "path";
 import { mkdir, rm, writeFile } from "fs/promises";
 import {
@@ -120,6 +120,55 @@ describe("prepareExternalPptxPayload — deck visibility", () => {
     expect(payload.slides.slide_enabled.pptx_rel_target)
       .toBe("./presentations/slide_enabled.pptx");
     expect(payload.slides.slide_disabled).not.toHaveProperty("pptx_rel_target");
+  });
+
+  test("rejects bad presentation extensions before attachment submission", () => {
+    const missing: unknown[] = [];
+    const payload = {
+      slides: {
+        slide_bad_ext: {
+          pptx_path: "/uploads/chapter/document.pdf",
+          pptx_rel_target: "./presentations/stale.pptx",
+        },
+      },
+    };
+
+    expect(() => prepareExternalPptxPayload(payload, { onMissingPresentation: (warning) => missing.push(warning) })).toThrow("External PPT must be a .pptx file");
+    expect(payload.slides.slide_bad_ext).not.toHaveProperty("pptx_rel_target");
+    expect(missing).toEqual([]);
+  });
+
+  test("does not set pptx_rel_target when external_pptx slide has no pptx_path", () => {
+    const missing: unknown[] = [];
+    const payload = {
+      slides: {
+        slide_62b_presentation_1: {
+          templateKey: "external_pptx",
+        },
+      },
+    };
+
+    const external = prepareExternalPptxPayload(payload, { onMissingPresentation: (warning) => missing.push(warning) });
+
+    expect(external).toEqual({});
+    expect(payload.slides.slide_62b_presentation_1).not.toHaveProperty("pptx_rel_target");
+    expect(missing).toEqual([{ slideKey: "slide_62b_presentation_1", attachmentKey: "slide_62b_presentation_1", reason: "No presentation uploaded." }]);
+  });
+
+  test("reports the owning slide for an empty Power Slot presentation without warning for disabled slides", () => {
+    const missing: unknown[] = [];
+    const payload = {
+      enabled: { weekly: true, disabled: false, present: true },
+      slides: {
+        weekly: { _cards: [{ __unit: "power_slot", media_type: "PPTX", pptx_rel_target: "./stale.pptx" }] },
+        disabled: { templateKey: "external_pptx" },
+        present: { pptx_path: "/uploads/chapter/valid.pptx" },
+      },
+    };
+    expect(prepareExternalPptxPayload(payload, { onMissingPresentation: (warning) => missing.push(warning) }))
+      .toEqual({ present: expect.any(String) });
+    expect(missing).toEqual([{ slideKey: "weekly", attachmentKey: "power-weekly-0", reason: "No presentation uploaded." }]);
+    expect(payload.slides.weekly._cards[0]).not.toHaveProperty("pptx_rel_target");
   });
 });
 

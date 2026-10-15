@@ -115,7 +115,10 @@ def champion_page_layout_counts(slides_config):
         base_origin = re.sub(r'__\d+$', '', origin) if isinstance(origin, str) else None
         key = (base_origin, title.strip())
         page_groups[index] = key
-        groups[key] = max(groups.get(key, 0), len(members))
+        contract = data.get('_designation_layout_count')
+        layout_count = (contract if isinstance(contract, int) and not isinstance(contract, bool)
+                        and len(members) <= contract <= CHAMPIONS_MAX_PER_PAGE else len(members))
+        groups[key] = max(groups.get(key, 0), layout_count)
         group_pages[key] = group_pages.get(key, 0) + 1
     return {index: groups[key] for index, key in page_groups.items() if group_pages[key] > 1}
 
@@ -474,6 +477,10 @@ def _build_rect_cards(slide, members, *, layout_count=None):
             register_shape(slide, "names" if is_name else "subtitles", shape)
 
 
+from template_text import fit_template_builder_text
+
+
+@fit_template_builder_text
 def build_champions_auto_slide(prs, data=None, *, layout_count=None):
     """Champions of the Month — auto-switch by member count.
 
@@ -493,6 +500,12 @@ def build_champions_auto_slide(prs, data=None, *, layout_count=None):
         raise ValueError(
             f"champions_auto accepts at most {CHAMPIONS_MAX_PER_PAGE} members per page")
     count = len(members)
+    contract = data.get('_designation_layout_count')
+    if contract is not None:
+        if (isinstance(contract, bool) or not isinstance(contract, int)
+                or not count <= contract <= CHAMPIONS_MAX_PER_PAGE):
+            raise ValueError("champions_auto designation layout_count must hold the page and be at most 8")
+        layout_count = max(contract, layout_count or 0)
     grid_count = count if layout_count is None else layout_count
     if (isinstance(grid_count, bool) or not isinstance(grid_count, int)
             or not count <= grid_count <= CHAMPIONS_MAX_PER_PAGE):

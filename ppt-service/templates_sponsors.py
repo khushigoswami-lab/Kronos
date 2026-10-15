@@ -70,6 +70,10 @@ def build_sponsor_video_slide(prs, data=None):
     return slide
 
 
+from template_text import fit_template_builder_text
+
+
+@fit_template_builder_text
 def build_sponsor_unit(prs, data=None):
     """Dispatcher for one sponsor_video_sequence unit.
 

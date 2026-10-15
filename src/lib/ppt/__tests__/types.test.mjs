@@ -30,7 +30,7 @@ function makeMember(overrides = {}) {
 
 // ── single_person ────────────────────────────────────────────────────
 
-test("buildSlideData single_person ROLE_TITLE populates role, company, category", () => {
+test("buildSlideData single_person ROLE_TITLE keeps assignment and suppresses business captions", () => {
   const m = makeMember({
     firstName: "Jane",
     lastName: "Smith",
@@ -43,8 +43,8 @@ test("buildSlideData single_person ROLE_TITLE populates role, company, category"
   const data = buildSlideData("single_person", [m], "Leadership", "ROLE_TITLE");
   assert.equal(data.name, "Jane Smith");
   assert.equal(data.role, "President");
-  assert.equal(data.company, "Acme Inc");
-  assert.equal(data.category, "Construction");
+  assert.equal(data.company, "");
+  assert.equal(data.category, "");
   // subtitle kept for back-compat
   assert.equal(data.subtitle, "President");
 });
@@ -60,7 +60,7 @@ test("buildSlideData single_person COMPANY_INFO leaves role empty but keeps subt
   assert.equal(data.subtitle, "Acme Inc");
 });
 
-test("buildSlideData single_person MEMBER_NAME leaves role empty", () => {
+test("buildSlideData single_person MEMBER_NAME keeps only name and photo captions", () => {
   const m = makeMember({
     firstName: "John",
     lastName: "Doe",
@@ -68,8 +68,9 @@ test("buildSlideData single_person MEMBER_NAME leaves role empty", () => {
   });
   const data = buildSlideData("single_person", [m], "Door Open", "MEMBER_NAME");
   assert.equal(data.role, "");
-  assert.equal(data.company, "Acme");
-  assert.equal(data.category, "Retail");
+  assert.equal(data.name, "John Doe");
+  assert.equal(data.company, "");
+  assert.equal(data.category, "");
 });
 
 test("buildSlideData single_person empty list returns empty object", () => {
@@ -127,7 +128,7 @@ test("buildSlideData multi_person keeps company/category facts separate in non-r
   const data = buildSlideData("multi_person", [m], "Membership Committee", "COMPANY_INFO");
   assert.deepEqual(data.people, [{
     name: "Jane Doe",
-    assignment: "Membership Committee",
+    assignment: "",
     company: "Acme Inc",
     category: "Construction",
     role: "Acme Inc",
@@ -138,7 +139,7 @@ test("buildSlideData multi_person keeps company/category facts separate in non-r
   }]);
 });
 
-test("buildSlideData side_by_side ROLE_TITLE populates role, company, category", () => {
+test("buildSlideData side_by_side ROLE_TITLE keeps assignment and suppresses business captions", () => {
   const m = makeMember({
     firstName: "Jane",
     lastName: "Smith",
@@ -151,8 +152,8 @@ test("buildSlideData side_by_side ROLE_TITLE populates role, company, category",
   const data = buildSlideData("side_by_side", [m], "Leadership", "ROLE_TITLE");
   assert.equal(data.name, "Jane Smith");
   assert.equal(data.role, "VP");
-  assert.equal(data.company, "Acme Inc");
-  assert.equal(data.category, "Construction");
+  assert.equal(data.company, "");
+  assert.equal(data.category, "");
 });
 
 test("buildSlideData side_by_side COMPANY_INFO role=''", () => {

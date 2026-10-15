@@ -8,11 +8,14 @@ from pptx.util import Inches
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 from linked_bindings import get_bindings, apply_bound_layout
 from linked_chrome import apply_selected_bound_layout
 from templates_content import build_ethics_slide, build_text_content_slide
 from templates_misc import build_speaker_rotation_slide
 from theme import THEME_PATH
+from test_k2_rich_text_fit import meaning
+from test_k2_all_template_guard import independent_frame_check, independent_inherited_family
 
 
 def source(family, count):
@@ -56,10 +59,16 @@ def test_three_item_seed_preserves_seven_item_source_flow_until_bbox_edit(family
     changed, _ = source(family, 7)
     doc["slots"][0]["bbox"] = {"x": 2, "y": 2, "w": 8, "h": 2}
     groups = get_bindings(changed)[name]
-    text_before = [s.text_frame._txBody.xml for s in groups if s.has_text_frame]
+    text_before = [(s.text, meaning(s.text_frame)) for s in groups if s.has_text_frame]
     apply_selected_bound_layout(changed, doc, {}, template_key=family)
     assert bbox(groups) == pytest.approx(doc["slots"][0]["bbox"], abs=2 / 914400)
-    assert [s.text_frame._txBody.xml for s in groups if s.has_text_frame] == text_before
+    # Edited compressed slots intentionally fit complete text. Their font sizes
+    # and absolute spacing may change; rich meaning and requested bounds may not.
+    assert [(s.text, meaning(s.text_frame)) for s in groups if s.has_text_frame] == text_before
+    for shape in groups:
+        if shape.has_text_frame:
+            independent_frame_check(shape.text_frame, shape.width, shape.height, family,
+                                    independent_inherited_family(changed))
 
 
 def test_native_geometry_still_applies_explicit_font_and_text_frame():
@@ -77,6 +86,24 @@ def test_native_geometry_still_applies_explicit_font_and_text_frame():
             assert shape.text_frame.margin_left == Inches(.12)
             assert shape.text_frame.word_wrap is False
             assert all(p.font.size.pt == 19 for p in shape.text_frame.paragraphs)
+
+
+@pytest.mark.parametrize("family", ["ethics", "speaker_rotation", "text_content"])
+def test_already_fitting_edited_slot_keeps_native_text_formatting(family):
+    slide, name = source(family, 3)
+    shapes = get_bindings(slide)[name]
+    original = bbox(shapes)
+    target = {**original, "w": original["w"] * 1.1, "h": original["h"] * 1.1}
+    saved = layout(family, name, original)
+    saved["slots"][0]["bbox"] = target
+    text_before = [s.text_frame._txBody.xml for s in shapes if s.has_text_frame]
+    apply_selected_bound_layout(slide, saved, {}, template_key=family)
+    assert bbox(shapes) == pytest.approx(target, abs=2 / 914400)
+    assert [s.text_frame._txBody.xml for s in shapes if s.has_text_frame] == text_before
+    for shape in shapes:
+        if shape.has_text_frame:
+            independent_frame_check(shape.text_frame, shape.width, shape.height, family,
+                                    independent_inherited_family(slide))
 
 
 @pytest.mark.parametrize("seed", [None, [], {"x": 0, "y": 0, "w": 0, "h": 1},

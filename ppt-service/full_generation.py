@@ -3,13 +3,18 @@ import json
 import re
 from copy import deepcopy
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Any, Mapping
 
 from meeting_config import MEETING_SLIDES
-from slide_templates import build_full_presentation
+from slide_templates import build_full_presentation, _plain_slide_label
 
 
 OVERFLOW_KEY_RE = re.compile(r'^(?P<base>.+)__(?P<idx>\d+)$')
+_REPORT_CUTOFF_RE = re.compile(
+    r'[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]'
+    r'(?::[0-5][0-9](?:\.[0-9]+)?)?(?:Z|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])'
+)
 
 
 @dataclass(frozen=True)
@@ -17,6 +22,63 @@ class GenerationResult:
     slides_count: int
     slide_keys: list[str | None]
     omitted: list[dict] = field(default_factory=list)
+    diagnostics: list[dict] = field(default_factory=list)
+
+
+MEMBERSHIP_TENURE_COLLISION_REASON = 'The membership tenure could not be shown because its area is occupied.'
+MEMBERSHIP_TENURE_MISMATCH_REASON = 'The existing membership tenure does not match the current member tenure.'
+
+
+def _valid_report_cutoff(value: object) -> str | None:
+    """Match the public ISO datetime-with-offset contract, retaining its exact text."""
+    if not isinstance(value, str) or not _REPORT_CUTOFF_RE.fullmatch(value):
+        return None
+    try:
+        datetime.fromisoformat(value)
+    except ValueError:
+        return None
+    return value
+
+
+def generation_warnings(result: GenerationResult, report_cutoff: str | None = None) -> list[dict]:
+    """Public tagged warnings; raw renderer diagnostics remain private."""
+    cutoff = _valid_report_cutoff(report_cutoff)
+    warnings = [{
+        'code': 'SLIDE_OMITTED', 'slideKey': item['slide_key'],
+        'label': item['label'], 'reason': item['reason'],
+        **({'cutoffDate': cutoff} if cutoff is not None else {}),
+    } for item in result.omitted]
+    seen = set()
+    for diagnostic in result.diagnostics:
+        if diagnostic.get('severity') != 'warning':
+            continue
+        classification = (diagnostic.get('code'), diagnostic.get('status'))
+        if classification == ('membership_tenure_collision', 'blocked'):
+            reason = MEMBERSHIP_TENURE_COLLISION_REASON
+        elif classification == ('membership_tenure_existing', 'existing_text_mismatch'):
+            reason = MEMBERSHIP_TENURE_MISMATCH_REASON
+        else:
+            continue
+        origin = diagnostic.get('origin_id')
+        base = OVERFLOW_KEY_RE.sub(r'\g<base>', origin) if isinstance(origin, str) else ''
+        key = base if re.fullmatch(r'[A-Za-z0-9_-]+', base) else 'unknown_slide'
+        member_name = _plain_slide_label(diagnostic.get('member_name'), '')
+        slide_index = diagnostic.get('slide_index')
+        # One warning per affected physical member card; repeated diagnostics
+        # on that card still collapse. A base Weekly/R&T key covers many people.
+        identity = (key, reason, origin if isinstance(origin, str) else None,
+                    slide_index if isinstance(slide_index, int) else None, member_name)
+        if identity in seen:
+            continue
+        seen.add(identity)
+        label = _plain_slide_label(diagnostic.get('label'), key)
+        if member_name:
+            label = f'{label}: {member_name}'
+        warnings.append({
+            'code': 'MEMBERSHIP_TENURE_BLOCKED', 'slideKey': key,
+            'label': label, 'reason': reason,
+        })
+    return warnings
 
 
 class NoRenderableSlidesError(ValueError):
@@ -215,6 +277,10 @@ def build_slides_config(payload: Mapping[str, Any]) -> list[dict[str, Any]]:
                             ):
                                 if card_data.get(person_field_key):
                                     person[person_field_key] = card_data[person_field_key]
+                            if person_field.get('type') == 'person_list':
+                                for crop_key in ('photo_crop_x', 'photo_crop_y', 'photo_crop_zoom'):
+                                    if crop_key in card_data:
+                                        person[crop_key] = card_data[crop_key]
                             if person.get('name'):
                                 people.append(person)
                         card = {person_key: people}
@@ -264,7 +330,7 @@ def generate_full_deck(payload: Mapping[str, Any], output_path: str) -> Generati
     for config in slides_config:
         origin = config.get('_origin_id')
         key = OVERFLOW_KEY_RE.sub(r'\g<base>', origin) if isinstance(origin, str) else origin
-        config['label'] = labels.get(key, key)
+        config['label'] = labels.get(key, labels.get(origin, key))
     kwargs = {'isolate_slides': True}
     if 'chapter_id' in payload:
         kwargs['chapter_id'] = payload['chapter_id']
@@ -286,4 +352,8 @@ def generate_full_deck(payload: Mapping[str, Any], output_path: str) -> Generati
         OVERFLOW_KEY_RE.sub(r'\g<base>', key) if isinstance(key, str) else key
         for key in list(getattr(presentation, '_origin_keys', []))
     ]
-    return GenerationResult(len(presentation.slides), slide_keys, omitted)
+    labels_by_origin = {config.get('_origin_id'): config.get('label') for config in slides_config}
+    # An origin can expand to many member cards; keep each renderer-bound name.
+    diagnostics = [{**diagnostic, 'label': labels_by_origin.get(diagnostic.get('origin_id'))}
+                   for diagnostic in getattr(presentation, '_generation_diagnostics', [])]
+    return GenerationResult(len(presentation.slides), slide_keys, omitted, diagnostics)

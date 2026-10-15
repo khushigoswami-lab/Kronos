@@ -4,12 +4,13 @@ const mocks = vi.hoisted(() => ({
   preflight: vi.fn(),
   legacyCount: vi.fn(),
   loadRules: vi.fn(),
+  powerSlot: vi.fn(),
 }));
 
 vi.mock("@/lib/prisma", () => ({
   prisma: {
     chapter: { findUnique: vi.fn() },
-    slideDefinition: { findUnique: vi.fn(), findMany: vi.fn() },
+    slideDefinition: { findUnique: mocks.powerSlot, findMany: vi.fn() },
     roleSlideMapping: { findMany: vi.fn() },
     chapterDesignation: { findMany: vi.fn() },
   },
@@ -24,7 +25,7 @@ vi.mock("../slide-asset-check.mjs", () => ({
 }));
 
 import { prisma } from "@/lib/prisma";
-import { fetchSlideNumbering } from "../slide-numbering.ts";
+import { fetchSlideNumbering, computeSlideNumberingPure } from "../slide-numbering.ts";
 
 const CHAPTER_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const defs = [
@@ -51,6 +52,36 @@ describe("member-card slide numbering preflight", () => {
       source: "SEATING",
       zeroReason: null,
       members: [],
+    });
+  });
+
+  it.each([
+    { archived: true, enabled: true, range: { start: 0, end: 0 }, next: 1 },
+    { archived: false, enabled: false, range: { start: 0, end: 0 }, next: 1 },
+    { archived: false, enabled: true, range: { start: 1, end: 1 }, next: 2 },
+  ])('numbers only live enabled Power Slots ($archived, $enabled)', async ({ archived, enabled, range, next }) => {
+    mocks.powerSlot.mockImplementation(async ({ where }: { where: { isArchived?: boolean } }) => {
+      if (where.isArchived === false && archived) return null as never;
+      return { isArchived: archived, isEnabled: enabled, config: { power_slots: [{ title: 'Slot' }] } } as never;
+    });
+    const result = await fetchSlideNumbering(CHAPTER_ID, [
+      { slideKey: 'slide_46a_power_slots', slideType: 'STATIC', templateKey: 'power_slot', isEnabled: true },
+      defs[2],
+    ]);
+    expect(result.slide_46a_power_slots).toEqual(range);
+    expect(result.after).toEqual({ start: next, end: next });
+  });
+
+  it('does not assign a position to archived definitions supplied by an archive inventory', async () => {
+    const result = await fetchSlideNumbering(CHAPTER_ID, [
+      { ...defs[2], slideKey: 'deleted', isArchived: true }, defs[2],
+    ]);
+    expect(result.deleted).toEqual({ start: 0, end: 0 });
+    expect(result.after).toEqual({ start: 1, end: 1 });
+  });
+  it('omits archived rows in the pure numbering entry point even when no counts were loaded', () => {
+    expect(computeSlideNumberingPure([{ ...defs[2], slideKey: 'deleted', isArchived: true }, defs[2]], {})).toEqual({
+      deleted: { start: 0, end: 0 }, after: { start: 1, end: 1 },
     });
   });
 

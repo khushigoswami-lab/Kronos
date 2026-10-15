@@ -84,6 +84,10 @@ def _coerce_int(value, default):
         return default
 
 
+from template_text import fit_template_builder_text
+
+
+@fit_template_builder_text
 def build_single_person_slide(prs, data=None, *, name_top=4.62, binding_names=None):
     """
     Single person with photo LEFT and name/role RIGHT.
@@ -378,6 +382,7 @@ def build_single_person_slide(prs, data=None, *, name_top=4.62, binding_names=No
     return slide
 
 
+@fit_template_builder_text
 def build_side_by_side_slide(prs, data=None):
     """
     Leadership Team / VH Lead slide: photo left, role + name right with gray accent bar.
@@ -732,7 +737,8 @@ def _add_multi_person_text_block(slide, person, left_emu, top_emu, width_emu, he
 def _build_multi_person_rows(prs, title, people, title_color=None,
                              name_pt_override=None, role_pt_override=None,
                              role_color_override=None, role_bold_override=None,
-                             t_reserve_override=None, ph_override=None, member_fields=None):
+                             t_reserve_override=None, ph_override=None, member_fields=None,
+                             layout_count=None):
     """Render ONE multi_person slide for 1..10 people using the Task 2 layout table.
 
     Optional per-slide overrides (used by slide_12 Membership Committee and
@@ -744,6 +750,7 @@ def _build_multi_person_rows(prs, title, people, title_color=None,
       - ph_override: photo height in inches.
     """
     count = len(people)
+    reference_count = layout_count if layout_count is not None else count
 
     if photo_rect_mode() and count:
         standard_people = [{
@@ -760,16 +767,20 @@ def _build_multi_person_rows(prs, title, people, title_color=None,
             title_color=title_color or RED, title_font_size=36, title_top=0.35,
             bindings={'title': 'title', 'photo': 'photos', 'name': 'names', 'detail': 'roles'},
             member_fields=member_fields,
+            layout_count=layout_count,
         )
 
     # Count 1 — delegate to the canonical single-person layout for identical look.
     # Do this BEFORE creating a slide so we don't leave an empty slide behind.
-    if count == 1:
+    if count == 1 and reference_count == 1:
         person = people[0]
         if member_fields is not None:
             # Keep the existing one-card portrait from the legacy delegation.
             slide = build_single_person_slide(prs, {
                 'title': title, 'photo': person.get('photo', ''),
+                'photo_crop_x': person.get('photo_crop_x'),
+                'photo_crop_y': person.get('photo_crop_y'),
+                'photo_crop_zoom': person.get('photo_crop_zoom'),
             }, binding_names={'photo': 'photos'})
             render_explicit_member_captions(
                 slide, person, member_fields,
@@ -782,6 +793,9 @@ def _build_multi_person_rows(prs, title, people, title_color=None,
             'name': person.get('name', ''),
             'subtitle': person.get('role', ''),
             'photo': person.get('photo', ''),
+            'photo_crop_x': person.get('photo_crop_x'),
+            'photo_crop_y': person.get('photo_crop_y'),
+            'photo_crop_zoom': person.get('photo_crop_zoom'),
         }
         return build_single_person_slide(
             prs,
@@ -804,7 +818,7 @@ def _build_multi_person_rows(prs, title, people, title_color=None,
     if count == 0:
         return slide
 
-    layout = _MULTI_PERSON_LAYOUT.get(count)
+    layout = _MULTI_PERSON_LAYOUT.get(reference_count)
     if layout is None:
         # Defensive: caller chunks to <=10 before reaching here.
         layout = _MULTI_PERSON_LAYOUT[10]
@@ -816,23 +830,56 @@ def _build_multi_person_rows(prs, title, people, title_color=None,
     rows = layout['rows']
     row_xs = layout['row_xs']
     row_ys = layout['row_ys']
-    default_name_pt, default_role_pt = _multi_person_font_sizes(count)
+    default_name_pt, default_role_pt = _multi_person_font_sizes(reference_count)
     name_pt = name_pt_override if name_pt_override is not None else default_name_pt
     role_pt = role_pt_override if role_pt_override is not None else default_role_pt
     t_reserve = (
         t_reserve_override
         if t_reserve_override is not None
-        else _multi_person_text_reserve(count)
+        else _multi_person_text_reserve(reference_count)
     )
 
     # Per-count horizontal gap (set in _MULTI_PERSON_LAYOUT). Falls back to
     # the original 0.40" only if a layout dict omits the key (defensive).
     gap_x = layout.get('gap_x', 0.40)
 
+    if layout_count is not None:
+        from templates_champions import _register_grid_bounds
+        # Keep the old complete row envelope as metadata only. A selected
+        # photo master must scale the reference, rather than stretch two cards.
+        groups = {'photos': [], 'names': [], 'roles': [], 'company': [], 'category': []}
+        extra = max(0.15, min(0.70, (gap_x - 0.10) / 2)) if member_fields is not None else 0.15
+        for row_index, capacity in enumerate(rows):
+            for column in range(capacity):
+                x, y = row_xs[row_index] + column * (pw + gap_x), row_ys[row_index]
+                groups['photos'].append((x, y, pw, ph))
+                left = max(0.20, x - extra)
+                width = min(x + pw + extra, 13.333 - 0.20) - left
+                top = y + ph + _MULTI_PERSON_TEXT_GAP
+                if member_fields is None:
+                    groups['names'].append((left, top, width, t_reserve))
+                else:
+                    for index, key in enumerate(('names', 'roles', 'company')):
+                        groups[key].append((left, top + index * t_reserve / 3, width, t_reserve / 3))
+        _register_grid_bounds(slide, groups)
+        if len(rows) == 2 and count < reference_count:
+            first = min(rows[0], (count + 1) // 2)
+            occupied_rows = [first, count - first]
+        else:
+            remaining, occupied_rows = count, []
+            for capacity in rows:
+                occupied = min(remaining, capacity)
+                occupied_rows.append(occupied)
+                remaining -= occupied
+    else:
+        occupied_rows = rows
+
     idx = 0
-    for row_idx, row_count in enumerate(rows):
+    for row_idx, row_count in enumerate(occupied_rows):
         row_y = row_ys[row_idx]
         row_x = row_xs[row_idx]
+        if layout_count is not None:
+            row_x += (rows[row_idx] - row_count) * (pw + gap_x) / 2
 
         # No-overlap guard.
         card_bottom = row_y + ph + _MULTI_PERSON_TEXT_GAP + t_reserve
@@ -915,6 +962,7 @@ def _build_multi_person_rows(prs, title, people, title_color=None,
     return slide
 
 
+@fit_template_builder_text
 def build_multi_person_slide(prs, data=None):
     """
     Unified 2+ people grid renderer (Task 2 consolidation target).
@@ -971,6 +1019,18 @@ def build_multi_person_slide(prs, data=None):
 
     max_per_slide = 8 if photo_rect_mode() else 10
     count = len(people)
+    layout_count = data.get('_designation_layout_count')
+    # Older queued designation payloads can carry a ten-card reference grid.
+    # Validate the contract against the largest actual page, then clamp its
+    # geometry to this theme's physical capacity. Pagination retains everyone.
+    page_count = max(1, math.ceil(count / max_per_slide))
+    largest_page = max(1, math.ceil(count / page_count))
+    if layout_count is not None and (
+            isinstance(layout_count, bool) or not isinstance(layout_count, int)
+            or not largest_page <= layout_count <= 10):
+        raise ValueError('multi_person layout_count must hold the page and be within renderer capacity')
+    if layout_count is not None:
+        layout_count = min(layout_count, max_per_slide)
 
     if count == 0:
         return _build_multi_person_rows(prs, title, [], title_color=title_color)
@@ -998,10 +1058,12 @@ def build_multi_person_slide(prs, data=None):
             t_reserve_override=t_reserve_override,
             ph_override=ph_override,
             member_fields=data.get('memberFields'),
+            layout_count=layout_count,
         )
     return slide
 
 
+@fit_template_builder_text
 def build_presenter_card_slide(prs, data=None):
     """Feature Presentation / Launch Pad: photo LEFT, name/company/category RIGHT.
 
@@ -1019,6 +1081,9 @@ def build_presenter_card_slide(prs, data=None):
         'company': data.get('company', ''),
         'category': data.get('category', ''),
         'photo': data.get('photo', ''),
+        'photo_crop_x': data.get('photo_crop_x'),
+        'photo_crop_y': data.get('photo_crop_y'),
+        'photo_crop_zoom': data.get('photo_crop_zoom'),
     })
 
 

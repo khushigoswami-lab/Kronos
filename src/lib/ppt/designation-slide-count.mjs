@@ -13,6 +13,7 @@
  * the original slideId, rest get `__2`, `__3`, …).
  */
 import { clampChampionPageCapacity } from "./champion-pages.mjs";
+import { distributeEvenly } from "./generators/distribute-evenly.mjs";
 
 export const SINGLE_MEMBER_TEMPLATES = new Set([
   "single_person",
@@ -27,16 +28,13 @@ export const SINGLE_MEMBER_TEMPLATES = new Set([
  * `grid` / `committee` retired 2026-04-18; all configs migrated to
  * `multi_person`.
  *
- * `champions_auto` (R11 M35): renders 0..6 members on a SINGLE slide
- * (auto-switching between sponsor_card-style for N=1 and a grid for
- * N≥2). With maxPerSlide=6 the role yields exactly one rendered slide
- * for any assignment count up to 6; beyond that the generator splits
- * across at most 2 pages (never `__3`+). The Python template
- * defensively caps each slide at 6 to keep the grid sane.
+ * Designation pages balance holders across the configured capacity;
+ * only Champions uses 2+2 for four holders. Page caps are advisory
+ * and never discard assigned holders.
  */
 export const MULTI_MEMBER_TEMPLATES = new Set(["multi_person", "champions_auto"]);
 
-/** Hard page cap for champions_auto overflow (Kronos / multi-winner). */
+/** Legacy exported default; designation generation does not enforce a page cap. */
 export const CHAMPIONS_AUTO_MAX_PAGES = 2;
 
 /**
@@ -47,6 +45,23 @@ export const CHAMPIONS_AUTO_MAX_PAGES = 2;
  */
 export const SPONSOR_SEQUENCE_TEMPLATES = new Set(["sponsor_video_sequence"]);
 
+/** Eight is safe for both rectangle (8) and circle (10) role renderers.
+ * Plan once here so Python never adds hidden physical pages behind numbering.
+ */
+export function designationRolePageCapacity(templateKey, maxPerSlide) {
+  if (templateKey === "champions_auto") return clampChampionPageCapacity(maxPerSlide);
+  return Number.isFinite(maxPerSlide)
+    ? Math.min(8, Math.max(1, Math.floor(maxPerSlide))) : 8;
+}
+
+/** Shared physical page policy, independent of generator I/O. */
+export function designationRolePageSizes(memberCount, templateKey, maxPerSlide) {
+  if (memberCount <= 0) return [];
+  const capacity = designationRolePageCapacity(templateKey, maxPerSlide);
+  return distributeEvenly(memberCount,
+    templateKey === "champions_auto" && memberCount === 4 ? Math.min(2, capacity) : capacity);
+}
+
 /**
  * Compute the number of rendered slides for a DESIGNATION mapping.
  *
@@ -54,9 +69,8 @@ export const SPONSOR_SEQUENCE_TEMPLATES = new Set(["sponsor_video_sequence"]);
  * @param {string} args.templateKey  The mapping's templateKey (e.g. "multi_person").
  * @param {number} args.memberCount  Number of designations (members) for the role.
  * @param {number} args.maxPerSlide  Role's maxPerSlide (only used by multi_person).
- * @param {number|null|undefined} [args.maxSlidePages] Optional hard page cap from
- *   RoleDefinition.maxSlidePages. null/undefined → template default
- *   (champions_auto: CHAMPIONS_AUTO_MAX_PAGES, multi_person: unlimited).
+ * @param {number|null|undefined} [args.maxSlidePages] Legacy advisory page cap.
+ *   Accepted for API compatibility; actual generation retains all holders.
  * @param {number} [args.videoCount] Count of members with a productServiceVideo,
  *                                    only consulted for sponsor_video_sequence.
  * @returns {number}
@@ -65,23 +79,12 @@ export function computeDesignationSlideCount({
   templateKey,
   memberCount,
   maxPerSlide,
-  maxSlidePages,
   videoCount = 0,
 }) {
   if (memberCount <= 0) return 0;
 
-  if (templateKey === "champions_auto") {
-    const max = clampChampionPageCapacity(maxPerSlide);
-    return Math.max(1, Math.ceil(memberCount / max));
-  }
-
   if (MULTI_MEMBER_TEMPLATES.has(templateKey)) {
-    const max = maxPerSlide || 8;
-    const uncapped = Math.max(1, Math.ceil(memberCount / max));
-    if (typeof maxSlidePages === "number" && maxSlidePages > 0) {
-      return Math.min(maxSlidePages, uncapped);
-    }
-    return uncapped;
+    return designationRolePageSizes(memberCount, templateKey, maxPerSlide).length;
   }
 
   if (SINGLE_MEMBER_TEMPLATES.has(templateKey)) {

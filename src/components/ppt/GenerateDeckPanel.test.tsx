@@ -121,6 +121,72 @@ afterEach(() => {
 });
 
 describe("GenerateDeckPanel", () => {
+  it.each(["COMPUTED", "RT_LOCK"])("displays the real %s resolver cutoff through the job parser", async (source) => {
+    const { resolveDeckCutoff } = await import("@/app/api/ppt/auto-generate/cutoff");
+    const receipt = { v: 1, payloadHash: "fixture", result: { success: true } };
+    const resolved = await resolveDeckCutoff({ meetingDate: "2027-01-01" }, {
+      id: "chapter-7", meetingDay: "WEDNESDAY", timezone: "Asia/Kolkata",
+      slipCutoffDayOffset: -1, slipCutoffTimeOfDay: "21:30",
+    }, { bniFetchJob: { findMany: vi.fn().mockResolvedValue(source === "RT_LOCK" ? [{
+      id: "fixture-lock", chapterId: "chapter-7", status: "COMPLETED", triggerType: "RT_LOCK",
+      completedAt: new Date("2026-12-31T16:11:00Z"), resultData: {
+        rtLock: { v: 1, meetingDate: "2027-01-01", role: "LOCK", seq: 1, slipsMeetingDate: "2027-01-01", slipsOutcome: "IMPORTED" },
+        bniWorkerSubmissionReceipts: { PALMS: receipt, SLIPS_AUDIT: receipt },
+      },
+    }] : []) } } as never);
+    expect(resolved.source).toBe(source);
+    const cutoffDate = resolved.cutoff!.toISOString();
+    expect(cutoffDate).toBe(source === "RT_LOCK" ? "2026-12-31T16:11:00.000Z" : "2026-12-31T16:00:00.000Z");
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify({
+      ...readyAdmission(), warnings: [{ code: "SLIDE_OMITTED", slideKey: "bad",
+        label: "Test Broken Slide", reason: "The slide could not be built.",
+        cutoffDate }],
+    }), { status: 202 }));
+    render(<GenerateDeckPanel />);
+    fireEvent.click(screen.getByRole("button", { name: /auto generate ppt/i }));
+    const warning = await screen.findByRole("alert");
+    expect(warning).toHaveTextContent("Test Broken Slide");
+    expect(warning).toHaveTextContent(`Report cutoff: ${cutoffDate}`);
+    expect(screen.getByRole("link", { name: "Download" })).toBeInTheDocument();
+  });
+
+  it("does not label the selected meeting date as cutoff for legacy warnings", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify({
+      ...readyAdmission(), warnings: [{ code: "SLIDE_OMITTED", slideKey: "bad",
+        label: "Legacy Slide", reason: "The slide could not be built." }],
+    }), { status: 202 }));
+    render(<GenerateDeckPanel />);
+    fireEvent.click(screen.getByRole("button", { name: /auto generate ppt/i }));
+    expect(await screen.findByRole("alert")).not.toHaveTextContent("Report cutoff:");
+  });
+
+  it("uses fixed public tenure text when an advisory contains private content", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify({
+      ...readyAdmission(), warnings: [{ code: "MEMBERSHIP_TENURE_BLOCKED", slideKey: "weekly",
+        label: "/private/shape.png", reason: "Private shape text /private/shape.png" }],
+    }), { status: 202, headers: { "Content-Type": "application/json" } }));
+    render(<GenerateDeckPanel />);
+    fireEvent.click(screen.getByRole("button", { name: /auto generate ppt/i }));
+    expect(await screen.findByRole("link", { name: "Download" })).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("The membership tenure could not be shown because its area is occupied.");
+    expect(screen.getByRole("alert")).not.toHaveTextContent("Private shape text");
+    expect(screen.getByRole("alert")).not.toHaveTextContent("/private/");
+  });
+  it.each([
+    'The membership tenure could not be shown because its area is occupied.',
+    'The existing membership tenure does not match the current member tenure.',
+  ])("keeps the present slide downloadable with the tenure advisory: %s", async (reason) => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify({
+      ...readyAdmission(), warnings: [{ code: "MEMBERSHIP_TENURE_BLOCKED", slideKey: "weekly",
+        label: "Weekly Presentation", reason }],
+    }), { status: 202, headers: { "Content-Type": "application/json" } }));
+    render(<GenerateDeckPanel />);
+    fireEvent.click(screen.getByRole("button", { name: /auto generate ppt/i }));
+    expect(await screen.findByRole("link", { name: "Download" })).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent(reason);
+    expect(screen.getByRole("alert")).toHaveTextContent("Weekly Presentation");
+    expect(screen.queryByText(/left out/i)).not.toBeInTheDocument();
+  });
   it("shows indeterminate pending work in its actual dialog without a percentage bar", async () => {
     vi.stubEnv("NODE_ENV", "development");
     vi.spyOn(globalThis, "fetch").mockImplementation(async (url) => {

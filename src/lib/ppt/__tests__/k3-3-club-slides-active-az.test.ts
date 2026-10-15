@@ -1,5 +1,6 @@
 // @vitest-environment node
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { join } from "node:path";
 import { prisma } from "@/lib/prisma";
 import { buildRulesBasedSlides } from "../generators/rules-based";
 import type { MemberForSlide, SlideData } from "../types";
@@ -185,7 +186,7 @@ describe("K3.3: Club slides: active members only, names only, A→Z", () => {
     const people = fourDiamonds.people as Array<Record<string, unknown>>;
     expect(people).toHaveLength(1);
     expect(people[0].name).toBe("John Doe");
-    expect(people[0].photo).toBe(process.cwd() + "/uploads/m1.jpg");
+    expect(people[0].photo).toBe(join(process.cwd(), "uploads", "m1.jpg"));
     expect((people[0] as any).company).toBeUndefined();
     expect((people[0] as any).role).toBeUndefined();
     expect((people[0] as any).category).toBeUndefined();

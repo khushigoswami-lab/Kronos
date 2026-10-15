@@ -18,6 +18,9 @@ export interface SlideDefinition {
   displayOrder: number;
   isEnabled: boolean;
   isCustom: boolean;
+  isArchived?: boolean;
+  archiveBatchId?: string | null;
+  archivedAt?: string | null;
   config: Record<string, unknown>;
   /** Per-slide layout override — null means "inherit the chapter's active layout". */
   masterLayoutId: string | null;
@@ -68,25 +71,42 @@ export interface SlideDefinitionsResponse {
   numberingStale?: boolean;
 }
 
-export function useSlideDefinitions(chapterId: string | null, enabledOnly = false, includeCopies = false) {
+export function useSlideDefinitions(chapterId: string | null, enabledOnly = false, includeCopies = false, includeArchived = false, enabled = true) {
   return useQuery({
-    queryKey: ["slide-definitions", chapterId, enabledOnly],
+    queryKey: ["slide-definitions", chapterId, enabledOnly, includeArchived],
     queryFn: async () => {
       const params = new URLSearchParams();
       if (!enabledOnly) params.set("enabledOnly", "false");
+      if (includeArchived) params.set("includeArchived", "true");
       const res = await fetch(`/api/chapters/${chapterId}/slide-definitions?${params}`);
       if (!res.ok) throw new Error("Failed to fetch slide definitions");
       return res.json() as Promise<SlideDefinitionsResponse>;
     },
-    enabled: !!chapterId,
+    enabled: !!chapterId && enabled,
     // Role and layout pickers cannot assign copies; Slide Manager explicitly requests inventory.
     select: (data: SlideDefinitionsResponse) => includeCopies ? data : { ...data, data: data.data.filter(slide => !slide.copyOfSlideId) },
   });
 }
 
+type SlideCreateErrorCode = "SLIDE_CREATE_CONFLICT" | "SLIDE_KEY_CONFLICT";
+
+/** Only known server conflict codes may supply actionable create guidance. */
+export class SlideCreateError extends Error {
+  constructor(readonly code?: SlideCreateErrorCode) {
+    super(code === "SLIDE_CREATE_CONFLICT"
+      ? "Slides changed during creation. Keep your draft, reload slides and retry."
+      : code === "SLIDE_KEY_CONFLICT"
+        ? "A slide with this key already exists, including Deleted slides. Restore it or choose a different key."
+        : "Failed to create slide");
+    this.name = "SlideCreateError";
+  }
+}
+
 export function useCreateSlide(chapterId: string | null) {
   const queryClient = useQueryClient();
   return useMutation({
+    // A lost response can follow a committed POST. Retry only by user action.
+    retry: false,
     mutationFn: async (data: {
       slideKey?: string;
       label: string;
@@ -97,13 +117,23 @@ export function useCreateSlide(chapterId: string | null) {
       isEnabled?: boolean;
       config?: Record<string, unknown>;
     }) => {
-      const res = await fetch(`/api/chapters/${chapterId}/slide-definitions`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(data),
-      });
-      if (!res.ok) throw new Error("Failed to create slide");
-      return res.json();
+      try {
+        const res = await fetch(`/api/chapters/${chapterId}/slide-definitions`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(data),
+        });
+        if (!res.ok) {
+          const body: unknown = await res.json().catch(() => null);
+          const code = res.status === 409 && body !== null && typeof body === "object" && !Array.isArray(body)
+            ? (body as Record<string, unknown>).code : undefined;
+          // Never render arbitrary API error text, parser errors or internal exceptions.
+          throw new SlideCreateError(code === "SLIDE_CREATE_CONFLICT" || code === "SLIDE_KEY_CONFLICT" ? code : undefined);
+        }
+        return await res.json();
+      } catch (error) {
+        throw error instanceof SlideCreateError ? error : new SlideCreateError();
+      }
     },
     onSuccess: () => {
       return queryClient.invalidateQueries({ queryKey: ["slide-definitions", chapterId] });
@@ -179,9 +209,21 @@ export function useRestoreSlides(chapterId: string | null) {
       if (!res.ok) {
         throw new Error(body.error || "Failed to restore slides");
       }
-      return body;
+      return body as { restoredSlideIds: string[]; data: SlideDefinition[] };
     },
-    onSuccess: () => {
+    onSuccess: (result) => {
+      // Restore is authoritative even if the follow-up GET fails. Refresh every
+      // inventory variant without leaking archives into normal role/layout lists.
+      for (const [key, current] of queryClient.getQueriesData<SlideDefinitionsResponse>({ queryKey: ["slide-definitions", chapterId] })) {
+        if (!current) continue;
+        const rows = new Map(current.data.map(slide => [slide.id, slide]));
+        for (const slide of result.data ?? []) {
+          if (key[2] === true && !slide.isEnabled) rows.delete(slide.id);
+          else rows.set(slide.id, { ...rows.get(slide.id), ...slide });
+        }
+        const data = [...rows.values()].sort((a, b) => a.displayOrder - b.displayOrder);
+        queryClient.setQueryData(key, { ...current, data, sections: [...new Set(data.map(slide => slide.section))] });
+      }
       return Promise.all([
         queryClient.invalidateQueries({ queryKey: ["slide-definitions", chapterId] }),
         queryClient.invalidateQueries({ queryKey: [SLIDE_PREVIEW_QUERY_KEY, chapterId] }),

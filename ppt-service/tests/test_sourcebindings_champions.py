@@ -43,7 +43,8 @@ def _parts(builder, members):
 
 def _baseline():
     code = subprocess.check_output(
-        ["git", "show", BASE + ":ppt-service/templates_champions.py"],
+        ["git", "-c", "safe.directory=" + str(SERVICE.parent),
+         "show", BASE + ":ppt-service/templates_champions.py"],
         cwd=SERVICE.parent,
     )
     module = types.ModuleType("frozen_templates_champions_baseline")
