@@ -36,6 +36,7 @@ export async function processJob(
   browserManager: BrowserManager
 ): Promise<ProcessResult> {
   const results = new Map<BniReportType, DownloadResult>();
+  const downloadHistoryIds = new Map<BniReportType, string>();
   let overallSuccess = true;
 
   try {
@@ -320,7 +321,7 @@ export async function processJob(
         results.set(reportType, downloadResult);
 
         // Create history record
-        await prisma.bniFetchHistory.create({
+        const downloadHistory = await prisma.bniFetchHistory.create({
           data: {
             chapterId: job.chapterId,
             jobId: job.id,
@@ -334,6 +335,7 @@ export async function processJob(
             durationMs: Date.now() - startTime,
           },
         });
+        downloadHistoryIds.set(reportType, downloadHistory.id);
 
         if (!downloadResult.success) {
           overallSuccess = false;
@@ -369,6 +371,14 @@ export async function processJob(
 
             if (!submitResult.success) {
               overallSuccess = false;
+              const error = submitResult.error || "Main app rejected report submit";
+              results.set(reportType, { ...downloadResult, success: false, error });
+              // A successful scrape is not a successful import. Correct this row so a
+              // retry downloads again even when the app rejected before writing history.
+              await prisma.bniFetchHistory.update({
+                where: { id: downloadHistory.id },
+                data: { success: false, errorMessage: error },
+              });
               logger.error("Main app rejected report submit — failing job (will not treat as success)", {
                 jobId: job.id,
                 reportType,
@@ -412,23 +422,37 @@ export async function processJob(
     // Submit profile reports together (CHAPTER_ROSTER + MEMBER_TRAINING)
     const rosterResult = results.get("CHAPTER_ROSTER");
     const trainingResult = results.get("MEMBER_TRAINING");
+    const profileReportTypes = (["CHAPTER_ROSTER", "MEMBER_TRAINING"] as const).filter((reportType) => {
+      const result = results.get(reportType);
+      return result?.success && result.htmlContent && result.htmlContent !== ALREADY_FETCHED;
+    });
+    const rosterHtml = profileReportTypes.includes("CHAPTER_ROSTER") ? rosterResult?.htmlContent : undefined;
+    const trainingHtml = profileReportTypes.includes("MEMBER_TRAINING") ? trainingResult?.htmlContent : undefined;
 
-    if (rosterResult?.success || trainingResult?.success) {
+    if (profileReportTypes.length > 0) {
       logger.info("Submitting profile data to main app", {
         jobId: job.id,
-        hasRoster: !!rosterResult?.htmlContent,
-        hasTraining: !!trainingResult?.htmlContent,
+        hasRoster: !!rosterHtml,
+        hasTraining: !!trainingHtml,
       });
 
       const profileSubmitResult = await submitProfileData(
         job.id,
         job.chapterId,
-        rosterResult?.htmlContent,
-        trainingResult?.htmlContent
+        rosterHtml,
+        trainingHtml
       );
 
       if (!profileSubmitResult.success) {
         overallSuccess = false;
+        const error = profileSubmitResult.error || "Main app rejected profile data submit";
+        for (const reportType of profileReportTypes) {
+          results.set(reportType, { ...results.get(reportType), reportType, success: false, error });
+          await prisma.bniFetchHistory.update({
+            where: { id: downloadHistoryIds.get(reportType) },
+            data: { success: false, errorMessage: error },
+          });
+        }
         logger.error("Profile data submit failed — failing job", {
           jobId: job.id,
           error: profileSubmitResult.error,
