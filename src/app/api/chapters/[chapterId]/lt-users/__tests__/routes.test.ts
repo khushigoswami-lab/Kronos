@@ -115,7 +115,22 @@ describe("LT allowedPages API validation and persistence", () => {
       .toEqual(["/dashboard", "/showrunner"]);
   });
 
-  const invalidPages = ["", " ", "/", "unknown-page", "/unknown-page", "/dashboard/members", "https://evil.example", "//evil.example", "\\\\evil.example", "/showrunner/../members", "showrunner/./meeting", "/showrunner/%2e%2e/members", "/showrunner/%252e%252e", "/showrunner\\..\\members", "/showrunner?next=/members", "/showrunner#members", "/showrunner//meeting", "/showrunner\u0000"];
+  it.each(["unknown-page", "/unknown-page"])("POST still rejects unregistered grant %s before any transaction", async (page) => {
+    expect((await write("POST", ["showrunner", page])).status).toBe(400);
+    expect(mockPrisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [["/roles", "/upload", "/summary", "unknown-page", "showrunner/meeting-1"], ["/showrunner/meeting-1"]],
+    [["/roles", "/upload", "/summary", "/unknown-page"], ["/dashboard"]],
+  ])("PATCH drops obsolete stored roots %j without granting any additional page", async (pages, expected) => {
+    const response = await write("PATCH", pages);
+    expect(response.status).toBe(200);
+    expect((await response.json()).data.allowedPages).toEqual(expected);
+    expect(update.mock.calls[0][0].data.allowedPages).toEqual(expected);
+  });
+
+  const invalidPages = ["", " ", "/", "/dashboard/members", "https://evil.example", "//evil.example", "\\\\evil.example", "/showrunner/../members", "showrunner/./meeting", "/showrunner/%2e%2e/members", "/showrunner/%252e%252e", "/showrunner\\..\\members", "/showrunner?next=/members", "/showrunner#members", "/showrunner//meeting", "/showrunner\u0000"];
   describe.each(["POST", "PATCH"] as const)("%s", (method) => {
     it.each(invalidPages)("rejects invalid grant %j before any transaction", async (page) => {
       const response = await write(method, ["showrunner", page]);

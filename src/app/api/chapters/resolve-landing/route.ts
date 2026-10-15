@@ -5,7 +5,8 @@ import { chooseChapterLanding } from "@/lib/chapter-landing";
 import { resolvePublicProfileChapterAlias } from "@/lib/profile-chapter-alias";
 import { assertChapterRouteAccess } from "@/lib/chapter-api-access";
 
-const include = { _count: { select: { members: true, users: true } } };
+// Landing resolution supplies identity only; chapter pages fetch their own data.
+const select = { id: true, name: true, slug: true, status: true } as const;
 const json = (data: unknown, status = 200) => NextResponse.json(data, {
   status, headers: { "Cache-Control": "private, no-store" },
 });
@@ -27,18 +28,18 @@ export async function GET(request: NextRequest) {
     if (slug !== null) {
       const requestedSlug = slug.trim().toLowerCase();
       // Exact slug ownership always wins, including an inactive source's own link.
-      chapter = await prisma.chapter.findUnique({ where: { slug: requestedSlug }, include });
+      chapter = await prisma.chapter.findUnique({ where: { slug: requestedSlug }, select });
       const useLegacySource = !chapter && requestedSlug === "kronos1";
       if (useLegacySource) {
         // S5.5 SC3's known historical URL names the retained source, not a target.
         // Its existing immutable consolidation link must still validate below.
-        chapter = await prisma.chapter.findUnique({ where: { slug: "test-kronos" }, include });
+        chapter = await prisma.chapter.findUnique({ where: { slug: "test-kronos" }, select });
       }
       if (chapter && (useLegacySource || chapter.status !== "ACTIVE")) {
         const alias = await resolvePublicProfileChapterAlias(chapter.id, prisma);
         if (alias.kind === "CANONICAL_REDIRECT") {
           const canonicalSlug = decodeURIComponent(alias.canonicalUrl.slice("/profile/".length));
-          chapter = await prisma.chapter.findUnique({ where: { slug: canonicalSlug }, include });
+          chapter = await prisma.chapter.findUnique({ where: { slug: canonicalSlug }, select });
         } else {
           return json({ error: "Chapter not found" }, 404);
         }
@@ -49,10 +50,10 @@ export async function GET(request: NextRequest) {
         ? request.nextUrl.searchParams.get("chapterId")
         : actor.chapterId;
       const last = lastId
-        ? await prisma.chapter.findUnique({ where: { id: lastId }, include })
+        ? await prisma.chapter.findUnique({ where: { id: lastId }, select })
         : null;
       const first = actor.role === "SUPER_ADMIN" && last?.status !== "ACTIVE"
-        ? await prisma.chapter.findFirst({ where: { status: "ACTIVE" }, orderBy: [{ name: "asc" }, { id: "asc" }], include })
+        ? await prisma.chapter.findFirst({ where: { status: "ACTIVE" }, orderBy: [{ name: "asc" }, { id: "asc" }], select })
         : null;
       chapter = chooseChapterLanding(last, first);
       if (!chapter) return json({ data: null });

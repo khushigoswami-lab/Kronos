@@ -1,11 +1,21 @@
 import { z } from "zod";
-import { normalizeAllowedPage, normalizeAllowedPages } from "@/lib/roles/allowed-pages";
+import { normalizeAllowedPage, normalizeAllowedPages, normalizeAllowedPagesForSave } from "@/lib/roles/allowed-pages";
 
 // Reject invalid entries rather than silently converting a restricted list to [].
 const allowedPagesSchema = z.array(z.string().refine(
   (page) => normalizeAllowedPage(page) !== null,
   "Invalid allowed page",
 )).transform(normalizeAllowedPages);
+
+// Account edits must tolerate obsolete stored roots, while malformed URLs,
+// traversal and invalid descendants of registered roots still fail validation.
+const updatedAllowedPagesSchema = z.array(z.string().refine((page) => {
+  if (normalizeAllowedPage(page) !== null) return true;
+  const value = page.trim().replace(/\/+$/, "");
+  if (!/^\/?[a-zA-Z0-9_-]+(?:\/[a-zA-Z0-9_-]+)*$/.test(value)) return false;
+  const root = value.replace(/^\//, "").split("/")[0];
+  return normalizeAllowedPage(root) === null;
+}, "Invalid allowed page")).transform(normalizeAllowedPagesForSave);
 
 const assignmentSchema = z.object({
   id: z.string().uuid("Invalid designation ID").optional(),
@@ -38,7 +48,7 @@ export const updateLtUserSchema = z.object({
     .array(z.string().uuid("Invalid role definition ID"))
     .optional(),
   assignments: z.array(assignmentSchema).max(1000).optional(),
-  allowedPages: allowedPagesSchema.optional(),
+  allowedPages: updatedAllowedPagesSchema.optional(),
 }).refine((value) => !(value.assignments && value.roleDefinitionIds), { message: "Use assignment snapshots or legacy role IDs, not both" });
 
 export const resetLtPasswordSchema = z.object({

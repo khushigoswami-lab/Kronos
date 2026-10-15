@@ -16,7 +16,17 @@ describe("LT designation assignment validation", () => {
       .toEqual(["/dashboard", "/showrunner"]);
   });
 
-  it.each(["/dashboard/members", "dashboard/../members", "unknown-page", "//example.invalid"])(
+  it("drops unknown legacy roots on an ordinary role save without changing valid descendant grants", () => {
+    expect(updateLtUserSchema.parse({ allowedPages: ["/roles", "/upload", "/summary", "showrunner/meeting-1", "unknown-page"] }).allowedPages)
+      .toEqual(["/showrunner/meeting-1"]);
+  });
+
+  it("keeps unknown-only saves denied instead of turning them into unrestricted empty grants", () => {
+    expect(updateLtUserSchema.parse({ allowedPages: ["/roles", "/upload", "/summary"] }).allowedPages).toEqual(["/dashboard"]);
+    expect(updateLtUserSchema.parse({ allowedPages: [] }).allowedPages).toEqual([]);
+  });
+
+  it.each(["/dashboard/members", "dashboard/../members", "//example.invalid", "/showrunner/%2f", "/showrunner?next=members"])(
     "rejects %s rather than treating it as the historical dashboard value", (page) => {
       expect(updateLtUserSchema.safeParse({ allowedPages: [page] }).success).toBe(false);
     },

@@ -398,6 +398,42 @@ describe("chapter URL resolution", () => {
 });
 
 describe("S5.5 active last selection and retired URLs", () => {
+  describe.each(["CHAPTER_ADMIN", "LT_MEMBER"])("retired %s session synchronization", (role) => {
+    beforeEach(() => {
+      harness.slug = "test-kronos";
+      harness.pathname = "/test-kronos/showrunner";
+      harness.session = { user: { id: "scoped", role, chapterId: demo.id } };
+      vi.stubGlobal("fetch", vi.fn(async (url: string) => url.includes("resolve-landing")
+        ? Response.json({ data: kronos })
+        : Response.json({ error: "Chapter not found" }, { status: 404 })));
+    });
+
+    it("waits for target ID and slug synchronization before preserving query/hash in navigation", async () => {
+      window.history.replaceState(null, "", "/test-kronos/showrunner?period=2026-10#details");
+      const pending = deferred<{ user: { chapterId: string; chapterSlug: string } }>();
+      harness.update.mockImplementation(() => pending.promise);
+      mount();
+      await waitFor(() => expect(harness.update).toHaveBeenCalledWith({ chapterId: kronos.id }));
+      expect(harness.replace).not.toHaveBeenCalled();
+      expect(value()).toMatchObject({ id: null, loading: true });
+      await act(async () => pending.resolve({ user: { chapterId: kronos.id, chapterSlug: "kronos" } }));
+      await waitFor(() => expect(harness.replace).toHaveBeenCalledWith("/kronos/showrunner?period=2026-10#details"));
+      expect(value().id).toBeNull();
+    });
+
+    it.each([
+      null,
+      { user: { chapterId: demo.id, chapterSlug: "test-kronos" } },
+      { user: { chapterId: kronos.id, chapterSlug: "test-kronos" } },
+    ])("refuses navigation if target synchronization is missing or mismatched: %j", async (session) => {
+      harness.update.mockResolvedValue(session);
+      mount();
+      await waitFor(() => expect(value().loading).toBe(false));
+      expect(value()).toMatchObject({ id: null, chapter: null });
+      expect(value().error).toMatch(/activate this chapter/i);
+      expect(harness.replace).not.toHaveBeenCalled();
+    });
+  });
   it("hides a cached default selection immediately when entering the login dispatch route", async () => {
     harness.slug = undefined;
     harness.pathname = "/admin/chapters";

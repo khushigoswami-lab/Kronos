@@ -254,7 +254,9 @@ export const authConfig: NextAuthConfig = {
         const routeSlug = parts[1];
         if (auth?.user?.chapterSlug && routeSlug !== auth?.user?.chapterSlug) {
            const rest = parts.slice(2).join("/");
-           return Response.redirect(new URL(`/${auth.user.chapterSlug}/${rest}`, request.nextUrl), 307);
+           const target = new URL(`/${auth.user.chapterSlug}/${rest}`, request.nextUrl);
+           target.search = request.nextUrl.search;
+           return Response.redirect(target, 307);
         }
       }
 

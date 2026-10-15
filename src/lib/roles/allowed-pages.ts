@@ -33,6 +33,14 @@ export function normalizeAllowedPages(pages: readonly string[]): string[] {
   return [...seen];
 }
 
+/** Preserve denied legacy accounts when a save removes every obsolete grant. */
+export function normalizeAllowedPagesForSave(pages: readonly string[]): string[] {
+  const normalized = normalizeAllowedPages(pages);
+  // [] historically means unrestricted. The existing global-only marker is
+  // retained in storage but rejected by login and every live LT refresh.
+  return pages.length > 0 && normalized.length === 0 ? ["/dashboard"] : normalized;
+}
+
 /** Global redirect-only values are metadata, never a usable chapter grant. */
 export function normalizeChapterAllowedPages(pages: readonly string[]): string[] {
   return normalizeAllowedPages(pages).filter((page) => page !== "/dashboard");

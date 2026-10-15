@@ -50,6 +50,15 @@ beforeEach(() => {
 });
 
 describe("authenticated chapter landing resolver", () => {
+  it("selects only landing identity fields and never returns chapter tokens or settings", async () => {
+    const sensitive = { ...kronos, publicToken: "fixture-public-token", encryptedWhatsappToken: "fixture-ciphertext", settings: { private: true } };
+    h.findUnique.mockImplementation(async ({ select }: { select?: Record<string, boolean> }) =>
+      select ? Object.fromEntries(Object.keys(select).filter((key) => select[key]).map((key) => [key, sensitive[key as keyof typeof sensitive]])) : sensitive);
+    const response = await GET(request("?chapterId=k"));
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ data: { id: "k", slug: "kronos", name: "Kronos", status: "ACTIVE" } });
+    expect(h.findUnique).toHaveBeenCalledWith({ where: { id: "k" }, select: { id: true, slug: true, name: true, status: true } });
+  });
   it("retains a last active chapter", async () => {
     const response = await GET(request("?chapterId=k"));
     expect(await response.json()).toMatchObject({ data: kronos });

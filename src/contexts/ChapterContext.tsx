@@ -147,6 +147,15 @@ export function ChapterProvider({ children }: { children: ReactNode }) {
           if (aliasResolved && chapter && chapter.slug !== routeSlug) {
             const target = pathname && chapterRedirectPath(pathname, routeSlug, chapter.slug, window.location.search);
             if (!target) throw new Error("Unable to redirect this chapter link safely.");
+            if (!isSuperAdmin) {
+              // The browser cookie can still pin middleware to the retired
+              // slug. Wait for live target authorization and cookie refresh
+              // before navigating, for both CA and LT sessions.
+              const synced = await sessionUpdate.current({ chapterId: chapter.id });
+              if (!current()) return;
+              if (synced?.user?.chapterId !== chapter.id || synced.user.chapterSlug !== chapter.slug)
+                throw new Error("Could not activate this chapter. Retry loading it.");
+            }
             replace(target + window.location.hash);
             return;
           }
