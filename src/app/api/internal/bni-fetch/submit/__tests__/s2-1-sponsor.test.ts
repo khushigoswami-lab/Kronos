@@ -1,9 +1,12 @@
 // @vitest-environment jsdom
-import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Page } from "playwright";
+import type { Browser } from "playwright";
+import { launchOfflineChromium, offlinePage } from "../../../../../../../worker/src/__tests__/helpers/offline-chromium";
+import { nativeDetailsCases } from "../../../../../../lib/import/__tests__/fixtures/s2-1/native-details-cases";
 vi.mock("../../../../../../../worker/src/config", () => ({ config: {} }));
 vi.mock("../../../../../../../worker/src/utils/logger", () => ({ logger: {debug:vi.fn(), info:vi.fn(), warn:vi.fn(), error:vi.fn()} }));
 import { extractSponsorReportHtml } from "../../../../../../../worker/src/browser/report-download";
@@ -144,6 +147,68 @@ function persistedSponsorFacts() {
   });
   return facts;
 }
+
+it.each(nativeDetailsCases)('FIX4 actual route: $name has visible=$visible', async ({name, wrap, visible}) => {
+  const facts = persistedSponsorFacts();
+  const source = wrap(completeLifetimeHtml(2));
+  const response = await (await submit(source)).json();
+  console.info('FIX4_ROUTE_OBSERVATION', JSON.stringify({name, visible, response, facts, captures:retention.mock.calls.length}));
+  expect.soft(response.success).toBe(visible);
+  expect.soft(facts).toEqual(visible ? {lifetime:2, monthly:[0,0,0,0,0,0]} : {lifetime:9, monthly:[6,5,4,3,2,1]});
+  if (!visible) {
+    expect(retention).toHaveBeenCalledWith(jobId, source);
+    expect(tx.rawActivityData.updateMany).not.toHaveBeenCalled();
+    expect(tx.rawActivityData.update).not.toHaveBeenCalled();
+    expect(tx.rawActivityData.create).not.toHaveBeenCalled();
+  }
+});
+
+it('FIX4 actual route preserves the collapsed 537-detail reference and captures it', async () => {
+  const facts = persistedSponsorFacts();
+  tx.member.findMany.mockResolvedValue([{id:'member-1', firstName:'Person0002', lastName:'Example'}]);
+  const reference = readFileSync(resolve('src/lib/import/__tests__/fixtures/s2-1/browser-reference.html'),'utf8');
+  const parameters = completeLifetimeHtml(2).split('<table id="__bookmark_1">')[0];
+  const source = `<details><summary>Collapsed</summary>${parameters}${reference}</details>`;
+  const response = await (await submit(source)).json();
+  console.info('FIX4_REFERENCE_OBSERVATION', JSON.stringify({response,facts,captures:retention.mock.calls.length}));
+  expect.soft(response.success).toBe(false);
+  expect.soft(facts).toEqual({lifetime:9,monthly:[6,5,4,3,2,1]});
+  expect(retention).toHaveBeenCalledWith(jobId,source);
+  expect(tx.rawActivityData.updateMany).not.toHaveBeenCalled();
+  expect(tx.rawActivityData.create).not.toHaveBeenCalled();
+});
+
+describe('FIX4 native Chromium extraction to actual route', () => {
+  let browser: Browser;
+  beforeAll(async () => { browser = await launchOfflineChromium(); });
+  afterAll(async () => { await browser?.close(); });
+  for (const location of ['document','embedding'] as const) {
+    it.each(nativeDetailsCases.filter(entry => !entry.visible))(`${location}: $name preserves stored facts and captures the rejected result`, async ({name, wrap}) => {
+      const facts = persistedSponsorFacts();
+      const source = completeLifetimeHtml(2).replace('<td>From:</td>', '<td>Chapter:</td><td>Fixture Chapter</td><td>From:</td>');
+      const dateTo = source.match(/<td>To:<\/td><td>([^<]+)/)![1];
+      const page = await offlinePage(browser);
+      try {
+        await page.setContent(location === 'embedding' ? wrap('<iframe></iframe>') : '<iframe></iframe>');
+        const frame = await page.locator('iframe').elementHandle().then(handle => handle!.contentFrame());
+        await frame!.setContent(location === 'document' ? wrap(source) : source);
+        let extracted = '', diagnosticOnly = false;
+        try { extracted = await extractSponsorReportHtml(page,{generation:'fixture-go',chapterName:'Fixture Chapter',dateFrom:'01/01/2000',dateTo}); }
+        catch (error) { extracted = (error as {diagnosticHtml:string}).diagnosticHtml; diagnosticOnly = true; }
+        expect(extracted).toBeTypeOf('string');
+        const response = await (await submit(extracted,'synthetic-s2-1-key',diagnosticOnly)).json();
+        console.info('FIX4_EXTRACTION_ROUTE_OBSERVATION', JSON.stringify({name,location,diagnosticOnly,response,facts,captures:retention.mock.calls.length}));
+        expect.soft(diagnosticOnly).toBe(true);
+        expect.soft(response.success).toBe(false);
+        expect.soft(facts).toEqual({lifetime:9,monthly:[6,5,4,3,2,1]});
+        expect(retention).toHaveBeenCalledWith(jobId,extracted);
+        expect(tx.rawActivityData.updateMany).not.toHaveBeenCalled();
+        expect(tx.rawActivityData.update).not.toHaveBeenCalled();
+        expect(tx.rawActivityData.create).not.toHaveBeenCalled();
+      } finally { await page.context().close(); }
+    });
+  }
+});
 const hiddenSources = [
   ['inline ancestor', (body: string) => `<div style="display:none">${body}</div>`],
   ['stylesheet ancestor', (body: string) => `<style>.concealed { display:none }</style><div class="concealed">${body}</div>`],

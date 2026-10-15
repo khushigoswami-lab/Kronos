@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { chromium, type Browser } from "playwright";
+import { type Browser } from "playwright";
+import { launchOfflineChromium, offlinePage } from "./helpers/offline-chromium";
 import type { Page } from "playwright";
 vi.mock("../config", () => ({ config: {} }));
 vi.mock("../utils/logger", () => ({ logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
@@ -78,11 +79,11 @@ const chapterGrid = readFileSync(resolve("worker/src/__tests__/fixtures/s2-1/cha
 
 describe("S2.1 captured chapter grid selection in local Chromium", () => {
   let browser: Browser;
-  beforeAll(async () => { browser = await chromium.launch({ headless: true }); });
+  beforeAll(async () => { browser = await launchOfflineChromium(); });
   afterAll(async () => { await browser?.close(); });
 
   async function reportPage() {
-    const page = await browser.newPage();
+    const page = await offlinePage(browser);
     page.setDefaultTimeout(500);
     // Offline only: prohibit requests even if a fixture accidentally gains a URL.
     await page.route("**/*", (route) => route.abort());
@@ -91,7 +92,7 @@ describe("S2.1 captured chapter grid selection in local Chromium", () => {
       body > .MuiBox-root > div { height:80px; }
       p { margin:0; height:80px; display:flex; align-items:center; justify-content:center; }
       p + div { display:none; }
-    </style>${chapterGrid}`);
+    </style><header><select><option>Fixture Country</option></select><select><option>Fixture Region</option></select><select><option>Fixture Chapter</option></select></header>${chapterGrid}`);
     await page.evaluate(() => {
       document.body.dataset.clicks = "[]";
       document.addEventListener("click", (event) => {
@@ -112,8 +113,10 @@ describe("S2.1 captured chapter grid selection in local Chromium", () => {
         dialog.innerHTML = '<input name="startDate"><input name="endDate"><label>View on screen<input type="radio"></label><button>Go</button><button>Close</button>';
         dialog.querySelector("button")!.onclick = () => {
           const frame = document.createElement("iframe");
+          const from = (dialog.querySelector('[name="startDate"]') as HTMLInputElement).value;
+          const to = (dialog.querySelector('[name="endDate"]') as HTMLInputElement).value;
           frame.srcdoc = title === "Sponsor Report"
-            ? '<table id="report_main1"><tr><th>Sponsor Name</th><th>Total Members Sponsored</th></tr><tr id="__TOC_1"><td>Example Member</td><td>2</td></tr></table>'
+            ? `<table id="parameter_table"><tr><td>Chapter:</td><td>Fixture Chapter</td><td>From:</td><td>${from}</td><td>To:</td><td>${to}</td></tr></table><table id="report_main1"><tr><th>Sponsor Name</th><th>Total Members Sponsored</th></tr><tr id="__TOC_1"><td>Example Member</td><td>2</td></tr></table>`
             : '<table id="report_main1"><tr><td colspan="2">Classification</td><td colspan="2">Company Name</td></tr><tr>' + '<td>Example</td>'.repeat(12) + '</tr></table>';
           dialog.append(frame);
         };
@@ -126,11 +129,21 @@ describe("S2.1 captured chapter grid selection in local Chromium", () => {
   it("opens the Sponsor leaf card when the captured grid also contains Visitor", async () => {
     const page = await reportPage();
     try {
-      await download.downloadSponsorReport(page);
+      const result = await download.downloadSponsorReport(page, undefined, "Fixture Chapter");
+      expect(result.success).toBe(true);
       const observed = await page.evaluate(() => ({ selected: document.body.dataset.selected, clicks: JSON.parse(document.body.dataset.clicks!) }));
       expect(observed.selected).toBe("Sponsor Report");
       expect(observed.clicks[0]).toEqual({ tag: "P", text: "Sponsor Report", title: "Sponsor Report" });
       expect(await page.locator('[name="startDate"]').inputValue()).toBe("01/01/2000");
+    } finally { await page.close(); }
+  }, 20000);
+
+  it("still rejects a Sponsor download without the intended chapter binding", async () => {
+    const page = await reportPage();
+    try {
+      const result = await download.downloadSponsorReport(page);
+      expect(result.success).toBe(false);
+      expect(result.error).toMatch(/Missing intended Sponsor result binding/);
     } finally { await page.close(); }
   }, 20000);
 
@@ -144,7 +157,8 @@ describe("S2.1 captured chapter grid selection in local Chromium", () => {
         hidden.style.display = "none";
         grid.prepend(hidden);
       });
-      await download.downloadSponsorReport(page);
+      const result = await download.downloadSponsorReport(page, undefined, "Fixture Chapter");
+      expect(result.success).toBe(true);
       expect(await page.evaluate(() => document.body.dataset.selected)).toBe("Sponsor Report");
     } finally { await page.close(); }
   }, 20000);
@@ -157,7 +171,7 @@ describe("S2.1 captured chapter grid selection in local Chromium", () => {
         const original = Array.from(grid.children).find((card) => card.textContent?.includes("Sponsor Report"))!;
         grid.append(original.cloneNode(true));
       });
-      const result = await download.downloadSponsorReport(page);
+      const result = await download.downloadSponsorReport(page, undefined, "Fixture Chapter");
       expect(result.success).toBe(false);
       expect(result.error).toMatch(/ambiguous/i);
       expect(await page.evaluate(() => JSON.parse(document.body.dataset.clicks!))).toEqual([]);
@@ -175,7 +189,7 @@ describe("S2.1 captured chapter grid selection in local Chromium", () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date(2026, 9, 14, 12));
     try {
-      const result = await download.downloadReport(page, type, "2026-09");
+      const result = await download.downloadReport(page, type, "2026-09", undefined, undefined, type === "SPONSOR" ? "Fixture Chapter" : undefined);
       expect(result.success).toBe(true);
       expect(await page.evaluate(() => document.body.dataset.selected)).toBe(title);
       expect(await page.locator('[name="startDate"]').inputValue()).toBe(start);
@@ -194,7 +208,8 @@ describe("S2.1 captured chapter grid selection in local Chromium", () => {
           if ((event.target as HTMLInputElement).value === "sponsor") card.style.display = "";
         });
       });
-      await download.downloadSponsorReport(page);
+      const result = await download.downloadSponsorReport(page, undefined, "Fixture Chapter");
+      expect(result.success).toBe(true);
       expect(await page.locator('input[placeholder="Search Reports"]').inputValue()).toBe("sponsor");
       expect(await page.evaluate(() => document.body.dataset.selected)).toBe("Sponsor Report");
     } finally { await page.close(); }
@@ -211,7 +226,8 @@ describe("S2.1 captured chapter grid selection in local Chromium", () => {
           if ((event as KeyboardEvent).key === "Enter") setTimeout(() => { card.style.display = ""; }, 200);
         });
       });
-      await download.downloadSponsorReport(page);
+      const result = await download.downloadSponsorReport(page, undefined, "Fixture Chapter");
+      expect(result.success).toBe(true);
       const clicks = await page.evaluate(() => JSON.parse(document.body.dataset.clicks!));
       expect(clicks[0]).toEqual({ tag: "P", text: "Sponsor Report", title: "Sponsor Report" });
     } finally { await page.close(); }
@@ -228,7 +244,8 @@ describe("S2.1 captured chapter grid selection in local Chromium", () => {
         const sponsor = Array.from(grid.children).find((entry) => entry.textContent?.includes("Sponsor Report"))!;
         grid.append(sponsor);
       });
-      await download.downloadSponsorReport(page);
+      const result = await download.downloadSponsorReport(page, undefined, "Fixture Chapter");
+      expect(result.success).toBe(true);
       expect(await page.evaluate(() => document.body.dataset.selected)).toBe("Sponsor Report");
       expect(await page.evaluate(() => JSON.parse(document.body.dataset.clicks!)[0].tag)).toBe("P");
     } finally { await page.close(); }
@@ -241,7 +258,8 @@ describe("S2.1 captured chapter grid selection in local Chromium", () => {
         const title = Array.from(document.querySelectorAll("p")).find((entry) => entry.textContent === "Sponsor Report")!;
         title.outerHTML = `<a role="${role}" aria-label="Sponsor Report" style="display:block;height:80px"></a>`;
       }, role);
-      await download.downloadSponsorReport(page);
+      const result = await download.downloadSponsorReport(page, undefined, "Fixture Chapter");
+      expect(result.success).toBe(true);
       expect(await page.evaluate(() => document.body.dataset.selected)).toBe("Sponsor Report");
     } finally { await page.close(); }
   }, 20000);
@@ -254,7 +272,7 @@ describe("S2.1 captured chapter grid selection in local Chromium", () => {
         card.innerHTML = '<a role="button" aria-label="Sponsor Report" style="display:block;height:80px"></a>';
         document.querySelector("body > .MuiBox-root")!.append(card);
       });
-      const result = await download.downloadSponsorReport(page);
+      const result = await download.downloadSponsorReport(page, undefined, "Fixture Chapter");
       expect(result.success).toBe(false);
       expect(result.error).toMatch(/ambiguous/i);
       expect(await page.evaluate(() => JSON.parse(document.body.dataset.clicks!))).toEqual([]);
@@ -273,7 +291,7 @@ describe("S2.1 captured chapter grid selection in local Chromium", () => {
         title.replaceWith(link);
         link.append(title);
       });
-      const result = await download.downloadSponsorReport(page);
+      const result = await download.downloadSponsorReport(page, undefined, "Fixture Chapter");
       expect(result.success).toBe(true);
       expect(await page.evaluate(() => document.body.dataset.selected)).toBe("Sponsor Report");
     } finally { await page.close(); }
@@ -289,7 +307,7 @@ describe("S2.1 captured chapter grid selection in local Chromium", () => {
         duplicate.querySelector("p")!.textContent = "Chapter Sponsor Report";
         grid.append(duplicate);
       });
-      const result = await download.downloadSponsorReport(page);
+      const result = await download.downloadSponsorReport(page, undefined, "Fixture Chapter");
       expect(result.success).toBe(false);
       expect(result.error).toMatch(/ambiguous/i);
       expect(await page.evaluate(() => JSON.parse(document.body.dataset.clicks!))).toEqual([]);
@@ -304,7 +322,7 @@ describe("S2.1 captured chapter grid selection in local Chromium", () => {
           .find((entry) => entry.textContent?.includes("Sponsor Report")) as HTMLElement;
         card.style.display = "none";
       });
-      const result = await download.downloadSponsorReport(page);
+      const result = await download.downloadSponsorReport(page, undefined, "Fixture Chapter");
       expect(result.success).toBe(false);
       expect(result.error).toMatch(/Report not found/);
       expect(await page.evaluate(() => JSON.parse(document.body.dataset.clicks!))).toEqual([]);

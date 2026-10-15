@@ -626,6 +626,34 @@ export function parseHtmlSponsorReport(htmlContent: string): SponsorHtmlParseRes
     // Bookmark IDs are presentation details, never permission to suppress a
     // competing source (including one subsequently removed as hidden markup).
     if (structuralTables.length !== 1) return { success: false, error: structuralTables.length ? "No unique recognized sponsor groups table in the report" : "No recognized sponsor groups in the report", warnings };
+    // Collapsed details hide every child except the first direct summary. This
+    // is native rendering, independent of CSS. Check before removing hidden
+    // markup, which could otherwise promote a later summary to first place.
+    // During HTML parsing the first open member of a nonempty named details
+    // group wins; Cheerio does not apply that browser exclusivity rule.
+    const firstOpen = new Map<string, (typeof structuralTables)[number]>();
+    $("details[open][name]").each((_, node) => {
+      const name = $(node).attr("name");
+      if (name && !firstOpen.has(name)) firstOpen.set(name, node);
+    });
+    const reportElements = structuralTables.add("table[id='parameter_table']").find("*").addBack();
+    const reportNodes = reportElements.contents().add(reportElements);
+    const nativeHidden = (node: (typeof reportNodes)[number]): boolean => {
+      let branch = $(node);
+      while (branch.parent().length) {
+        const parent = branch.parent();
+        if (parent.is("details")) {
+          const name = parent.attr("name");
+          const open = parent.is("[open]") && (!name || firstOpen.get(name) === parent[0]);
+          if (!open && branch[0] !== parent.children("summary").first()[0]) return true;
+        }
+        branch = parent;
+      }
+      return false;
+    };
+    if (reportNodes.toArray().some(nativeHidden)) {
+      return { success: false, error: "Sponsor report contains content hidden by collapsed details", warnings };
+    }
     // DOM rows are the only source of values AND correction authority. Comments,
     // templates and explicitly hidden markup must never create phantom groups.
     $("script, style, template, noscript, [hidden]").remove();

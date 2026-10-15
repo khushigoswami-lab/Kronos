@@ -803,13 +803,21 @@ function readSponsorReportDocument(input: { generation: string; dialogs?: boolea
       visibility.set(element, false); return false;
     }
     const style = view.getComputedStyle(element);
+    const parent = element.parentElement;
+    // Native details rendering is not reflected in computed display/visibility.
+    // Test each parent edge so nested open details cannot escape a closed outer
+    // disclosure, while descendants of its first direct summary remain visible.
+    const disclosed = !parent?.matches("details:not([open])") ||
+      element === Array.from(parent.children).find(child => child.tagName === "SUMMARY");
     const result = style.display !== "none" && !/^(hidden|collapse)$/.test(style.visibility) &&
-      style.contentVisibility !== "hidden" && (style.opacity === "" || Number(style.opacity) > 0) && (!element.parentElement || visible(element.parentElement));
+      style.contentVisibility !== "hidden" && (style.opacity === "" || Number(style.opacity) > 0) && disclosed && (!parent || visible(parent));
     visibility.set(element, result);
     return result;
   };
   const hiddenContent = (element: Element) => Array.from(element.querySelectorAll("*")).some(node =>
-    (node.matches("tr,td,th,caption,col,colgroup") || Boolean(node.textContent?.trim())) && !visible(node));
+    ((node.matches("tr,td,th,caption,col,colgroup") || Boolean(node.textContent?.trim())) && !visible(node)) ||
+    // Bare text under closed details has no element whose CSS can reveal it.
+    (node.matches("details:not([open])") && Array.from(node.childNodes).some(child => child.nodeType === 3 && Boolean(child.textContent?.trim()))));
   const roots = input.dialogs
     ? Array.from(document.querySelectorAll('[role="dialog"], .MuiDialog-root')).filter(root => !root.parentElement?.closest('[role="dialog"], .MuiDialog-root'))
     : [document.documentElement];
@@ -860,6 +868,8 @@ export async function extractSponsorReportHtml(page: Page, binding?: SponsorResu
         const style = view.getComputedStyle(node);
         if (style.display === "none" || /^(hidden|collapse)$/.test(style.visibility) ||
             style.contentVisibility === "hidden" || (style.opacity !== "" && !(Number(style.opacity) > 0))) return false;
+        const parent: Element | null = node.parentElement;
+        if (parent?.matches("details:not([open])") && node !== Array.from(parent.children).find(child => child.tagName === "SUMMARY")) return false;
       }
       return true;
     }).catch(() => false);
