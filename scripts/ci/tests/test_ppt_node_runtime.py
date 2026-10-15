@@ -3,6 +3,8 @@ import importlib.util
 import io
 from pathlib import Path
 import platform
+import shutil
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -57,6 +59,37 @@ class PptNodeRuntime(unittest.TestCase):
             with self.subTest(dependency=dependency):
                 self.assertIn(dependency, paths,
                               'Runtime dependency-only MRs must run ppt-service-pytest')
+
+    def test_python_job_installs_root_dev_dependencies_before_actual_vitest_fixtures(self):
+        job = python_job()
+        before, commands = job.split('  script:', 1)
+        self.assertRegex(before, r'apt-get install[^\n]*\bnpm\b')
+        self.assertIn('npm ci --include=dev --ignore-scripts --cache .npm --prefer-offline --no-audit --no-fund', before)
+        self.assertIn('node node_modules/vitest/vitest.mjs --version', before)
+        self.assertLess(before.index('python scripts/ci/install-ppt-test-node.py'), before.index('npm ci'))
+        self.assertLess(before.index('npm ci'), before.index('node node_modules/vitest/vitest.mjs --version'))
+        self.assertIn('python -m pytest tests/ -q', commands)
+        rules = job.split('  rules:', 1)[1].split('  before_script:', 1)[0]
+        for dependency in ('package.json', 'package-lock.json', 'vitest.config.ts', 'vitest.shared.ts',
+                           'vitest.setup.node.ts', 'src/lib/ppt/**/*'):
+            self.assertIn(f'"{dependency}"', rules)
+
+    def test_real_vitest_probe_fails_in_empty_checkout_and_loads_installed_dependencies(self):
+        node = shutil.which('node')
+        self.assertIsNotNone(node, 'Verified Node must be installed before this check')
+        command = [node, 'node_modules/vitest/vitest.mjs', '--version']
+        with tempfile.TemporaryDirectory() as fresh:
+            missing = subprocess.run(command, cwd=fresh, capture_output=True, text=True, timeout=30)
+        self.assertNotEqual(missing.returncode, 0)
+        self.assertIn('MODULE_NOT_FOUND', missing.stderr)
+        installed = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, timeout=30)
+        self.assertEqual(installed.returncode, 0, installed.stdout + installed.stderr)
+        self.assertIn('vitest/', installed.stdout)
+        # Load the same Vite plugin and setup dependencies as the real TS fixture.
+        plugins = subprocess.run([node, '--input-type=module', '-e',
+            'await import("vitest/config"); await import("@vitejs/plugin-react"); '
+            'await import("nodemailer");'], cwd=ROOT, capture_output=True, text=True, timeout=30)
+        self.assertEqual(plugins.returncode, 0, plugins.stdout + plugins.stderr)
 
     def test_unsupported_platform_or_architecture_never_downloads(self):
         helper = self.helper()
