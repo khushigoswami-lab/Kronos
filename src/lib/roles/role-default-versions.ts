@@ -125,8 +125,9 @@ export type CopiedRoleDefaults = { versionId: string; roleCount: number; mapping
 
 /** Only call immediately after inserting Chapter in this same transaction. */
 export async function copyActiveRoleDefaults(tx: Prisma.TransactionClient, chapterId: string): Promise<CopiedRoleDefaults> {
+  // Prisma stores createdAt as UTC timestamp without time zone; compare like types in every SQL session timezone.
   const creation = await tx.$queryRaw<{ fresh: boolean; inserted: boolean }[]>`
-    SELECT ("createdAt" >= date_trunc('milliseconds', transaction_timestamp())) AS fresh,
+    SELECT ("createdAt" >= date_trunc('milliseconds', transaction_timestamp() AT TIME ZONE 'UTC')) AS fresh,
       (xmin::text::bigint = (txid_current() % 4294967296)) AS inserted
     FROM "Chapter" WHERE "id" = ${chapterId} FOR UPDATE`;
   const chapter = await tx.chapter.findUnique({ where: { id: chapterId }, select: { roleDefaultVersionId: true } });
