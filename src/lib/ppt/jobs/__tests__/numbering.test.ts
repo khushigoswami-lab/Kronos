@@ -146,6 +146,24 @@ describe("cacheDeckNumberingIfNewer", () => {
     expect(getStored()).toMatchObject({ generatedAt: "2026-08-26T10:00:00.000Z", numberingSelection: b });
   });
 
+  it("fences the first unbound reservation even when an unrelated READY job completed later", async () => {
+    const previous = numbering({ jobId: OLDER_JOB_ID });
+    const getStored = installLockedState(previous);
+    const selection = (await reserveDeckNumberingSelection(CHAPTER_ID))!;
+    expect(await cacheDeckNumberingIfNewer(numbering({ generatedAt: "2026-08-26T11:00:00.000Z" }),
+      { pollToken: selection.token })).toBe(false);
+    expect(getStored()).toEqual({ ...previous, numberingSelection: selection });
+  });
+
+  it("cannot rebind a verified admission token to another job", async () => {
+    const getStored = installLockedState();
+    const selection = (await reserveDeckNumberingSelection(CHAPTER_ID))!;
+    expect(await recordDeckNumberingDefinitions(CHAPTER_ID, NEWER_JOB_ID, [], selection)).toBe(true);
+    const bound = structuredClone(getStored());
+    expect(await recordDeckNumberingDefinitions(CHAPTER_ID, OLDER_JOB_ID, [], selection)).toBe(false);
+    expect(getStored()).toEqual(bound);
+  });
+
   it.each([true, false])("serializes an old poll against a new selection (reservation acquires lock first: %s)", async reserveFirst => {
     const getStored = installLockedState();
     const a = (await reserveDeckNumberingSelection(CHAPTER_ID))!;

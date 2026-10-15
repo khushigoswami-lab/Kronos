@@ -32,6 +32,7 @@ export interface DeckNumberingSelection {
 
 interface BoundSelection extends DeckNumberingSelection {
   jobId?: string;
+  admissionState?: "rejected";
 }
 
 function jsonRecord(raw: unknown): Record<string, unknown> {
@@ -43,8 +44,11 @@ function selectionFrom(raw: unknown): BoundSelection | null {
   const value = jsonRecord(jsonRecord(raw).numberingSelection);
   if (!Number.isSafeInteger(value.version) || (value.version as number) < 1 ||
     typeof value.token !== "string" || !UUID_RE.test(value.token) ||
-    (value.jobId !== undefined && (typeof value.jobId !== "string" || !UUID_RE.test(value.jobId)))) return null;
+    (value.jobId !== undefined && (typeof value.jobId !== "string" || !UUID_RE.test(value.jobId))) ||
+    (value.admissionState !== undefined && value.admissionState !== "rejected") ||
+    (value.admissionState === "rejected" && value.jobId !== undefined)) return null;
   return { version: value.version as number, token: value.token,
+    ...(value.admissionState === "rejected" ? { admissionState: "rejected" as const } : {}),
     ...(value.jobId ? { jobId: value.jobId as string } : {}) };
 }
 
@@ -60,7 +64,7 @@ export async function reserveDeckNumberingSelection(chapterId: string): Promise<
       SELECT "id" FROM "Chapter" WHERE "id" = ${chapterId} FOR UPDATE
     `;
     if (!rows.length) return null;
-    const chapter = await tx.chapter.findUnique({ where: { id: chapterId }, select: { lastDeckNumbering: true } });
+    const chapter = await tx.chapter.findUnique({ where: { id: chapterId }, select: { lastDeckNumbering: true, updatedAt: true } });
     if (!chapter) return null;
     const raw = jsonRecord(chapter.lastDeckNumbering);
     const current = selectionFrom(raw);
@@ -70,9 +74,38 @@ export async function reserveDeckNumberingSelection(chapterId: string): Promise<
     if (!Number.isSafeInteger(version)) throw new RangeError("PPT numbering selection version exhausted");
     const selection = { version, token: randomUUID() };
     await tx.chapter.update({ where: { id: chapterId }, data: {
+      // Numbering is not a permission change. Read the current revision under
+      // the row lock and explicitly preserve it through Prisma @updatedAt.
+      updatedAt: chapter.updatedAt,
       lastDeckNumbering: { ...raw, numberingSelection: selection } as Prisma.InputJsonObject,
     } });
     return selection;
+  });
+}
+
+/** A definitive admission refusal retains the fence and last successful deck.
+ * A delayed failure cannot cancel a newer reservation or an already bound job.
+ * Transport errors/timeouts are uncertain and must remain pending instead.
+ */
+export async function rejectDeckNumberingSelection(
+  chapterId: string,
+  expected: DeckNumberingSelection,
+): Promise<boolean> {
+  return prisma.$transaction(async tx => {
+    const rows = await tx.$queryRaw<Array<{ id: string }>>`
+      SELECT "id" FROM "Chapter" WHERE "id" = ${chapterId} FOR UPDATE
+    `;
+    if (!rows.length) return false;
+    const chapter = await tx.chapter.findUnique({ where: { id: chapterId }, select: { lastDeckNumbering: true, updatedAt: true } });
+    if (!chapter) return false;
+    const raw = jsonRecord(chapter.lastDeckNumbering);
+    const current = selectionFrom(raw);
+    if (!sameSelection(current, expected) || current?.jobId || current?.admissionState === "rejected") return false;
+    await tx.chapter.update({ where: { id: chapterId }, data: {
+      updatedAt: chapter.updatedAt,
+      lastDeckNumbering: { ...raw, numberingSelection: { ...current, admissionState: "rejected" } } as Prisma.InputJsonObject,
+    } });
+    return true;
   });
 }
 
@@ -180,7 +213,7 @@ export async function cacheDeckNumberingIfNewer(
 
     const chapter = await tx.chapter.findUnique({
       where: { id: update.chapterId },
-      select: { lastDeckNumbering: true },
+      select: { lastDeckNumbering: true, updatedAt: true },
     });
     if (!chapter) return false;
 
@@ -191,9 +224,9 @@ export async function cacheDeckNumberingIfNewer(
     if (context && "pollToken" in context && context.pollToken !== (selection?.token ?? null)) return false;
     if (context && "selection" in context &&
       (!sameSelection(selection, context.selection) || selection?.jobId !== update.jobId)) return false;
-    // Once bound, only the explicitly selected job can publish. During a later
-    // reservation's admission window no poll can identify that job yet.
-    if (selection && (selection.jobId ? selection.jobId !== update.jobId : selection.version > 1)) return false;
+    // No unbound reservation (including the first or a rejected one) proves
+    // which job was admitted. Early completion is repaired only after binding.
+    if (selection && selection.jobId !== update.jobId) return false;
 
     const current = parsePersistedNumbering(raw);
     const newlySelected = selection?.jobId === update.jobId && raw.publishedSelectionToken !== selection.token;
@@ -210,6 +243,7 @@ export async function cacheDeckNumberingIfNewer(
     await tx.chapter.update({
       where: { id: update.chapterId },
       data: {
+        updatedAt: chapter.updatedAt,
         lastDeckNumbering: { ...next,
           ...(selection ? { numberingSelection: selection,
             ...(selection.jobId === update.jobId ? { publishedSelectionToken: selection.token } : {}) } : {}),
@@ -251,13 +285,15 @@ export async function recordDeckNumberingDefinitions(
       SELECT "id" FROM "Chapter" WHERE "id" = ${chapterId} FOR UPDATE
     `;
     if (!rows.length) return false;
-    const chapter = await tx.chapter.findUnique({ where: { id: chapterId }, select: { lastDeckNumbering: true } });
+    const chapter = await tx.chapter.findUnique({ where: { id: chapterId }, select: { lastDeckNumbering: true, updatedAt: true } });
     if (!chapter) return false;
     const raw = chapter.lastDeckNumbering;
     const currentSelection = selectionFrom(raw);
     if (jsonRecord(raw).numberingSelection !== undefined && !currentSelection) return false;
     if (currentSelection && !selection) return false;
     if (selection && !sameSelection(currentSelection, selection)) return false;
+    if (currentSelection?.admissionState === "rejected" ||
+      (currentSelection?.jobId && currentSelection.jobId !== jobId)) return false;
     const current = parsePersistedNumbering(raw);
     const pending = pendingSnapshots(raw);
     let next: Record<string, unknown>;
@@ -277,6 +313,7 @@ export async function recordDeckNumberingDefinitions(
     delete next.pendingDefinitionSnapshots;
     if (Object.keys(bounded).length) next.pendingDefinitionSnapshots = bounded;
     await tx.chapter.update({ where: { id: chapterId }, data: {
+      updatedAt: chapter.updatedAt,
       lastDeckNumbering: next as Prisma.InputJsonObject,
     } });
     return true;

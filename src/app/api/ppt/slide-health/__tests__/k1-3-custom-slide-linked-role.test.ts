@@ -78,7 +78,7 @@ describe("K1.3: Custom slide linked role in slide health", () => {
       expect(result.linkedRole).toBeUndefined();
     });
 
-    it("returns OK for unlinked custom static slide without mappings", () => {
+    it("returns UNMAPPED for unlinked custom static slide without mappings", () => {
       const result = computeSlideStatus({
         slideId: "custom_static_1",
         type: "STATIC",
@@ -86,7 +86,9 @@ describe("K1.3: Custom slide linked role in slide health", () => {
         mappings: [],
       });
 
-      expect(result.status).toBe("OK");
+      // Health reports the missing role; STATIC rendering remains independent.
+      expect(result.status).toBe("UNMAPPED");
+      expect(result.issue).toBe("No role linked. Link a role in the Assignments page.");
       expect(result.linkedRole).toBeUndefined();
     });
   });
@@ -141,7 +143,7 @@ describe("K1.3: Custom slide linked role in slide health", () => {
       });
     });
 
-    it("shows 'No role linked' for unlinked custom designation slide (SC2)", async () => {
+    it.each(["DESIGNATION", "STATIC"] as const)("shows 'No role linked' for unlinked custom %s slide (SC2)", async (slideType) => {
       mocks.mappings.mockResolvedValue([]);
       mocks.slideDefinitions.mockImplementation(async ({ where }: { where: { isCustom?: boolean } }) => {
         if (where?.isCustom) {
@@ -150,7 +152,7 @@ describe("K1.3: Custom slide linked role in slide health", () => {
               id: "uuid-custom-2",
               slideKey: "custom_slide_unlinked",
               label: "Unlinked Role Custom",
-              slideType: "DESIGNATION",
+              slideType,
               section: "Leadership Team",
               copyOfSlideId: null,
             },
@@ -160,12 +162,14 @@ describe("K1.3: Custom slide linked role in slide health", () => {
       });
 
       const response = await GET(new NextRequest(`http://localhost/api/ppt/slide-health?chapterId=${chapterId}`));
+      expect(response.status).toBe(200);
       const data = await response.json();
       const customRow = data.rows.find((r: { slideId: string }) => r.slideId === "custom_slide_unlinked");
 
       expect(customRow).toBeDefined();
       expect(customRow).toMatchObject({
         slideId: "custom_slide_unlinked",
+        type: slideType,
         status: "UNMAPPED",
         issue: "No role linked. Link a role in the Assignments page.",
       });

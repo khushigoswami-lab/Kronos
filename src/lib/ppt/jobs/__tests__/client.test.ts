@@ -309,6 +309,29 @@ describe("internal PPT job client", () => {
     });
   });
 
+  it.each([[2000, 2000], [undefined, 60_000]])("cancels a stalled status transport within its requested budget %s", async (timeout, expectedMs) => {
+    vi.useFakeTimers();
+    const timeoutSpy = vi.spyOn(AbortSignal, "timeout").mockImplementation(ms => {
+      const controller = new AbortController();
+      setTimeout(() => controller.abort(new DOMException("Timed out", "TimeoutError")), ms);
+      return controller.signal;
+    });
+    try {
+      vi.stubGlobal("fetch", (_url: unknown, init: RequestInit) => new Promise((_resolve, reject) => {
+        init.signal!.addEventListener("abort", () => reject(init.signal!.reason), { once: true });
+      }));
+      let settled = false;
+      // The cast permits running RED against the previous one-argument client.
+      const lookup = (getPptJob as (id: string, timeoutMs?: number) => Promise<PptJobStatus>)(JOB_ID, timeout)
+        .catch(error => { settled = true; return error; });
+      await vi.advanceTimersByTimeAsync(expectedMs! - 1);
+      expect(settled).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(settled).toBe(true);
+      await expect(lookup).resolves.toMatchObject({ name: "PptJobTimeoutError" });
+    } finally { timeoutSpy.mockRestore(); vi.useRealTimers(); }
+  });
+
   it("rejects malformed successful JSON instead of trusting its shape", async () => {
     vi.stubGlobal("fetch", async () =>
       jsonResponse({ ...queuedStatus(), status: "WAITING" }),
