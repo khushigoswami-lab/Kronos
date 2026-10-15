@@ -2,6 +2,13 @@ import type { GenerateProgress } from "@/hooks/usePptGenerationJob";
 
 export type GenerationView = Pick<GenerateProgress, "phase" | "phaseLabel"> & Partial<GenerateProgress>;
 
+/** Reject cleared, malformed and rolled-over calendar dates before binding a job. */
+export function isPptMeetingDate(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(`${value}T00:00:00Z`);
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}
+
 function timestamp(value?: string | null): number | undefined {
   const parsed = value ? Date.parse(value) : NaN;
   return Number.isFinite(parsed) ? parsed : undefined;
@@ -25,6 +32,10 @@ export function describeGeneration(view: GenerationView, elapsedMs: number) {
     return { headline: "We Couldn't Finish Your Deck", detail: view.error || "Something went wrong while building your deck. Try Again." };
   }
   if (view.phase === "done") return { headline: "Your Deck Is Ready", detail: "" };
+  if (view.isResuming) return {
+    headline: "Checking Your Deck",
+    detail: "Getting the latest status and build time from the server.",
+  };
   if (/reconnect/i.test(view.phaseLabel)) return {
     headline: "Reconnecting...",
     detail: "We lost contact with the server. Your deck is still being built here.",

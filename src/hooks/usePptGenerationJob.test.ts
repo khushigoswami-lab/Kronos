@@ -74,6 +74,30 @@ afterEach(() => {
 });
 
 describe("usePptGenerationJob", () => {
+  it("checks a resumed pointer without claiming queue state or a new start time before server metadata", async () => {
+    localStorage.setItem("resume-key", JSON.stringify({ jobId: JOB_ID, chapterId: CHAPTER_ID, meetingDate: "2026-08-26", statusUrl: STATUS_URL, downloadUrl: DOWNLOAD_URL }));
+    let resolveStatus!: (response: Response) => void;
+    vi.spyOn(globalThis, "fetch").mockImplementation(() => new Promise((resolve) => { resolveStatus = resolve; }));
+    const { result } = renderHook(() => usePptGenerationJob());
+    let pending!: ReturnType<typeof result.current.resume>;
+    act(() => { pending = result.current.resume("resume-key", { chapterId: CHAPTER_ID, meetingDate: "2026-08-26" }); });
+    expect(result.current.progress).toMatchObject({ phase: "rendering", phaseLabel: "Checking", isResuming: true, jobId: JOB_ID });
+    expect(result.current.progress.submittedAtMs).toBeUndefined();
+    expect(result.current.progress.startedAt).toBeUndefined();
+    await waitFor(() => expect(resolveStatus).toBeTypeOf("function"));
+    await act(async () => { resolveStatus(jsonResponse(job("READY"))); await pending; });
+    expect(result.current.progress).toMatchObject({ phase: "done", createdAt: CREATED_AT, startedAt: CREATED_AT, completedAt: "2026-08-26T10:01:00Z" });
+    expect(result.current.progress.isResuming).toBeUndefined();
+  });
+
+  it.each([{ chapterId: "chapter-2", meetingDate: "2026-08-26" }, { chapterId: CHAPTER_ID, meetingDate: "2026-09-02" }])("rejects mismatched stored scope before polling: %o", async (scope) => {
+    localStorage.setItem("resume-key", JSON.stringify({ jobId: JOB_ID, chapterId: CHAPTER_ID, meetingDate: "2026-08-26", statusUrl: STATUS_URL, downloadUrl: DOWNLOAD_URL }));
+    const fetchMock = vi.spyOn(globalThis, "fetch");
+    const { result } = renderHook(() => usePptGenerationJob());
+    await act(async () => { await expect(result.current.resume("resume-key", scope)).rejects.toThrow("invalid response"); });
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(localStorage.getItem("resume-key")).toBeNull();
+  });
   it("submits with 202 and polls without caching but never downloads READY automatically", async () => {
     const fetchMock = vi
       .spyOn(globalThis, "fetch")

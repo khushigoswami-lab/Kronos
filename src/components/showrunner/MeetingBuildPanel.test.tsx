@@ -125,6 +125,23 @@ beforeEach(() => {
 });
 
 describe("MeetingBuildPanel deck generation", () => {
+  it.each(["BUILDING", "READY"] as const)("keeps the active %s build after READY refetch with an older stored build first", async (status) => {
+    const older = makeBuild("READY", { id: "older", meetingDate: "2026-08-19" });
+    const active = makeBuild(status, { id: "active", meetingDate: "2026-08-26" });
+    const setBuilds = (builds: MeetingBuild[]) => vi.mocked(useMeetingBuilds).mockReturnValue({ data: { data: builds, canManage: true }, isLoading: false, isError: false } as never);
+    setBuilds([older, active]);
+    for (const build of [older, active]) localStorage.setItem(`ppt-generation:chapter-1:${build.meetingDate}`, "stored");
+    const resume = vi.fn().mockResolvedValue(null);
+    vi.mocked(usePptAutoGenerate).mockReturnValue({ progress: { phase: "idle", phaseLabel: "" }, isGenerating: false, generate, resume } as never);
+    const { rerender } = render(<MeetingBuildPanel chapterId="chapter-1" />);
+    const row = screen.getByTestId("meeting-build-row-active");
+    fireEvent.click(within(row).getByRole("button", { name: /generate deck/i }));
+    await waitFor(() => expect(generate).toHaveBeenCalledWith(expect.objectContaining({ meetingDate: active.meetingDate })));
+    const resumes = resume.mock.calls.length;
+    setBuilds([older, { ...active, status: "READY" }]);
+    rerender(<MeetingBuildPanel chapterId="chapter-1" />);
+    expect(resume).toHaveBeenCalledTimes(resumes);
+  });
   it("mounts one shared loader with retry across multiple build rows", () => {
     vi.mocked(useMeetingBuilds).mockReturnValue({ data: { data: [makeBuild("BUILDING"), makeBuild("READY", { id: "other" })], canManage: true }, isLoading: false, isError: false } as never);
     vi.mocked(usePptAutoGenerate).mockReturnValue({ progress: { phase: "error", phaseLabel: "Error", error: "Service unavailable." }, isGenerating: false, generate } as never);

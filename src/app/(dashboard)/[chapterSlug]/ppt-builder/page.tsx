@@ -38,6 +38,7 @@ import { useChapterContext } from "@/contexts/ChapterContext";
 import { useMembers } from "@/hooks/useMembers";
 import { usePptGenerationJob } from "@/hooks/usePptGenerationJob";
 import { PptGenerationProgress } from "@/components/ppt/PptGenerationProgress";
+import { isPptMeetingDate } from "@/lib/ppt/generation-progress";
 import {
   clearPptBuilderJobPointer,
   createPptBuilderJobPointer,
@@ -132,18 +133,13 @@ export default function PPTBuilderPage() {
   });
   usePptBuilderJobResume({
     selectedChapterId,
+    meetingDate,
+    mode,
+    clearProgress: clearPptProgress,
     resume: pptJob.resume,
     setMode,
     setMeetingDate,
   });
-  useEffect(() => {
-    try {
-      if (selectedChapterId && localStorage.getItem(`ppt-builder-current-job:${selectedChapterId}`)) return;
-    } catch {
-      // Without browser storage there is no current job to restore.
-    }
-    clearPptProgress?.();
-  }, [clearPptProgress, selectedChapterId]);
   const [weeklySlideCount, setWeeklySlideCount] = useState(0);
   const [weeklyMembers, setWeeklyMembers] = useState<string[]>([]);
 
@@ -228,6 +224,10 @@ export default function PPTBuilderPage() {
   // ── Name selection ──
   // ── Auto Generate ──
   const handleAutoGenerate = async () => {
+    if (!isPptMeetingDate(meetingDate)) {
+      toast.error("Pick a valid meeting date first");
+      return;
+    }
     if (!selectedChapterId) {
       toast.error("Select a chapter first");
       return;
@@ -424,6 +424,10 @@ export default function PPTBuilderPage() {
 
   // ── Generate PPT ──
   const generatePPT = async () => {
+    if (!isPptMeetingDate(meetingDate)) {
+      toast.error("Pick a valid meeting date first");
+      return;
+    }
     let payloadForGeneration = meetingData;
     // Save current cards first, and use the response rather than stale client state.
     if (selectedSlideId) {

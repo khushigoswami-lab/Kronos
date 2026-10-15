@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { PptGenerationProgress } from "../PptGenerationProgress";
@@ -8,9 +8,29 @@ const base: GenerateProgress = {
   phase: "queued", phaseLabel: "Queued", jobId: "job", statusUrl: null,
   downloadUrl: null, filename: null, slidesCount: 0, warnings: [], error: null,
 };
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 
 describe.each(["default", "compact"] as const)("shared loader %s", (variant) => {
+  it("waits for authoritative resume metadata without showing a fresh zero or stale elapsed", () => {
+    render(<PptGenerationProgress variant={variant} progress={{ ...base, phase: "rendering", isResuming: true }} />);
+    expect(screen.getByTestId("generate-status-line")).toHaveTextContent("Checking Your Deck");
+    expect(screen.queryByText(/Elapsed/)).toBeNull();
+    expect(document.body.textContent).not.toMatch(/\d+\s*%/);
+  });
+  it.each(["done", "error"] as const)("starts a fresh fallback clock after %s, preserving it across working stages", (phase) => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-10-15T04:00:00Z"));
+    const { rerender } = render(<PptGenerationProgress variant={variant} progress={{ ...base, phase }} />);
+    act(() => { vi.advanceTimersByTime(120_000); });
+    rerender(<PptGenerationProgress variant={variant} progress={{ ...base, phase: "rendering" }} />);
+    act(() => { vi.advanceTimersByTime(1000); });
+    expect(screen.getByText("Elapsed 0:01")).toBeInTheDocument();
+    rerender(<PptGenerationProgress variant={variant} progress={{ ...base, phase: "packaging" }} />);
+    act(() => { vi.advanceTimersByTime(1000); });
+    expect(screen.getByText("Elapsed 0:02")).toBeInTheDocument();
+    rerender(<PptGenerationProgress variant={variant} progress={{ ...base, phase: "rendering", jobId: "other", startedAt: "2026-10-15T04:01:00Z" }} />);
+    expect(screen.getByText("Elapsed 1:02")).toBeInTheDocument();
+  });
   it.each([
     ["queued", { isPreparing: true }, "Collecting Your Meeting Data", "Reading members, roles and slide settings. This takes a few seconds."],
     ["queued", { queuePosition: 1 }, "You're Next in Line", "Another deck is being built. Yours starts as soon as it finishes."],

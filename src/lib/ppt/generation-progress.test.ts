@@ -1,8 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { describeGeneration, generationElapsed, type GenerationView } from "./generation-progress";
+import { describeGeneration, generationElapsed, isPptMeetingDate, type GenerationView } from "./generation-progress";
 
 const view: GenerationView = { phase: "rendering", phaseLabel: "Rendering" };
 describe("actual generation timing", () => {
+  it.each(["", "Invalid Date", "2026-02-30", "2026-02-29", "2026-13-01", "2026-04-31", "2026-8-26"])("rejects invalid meeting scope %s", (value) => {
+    expect(isPptMeetingDate(value)).toBe(false);
+  });
+  it.each(["2026-08-26", "2024-02-29"])("accepts a real calendar date %s", (value) => {
+    expect(isPptMeetingDate(value)).toBe(true);
+  });
   it("uses server completion and start even when observed much later", () => {
     expect(generationElapsed({ ...view, startedAt: "2026-10-15T01:00:00Z", completedAt: "2026-10-15T01:01:05Z" }, Date.parse("2026-10-16T01:00:00Z"), 0)).toBe(65_000);
   });

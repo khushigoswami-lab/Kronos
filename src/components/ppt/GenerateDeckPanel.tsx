@@ -37,6 +37,7 @@ import { usePptAutoGenerate } from "@/hooks/usePptAutoGenerate";
 import { usePptSequences } from "@/hooks/usePptSequences";
 import { useThemePresets } from "@/hooks/useThemePresets";
 import { PptGenerationProgress } from "./PptGenerationProgress";
+import { isPptMeetingDate } from "@/lib/ppt/generation-progress";
 import { DeckWarnings } from "./DeckWarnings";
 import type { PptJobWarning } from "@/lib/ppt/jobs/types";
 import { membershipTenureWarningReason, publicWarningText } from "@/lib/ppt/jobs/warnings";
@@ -100,7 +101,7 @@ export function GenerateDeckPanel({
     }
     return "";
   }, [meetingDate]);
-  const { progress, isGenerating, generate, resume, reset } = usePptAutoGenerate();
+  const { progress, isGenerating, generate, resume, clearProgress } = usePptAutoGenerate();
   const submittingRef = useRef(false);
   const { sequences } = usePptSequences(selectedChapterId);
   const [deckChoice, setDeckChoice] = useState<string | null>(null);
@@ -153,18 +154,18 @@ export function GenerateDeckPanel({
   }, [selectedChapterId]);
 
   useEffect(() => {
-    if (!selectedChapterId || !meetingDate) {
-      reset();
+    if (!selectedChapterId || !isPptMeetingDate(meetingDate)) {
+      clearProgress();
       return;
     }
     void resume({ chapterId: selectedChapterId, meetingDate }).catch(() => {
       // The hook owns the sanitized resume error shown by the panel.
     });
-  }, [meetingDate, reset, resume, selectedChapterId]);
+  }, [clearProgress, meetingDate, resume, selectedChapterId]);
 
   const handleGenerate = async () => {
     if (isGenerating || submittingRef.current) return;
-    if (!meetingDate) {
+    if (!isPptMeetingDate(meetingDate)) {
       toast.error("Pick a meeting date first");
       return;
     }
@@ -206,7 +207,7 @@ export function GenerateDeckPanel({
     <>
       <Card>
         <CardContent className="pt-4 pb-4">
-          <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-end gap-3">
+          <div data-testid="generate-deck-controls" className="flex flex-col sm:flex-row sm:flex-wrap sm:items-end gap-3">
             <div className="flex-shrink-0 w-full sm:w-48">
               <Label htmlFor="generate-meeting-date" className="text-xs text-muted-foreground">
                 Meeting date
@@ -293,7 +294,7 @@ export function GenerateDeckPanel({
               Auto Generate PPT
             </Button>
 
-            <div className="w-full flex-none min-w-0 flex flex-col justify-end gap-1">
+            <div data-testid="generate-deck-result-row" className="w-full flex-none min-w-0 flex flex-col justify-end gap-1">
               {!slipsAuditModalOpen && (
                 <>
                   <GenerationWarnings warnings={progress.warnings} />

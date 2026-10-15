@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import { isPptMeetingDate } from "@/lib/ppt/generation-progress";
 
 export type PptBuilderMode = "auto" | "manual";
 
@@ -36,7 +37,7 @@ function parsePointer(raw: string, chapterId: string): PptBuilderJobPointer | nu
     if (
       record.chapterId !== chapterId ||
       typeof record.meetingDate !== "string" ||
-      !/^\d{4}-\d{2}-\d{2}$/.test(record.meetingDate) ||
+      !isPptMeetingDate(record.meetingDate) ||
       (record.mode !== "auto" && record.mode !== "manual") ||
       typeof record.storageKey !== "string"
     ) {
@@ -92,27 +93,47 @@ export function clearPptBuilderJobPointer(
 
 export function usePptBuilderJobResume({
   selectedChapterId,
+  meetingDate,
+  mode,
+  clearProgress,
   resume,
   setMode,
   setMeetingDate,
 }: {
   selectedChapterId: string | null | undefined;
-  resume: (storageKey: string) => Promise<unknown>;
+  meetingDate: string;
+  mode: PptBuilderMode;
+  clearProgress: () => void;
+  resume: (storageKey: string, scope: { chapterId: string; meetingDate: string }) => Promise<unknown>;
   setMode: (mode: PptBuilderMode) => void;
   setMeetingDate: (date: string) => void;
 }): void {
   const resumedPointerRef = useRef<string | null>(null);
+  const chapterRef = useRef<string | null | undefined>(undefined);
 
   useEffect(() => {
-    if (!selectedChapterId) return;
-    const pointer = readPointer(selectedChapterId);
-    if (!pointer) return;
-    const identity = `${pointer.chapterId}:${pointer.storageKey}`;
+    const chapterChanged = chapterRef.current !== selectedChapterId;
+    chapterRef.current = selectedChapterId;
+    if (chapterChanged) resumedPointerRef.current = null;
+    // Restore the last flow when entering a chapter. Subsequent selections bind
+    // their own key rather than forcing the user back to that chapter's pointer.
+    const saved = chapterChanged && selectedChapterId ? readPointer(selectedChapterId) : null;
+    const pointer = saved ?? (selectedChapterId && isPptMeetingDate(meetingDate)
+      ? createPptBuilderJobPointer(selectedChapterId, meetingDate, mode) : null);
+    if (!pointer) {
+      resumedPointerRef.current = null;
+      clearProgress();
+      return;
+    }
+    const identity = pointer.storageKey;
     if (resumedPointerRef.current === identity) return;
     resumedPointerRef.current = identity;
-    setMode(pointer.mode);
-    setMeetingDate(pointer.meetingDate);
-    void resume(pointer.storageKey)
+    if (saved) {
+      setMode(saved.mode);
+      setMeetingDate(saved.meetingDate);
+    }
+    clearProgress();
+    void resume(pointer.storageKey, { chapterId: pointer.chapterId, meetingDate: pointer.meetingDate })
       .then((job) => {
         if (job === null) {
           clearPptBuilderJobPointer(pointer.chapterId, pointer.storageKey);
@@ -121,5 +142,5 @@ export function usePptBuilderJobResume({
       .catch(() => {
         clearPptBuilderJobPointer(pointer.chapterId, pointer.storageKey);
       });
-  }, [resume, selectedChapterId, setMeetingDate, setMode]);
+  }, [clearProgress, meetingDate, mode, resume, selectedChapterId, setMeetingDate, setMode]);
 }

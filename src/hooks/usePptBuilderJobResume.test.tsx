@@ -1,4 +1,4 @@
-import { render, waitFor } from "@testing-library/react";
+import { render, renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -22,6 +22,9 @@ function Harness({
 }) {
   usePptBuilderJobResume({
     selectedChapterId: CHAPTER_ID,
+    meetingDate: MEETING_DATE,
+    mode: "auto",
+    clearProgress: vi.fn(),
     resume,
     setMode,
     setMeetingDate,
@@ -31,6 +34,27 @@ function Harness({
 
 describe("PPT builder persisted current-job pointer", () => {
   beforeEach(() => localStorage.clear());
+
+  it("rebinds on chapter round-trip and date/mode changes with validated scope", () => {
+    const pointer = createPptBuilderJobPointer(CHAPTER_ID, MEETING_DATE, "auto");
+    persistPptBuilderJobPointer(pointer);
+    const resume = vi.fn().mockResolvedValue({ status: "READY" });
+    const clearProgress = vi.fn();
+    const options = { selectedChapterId: CHAPTER_ID, meetingDate: MEETING_DATE, mode: "auto" as "auto" | "manual", resume, clearProgress, setMode: vi.fn(), setMeetingDate: vi.fn() };
+    const { rerender } = renderHook((props) => usePptBuilderJobResume(props), { initialProps: options });
+    rerender({ ...options, selectedChapterId: "chapter-2" });
+    rerender(options);
+    expect(resume.mock.calls.filter(([key]) => key === pointer.storageKey)).toHaveLength(2);
+    expect(resume).toHaveBeenLastCalledWith(pointer.storageKey, { chapterId: CHAPTER_ID, meetingDate: MEETING_DATE });
+    rerender({ ...options, meetingDate: "2026-09-04", mode: "manual" });
+    expect(resume).toHaveBeenLastCalledWith(`ppt-builder-generation:${CHAPTER_ID}:2026-09-04:manual`, { chapterId: CHAPTER_ID, meetingDate: "2026-09-04" });
+    const count = resume.mock.calls.length;
+    rerender({ ...options, meetingDate: "" });
+    rerender({ ...options, meetingDate: "2026-02-30" });
+    expect(resume).toHaveBeenCalledTimes(count);
+    expect(clearProgress).toHaveBeenCalled();
+    expect(localStorage.getItem(`ppt-builder-current-job:${CHAPTER_ID}`)).not.toBeNull();
+  });
 
   it.each(["auto", "manual"] as const)(
     "resumes the current %s flow after reload with its chapter/date/mode key",
@@ -49,7 +73,7 @@ describe("PPT builder persisted current-job pointer", () => {
         />,
       );
 
-      await waitFor(() => expect(resume).toHaveBeenCalledWith(pointer.storageKey));
+      await waitFor(() => expect(resume).toHaveBeenCalledWith(pointer.storageKey, { chapterId: CHAPTER_ID, meetingDate: MEETING_DATE }));
       expect(setMode).toHaveBeenCalledWith(mode);
       expect(setMeetingDate).toHaveBeenCalledWith(MEETING_DATE);
       expect(pointer.storageKey).toBe(

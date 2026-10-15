@@ -39,6 +39,7 @@ export function MeetingBuildPanel({ chapterId }: { chapterId: string }) {
   const { progress, isGenerating, generate, resume, clearProgress } = usePptAutoGenerate();
   const resumedScopeRef = useRef<string | null>(null);
   const activeDateRef = useRef<string | null>(null);
+  const activeChapterRef = useRef(chapterId);
 
   const [meetingDate, setMeetingDate] = useState<string>("");
   const [lastGeneratedMeetingDate, setLastGeneratedMeetingDate] = useState<string | null>(null);
@@ -51,7 +52,15 @@ export function MeetingBuildPanel({ chapterId }: { chapterId: string }) {
 
   useEffect(() => {
     if (!resume) return;
+    if (activeChapterRef.current !== chapterId) {
+      activeChapterRef.current = chapterId;
+      activeDateRef.current = null;
+      resumedScopeRef.current = null;
+    }
     let date = meetingDate;
+    if (!date) {
+      date = activeDateRef.current ?? "";
+    }
     if (!date) {
       try {
         const storedBuilds = builds.filter((build) => localStorage.getItem(`ppt-generation:${chapterId}:${build.meetingDate}`));

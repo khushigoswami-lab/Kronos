@@ -29,6 +29,7 @@ export interface GenerateProgress {
   error: string | null;
   // Optional so existing consumers and minimal progress mocks remain valid.
   isPreparing?: boolean;
+  isResuming?: boolean;
   submittedAtMs?: number;
   createdAt?: string | null;
   startedAt?: string | null;
@@ -597,7 +598,9 @@ export function usePptGenerationJob(options: UsePptGenerationJobOptions = {}) {
       const stored = parseStoredJob(raw);
       if (scope && (stored.chapterId !== scope.chapterId || stored.meetingDate !== scope.meetingDate)) invalidResponse();
       if (isCurrent(operation)) {
-        setProgress({ ...INITIAL_PROGRESS, phase: "queued", phaseLabel: "Queued", jobId: stored.jobId, statusUrl: stored.statusUrl, canResume: true });
+        // The stored pointer proves identity, not the current stage or start
+        // time. Wait for server metadata rather than implying a fresh queue.
+        setProgress({ ...INITIAL_PROGRESS, phase: "rendering", phaseLabel: "Checking", isResuming: true, jobId: stored.jobId, statusUrl: stored.statusUrl, canResume: true });
       }
       const terminal = await pollUntilTerminal(stored, storageKey, controller.signal, operation);
       requireCurrent(operation, controller.signal);

@@ -28,22 +28,32 @@ export function PptGenerationProgress({
   showDownload = true,
 }: PptGenerationProgressProps) {
   const headlineId = useId();
-  const [observedAt] = useState(Date.now);
-  const [now, setNow] = useState(Date.now);
-  const elapsedMs = generationElapsed(progress, now, observedAt);
-
   const isWorking =
     progress.phase === "queued" ||
     progress.phase === "rendering" ||
     progress.phase === "packaging";
 
+  const lifecycleKey = progress.submittedAtMs ?? progress.jobId ?? null;
+  const [clock, setClock] = useState(() => ({
+    lifecycleKey, isWorking, observedAt: Date.now(), now: Date.now(),
+  }));
+  const elapsedMs = generationElapsed(progress, clock.now, clock.observedAt);
+  const showElapsed = isWorking && !progress.isResuming;
+
   useEffect(() => {
+    // A terminal card may stay mounted for hours. Observe new work immediately,
+    // keeping the fallback start through queued/rendering/packaging changes.
+    const now = Date.now();
+    setClock((previous) => ({ lifecycleKey, isWorking, now,
+      observedAt: previous.lifecycleKey !== lifecycleKey || (!previous.isWorking && isWorking)
+        ? now : previous.observedAt,
+    }));
     if (!isWorking) return;
     const interval = window.setInterval(() => {
-      setNow(Date.now());
+      setClock((previous) => ({ ...previous, now: Date.now() }));
     }, 1000);
     return () => window.clearInterval(interval);
-  }, [isWorking]);
+  }, [isWorking, lifecycleKey]);
 
   const stageInfo = describeGeneration(progress, elapsedMs);
   const readyDetails = [
@@ -79,7 +89,7 @@ export function PptGenerationProgress({
             <span id={headlineId} data-testid="generate-status-line" role={progress.phase === "error" ? undefined : "status"} aria-live={progress.phase === "error" ? undefined : "polite"} aria-atomic="true" className="font-medium text-foreground">
               {stageInfo.headline}
             </span>
-            {isWorking && (
+            {showElapsed && (
             <span className="text-muted-foreground tabular-nums font-mono">
               Elapsed {formatElapsed(elapsedMs)}
             </span>
@@ -151,7 +161,7 @@ export function PptGenerationProgress({
             </h4>
           </div>
 
-          {isWorking && (
+          {showElapsed && (
             <span className="text-sm text-muted-foreground tabular-nums font-mono">
               Elapsed {formatElapsed(elapsedMs)}
             </span>
