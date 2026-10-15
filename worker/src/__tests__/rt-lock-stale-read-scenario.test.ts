@@ -131,7 +131,9 @@ function addJobAfterFirstAttempt() {
     resultData: {
       bniWorkerSubmissionReceipts: {
         PALMS: { v: 1, payloadHash: hashOf("PALMS", palmsAt2100), result: { success: true } },
-        SPONSOR: { v: 1, payloadHash: hashOf("SPONSOR", "<sponsor/>"), result: { success: true } },
+        SPONSOR: { v: 1, payloadHash: hashOf("SPONSOR", "<sponsor/>"), result: { success: true, recalculate: "SPONSOR",
+          response: { success: true, sponsorsProcessed: 1, membersUpdated: 1 },
+          alert: { reportType: "SPONSOR", chapterId: KRONOS_CHAPTER.id } } },
       },
     },
     triggeredBy: "user-1",

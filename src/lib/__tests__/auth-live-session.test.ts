@@ -62,6 +62,7 @@ vi.mock("next-auth/providers/credentials", () => ({ default: vi.fn((config) => c
 import { prisma } from "@/lib/prisma";
 import { verifyPassword, verifyAutoLoginToken } from "@/lib/auth-utils";
 import { authConfig } from "../auth.config";
+import { canGeneratePpt } from "@/lib/authorization/ppt-generate-access";
 import { updateLtUserSchema } from "@/lib/validations/lt-user";
 
 const CHAPTER_A = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
@@ -110,6 +111,30 @@ beforeEach(async () => {
 });
 
 describe("auth.ts live JWT refresh", () => {
+  it.each([
+    [{ status: "ACTIVE", chapterId: CHAPTER_A }, true],
+    [{ status: "INACTIVE", chapterId: CHAPTER_A }, false],
+    [{ status: "ACTIVE", chapterId: CHAPTER_B }, false],
+    [null, false],
+  ])("refreshes PPT eligibility from the live member relation: %j", async (member, expected) => {
+    (prisma.user.findUnique as ReturnType<typeof vi.fn>).mockResolvedValue({
+      ...liveChapterAdmin, role: "LT_MEMBER", memberId: member ? "member-a" : null,
+      member, allowedPages: ["showrunner"],
+    });
+    const token = await capturedConfig.callbacks.jwt({
+      token: { id: "user-a", chapterId: CHAPTER_A, pptMemberActive: !expected },
+      trigger: "update", session: { pptMemberActive: !expected },
+    });
+    const session = await capturedConfig.callbacks.session({ session: { user: {} }, token });
+    expect(session.user.pptMemberActive).toBe(expected);
+    expect(canGeneratePpt(session.user)).toBe(expected);
+    const edgeSession = await authConfig.callbacks!.session!({ session: { user: {} }, token } as never);
+    expect(edgeSession.user).toHaveProperty("pptMemberActive", expected);
+    expect(session.user.allowedPages).toEqual(["/showrunner"]);
+    expect(prisma.user.findUnique).toHaveBeenCalledWith(expect.objectContaining({
+      select: expect.objectContaining({ member: { select: { chapterId: true, status: true } } }),
+    }));
+  });
   it.each(["password", "autoLoginToken"])("normalizes slashless grants at %s login before the JWT is issued", async (flow) => {
     (prisma.user.findUnique as ReturnType<typeof vi.fn>).mockResolvedValue({
       ...liveChapterAdmin, email: "lt@example.com", passwordHash: "test-hash",

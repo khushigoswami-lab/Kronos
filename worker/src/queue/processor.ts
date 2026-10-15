@@ -21,6 +21,7 @@ import { BrowserManager } from "../browser/manager";
 import { loginToBniConnect, isSessionValid, LoginResult } from "../browser/bni-login";
 import { downloadReport, DownloadResult } from "../browser/report-download";
 import { decryptCredentials } from "../crypto/credentials";
+import { submitRejectedSponsorDownload } from "./sponsor-failure";
 import { resolveBniConnectChapterName } from "../bni-connect-chapter-name";
 import { BniReportType, MeetingDay, Prisma } from "@prisma/client";
 
@@ -29,6 +30,25 @@ export interface ProcessResult {
   success: boolean;
   results: Map<BniReportType, DownloadResult>;
   error?: string;
+}
+
+/** Only the app's accepted Sponsor import receipt can carry Sponsor over a retry. */
+function hasSuccessfulSponsorImportReceipt(resultData: unknown, chapterId: string): boolean {
+  const record = (value: unknown): value is Record<string, unknown> =>
+    value !== null && typeof value === "object" && !Array.isArray(value);
+  if (!record(resultData) || !record(resultData.bniWorkerSubmissionReceipts)) return false;
+  const receipt = resultData.bniWorkerSubmissionReceipts.SPONSOR;
+  if (!record(receipt) || receipt.v !== 1 || typeof receipt.payloadHash !== "string" ||
+    !/^[a-f0-9]{64}$/.test(receipt.payloadHash) || !record(receipt.result)) return false;
+  const result = receipt.result;
+  const response = result.response;
+  const alert = result.alert;
+  return result.success === true && result.recalculate === "SPONSOR" &&
+    record(response) && response.success === true &&
+    typeof response.sponsorsProcessed === "number" && Number.isSafeInteger(response.sponsorsProcessed) && response.sponsorsProcessed > 0 &&
+    typeof response.membersUpdated === "number" && Number.isSafeInteger(response.membersUpdated) &&
+    response.membersUpdated >= 0 && response.membersUpdated <= response.sponsorsProcessed &&
+    record(alert) && alert.reportType === "SPONSOR" && alert.chapterId === chapterId;
 }
 
 export async function processJob(
@@ -297,6 +317,11 @@ export async function processJob(
         );
         results.set(reportType, downloadResult);
 
+        // Failed extraction uses a separate bounded diagnostic receipt, never
+        // an ordinary import receipt or successful retry-eligibility history.
+        await submitRejectedSponsorDownload(downloadResult, (html, diagnosticOnly) =>
+          submitToMainApp(job.id, "SPONSOR", html, job.reportMonth, diagnosticOnly));
+
         // Bind this attempt to its own row, initially retryable. Publishing scrape
         // success here would let a reclaimed attempt skip an unsubmitted report.
         // This also covers interruption before combined profile submission.
@@ -538,6 +563,18 @@ export async function loadCompletedReports(job: ClaimedJob, cutoffAt?: Date) {
     }
   }
   for (const [type, acceptance] of acceptedProfiles) latestByType.set(type, acceptance);
+  if (job.reportTypes.includes("SPONSOR")) {
+    // Scrape/diagnostic history cannot prove import acceptance. Read the current
+    // persisted receipt so committed response loss survives both later failure
+    // history and the stale claimed-job snapshot. Failed receipts stay retryable.
+    const persisted = await prisma.bniFetchJob.findUnique({
+      where: { id: job.id }, select: { resultData: true },
+    });
+    latestByType.delete("SPONSOR");
+    if (hasSuccessfulSponsorImportReceipt(persisted?.resultData, job.chapterId)) {
+      latestByType.set("SPONSOR", { success: true, startedAt: null });
+    }
+  }
   const completedReportTypes = new Set<BniReportType>();
   const priorReadStartedAt = new Map<BniReportType, Date>();
   const readBeforeCutoff: BniReportType[] = [];
@@ -789,7 +826,8 @@ async function submitToMainApp(
   jobId: string,
   reportType: BniReportType,
   htmlContent: string,
-  reportMonth: string | null
+  reportMonth: string | null,
+  diagnosticOnly?: true
 ): Promise<SubmitResult> {
   if (!config.api.workerApiKey) {
     return {
@@ -813,6 +851,7 @@ async function submitToMainApp(
           htmlContent,
           reportMonth: reportMonth || getCurrentMonth(),
           workerId: config.workerId,
+          ...(diagnosticOnly ? { diagnosticOnly: true } : {}),
         }),
       }
     );

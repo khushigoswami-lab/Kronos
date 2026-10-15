@@ -7,7 +7,7 @@
  *
  * Rule (matches `ppt.generate` in `authorizeChapterAction`):
  *   - SUPER_ADMIN and CHAPTER_ADMIN: always.
- *   - LT_MEMBER: only with a linked member AND a Showrunner grant, i.e. an
+ *   - LT_MEMBER: only with an ACTIVE chapter member AND a Showrunner grant, i.e. an
  *     active `showrunner` designation or the `/showrunner` allowed page.
  *   - everything else: never.
  */
@@ -31,6 +31,8 @@ export function hasShowrunnerGrant(
 export interface PptGenerateActor {
   role: string | null | undefined;
   memberId?: string | null;
+  /** Live ACTIVE membership in the session chapter, refreshed by auth.ts. */
+  pptMemberActive?: boolean;
   allowedPages?: readonly string[] | null;
   /** Slugs of the user's ACTIVE designations in the current chapter. */
   designations?: readonly string[] | null;
@@ -41,6 +43,6 @@ export function canGeneratePpt(actor: PptGenerateActor): boolean {
   if (actor.role !== "LT_MEMBER") return false;
   // The server never grants a write capability to an LT account without a
   // linked member, so the button must not show for one either.
-  if (!actor.memberId) return false;
+  if (!actor.memberId || actor.pptMemberActive !== true) return false;
   return hasShowrunnerGrant(actor.allowedPages, actor.designations);
 }

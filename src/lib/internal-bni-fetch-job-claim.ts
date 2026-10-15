@@ -3,6 +3,8 @@ import { canonicalJsonSha256 } from "@/lib/profile-preservation";
 import { prisma } from "@/lib/prisma";
 
 const RECEIPT_NAMESPACE = "bniWorkerSubmissionReceipts";
+// One bounded diagnostic receipt per job; it never reserves an import slot.
+const SPONSOR_DIAGNOSTIC_NAMESPACE = "bniWorkerSponsorDiagnosticReceipts";
 const RECEIPT_VERSION = 1;
 
 type TxClient = PrismaTypes.TransactionClient;
@@ -14,6 +16,7 @@ export type ClaimedBniSubmissionJob = {
   status: string;
   lockedBy: string | null;
   lockedAt: Date | null;
+  attempts: number;
   reportTypes: BniReportType[];
   reportMonth: string | null;
   triggeredBy: string;
@@ -28,6 +31,8 @@ export type ClaimedBniSubmissionInput = {
   payload: unknown;
   /** Compatibility cross-check only; the persisted job remains authoritative. */
   requestedChapterId?: string;
+  /** Capture-only SPONSOR path. Even a matching diagnostic requires a live claim. */
+  sponsorDiagnosticOnly?: true;
 };
 
 export class InternalBniSubmissionError extends Error {
@@ -68,8 +73,9 @@ function resultDataRecord(value: unknown): Record<string, unknown> {
 function receiptFor(
   resultData: Record<string, unknown>,
   reportType: InternalBniSubmissionReportType,
+  namespaceKey = RECEIPT_NAMESPACE,
 ): StoredReceipt | null {
-  const namespace = resultData[RECEIPT_NAMESPACE];
+  const namespace = resultData[namespaceKey];
   if (namespace === undefined) return null;
   if (!isRecord(namespace)) {
     throw new InternalBniSubmissionConflictError("Stored submission receipt namespace is malformed.");
@@ -92,15 +98,16 @@ function receiptResultData(
   reportType: InternalBniSubmissionReportType,
   payloadHash: string,
   result: Record<string, unknown>,
+  namespaceKey = RECEIPT_NAMESPACE,
 ): Prisma.InputJsonValue {
-  const previousNamespace = previous[RECEIPT_NAMESPACE];
+  const previousNamespace = previous[namespaceKey];
   if (previousNamespace !== undefined && !isRecord(previousNamespace)) {
     throw new InternalBniSubmissionConflictError("Stored submission receipt namespace is malformed.");
   }
 
   return {
     ...previous,
-    [RECEIPT_NAMESPACE]: {
+    [namespaceKey]: {
       ...(previousNamespace ?? {}),
       [reportType]: {
         v: RECEIPT_VERSION,
@@ -150,6 +157,12 @@ export async function withClaimedBniSubmission<T extends Record<string, unknown>
   input: ClaimedBniSubmissionInput,
   apply: (context: { tx: TxClient; job: ClaimedBniSubmissionJob }) => Promise<T>,
 ): Promise<{ chapterId: string; result: T; replayed: boolean }> {
+  const diagnostic = input.sponsorDiagnosticOnly === true;
+  if (diagnostic && (input.reportType !== "SPONSOR" ||
+    input.expectedReportTypes.length !== 1 || input.expectedReportTypes[0] !== "SPONSOR")) {
+    throw new InternalBniSubmissionConflictError("Diagnostic capture is authorized only for SPONSOR.");
+  }
+  const namespace = diagnostic ? SPONSOR_DIAGNOSTIC_NAMESPACE : RECEIPT_NAMESPACE;
   const payloadHash = canonicalJsonSha256({
     v: RECEIPT_VERSION,
     reportType: input.reportType,
@@ -168,6 +181,7 @@ export async function withClaimedBniSubmission<T extends Record<string, unknown>
         status: true,
         lockedBy: true,
         lockedAt: true,
+        attempts: true,
         reportTypes: true,
         reportMonth: true,
         triggeredBy: true,
@@ -184,7 +198,9 @@ export async function withClaimedBniSubmission<T extends Record<string, unknown>
     }
 
     const previousResultData = resultDataRecord(job.resultData);
-    const previous = receiptFor(previousResultData, input.reportType);
+    // Diagnostics carry no accepted-import replay authority after claim loss.
+    if (diagnostic) validateNewClaim(job, input);
+    const previous = receiptFor(previousResultData, input.reportType, namespace);
     if (previous) {
       if (previous.payloadHash !== payloadHash) {
         throw new InternalBniSubmissionConflictError(
@@ -200,6 +216,20 @@ export async function withClaimedBniSubmission<T extends Record<string, unknown>
 
     validateNewClaim(job, input);
     const result = await apply({ tx, job });
+
+    if (diagnostic) {
+      // Capture may await filesystem I/O. Recheck expiry, then bind the final
+      // write to the exact owner, lease and attempt read under the row lock.
+      validateNewClaim(job, input);
+      const updated = await tx.bniFetchJob.updateMany({
+        where: { id: job.id, status: "PROCESSING", lockedBy: input.workerId, lockedAt: job.lockedAt, attempts: job.attempts },
+        data: { resultData: receiptResultData(previousResultData, input.reportType, payloadHash, result, namespace) },
+      });
+      if (updated.count !== 1) {
+        throw new InternalBniSubmissionConflictError("The processing claim changed during diagnostic capture.");
+      }
+      return { chapterId: job.chapterId, result, replayed: false };
+    }
 
     await tx.bniFetchJob.update({
       where: { id: job.id },

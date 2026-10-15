@@ -293,8 +293,9 @@ describe("processJob — promotion candidates (T3)", () => {
   });
 
   test("the candidate persists a partial stamp (no meetingDate yet, so it is not a lock row) right after the download, keeping the receipts", async () => {
-    // First read (start of the attempt): nothing submitted yet. Later reads (the stamp): this attempt's
+    // Sponsor eligibility and the start-of-attempt discard see nothing submitted yet. Later reads (the stamp): this attempt's
     // own PALMS receipt is there.
+    vi.mocked(prisma.bniFetchJob.findUnique).mockResolvedValueOnce({ resultData: null } as never);
     vi.mocked(prisma.bniFetchJob.findUnique).mockResolvedValueOnce({ resultData: null } as never);
     vi.mocked(prisma.bniFetchJob.findUnique).mockResolvedValue({
       resultData: { bniWorkerSubmissionReceipts: { PALMS: { v: 1, payloadHash: "p", result: { success: true } } } },
@@ -543,6 +544,12 @@ describe("processJob - a read from before the cutoff is not carried over to a lo
 
   test("other report types are never touched: a stale SPONSOR read is still skipped", async () => {
     vi.mocked(prisma.bniFetchHistory.findMany).mockResolvedValue([rowAt("SPONSOR", true, "2026-10-06T15:30:00Z")] as never);
+    // Sponsor is outside the R&T cutoff rule, but a scrape alone is no import proof.
+    vi.mocked(prisma.bniFetchJob.findUnique).mockResolvedValue({ resultData: { bniWorkerSubmissionReceipts: {
+      SPONSOR: { v: 1, payloadHash: "a".repeat(64), result: { success: true, recalculate: "SPONSOR",
+        response: { success: true, sponsorsProcessed: 1, membersUpdated: 1 },
+        alert: { reportType: "SPONSOR", chapterId: "chapter-1" } } },
+    } } } as never);
 
     await processJob(candidate({ attempts: 2 }), browserManager);
 

@@ -7,6 +7,7 @@ vi.mock("../db/prisma", () => ({
   prisma: {
     bniCredential: { findUnique: vi.fn(), update: vi.fn() },
     bniFetchHistory: { findMany: vi.fn(), create: vi.fn(), update: vi.fn() },
+    bniFetchJob: { findUnique: vi.fn() },
   },
 }));
 vi.mock("../config", () => ({
@@ -62,6 +63,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   vi.mocked(withClaimedJob).mockImplementation(mockClaimApi(prisma).withClaimedJob);
   history = [];
+  vi.mocked(prisma.bniFetchJob.findUnique).mockResolvedValue({ resultData: null } as never);
   vi.mocked(prisma.bniCredential.findUnique).mockResolvedValue({
     id: "s31-credential", encryptedUsername: "dummy", encryptedPassword: "dummy",
     iv: "dummy", bniConnectChapterName: null,
