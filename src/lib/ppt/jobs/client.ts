@@ -49,11 +49,11 @@ function isTimeoutAbort(error: unknown): boolean {
   );
 }
 
-async function fetchWithTimeout(url: string, init: RequestInit): Promise<Response> {
+async function fetchWithTimeout(url: string, init: RequestInit, timeoutMs = PPT_JOB_REQUEST_TIMEOUT_MS): Promise<Response> {
   try {
     return await fetch(url, {
       ...init,
-      signal: AbortSignal.timeout(PPT_JOB_REQUEST_TIMEOUT_MS),
+      signal: AbortSignal.timeout(timeoutMs),
     });
   } catch (error) {
     if (isTimeoutAbort(error)) throw new PptJobTimeoutError();
@@ -160,10 +160,10 @@ export async function submitPptJob(
   return parsePptJobAdmission(await responseJson(response));
 }
 
-export async function getPptJob(jobId: string): Promise<PptJobStatus> {
+export async function getPptJob(jobId: string, timeoutMs = PPT_JOB_REQUEST_TIMEOUT_MS): Promise<PptJobStatus> {
   const response = await fetchWithTimeout(`${serviceUrl()}/jobs/${encodeURIComponent(jobId)}`, {
     cache: "no-store",
-  });
+  }, timeoutMs);
   if (!response.ok) return throwHttpError(response);
   return parsePptJobStatus(await responseJson(response));
 }

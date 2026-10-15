@@ -5,6 +5,7 @@ import type { CredentialsConfig } from "next-auth/providers/credentials";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 type Role = "SUPER_ADMIN" | "CHAPTER_ADMIN" | "LT_MEMBER";
+type MemberRecord = { id: string; chapterId: string; status: "ACTIVE" | "INACTIVE" };
 const h = vi.hoisted(() => ({
   config: null as NextAuthConfig | null,
   actor: {
@@ -19,6 +20,7 @@ const h = vi.hoisted(() => ({
   entitlements: vi.fn(), seat: vi.fn(), access: vi.fn(), grant: vi.fn(), raw: vi.fn(), routeAccess: vi.fn(),
   pageMap: {} as Record<string, string | null>, member: vi.fn(), userUpdate: vi.fn(),
   designations: vi.fn(),
+  currentMember: null as MemberRecord | null,
 }));
 
 vi.mock("next-auth", () => ({ default: (config: NextAuthConfig) => {
@@ -105,14 +107,22 @@ beforeEach(() => {
   h.actor = { ...h.actor, role: "LT_MEMBER", status: "ACTIVE", activationPending: false, chapterId: kronos.id, memberId: null, allowedPages: [] };
   h.pageMap = {};
   h.session = null;
+  h.currentMember = null;
   h.pathname = "/traffic-lights";
   sessionStorage.clear();
   window.history.replaceState(null, "", "/");
-  h.user.mockImplementation(async () => ({ ...h.actor, chapter: chapters.find(chapter => chapter.id === h.actor.chapterId) }));
+  h.user.mockImplementation(async () => ({
+    ...h.actor,
+    chapter: chapters.find(chapter => chapter.id === h.actor.chapterId),
+    // auth.ts selects the current relation on JWT refresh; memberId alone
+    // must never manufacture the pptMemberActive claim.
+    member: h.currentMember?.id === h.actor.memberId ? h.currentMember : null,
+  }));
   h.userUpdate.mockImplementation(async () => h.actor);
   h.designations.mockResolvedValue([]);
-  h.member.mockImplementation(async ({ where }: { where: { id: string; chapterId: string } }) =>
-    where.id === h.actor.memberId && where.chapterId === kronos.id ? { id: where.id, chapterId: kronos.id, status: "ACTIVE" } : null);
+  h.member.mockImplementation(async ({ where }: { where: MemberRecord }) =>
+    h.currentMember?.id === where.id && h.currentMember.chapterId === where.chapterId &&
+      h.currentMember.status === where.status ? h.currentMember : null);
   h.findUnique.mockImplementation(async ({ where }: { where: { id?: string; slug?: string } }) =>
     chapters.find((chapter) => where.id ? where.id === chapter.id : where.slug === chapter.slug) ?? null);
   h.findFirst.mockResolvedValue(kronos);
@@ -181,6 +191,7 @@ describe("combined S4.4 / S5.5 real callback and chapter dispatch", () => {
 
   it.each(["showrunner", " /showrunner/ "])("keeps unchanged legacy grant %j consistent through credentials, JWT, UI and live PPT authorization", async (grant) => {
     h.actor.memberId = "linked-active-member";
+    h.currentMember = { id: h.actor.memberId, chapterId: kronos.id, status: "ACTIVE" };
     h.actor.allowedPages = [grant];
     const storedPages = h.actor.allowedPages;
     const storedSnapshot = [...storedPages];
@@ -188,6 +199,7 @@ describe("combined S4.4 / S5.5 real callback and chapter dispatch", () => {
     const session = await login();
     expect(session.user.allowedPages).toEqual(["/showrunner"]);
     expect(session.user.designations).toEqual([]);
+    expect(session.user.pptMemberActive).toBe(true);
     expect(canGeneratePpt(session.user)).toBe(true);
     expect(await authorizeChapterAction(session, kronos.id, "ppt.generate")).toMatchObject({ ok: true });
     expect(h.actor.allowedPages).toBe(storedPages);
@@ -218,9 +230,11 @@ describe("combined S4.4 / S5.5 real callback and chapter dispatch", () => {
     { stored: [], normalized: [] },
   ])("does not promote legacy page list $stored to a PPT root grant", async ({ stored, normalized }) => {
     h.actor.memberId = "linked-active-member";
+    h.currentMember = { id: h.actor.memberId, chapterId: kronos.id, status: "ACTIVE" };
     h.actor.allowedPages = stored;
     const session = await login();
     expect(session.user.allowedPages).toEqual(normalized);
+    expect(session.user.pptMemberActive).toBe(true);
     expect(canGeneratePpt(session.user)).toBe(false);
     expect(await authorizeChapterAction(session, kronos.id, "ppt.generate")).toMatchObject({ ok: false, response: { status: 403 } });
     expect(h.actor.allowedPages).toEqual(stored);
@@ -231,6 +245,7 @@ describe("combined S4.4 / S5.5 real callback and chapter dispatch", () => {
 
   it.each([["roles"], ["dashboard"], ["showrunner%2fdecks"]])("keeps invalid-only stored grants %j denied without repairing the row", async (...stored) => {
     h.actor.memberId = "linked-active-member";
+    h.currentMember = { id: h.actor.memberId, chapterId: kronos.id, status: "ACTIVE" };
     h.actor.allowedPages = stored;
     const provider = h.config!.providers[0] as CredentialsConfig;
     expect(await provider.authorize({ email: h.actor.email, password: "fixture-password" }, new Request(origin))).toBeNull();
@@ -245,16 +260,49 @@ describe("combined S4.4 / S5.5 real callback and chapter dispatch", () => {
 
   it("retains designation-backed PPT authority with explicit empty legacy pages and revokes it live", async () => {
     h.actor.memberId = "linked-active-member";
+    h.currentMember = { id: h.actor.memberId, chapterId: kronos.id, status: "ACTIVE" };
     h.actor.allowedPages = [];
     h.designations.mockResolvedValue([{ updatedAt: new Date(0), roleDefinition: { slug: "showrunner", isActive: true, updatedAt: new Date(0) } }]);
     h.entitlements.mockResolvedValue({ planKeys: ["ppt"], modules: [{ key: "ppt", state: "ACTIVE", provenance: "PURCHASED", currentPeriodStart: new Date(0), currentPeriodEnd: new Date("2099-01-01") }], serviceKeys: [], services: [], renewalDate: null });
     const session = await login();
+    expect(session.user.pptMemberActive).toBe(true);
     expect(canGeneratePpt(session.user)).toBe(true);
     expect((await authorizeChapterAction(session, kronos.id, "ppt.generate")).ok).toBe(true);
     h.designations.mockResolvedValue([]);
     expect((await authorizeChapterAction(session, kronos.id, "ppt.generate")).ok).toBe(false);
     expect(h.actor.allowedPages).toEqual([]);
   });
+
+  it.each([
+    { name: "missing relation", member: null },
+    { name: "inactive member", member: { id: "linked-active-member", chapterId: kronos.id, status: "INACTIVE" } },
+    { name: "foreign chapter member", member: { id: "linked-active-member", chapterId: remembered.id, status: "ACTIVE" } },
+  ] satisfies Array<{ name: string; member: MemberRecord | null }>)(
+    "revokes stale PPT eligibility on actual JWT/session refresh: $name", async ({ member }) => {
+      h.actor.memberId = "linked-active-member";
+      h.currentMember = { id: h.actor.memberId, chapterId: kronos.id, status: "ACTIVE" };
+      h.actor.allowedPages = ["showrunner"];
+      h.entitlements.mockResolvedValue({ planKeys: ["ppt"], modules: [{ key: "ppt", state: "ACTIVE", provenance: "PURCHASED", currentPeriodStart: new Date(0), currentPeriodEnd: new Date("2099-01-01") }], serviceKeys: [], services: [], renewalDate: null });
+      const session = await login();
+      expect(session.user.pptMemberActive).toBe(true);
+      expect(canGeneratePpt(session.user)).toBe(true);
+      expect((await authorizeChapterAction(session, kronos.id, "ppt.generate")).ok).toBe(true);
+
+      h.currentMember = member;
+      // Even the stale, formerly valid session loses server authority before
+      // refresh; client updates cannot assert eligibility back into the JWT.
+      expect(await authorizeChapterAction(session, kronos.id, "ppt.generate")).toMatchObject({ ok: false, response: { status: 403 } });
+      const token = await h.config!.callbacks!.jwt!({
+        token: { id: h.actor.id, chapterId: kronos.id, pptMemberActive: true },
+        trigger: "update", session: { pptMemberActive: true },
+      } as never);
+      const refreshed = await h.config!.callbacks!.session!({ session: { user: {}, expires: "2099-01-01" }, token } as never);
+      requireAppSession(refreshed);
+      expect(refreshed.user.pptMemberActive).toBe(false);
+      expect(canGeneratePpt(refreshed.user)).toBe(false);
+      expect(refreshed.user.allowedPages).toEqual(["/showrunner"]);
+    },
+  );
 
   it("keeps an unknown-only LT role save denied at both login and existing-session refresh", async () => {
     const saved = updateLtUserSchema.parse({ allowedPages: ["/roles", "/upload", "/summary"] });

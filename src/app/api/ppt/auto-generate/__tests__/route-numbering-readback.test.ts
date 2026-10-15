@@ -3,6 +3,7 @@ import { NextRequest } from "next/server";
 import type { PptJobAdmission } from "@/lib/ppt/jobs/types";
 import { buildDesignationSlidesCore } from "@/lib/ppt/generators/designation-core.mjs";
 import { buildSlideData, type DisplayMode } from "@/lib/ppt/types";
+import { PptJobHttpError, PptJobTimeoutError } from "@/lib/ppt/jobs/client";
 
 const CHAPTER_ID = "chapter-numbering";
 const JOB_ID = "11111111-1111-4111-8111-111111111111";
@@ -83,8 +84,9 @@ let live: ReturnType<typeof definition>[];
 let stored: unknown;
 function deferred<T>() {
   let resolve!: (value: T) => void;
-  const promise = new Promise<T>(done => { resolve = done; });
-  return { promise, resolve };
+  let reject!: (error: unknown) => void;
+  const promise = new Promise<T>((done, fail) => { resolve = done; reject = fail; });
+  return { promise, resolve, reject };
 }
 
 function reuseReadyArtifacts() {
@@ -167,6 +169,8 @@ describe("K443 generation snapshot through real producer, persistence and GET", 
   });
 
   it("makes an intentionally omitted mapped zero-active-holder role current after READY", async () => {
+    // The post-bind repair lookup still sees QUEUED; the later poll sees READY.
+    mocks.job.mockResolvedValueOnce(admission());
     expect((await generate()).status).toBe(202);
     const payload = mocks.submit.mock.calls[0][0].payload;
     expect(payload.enabled.empty_role).toBe(false);
@@ -254,6 +258,7 @@ describe("K443 generation snapshot through real producer, persistence and GET", 
     live[1].section = "Leadership Team"; await generate();
     live[1].section = "Opening";
     mocks.submit.mockResolvedValue(admission({ deduplicated: true }));
+    mocks.job.mockResolvedValueOnce(admission());
     expect((await generate()).status).toBe(202);
     // B is still the last successful deck until selected A is observed READY.
     expect((await read()).numberingStale).toBe(true);
@@ -296,10 +301,137 @@ describe("K443 generation snapshot through real producer, persistence and GET", 
   });
 
   it("repairs the same job if READY was polled before its admission snapshot was recorded", async () => {
-    mocks.submit.mockImplementation(async () => { await poll(); return admission(); });
+    mocks.submit.mockImplementation(async () => {
+      await poll();
+      // A status response cannot establish which job this request will admit.
+      expect(stored).not.toHaveProperty("jobId");
+      expect(stored).not.toHaveProperty("slideKeys");
+      return admission();
+    });
     expect((await generate()).status).toBe(202);
     expect((await read()).numberingStale).toBe(false);
     expect(stored).toMatchObject({ jobId: JOB_ID, enabledDefinitions: SNAPSHOT });
+  });
+
+  it.each([400, 429, 507])("fences unrelated READY polls after first admission rejection %s", async status => {
+    stored = { jobId: JOB_ID, slideKeys: ["a", "b"], slidesCount: 2,
+      generatedAt: "2026-10-14T08:00:00.000Z", enabledDefinitions: SNAPSHOT };
+    const physical = structuredClone(stored) as Record<string, unknown>;
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      mocks.submit.mockRejectedValue(new PptJobHttpError("Synthetic rejection", status, null));
+      expect((await generate()).status).toBe(status);
+      expect(stored).toMatchObject({ numberingSelection: { version: 1, admissionState: "rejected" } });
+      mocks.job.mockResolvedValue(ready({ jobId: SECOND_JOB_ID, completedAt: "2026-10-15T09:00:00.000Z" }));
+      await poll(SECOND_JOB_ID);
+      expect(stored).toMatchObject(physical);
+      expect(stored).not.toHaveProperty("numberingSelection.jobId");
+    } finally { log.mockRestore(); }
+  });
+
+  it("keeps uncertain timeout fenced and pending rather than declaring rejection", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      mocks.submit.mockRejectedValue(new PptJobTimeoutError());
+      expect((await generate()).status).toBe(504);
+      expect(stored).toMatchObject({ numberingSelection: { version: 1 } });
+      expect(stored).not.toHaveProperty("numberingSelection.admissionState");
+      await poll();
+      expect(stored).not.toHaveProperty("slideKeys");
+    } finally { log.mockRestore(); }
+  });
+
+  it("does not let a delayed rejection revoke a newer successful reservation", async () => {
+    const entered = deferred<void>();
+    const rejected = deferred<PptJobAdmission>();
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      mocks.submit.mockImplementationOnce(() => { entered.resolve(); return rejected.promise; });
+      const older = generate(); await entered.promise;
+      mocks.submit.mockResolvedValue(ready({ jobId: SECOND_JOB_ID }));
+      await generate();
+      const selected = structuredClone(stored);
+      rejected.reject(new PptJobHttpError("Synthetic rejection", 429, null));
+      expect((await older).status).toBe(429);
+      expect(stored).toEqual(selected);
+    } finally { log.mockRestore(); }
+  });
+
+  it.each(["job", "chapter"])("rejects mismatched %s identity in post-binding early-completion repair", async mismatch => {
+    mocks.job.mockResolvedValue(ready(mismatch === "job" ? { jobId: SECOND_JOB_ID } : { chapterId: "another-chapter" }));
+    expect((await generate()).status).toBe(202);
+    expect(stored).not.toHaveProperty("slideKeys");
+    expect(stored).toMatchObject({ numberingSelection: { jobId: JOB_ID } });
+    mocks.job.mockResolvedValue(ready()); await poll();
+    expect(stored).toMatchObject({ jobId: JOB_ID, enabledDefinitions: SNAPSHOT });
+  });
+
+  it("refuses to bind an admission returned for another chapter", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      mocks.submit.mockResolvedValue(ready({ chapterId: "another-chapter" }));
+      expect((await generate()).status).toBe(502);
+      expect(stored).not.toHaveProperty("numberingSelection.jobId");
+      expect(stored).not.toHaveProperty("slideKeys");
+    } finally { log.mockRestore(); }
+  });
+
+  it("recovers a definitive first rejection only through a subsequent explicit verified admission", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      mocks.submit.mockRejectedValueOnce(new PptJobHttpError("Synthetic rejection", 507, null));
+      await generate();
+      mocks.submit.mockResolvedValue(ready());
+      expect((await generate()).status).toBe(202);
+      expect(stored).toMatchObject({ jobId: JOB_ID, enabledDefinitions: SNAPSHOT,
+        numberingSelection: { version: 2, jobId: JOB_ID } });
+      expect(stored).not.toHaveProperty("numberingSelection.admissionState");
+      expect((await read()).numberingStale).toBe(false);
+    } finally { log.mockRestore(); }
+  });
+
+  it("keeps a successfully admitted job resumable when the repair lookup is unavailable", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      mocks.job.mockRejectedValueOnce(new Error("Synthetic lookup failure"));
+      expect((await generate()).status).toBe(202);
+      expect(stored).toMatchObject({ numberingSelection: { jobId: JOB_ID } });
+      expect(stored).not.toHaveProperty("slideKeys");
+      await poll();
+      expect((await read()).numberingStale).toBe(false);
+    } finally { log.mockRestore(); }
+  });
+
+  it("returns the admitted pointer within a short repair timeout when status stalls", async () => {
+    vi.useFakeTimers();
+    const entered = deferred<void>();
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      mocks.job.mockImplementationOnce(async (_jobId: string, timeoutMs = 60_000) => {
+        entered.resolve();
+        await new Promise(resolve => setTimeout(resolve, timeoutMs));
+        throw new PptJobTimeoutError();
+      });
+      let returned: number | undefined;
+      const response = generate().then(result => { returned = result.status; return result; });
+      await entered.promise;
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(returned).toBe(202);
+      expect(await (await response).json()).toMatchObject({ jobId: JOB_ID });
+      expect(stored).toMatchObject({ numberingSelection: { jobId: JOB_ID } });
+    } finally { vi.useRealTimers(); log.mockRestore(); }
+  });
+
+  it("fences a repair lookup that completes after a newer selection", async () => {
+    const entered = deferred<void>(); const response = deferred<PptJobAdmission>();
+    mocks.job.mockImplementationOnce(() => { entered.resolve(); return response.promise; });
+    const older = generate(); await entered.promise;
+    mocks.submit.mockResolvedValue(ready({ jobId: SECOND_JOB_ID }));
+    await generate();
+    const selected = structuredClone(stored);
+    response.resolve(ready({ completedAt: "2026-10-15T09:00:00.000Z" }));
+    expect((await older).status).toBe(202);
+    expect(stored).toEqual(selected);
   });
 
   it("keeps unknown jobs conservative on pre-selection caches instead of inheriting another job's fresh snapshot", async () => {
