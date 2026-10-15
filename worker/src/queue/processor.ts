@@ -165,9 +165,9 @@ export async function processJob(
     // retry may carry over (below).
     const lockCycle = rtLockTarget ? getRtLockCycleForMeeting(rtLockTarget, job.chapter as RtLockChapter) : null;
 
-    // Skip only report types whose *latest* history row succeeded.
-    // Download often writes success:true before submit; a later submit failure
-    // must not permanently skip that report on retry.
+    // Skip only report types whose latest history row completed successfully.
+    // A scrape stays pending until submission (or its terminal no-HTML step)
+    // finishes, so claim loss before submit cannot authorize a retry skip.
     //
     // R&T lock: a job reading under a lock target never carries a PALMS / SLIPS_AUDIT read over from
     // before the cutoff. Such a read (an attempt that began at 21:00 IST, say) would otherwise be
@@ -255,7 +255,7 @@ export async function processJob(
             });
 
             // Create history record for failed re-login
-            await prisma.bniFetchHistory.create({
+            await createAttemptHistory(job, {
               data: {
                 chapterId: job.chapterId,
                 jobId: job.id,
@@ -297,15 +297,17 @@ export async function processJob(
         );
         results.set(reportType, downloadResult);
 
-        // Create history record
-        const downloadHistory = await prisma.bniFetchHistory.create({
+        // Bind this attempt to its own row, initially retryable. Publishing scrape
+        // success here would let a reclaimed attempt skip an unsubmitted report.
+        // This also covers interruption before combined profile submission.
+        const downloadHistory = await createAttemptHistory(job, {
           data: {
             chapterId: job.chapterId,
             jobId: job.id,
             reportType,
             reportMonth: job.reportMonth || getCurrentMonth(),
-            success: downloadResult.success,
-            errorMessage: downloadResult.error,
+            success: false,
+            errorMessage: downloadResult.success ? "Report downloaded; awaiting processing completion" : downloadResult.error,
             fileSize: downloadResult.fileBuffer?.length,
             startedAt: new Date(startTime),
             completedAt: new Date(),
@@ -359,6 +361,7 @@ export async function processJob(
                 error: submitResult.error,
               });
             } else {
+              await recordAcceptedReportHistory(job, reportType, downloadHistory.id);
               logger.info("Submitted to main app successfully", {
                 jobId: job.id,
                 reportType,
@@ -366,6 +369,10 @@ export async function processJob(
                 membersMatched: submitResult.membersMatched,
               });
             }
+          } else if (reportType === "SLIPS_AUDIT" && downloadResult.slipsOutcome === "MEETING_COMPLETE") {
+            // Includes terminal MEETING_COMPLETE Slips: its meeting stamp above
+            // must finish before the history can authorize carrying it over.
+            await recordAcceptedReportHistory(job, reportType, downloadHistory.id);
           }
         }
       } catch (error) {
@@ -378,19 +385,24 @@ export async function processJob(
         });
         overallSuccess = false;
 
-        await prisma.bniFetchHistory.create({
-          data: {
-            chapterId: job.chapterId,
-            jobId: job.id,
-            reportType,
-            reportMonth: job.reportMonth || getCurrentMonth(),
-            success: false,
-            errorMessage,
-            startedAt: new Date(startTime),
-            completedAt: new Date(),
-            durationMs: Date.now() - startTime,
-          },
-        });
+        const historyId = downloadHistoryIds.get(reportType);
+        if (historyId) {
+          await recordRejectedReportHistory(job, reportType, historyId, errorMessage);
+        } else {
+          await createAttemptHistory(job, {
+            data: {
+              chapterId: job.chapterId,
+              jobId: job.id,
+              reportType,
+              reportMonth: job.reportMonth || getCurrentMonth(),
+              success: false,
+              errorMessage,
+              startedAt: new Date(startTime),
+              completedAt: new Date(),
+              durationMs: Date.now() - startTime,
+            },
+          });
+        }
       }
     }
 
@@ -430,6 +442,9 @@ export async function processJob(
           error: profileSubmitResult.error,
         });
       } else {
+        for (const reportType of profileReportTypes) {
+          await recordAcceptedReportHistory(job, reportType, downloadHistoryIds.get(reportType));
+        }
         logger.info("Profile data submitted successfully", {
           jobId: job.id,
           refreshed: profileSubmitResult.refreshed,
@@ -461,6 +476,18 @@ export async function processJob(
       error: errorMessage,
     };
   }
+}
+
+/** Every new history row can change retry selection. Serialize the append with
+ * reclaim/import completion; a slow old download must not append over a newer
+ * attempt. Both the history insert and final lease check share the transaction. */
+async function createAttemptHistory(job: ClaimedJob, args: Pick<Prisma.BniFetchHistoryCreateArgs, "data">) {
+  let history!: { id: string };
+  await withClaimedJob(job, async (_row, tx) => {
+    history = await tx.bniFetchHistory.create(args);
+    return {};
+  });
+  return history;
 }
 
 /** Latest successful history is retry eligibility, with the existing R&T cutoff rule. */
@@ -546,21 +573,43 @@ export async function discardEarlierImportReceipts(job: ClaimedJob, types: BniRe
   });
 }
 
-/** Rejected scrape history remains retryable even if correcting its original row
- * fails. This writes only the attempt's own history, never job ownership/receipts. */
+/** Acceptance changes only the captured scrape row, never an app import or a
+ * newer attempt's row. Failure leaves it pending; never append a late success. */
+async function recordAcceptedReportHistory(
+  job: ClaimedJob, reportType: BniReportType, historyId: string | undefined,
+): Promise<void> {
+  try {
+    if (!historyId) throw new Error("Missing scrape history id");
+    await prisma.bniFetchHistory.update({
+      where: { id: historyId, jobId: job.id, chapterId: job.chapterId, reportType },
+      data: { success: true, errorMessage: null },
+    });
+  } catch (error) {
+    logger.warn("Could not finalize accepted scrape history; leaving it retryable", {
+      jobId: job.id, reportType, error: error instanceof Error ? error.message : String(error),
+    });
+  }
+}
+
+/** Exact-own-row correction is safe to repeat even after reclaim. An append
+ * would outrank newer import history, so the fallback needs current ownership
+ * and the existing transaction/final freshness fence. */
 export async function recordRejectedReportHistory(
   job: ClaimedJob, reportType: BniReportType, historyId: string | undefined, error: string,
 ): Promise<void> {
   try {
     if (!historyId) throw new Error("Missing scrape history id");
-    await prisma.bniFetchHistory.update({ where: { id: historyId }, data: { success: false, errorMessage: error } });
+    await prisma.bniFetchHistory.update({
+      where: { id: historyId, jobId: job.id, chapterId: job.chapterId, reportType },
+      data: { success: false, errorMessage: error },
+    });
   } catch (historyError) {
     logger.warn("Could not correct rejected history; recording failure", {
       jobId: job.id, reportType, error: historyError instanceof Error ? historyError.message : String(historyError),
     });
-    await prisma.bniFetchHistory.create({ data: {
-      chapterId: job.chapterId, jobId: job.id, reportType, reportMonth: job.reportMonth || getCurrentMonth(),
-      success: false, errorMessage: error, completedAt: new Date(),
+    await createAttemptHistory(job, { data: {
+        chapterId: job.chapterId, jobId: job.id, reportType, reportMonth: job.reportMonth || getCurrentMonth(),
+        success: false, errorMessage: error, completedAt: new Date(),
     } });
   }
 }

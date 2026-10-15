@@ -56,6 +56,8 @@ const palmsAfterCutoff = "<palms read after 21:30 IST/>";
 const hashOf = (reportType: string, html: string) => createHash("sha256").update(`${reportType}:${html}`).digest("hex");
 
 interface HistoryRow {
+  id?: string;
+  chapterId?: string;
   jobId: string;
   reportType: string;
   success: boolean;
@@ -167,8 +169,19 @@ beforeEach(() => {
     bniFetchHistory: {
       findMany: vi.fn(async ({ where }: { where: { jobId: string } }) => [...history].reverse().filter((h) => h.jobId === where.jobId)),
       create: vi.fn(async ({ data }: { data: any }) => {
-        history.push({ jobId: data.jobId, reportType: data.reportType, success: data.success, startedAt: data.startedAt ?? null });
-        return {};
+        const row = { ...data, id: `scrape-${history.length}`, startedAt: data.startedAt ?? null };
+        history.push(row);
+        return row;
+      }),
+      update: vi.fn(async ({ where, data }: {
+        where: Pick<HistoryRow, "id" | "jobId" | "chapterId" | "reportType">;
+        data: Partial<HistoryRow>;
+      }) => {
+        const row = history.find(row => row.id === where.id && row.jobId === where.jobId
+          && row.chapterId === where.chapterId && row.reportType === where.reportType);
+        if (!row) throw new Error("Unknown scrape history");
+        Object.assign(row, data);
+        return row;
       }),
     },
   });

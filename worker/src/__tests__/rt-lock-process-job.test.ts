@@ -13,7 +13,7 @@ import { vi, describe, test, expect, beforeEach } from "vitest";
 vi.mock("../db/prisma", () => ({
   prisma: {
     bniCredential: { findUnique: vi.fn(), update: vi.fn() },
-    bniFetchHistory: { findMany: vi.fn(), create: vi.fn() },
+    bniFetchHistory: { findMany: vi.fn(), create: vi.fn(), update: vi.fn() },
     bniFetchJob: { findUnique: vi.fn(), updateMany: vi.fn() },
   },
 }));
@@ -105,7 +105,8 @@ beforeEach(() => {
   } as never);
   vi.mocked(prisma.bniCredential.update).mockResolvedValue({} as never);
   vi.mocked(prisma.bniFetchHistory.findMany).mockResolvedValue([] as never);
-  vi.mocked(prisma.bniFetchHistory.create).mockResolvedValue({} as never);
+  vi.mocked(prisma.bniFetchHistory.create).mockResolvedValue({ id: "scrape-history" } as never);
+  vi.mocked(prisma.bniFetchHistory.update).mockResolvedValue({} as never);
   vi.mocked(prisma.bniFetchJob.findUnique).mockResolvedValue({ resultData: { rtLock: { v: 1, meetingDate: M, role: "LOCK", seq: 1 } } } as never);
   claimWrites.mockImplementation(async () => {});
   vi.mocked(decryptCredentials).mockReturnValue({ username: "user", password: "pw" } as never);

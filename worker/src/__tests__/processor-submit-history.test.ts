@@ -19,7 +19,7 @@ vi.mock("../config", () => ({
 vi.mock("../utils/logger", () => ({
   logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
 }));
-vi.mock("../queue/poller", async (original) => ({ ...(await original<typeof import("../queue/poller")>()), completeJob: vi.fn(), rescheduleJob: vi.fn() }));
+vi.mock("../queue/poller", async (original) => ({ ...(await original<typeof import("../queue/poller")>()), withClaimedJob: vi.fn(), completeJob: vi.fn(), rescheduleJob: vi.fn() }));
 vi.mock("../browser/manager", () => ({ BrowserManager: class {} }));
 vi.mock("../browser/bni-login", () => ({ loginToBniConnect: vi.fn(), isSessionValid: vi.fn() }));
 vi.mock("../browser/report-download", () => ({ downloadReport: vi.fn() }));
@@ -30,7 +30,8 @@ import { loginToBniConnect, isSessionValid } from "../browser/bni-login";
 import { downloadReport } from "../browser/report-download";
 import { decryptCredentials } from "../crypto/credentials";
 import { processJob, handleJobResult } from "../queue/processor";
-import { rescheduleJob, type ClaimedJob } from "../queue/poller";
+import { rescheduleJob, withClaimedJob, type ClaimedJob } from "../queue/poller";
+import { mockClaimApi } from "./helpers/mock-claim-api";
 import type { BrowserManager } from "../browser/manager";
 
 type HistoryRow = Pick<BniFetchHistory, "id" | "reportType" | "success" | "startedAt" | "errorMessage" | "createdAt">;
@@ -59,6 +60,7 @@ function accepted(): Response {
 
 beforeEach(() => {
   vi.resetAllMocks();
+  vi.mocked(withClaimedJob).mockImplementation(mockClaimApi(prisma).withClaimedJob);
   history = [];
   vi.mocked(prisma.bniCredential.findUnique).mockResolvedValue({
     id: "s31-credential", encryptedUsername: "dummy", encryptedPassword: "dummy",
@@ -171,10 +173,17 @@ describe("processJob submit history on retry", () => {
 
   test.each(["first", "second"])("re-downloads rejected profiles when the %s history correction fails", async (failedRow) => {
     const updateHistory = vi.mocked(prisma.bniFetchHistory.update).getMockImplementation()!;
-    if (failedRow === "second") {
-      vi.mocked<(...args: Parameters<typeof prisma.bniFetchHistory.update>) => Promise<Awaited<ReturnType<typeof prisma.bniFetchHistory.update>>>>(prisma.bniFetchHistory.update).mockImplementationOnce(updateHistory);
-    }
-    vi.mocked(prisma.bniFetchHistory.update).mockRejectedValueOnce(new Error("history update unavailable"));
+    const failedType = failedRow === "first" ? "CHAPTER_ROSTER" : "MEMBER_TRAINING";
+    let correctionFailed = false;
+    vi.mocked<(...args: Parameters<typeof prisma.bniFetchHistory.update>) => Promise<Awaited<ReturnType<typeof prisma.bniFetchHistory.update>>>>(prisma.bniFetchHistory.update).mockImplementation(async (args) => {
+      // Target the rejected profile correction, independently of successful
+      // reports now finalizing their own pending scrape histories first.
+      if (!correctionFailed && args.data.success === false && args.where.reportType === failedType) {
+        correctionFailed = true;
+        throw new Error("history update unavailable");
+      }
+      return updateHistory(args);
+    });
     fetchStub.mockResolvedValueOnce(accepted());
     fetchStub.mockResolvedValueOnce(new Response("profile rejected", { status: 422 }));
     const job = makeJob(["PALMS", "CHAPTER_ROSTER", "MEMBER_TRAINING"]);
@@ -182,6 +191,8 @@ describe("processJob submit history on retry", () => {
     const first = await processJob(job, browserManager);
     expect(first.success).toBe(false);
     expect(first.results.get("PALMS")?.success).toBe(true);
+    expect(correctionFailed).toBe(true);
+    expect(history.filter(row => row.reportType === failedType)).toHaveLength(2);
     for (const reportType of ["CHAPTER_ROSTER", "MEMBER_TRAINING"] as const) {
       expect(first.results.get(reportType)).toMatchObject({ success: false, error: "HTTP 422: profile rejected" });
       expect(history.filter((row) => row.reportType === reportType).at(-1)).toMatchObject({
