@@ -69,7 +69,9 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
       }
     }
 
-    return NextResponse.json({ data: member });
+    const { removedByAdminReason, ...publicMember } = member;
+    return NextResponse.json({ data: authorization.actor.capabilities?.includes("chapter.manage")
+      ? { ...publicMember, removedByAdminReason } : publicMember });
   } catch (error) {
     console.error("Error fetching member:", error);
     return NextResponse.json(
@@ -208,8 +210,8 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
     const { chapterId, id } = await params;
     const authorization = await authorizeChapterAction(session, chapterId, "chapter.manage");
     if (!authorization.ok) return authorization.response;
-    if (authorization.actor.role !== "CHAPTER_ADMIN" || authorization.actor.chapterId !== chapterId) {
-      return NextResponse.json({ error: "Chapter Admin only" }, { status: 403 });
+    if (!["CHAPTER_ADMIN", "SUPER_ADMIN"].includes(authorization.actor.role) || authorization.actor.chapterId !== chapterId) {
+      return NextResponse.json({ error: "Chapter Admin or Super Admin only" }, { status: 403 });
     }
 
     const existingMember = await prisma.member.findFirst({ where: { id, chapterId } });
@@ -226,13 +228,19 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
     // Preserve droppedAt and waitingForBni. Undo deliberately leaves status
     // inactive so only a subsequent authoritative BNI fetch can reactivate it.
     const updated = await prisma.member.updateMany({
-      where: { id, chapterId },
+      where: { id, chapterId, ...(parsed.data.action === "remove" ? { removedByAdminAt: null } : {}) },
       data: parsed.data.action === "remove"
         ? { status: "INACTIVE", removedByAdminAt: new Date(), removedByAdminReason: parsed.data.reason }
         : { removedByAdminAt: null, removedByAdminReason: null },
     });
-    if (updated.count === 0) return NextResponse.json({ error: "Member not found" }, { status: 404 });
     const member = await prisma.member.findFirst({ where: { id, chapterId } });
+    if (!member) return NextResponse.json({ error: "Member not found" }, { status: 404 });
+    // There is no member-action audit table. Record the actor in structured
+    // application audit logs without putting the private reason into logs.
+    if (updated.count > 0) console.info("[MEMBER_ADMIN_REMOVAL]", {
+      actorUserId: authorization.actor.userId, chapterId, memberId: id,
+      action: parsed.data.action, removedByAdminAt: member.removedByAdminAt, at: new Date().toISOString(),
+    });
     return NextResponse.json({ data: member });
   } catch (error) {
     console.error("Error changing admin removal:", error);

@@ -1,4 +1,4 @@
 -- Preserve the new override values before applying this rollback.
 ALTER TABLE "Member"
-DROP COLUMN "removedByAdminAt",
-DROP COLUMN "removedByAdminReason";
+DROP COLUMN IF EXISTS "removedByAdminAt",
+DROP COLUMN IF EXISTS "removedByAdminReason";

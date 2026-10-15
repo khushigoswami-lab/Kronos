@@ -149,6 +149,7 @@ function validateNewClaim(
 export async function withClaimedBniSubmission<T extends Record<string, unknown>>(
   input: ClaimedBniSubmissionInput,
   apply: (context: { tx: TxClient; job: ClaimedBniSubmissionJob }) => Promise<T>,
+  transactionOptions?: { maxWait: number; timeout: number },
 ): Promise<{ chapterId: string; result: T; replayed: boolean }> {
   const payloadHash = canonicalJsonSha256({
     v: RECEIPT_VERSION,
@@ -208,7 +209,7 @@ export async function withClaimedBniSubmission<T extends Record<string, unknown>
       },
     });
     return { chapterId: job.chapterId, result, replayed: false };
-  });
+  }, transactionOptions);
 }
 
 export function isInternalBniSubmissionError(error: unknown): error is InternalBniSubmissionError {

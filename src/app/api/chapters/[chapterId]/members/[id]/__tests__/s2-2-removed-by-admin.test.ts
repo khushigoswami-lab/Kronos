@@ -8,7 +8,7 @@ const { auth, authorize, db } = vi.hoisted(() => ({
 vi.mock("@/lib/auth", () => ({ auth }));
 vi.mock("@/lib/prisma", () => ({ prisma: db }));
 vi.mock("@/lib/authorization/chapter-action", () => ({ authorizeChapterAction: authorize }));
-import { PATCH, PUT } from "../route";
+import { GET, PATCH, PUT } from "../route";
 
 const chapterId = "chapter-s2-2";
 const id = "member-s2-2";
@@ -68,11 +68,36 @@ describe("S2.2 chapter-admin removal", () => {
     expect(member.status).toBe("ACTIVE");
   });
 
-  it.each(["LT_MEMBER", "SHOWRUNNER", "MEMBER", "SUPER_ADMIN"])("denies %s even if capability resolution allows it", async role => {
+  it.each(["LT_MEMBER", "SHOWRUNNER", "MEMBER"])("denies %s even if capability resolution allows it", async role => {
     authorize.mockResolvedValue({ ok: true, actor: { role, chapterId } });
     expect((await PATCH(request({ action: "remove", reason: "Left" }), params)).status).toBe(403);
     expect(member.status).toBe("ACTIVE");
     expect(db.member.findFirst).not.toHaveBeenCalled();
+  });
+
+  it("allows Super Admin removal in the authorized target chapter", async () => {
+    authorize.mockResolvedValue({ ok: true, actor: { role: "SUPER_ADMIN", chapterId, userId: "super-fixture" } });
+    expect((await PATCH(request({ action: "remove", reason: "Left" }), params)).status).toBe(200);
+    expect(member.status).toBe("INACTIVE");
+  });
+
+  it("repeated Remove preserves the original override timestamp and reason", async () => {
+    await PATCH(request({ action: "remove", reason: "Original" }), params);
+    const first = { ...member };
+    await PATCH(request({ action: "remove", reason: "Retry" }), params);
+    expect(member.removedByAdminAt).toEqual(first.removedByAdminAt);
+    expect(member.removedByAdminReason).toBe("Original");
+  });
+
+  it.each([false, true])("detail reason is private unless chapter.manage=%s", async manage => {
+    member.removedByAdminReason = "Private reason";
+    authorize.mockResolvedValue({ ok: true, actor: { role: manage ? "CHAPTER_ADMIN" : "LT_MEMBER", chapterId,
+      capabilities: manage ? ["member.read", "chapter.manage"] : ["member.read"] } });
+    const response = await GET(new NextRequest("http://localhost/test"), params);
+    const body = await response.json();
+    expect(response.status).toBe(200);
+    if (manage) expect(body.data.removedByAdminReason).toBe("Private reason");
+    else expect(body.data).not.toHaveProperty("removedByAdminReason");
   });
 
   it("honors live authorization denial before reading or mutating", async () => {

@@ -199,6 +199,7 @@ describe("POST /api/internal/bni-fetch/submit — claimed report receipt boundar
         expectedReportTypes: ["PALMS"],
       }),
       expect.any(Function),
+      { maxWait: 15_000, timeout: 60_000 },
     );
   });
 

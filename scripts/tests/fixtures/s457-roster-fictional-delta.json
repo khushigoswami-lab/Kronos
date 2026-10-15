@@ -1,0 +1,9 @@
+{
+  "members": [
+    { "id": "fiction-1", "firstName": "Dr. Kavish", "lastName": "Vora", "email": "fiction-one@example.test", "waitingForBni": false }
+  ],
+  "rows": [
+    { "fullName": "DR.KAVISH VORA", "firstName": "DR.KAVISH", "lastName": "VORA" }
+  ],
+  "expectedDeltas": []
+}

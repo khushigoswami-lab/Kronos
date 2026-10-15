@@ -11,8 +11,13 @@ import type { MemberStatus, Prisma } from "@prisma/client";
  * incomplete, empty, or corrupt (e.g., BNI Connect returned "No Matching Records Found").
  * In this case, skip deactivating unmatched members to prevent mass data loss.
  *
- * @param currentActiveCount Number of currently active members in the chapter
- * @param matchedActiveCount Number of active members matched in the incoming report
+ * Both counts exclude waitingForBni, even waiting members linked by this run:
+ * callers count from the pre-import snapshot. 4/10 skips; 5/10 allows normal
+ * deactivation, regardless of how many waiting members the report includes.
+ * An unresolved identity overrides G50 and protects the entire run's roster.
+ *
+ * @param currentActiveCount Number of established active members in the chapter
+ * @param matchedActiveCount Number of established active members matched in the report
  * @returns true if deactivation should be skipped, false if deactivation may proceed
  */
 export function shouldSkipDeactivation(

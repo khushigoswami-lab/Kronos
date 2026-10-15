@@ -4,6 +4,7 @@ import { authorizeChapterAction } from "@/lib/authorization/chapter-action";
 import { prisma } from "@/lib/prisma";
 import { createMemberSchema, memberQuerySchema } from "@/lib/validations/member";
 import { Prisma } from "@prisma/client";
+import { normalizeRosterName } from "@/lib/import/roster-matcher";
 
 type RouteParams = { params: Promise<{ chapterId: string }> };
 
@@ -81,7 +82,10 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
     ]);
 
     return NextResponse.json({
-      data: members,
+      data: authorization.actor.capabilities?.includes("chapter.manage") ? members : members.map(member => {
+        const { removedByAdminReason: _privateReason, ...publicMember } = member;
+        return publicMember;
+      }),
       pagination: {
         page: query.page,
         limit: query.limit,
@@ -146,7 +150,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
         );
       }
 
-      const sameName = (name: string) => name.trim().replace(/\s+/g, " ").toLowerCase();
+      const sameName = normalizeRosterName;
       const name = sameName(`${data.firstName} ${data.lastName}`);
       const chapterMembers = await tx.member.findMany({ where: { chapterId },
         select: { id: true, firstName: true, lastName: true } });
@@ -169,7 +173,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       });
 
       return NextResponse.json({ data: member }, { status: 201 });
-    });
+    }, { maxWait: 15_000, timeout: 60_000 });
   } catch (error) {
     if (error instanceof Error && error.name === "ZodError") {
       return NextResponse.json(
