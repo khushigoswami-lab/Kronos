@@ -67,6 +67,8 @@ export function usePptAutoGenerate(options: UsePptAutoGenerateOptions = {}) {
     submit,
     resume: resumeJob,
     reset,
+    retry,
+    clearProgress,
   } = usePptGenerationJob(jobOptions);
 
   const generate = useCallback(
@@ -90,9 +92,9 @@ export function usePptAutoGenerate(options: UsePptAutoGenerateOptions = {}) {
 
   const resume = useCallback(
     (input: Pick<PptAutoGenerateInput, "chapterId" | "meetingDate">) =>
-      resumeJob(storageKey(input.chapterId, input.meetingDate)),
+      resumeJob(storageKey(input.chapterId, input.meetingDate), input),
     [resumeJob],
   );
 
-  return { progress, isGenerating, submit, reset, generate, resume };
+  return { progress, isGenerating, submit, reset, clearProgress, retry, generate, resume };
 }

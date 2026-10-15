@@ -46,12 +46,18 @@ export function useChapterContext() {
 }
 
 export function usePptAutoGenerate() {
+  const state = new URLSearchParams(window.location.search).get("state");
+  const progress = state === "rendering"
+    ? { ...readyProgress, phase: "rendering" as const, phaseLabel: "Rendering", startedAt: new Date(Date.now() - 65_000).toISOString(), downloadUrl: null, warnings: [] }
+    : state === "error"
+      ? { ...readyProgress, phase: "error" as const, phaseLabel: "Error", error: "Unable to reach the PPT service. Please try again.", downloadUrl: null, warnings: [] }
+      : readyProgress;
   return {
-    progress: readyProgress,
-    isGenerating: false,
+    progress,
+    isGenerating: state === "rendering",
     generate: async () => ({ slidesCount: 4 }),
     resume: async () => undefined,
-    reset: () => undefined,
+    clearProgress: () => undefined,
   };
 }
 

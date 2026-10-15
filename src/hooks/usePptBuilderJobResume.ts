@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import { isPptMeetingDate } from "@/lib/ppt/generation-progress";
 
 export type PptBuilderMode = "auto" | "manual";
 
@@ -36,7 +37,7 @@ function parsePointer(raw: string, chapterId: string): PptBuilderJobPointer | nu
     if (
       record.chapterId !== chapterId ||
       typeof record.meetingDate !== "string" ||
-      !/^\d{4}-\d{2}-\d{2}$/.test(record.meetingDate) ||
+      !isPptMeetingDate(record.meetingDate) ||
       (record.mode !== "auto" && record.mode !== "manual") ||
       typeof record.storageKey !== "string"
     ) {
@@ -53,34 +54,41 @@ function parsePointer(raw: string, chapterId: string): PptBuilderJobPointer | nu
   }
 }
 
-function readPointer(chapterId: string): PptBuilderJobPointer | null {
+function readPointer(chapterId: string): { pointer: PptBuilderJobPointer; raw: string } | null {
   try {
     const raw = localStorage.getItem(pointerKey(chapterId));
     if (raw === null) return null;
     const parsed = parsePointer(raw, chapterId);
     if (!parsed) localStorage.removeItem(pointerKey(chapterId));
-    return parsed;
+    return parsed ? { pointer: parsed, raw } : null;
   } catch {
     return null;
   }
 }
 
-export function persistPptBuilderJobPointer(pointer: PptBuilderJobPointer): void {
+/** Every explicit build is a new durable intent, even for the same scope. */
+export function persistPptBuilderJobPointer(pointer: PptBuilderJobPointer): string | null {
   try {
-    localStorage.setItem(pointerKey(pointer.chapterId), JSON.stringify(pointer));
+    const raw = JSON.stringify({ ...pointer, intentId: crypto.randomUUID() });
+    localStorage.setItem(pointerKey(pointer.chapterId), raw);
+    return raw;
   } catch {
     // Job submission remains usable when browser storage is unavailable.
+    return null;
   }
 }
 
 export function clearPptBuilderJobPointer(
   chapterId: string,
   storageKey: string,
+  expectedRaw: string | null,
 ): void {
+  if (expectedRaw === null) return;
   try {
-    const current = readPointer(chapterId);
+    const current = parsePointer(expectedRaw, chapterId);
     if (
       current?.storageKey === storageKey &&
+      localStorage.getItem(pointerKey(chapterId)) === expectedRaw &&
       localStorage.getItem(storageKey) === null
     ) {
       localStorage.removeItem(pointerKey(chapterId));
@@ -92,34 +100,73 @@ export function clearPptBuilderJobPointer(
 
 export function usePptBuilderJobResume({
   selectedChapterId,
+  meetingDate,
+  mode,
+  clearProgress,
   resume,
   setMode,
   setMeetingDate,
 }: {
   selectedChapterId: string | null | undefined;
-  resume: (storageKey: string) => Promise<unknown>;
+  meetingDate: string;
+  mode: PptBuilderMode;
+  clearProgress: () => void;
+  resume: (storageKey: string, scope: { chapterId: string; meetingDate: string }) => Promise<unknown>;
   setMode: (mode: PptBuilderMode) => void;
   setMeetingDate: (date: string) => void;
 }): void {
   const resumedPointerRef = useRef<string | null>(null);
+  const chapterRef = useRef<string | null | undefined>(undefined);
+  const resumeTokenRef = useRef(0);
+
+  useEffect(() => () => {
+    resumeTokenRef.current += 1;
+    resumedPointerRef.current = null;
+    // StrictMode replays effects before restored state necessarily commits.
+    // Re-enter the chapter so that replay also restores the saved scope.
+    chapterRef.current = undefined;
+  }, []);
 
   useEffect(() => {
-    if (!selectedChapterId) return;
-    const pointer = readPointer(selectedChapterId);
-    if (!pointer) return;
-    const identity = `${pointer.chapterId}:${pointer.storageKey}`;
+    const chapterChanged = chapterRef.current !== selectedChapterId;
+    chapterRef.current = selectedChapterId;
+    if (chapterChanged) {
+      resumeTokenRef.current += 1;
+      resumedPointerRef.current = null;
+    }
+    // Restore the last flow when entering a chapter. Subsequent selections bind
+    // their own key rather than forcing the user back to that chapter's pointer.
+    const observed = selectedChapterId ? readPointer(selectedChapterId) : null;
+    const saved = chapterChanged ? observed?.pointer : null;
+    const pointer = saved ?? (selectedChapterId && isPptMeetingDate(meetingDate)
+      ? createPptBuilderJobPointer(selectedChapterId, meetingDate, mode) : null);
+    if (!pointer) {
+      resumeTokenRef.current += 1;
+      resumedPointerRef.current = null;
+      clearProgress();
+      return;
+    }
+    const identity = pointer.storageKey;
     if (resumedPointerRef.current === identity) return;
+    // Own the logical resume, not an effect run: restoring the saved controls
+    // reruns this effect without superseding the still-active operation.
+    const token = ++resumeTokenRef.current;
     resumedPointerRef.current = identity;
-    setMode(pointer.mode);
-    setMeetingDate(pointer.meetingDate);
-    void resume(pointer.storageKey)
+    if (saved) {
+      setMode(saved.mode);
+      setMeetingDate(saved.meetingDate);
+    }
+    clearProgress();
+    // Scope equality alone cannot distinguish a new build before 202 admission.
+    // A missing initial pointer never grants permission to delete a later one.
+    const expectedRaw = observed?.pointer.storageKey === pointer.storageKey ? observed.raw : null;
+    const clearObservedPointer = () => {
+      if (resumeTokenRef.current === token) clearPptBuilderJobPointer(pointer.chapterId, pointer.storageKey, expectedRaw);
+    };
+    void resume(pointer.storageKey, { chapterId: pointer.chapterId, meetingDate: pointer.meetingDate })
       .then((job) => {
-        if (job === null) {
-          clearPptBuilderJobPointer(pointer.chapterId, pointer.storageKey);
-        }
+        if (job === null) clearObservedPointer();
       })
-      .catch(() => {
-        clearPptBuilderJobPointer(pointer.chapterId, pointer.storageKey);
-      });
-  }, [resume, selectedChapterId, setMeetingDate, setMode]);
+      .catch(clearObservedPointer);
+  }, [clearProgress, meetingDate, mode, resume, selectedChapterId, setMeetingDate, setMode]);
 }
