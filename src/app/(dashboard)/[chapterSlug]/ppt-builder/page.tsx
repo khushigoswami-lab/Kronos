@@ -93,10 +93,15 @@ export default function PPTBuilderPage() {
   const { clearProgress: clearJobProgress, resume: resumeJob } = pptJob;
   const queryClient = useContext(QueryClientContext);
   const completionEpoch = useRef(0);
+  const refreshController = useRef<AbortController | null>(null);
   const [numberingRefreshError, setNumberingRefreshError] = useState<string | null>(null);
-  useEffect(() => () => { completionEpoch.current += 1; }, []);
+  useEffect(() => () => {
+    completionEpoch.current += 1;
+    refreshController.current?.abort();
+  }, []);
   const clearPptProgress = useCallback(() => {
     completionEpoch.current += 1;
+    refreshController.current?.abort();
     setNumberingRefreshError(null);
     clearJobProgress();
   }, [clearJobProgress]);
@@ -105,8 +110,11 @@ export default function PPTBuilderPage() {
       if (completionEpoch.current !== epoch) throw new DOMException("Operation aborted", "AbortError");
     };
     requireCurrent();
+    refreshController.current?.abort();
+    const controller = new AbortController();
+    refreshController.current = controller;
     try {
-      await refreshPptChapterReads(queryClient, chapterId);
+      await refreshPptChapterReads(queryClient, chapterId, controller.signal);
       requireCurrent();
     } catch (error) {
       requireCurrent();
@@ -116,6 +124,7 @@ export default function PPTBuilderPage() {
   }, [queryClient]);
   const resumeBuilderJob = useCallback(async (storageKey: string, scope: { chapterId: string; meetingDate: string }) => {
     const epoch = ++completionEpoch.current;
+    refreshController.current?.abort();
     const result = await resumeJob(storageKey, scope);
     // The durable flow identity matters: a manual/custom deck cannot publish
     // the chapter's physical order, even when its job is READY.
@@ -272,6 +281,7 @@ export default function PPTBuilderPage() {
     );
     const pointerIntent = persistPptBuilderJobPointer(pointer);
     const epoch = ++completionEpoch.current;
+    refreshController.current?.abort();
     setNumberingRefreshError(null);
     try {
       const result = await pptJob.submit({
@@ -466,6 +476,7 @@ export default function PPTBuilderPage() {
       return;
     }
     completionEpoch.current += 1;
+    refreshController.current?.abort();
     setNumberingRefreshError(null);
     let payloadForGeneration = meetingData;
     // Save current cards first, and use the response rather than stale client state.

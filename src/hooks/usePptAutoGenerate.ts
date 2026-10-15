@@ -75,15 +75,22 @@ export function usePptAutoGenerate(options: UsePptAutoGenerateOptions = {}) {
 
   const queryClient = useContext(QueryClientContext);
   const completionEpoch = useRef(0);
-  useEffect(() => () => { completionEpoch.current += 1; }, []);
+  const completionController = useRef<AbortController | null>(null);
+  useEffect(() => () => {
+    completionEpoch.current += 1;
+    completionController.current?.abort();
+  }, []);
   const complete = useCallback(async <T extends { chapterId: string } | null>(pending: Promise<T>, epoch: number): Promise<T> => {
+    completionController.current?.abort();
+    const controller = new AbortController();
+    completionController.current = controller;
     const requireCurrent = () => {
       if (completionEpoch.current !== epoch) throw new DOMException("Operation aborted", "AbortError");
     };
     try {
       const result = await pending;
       requireCurrent();
-      if (result) await refreshPptChapterReads(queryClient, result.chapterId);
+      if (result) await refreshPptChapterReads(queryClient, result.chapterId, controller.signal);
       requireCurrent();
       return result;
     } catch (error) {
@@ -95,10 +102,12 @@ export function usePptAutoGenerate(options: UsePptAutoGenerateOptions = {}) {
     complete(submitJob(input), ++completionEpoch.current), [complete, submitJob]);
   const clearProgress = useCallback(() => {
     completionEpoch.current += 1;
+    completionController.current?.abort();
     clearJobProgress();
   }, [clearJobProgress]);
   const reset = useCallback(() => {
     completionEpoch.current += 1;
+    completionController.current?.abort();
     resetJob();
   }, [resetJob]);
   const retry = useCallback(() => complete(retryJob(), ++completionEpoch.current), [complete, retryJob]);

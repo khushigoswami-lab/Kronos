@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { onlineManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DragEndEvent } from "@dnd-kit/core";
 import type { SlideDefinition } from "@/hooks/useSlideDefinitions";
@@ -138,7 +138,7 @@ beforeEach(() => {
     throw new Error(`Unexpected fixture request: ${url}`);
   });
 });
-afterEach(() => { hold.resolve(); pollHold?.resolve(); client.clear(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+afterEach(() => { hold.resolve(); pollHold?.resolve(); client.clear(); onlineManager.setOnline(true); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 async function moveSaveGenerate() {
   const view = render(<QueryClientProvider client={client}><SlideManagerPage /></QueryClientProvider>);
@@ -206,7 +206,7 @@ describe("K1.1 actual Slide Manager generation callback", { timeout: 15_000 }, (
     expect(screen.queryByRole("link", { name: "Download" })).not.toBeInTheDocument();
     expect(invalidate).not.toHaveBeenCalled();
     await waitFor(() => expect(invalidate).toHaveBeenCalledTimes(1), { timeout: 5000 });
-    expect(invalidate.mock.calls[0]).toEqual([{ queryKey: ["slide-definitions", "chapter"] }, { throwOnError: true }]);
+    expect(invalidate.mock.calls[0]).toEqual([{ queryKey: ["slide-definitions", "chapter"], refetchType: "none" }, { throwOnError: true }]);
     expect(reads).toBe(before + 1);
     expect(feedback.success).not.toHaveBeenCalled();
     expect(screen.getAllByTitle(/Out of date, generate to refresh/)).toHaveLength(2);
@@ -375,6 +375,12 @@ describe("K443 header full-page completion", { timeout: 15_000 }, () => {
   it.each([false, true].flatMap(resumed => ["chapter", "revocation", "unmount"].map(change => [resumed, change] as const)))("suppresses late header refetch errors (resume %s, cleanup %s)", async (resumed, change) => {
     reuse = true; failRefetch = true;
     const view = await headerMoveSave();
+    const fixtureFetch = globalThis.fetch;
+    const refreshSignals: AbortSignal[] = [];
+    vi.stubGlobal("fetch", (input: string | URL | Request, init?: RequestInit) => {
+      if (String(input).includes("slide-definitions?")) refreshSignals.push(init!.signal as AbortSignal);
+      return fixtureFetch(input, init);
+    });
     if (resumed) { view.rerender(fullPage(false)); storedHeaderJob(); view.rerender(fullPage()); }
     else { openHeader(); fireEvent.click(screen.getByRole("button", { name: "Download Deck (ZIP)" })); }
     await waitFor(() => expect(reads).toBe(3));
@@ -384,11 +390,68 @@ describe("K443 header full-page completion", { timeout: 15_000 }, () => {
       else harness.pptMemberActive = false;
       view.rerender(fullPage());
     }
+    expect(refreshSignals[0].aborted).toBe(true);
     await act(async () => { hold.resolve(); });
     expect(screen.queryByText(/PPT is ready, but slide numbering/)).not.toBeInTheDocument();
     expect(feedback.success).not.toHaveBeenCalled();
     expect(submissions).toBe(resumed ? 0 : 1);
     view.unmount();
+  });
+
+  it.each([false, true])("header READY supersedes pending initial page GET with no cache (resume %s)", async resumed => {
+    harness.headerMode = true; fresh = false; reuse = true;
+    const initial = deferred();
+    const fixtureFetch = globalThis.fetch;
+    const readSignals: AbortSignal[] = [];
+    vi.stubGlobal("fetch", async (input: string | URL | Request, init?: RequestInit) => {
+      const isRead = String(input).includes("slide-definitions?");
+      const first = isRead && readSignals.length === 0;
+      if (isRead) readSignals.push(init!.signal as AbortSignal);
+      const response = await fixtureFetch(input, init);
+      if (first) await initial.promise;
+      return response;
+    });
+    const view = render(fullPage(false));
+    await waitFor(() => expect(reads).toBe(1));
+    expect(client.getQueryData(["slide-definitions", "chapter", false, false])).toBeUndefined();
+    if (resumed) storedHeaderJob();
+    view.rerender(fullPage()); openHeader();
+    if (!resumed) fireEvent.click(screen.getByRole("button", { name: "Download Deck (ZIP)" }));
+    await screen.findByRole("link", { name: "Download ZIP" });
+    await waitFor(() => expect(reads).toBe(2));
+    expect(readSignals[0].aborted).toBe(true);
+    await act(async () => { initial.resolve(); });
+    expect(client.getQueryData(["slide-definitions", "chapter", false, false])).toBeUndefined();
+    await act(async () => { hold.resolve(); });
+    await waitFor(() => expect(client.getQueryData(["slide-definitions", "chapter", false, false])).toMatchObject({ numbering: { a: { start: 1 } }, numberingStale: false }));
+    fireEvent.click(within(screen.getByRole("dialog")).getAllByRole("button", { name: "Close" }).at(-1)!);
+    expect(screen.getByRole("button", { name: "Preview a" }).parentElement?.parentElement).toHaveTextContent("Slide 1");
+    expect(screen.queryByTitle(/Out of date, generate to refresh/)).not.toBeInTheDocument();
+    expect(submissions).toBe(resumed ? 0 : 1);
+    // With the first data now loaded, the actual page panel mounts and resumes
+    // the header's durable pointer, performing its own READY refresh as well.
+    expect(reads).toBe(3);
+  });
+
+  it.each([false, true])("offline header READY retains download and visible refresh error, reconnect reads without generation (resume %s)", async resumed => {
+    reuse = true;
+    const view = await headerMoveSave();
+    act(() => onlineManager.setOnline(false));
+    if (resumed) { view.rerender(fullPage(false)); storedHeaderJob(); view.rerender(fullPage()); }
+    openHeader();
+    if (!resumed) fireEvent.click(screen.getByRole("button", { name: "Download Deck (ZIP)" }));
+    await screen.findByRole("link", { name: "Download ZIP" });
+    await waitFor(() => expect(within(screen.getByRole("dialog")).getByRole("alert")).toHaveTextContent("PPT is ready, but slide numbering could not be refreshed."));
+    expect(reads).toBe(2);
+    expect(screen.getAllByTitle(/Out of date, generate to refresh/)).toHaveLength(2);
+    expect(screen.getByRole("link", { name: "Download ZIP" })).toHaveAttribute("href", job(true).downloadUrl);
+    expect(screen.queryByRole("button", { name: "Try Again" })).not.toBeInTheDocument();
+    act(() => onlineManager.setOnline(true));
+    await waitFor(() => expect(reads).toBe(3));
+    await act(async () => { hold.resolve(); });
+    await waitFor(() => expect(screen.queryByTitle(/Out of date, generate to refresh/)).not.toBeInTheDocument());
+    expect(submissions).toBe(resumed ? 0 : 1);
+    expect(feedback.success).not.toHaveBeenCalled();
   });
   it("StrictMode header resumes READY exactly once without relying on the panel callback", async () => {
     fresh = false; harness.headerMode = true;
@@ -405,7 +468,7 @@ describe("K443 header full-page completion", { timeout: 15_000 }, () => {
     await waitFor(() => expect(screen.queryByTitle(/Out of date, generate to refresh/)).not.toBeInTheDocument());
     expect(submissions).toBe(0);
     expect(feedback.success).not.toHaveBeenCalled();
-    expect(invalidate.mock.calls[0]).toEqual([{ queryKey: ["slide-definitions", "chapter"] }, { throwOnError: true }]);
+    expect(invalidate.mock.calls[0]).toEqual([{ queryKey: ["slide-definitions", "chapter"], refetchType: "none" }, { throwOnError: true }]);
     view.unmount();
   });
 });

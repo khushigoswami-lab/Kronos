@@ -74,11 +74,11 @@ export interface SlideDefinitionsResponse {
 export function useSlideDefinitions(chapterId: string | null, enabledOnly = false, includeCopies = false, includeArchived = false, enabled = true) {
   return useQuery({
     queryKey: ["slide-definitions", chapterId, enabledOnly, includeArchived],
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
       const params = new URLSearchParams();
       if (!enabledOnly) params.set("enabledOnly", "false");
       if (includeArchived) params.set("includeArchived", "true");
-      const res = await fetch(`/api/chapters/${chapterId}/slide-definitions?${params}`);
+      const res = await fetch(`/api/chapters/${chapterId}/slide-definitions?${params}`, { signal });
       if (!res.ok) throw new Error("Failed to fetch slide definitions");
       return res.json() as Promise<SlideDefinitionsResponse>;
     },
