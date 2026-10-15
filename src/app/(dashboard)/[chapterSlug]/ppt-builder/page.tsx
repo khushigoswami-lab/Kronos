@@ -105,7 +105,7 @@ export default function PPTBuilderPage() {
     setNumberingRefreshError(null);
     clearJobProgress();
   }, [clearJobProgress]);
-  const refreshAutoReads = useCallback(async (chapterId: string, epoch: number, jobId: string) => {
+  const refreshAutoReads = useCallback(async (chapterId: string, epoch: number, jobId: string, explicitAdmission = false) => {
     const requireCurrent = () => {
       if (completionEpoch.current !== epoch) throw new DOMException("Operation aborted", "AbortError");
     };
@@ -114,7 +114,7 @@ export default function PPTBuilderPage() {
     const controller = new AbortController();
     refreshController.current = controller;
     try {
-      await refreshPptChapterReads(queryClient, chapterId, controller.signal, jobId);
+      await refreshPptChapterReads(queryClient, chapterId, controller.signal, jobId, { explicitAdmission });
       requireCurrent();
     } catch (error) {
       requireCurrent();
@@ -299,7 +299,7 @@ export default function PPTBuilderPage() {
         chapterId: selectedChapterId,
         meetingDate,
       });
-      await refreshAutoReads(selectedChapterId, epoch, result.jobId);
+      await refreshAutoReads(selectedChapterId, epoch, result.jobId, true);
       toast.success(`ZIP ready with ${result.slidesCount} slides`);
     } catch (e) {
       if (completionEpoch.current !== epoch) return;

@@ -17,7 +17,7 @@ type OwnedRead = {
 // Providers owns the actor/chapter authorization boundary. Never share across clients.
 const ownership = new WeakMap<QueryClient, Map<Query, OwnedRead>>();
 
-function acquireRead(client: QueryClient, query: Query, signal: AbortSignal, generation?: string): Promise<void> {
+function acquireRead(client: QueryClient, query: Query, signal: AbortSignal, generation?: string, explicitAdmission = false): Promise<void> {
   let reads = ownership.get(client);
   if (!reads) { reads = new Map(); ownership.set(client, reads); }
   const ownedReads = reads;
@@ -57,9 +57,10 @@ function acquireRead(client: QueryClient, query: Query, signal: AbortSignal, gen
     read.leases.add(settle);
     signal.addEventListener("abort", abort, { once: true });
     if (signal.aborted) { abort(); return; }
-    // Only an immutable server job identity qualifies an earlier READY read.
-    // Unknown/different generations require a new read after their READY barrier.
-    if (generation && read.attempt?.generation === generation && query.state.fetchStatus !== "idle" && query.promise === read.attempt.promise) return;
+    // Resumes can share a validated job's ongoing read. An explicit admission
+    // may republish that same job over another deck, so it always needs a read
+    // after its own publication barrier. Existing leases keep the same deadline.
+    if (!explicitAdmission && generation && read.attempt?.generation === generation && query.state.fetchStatus !== "idle" && query.promise === read.attempt.promise) return;
     const attempt: Attempt = { promise: undefined, generation };
     // Transfer every lease before cancellation; old handlers cannot settle them.
     read.attempt = attempt;
@@ -82,7 +83,7 @@ function acquireRead(client: QueryClient, query: Query, signal: AbortSignal, gen
 }
 
 /** Read server-owned numbering; never synthesize it from a job's slide keys. */
-export async function refreshPptChapterReads(queryClient: QueryClient | undefined, chapterId: string, signal?: AbortSignal, generation?: string): Promise<void> {
+export async function refreshPptChapterReads(queryClient: QueryClient | undefined, chapterId: string, signal?: AbortSignal, generation?: string, context?: { explicitAdmission: boolean }): Promise<void> {
   if (!queryClient) return;
   const controller = new AbortController();
   const abort = () => controller.abort();
@@ -97,7 +98,7 @@ export async function refreshPptChapterReads(queryClient: QueryClient | undefine
     requireCurrent();
     await Promise.all(queryClient.getQueryCache().findAll({ queryKey, type: "active" })
       .filter(query => !query.isDisabled())
-      .map(query => acquireRead(queryClient, query, controller.signal, generation)));
+      .map(query => acquireRead(queryClient, query, controller.signal, generation, context?.explicitAdmission)));
     requireCurrent();
   } catch {
     requireCurrent();

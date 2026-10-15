@@ -71,6 +71,57 @@ function resume(hook: ReturnType<typeof usePptAutoGenerate>, jobId = id) {
 async function release(index: number, start = 1) {
   await act(async () => reads[index].response.resolve(Response.json(data(start))));
 }
+function generate(hook: ReturnType<typeof usePptAutoGenerate>) {
+  let pending!: ReturnType<typeof hook.generate>;
+  act(() => { pending = hook.generate(input); });
+  return pending.then(value => ({ value, error: null }), error => ({ value: null, error }));
+}
+
+describe("explicit reselection with actual Providers", () => {
+  it.each([id, nextId])("two explicit admissions transfer leases to the latest read (job %s)", async secondId => {
+    const transport = globalThis.fetch;
+    vi.stubGlobal("fetch", (url: string | URL | Request, init?: RequestInit) => {
+      if (init?.method === "POST") {
+        posts++;
+        return Promise.resolve(Response.json({ ...job(posts === 1 ? id : secondId), deduplicated: true }, { status: 202 }));
+      }
+      return transport(url, init);
+    });
+    const { result } = mount();
+    let settled = 0;
+    const a = generate(result.current.a).then(value => { settled++; return value; });
+    await waitFor(() => expect(reads).toHaveLength(1));
+    const b = generate(result.current.b).then(value => { settled++; return value; });
+    await waitFor(() => expect(reads).toHaveLength(2));
+    expect(reads[0].signal.aborted).toBe(true);
+    await release(0, 9);
+    expect(settled).toBe(0);
+    expect(result.current.client.getQueryData(key)).toEqual(data(2));
+    await release(1);
+    expect((await a).error).toBeNull(); expect((await b).error).toBeNull();
+    expect(settled).toBe(2); expect(posts).toBe(2);
+    expect(result.current.client.getQueryData(key)).toEqual(data(1));
+  });
+  it("same-job explicit reselection transfers resume leases but keeps the original deadline", async () => {
+    const transport = globalThis.fetch;
+    vi.stubGlobal("fetch", (url: string | URL | Request, init?: RequestInit) => {
+      if (init?.method === "POST") { posts++; return Promise.resolve(Response.json({ ...job(), deduplicated: true }, { status: 202 })); }
+      return transport(url, init);
+    });
+    const { result } = mount(); vi.useFakeTimers();
+    const a = resume(result.current.a);
+    await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+    const b = generate(result.current.b);
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    expect(reads).toHaveLength(2);
+    expect(reads[0].signal.aborted).toBe(true);
+    await act(async () => { await vi.advanceTimersByTimeAsync(5_001); });
+    expect((await a).error).toBeInstanceOf(PptNumberingRefreshError);
+    expect((await b).error).toBeInstanceOf(PptNumberingRefreshError);
+    expect(reads.every(read => read.signal.aborted)).toBe(true);
+    expect(posts).toBe(1);
+  });
+});
 describe("shared READY refresh with actual Providers", () => {
   it.each([false, true])("two same-job consumers await the same qualified read (StrictMode %s)", async strict => {
     const { result } = mount(strict);
