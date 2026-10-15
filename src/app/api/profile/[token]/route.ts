@@ -65,9 +65,9 @@ export async function GET(
       return NextResponse.redirect(new URL(alias.canonicalUrl, request.url), 307);
     }
 
-    if (profile.member.status !== "ACTIVE" || profile.member.chapter.status !== "ACTIVE") {
-      return NextResponse.json({ error: "Profile not found" }, { status: 404 });
-    }
+    // Legacy profile tokens retain historical read access for inactive members
+    // and chapters. Chapter PIN and configured member OTP still authorize GET;
+    // POST, uploads and draft/form routes keep their inactive-status denials.
     const access = await requireProfileAccess(request, {
       chapterSettings: profile.member.chapter.settings,
       chapterId: profile.member.chapterId,

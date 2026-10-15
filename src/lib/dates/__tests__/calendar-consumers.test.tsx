@@ -1,6 +1,9 @@
 // @vitest-environment node
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
+import { cookies } from "next/headers";
+import { RequestCookiesAdapter } from "next/dist/server/web/spec-extension/adapters/request-cookies";
+import { SYNTHETIC_AUTH_SECRET, SYNTHETIC_PIN_SETTINGS, syntheticPinCookie } from "@/test/synthetic-public-auth";
 
 const { session, credentials, whatsapp, notification, db } = vi.hoisted(() => ({
   session: vi.fn(), credentials: vi.fn(), whatsapp: vi.fn(), notification: vi.fn(),
@@ -12,6 +15,7 @@ const { session, credentials, whatsapp, notification, db } = vi.hoisted(() => ({
   },
 }));
 vi.mock("@/lib/auth", () => ({ auth: session }));
+vi.mock("next/headers", () => ({ cookies: vi.fn() }));
 vi.mock("@/lib/prisma", () => ({ prisma: db }));
 vi.mock("@/lib/notifications/create-notification", () => ({ createNotification: notification }));
 vi.mock("@/lib/whatsapp/cloud-api", async (importOriginal) => ({
@@ -36,9 +40,11 @@ const memberId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 const invalidDates = ["2026-02-31", "2026-04-31", "2026-13-01", "2026-01-00", "2026-02-29", "2026-2-01", "2026-02-01\n"];
 const chapterParams = () => ({ params: Promise.resolve({ chapterId }) });
 const publicParams = () => ({ params: Promise.resolve({ token: "calendar", memberId }) });
-const read = (date: string) => new NextRequest(`http://localhost/calendar?meetingDate=${encodeURIComponent(date)}`);
+const read = (date: string) => new NextRequest(`http://localhost/calendar?meetingDate=${encodeURIComponent(date)}`, {
+  headers: { cookie: syntheticPinCookie(chapterId) },
+});
 const write = (date: string) => new NextRequest("http://localhost/calendar", {
-  method: "POST", headers: { "Content-Type": "application/json" },
+  method: "POST", headers: { "Content-Type": "application/json", cookie: syntheticPinCookie(chapterId) },
   body: JSON.stringify({ meetingDate: date, response: "ATTENDING", memberId, notificationType: "ABSENCE_2", message: "Fixture notice" }),
 });
 const consumers = [
@@ -52,13 +58,17 @@ const consumers = [
 
 beforeEach(() => {
   vi.resetAllMocks();
+  vi.stubEnv("APP_SECRET", SYNTHETIC_AUTH_SECRET);
+  // Each server-page invocation receives the same signed request-scoped cookie
+  // store as the route request. Keep real canAccessPublicChapter enforcement.
+  vi.mocked(cookies).mockImplementation(async () => RequestCookiesAdapter.seal(read("2028-02-29").cookies));
   session.mockResolvedValue({ user: { id: "calendar-operator", role: "SUPER_ADMIN", chapterId } });
   db.user.findUnique.mockResolvedValue({
     id: "calendar-operator", role: "SUPER_ADMIN", status: "ACTIVE", chapterId, memberId: null,
     allowedPages: [], updatedAt: new Date("2026-10-03T00:00:00.000Z"),
   });
   const chapter = {
-    id: chapterId, name: "Calendar Fixture", slug: "calendar", status: "ACTIVE", settings: {},
+    id: chapterId, name: "Calendar Fixture", slug: "calendar", status: "ACTIVE", settings: SYNTHETIC_PIN_SETTINGS,
     meetingDay: "SATURDAY", membershipFee: 0, currency: "INR", timezone: "Asia/Kolkata",
     slipCutoffTimeOfDay: "23:59", isReferenceChapter: false,
     whatsappPhoneNumberId: null, whatsappTokenCiphertext: null, whatsappTokenIv: null,
@@ -81,7 +91,7 @@ beforeEach(() => {
   credentials.mockResolvedValue(null);
   notification.mockResolvedValue(undefined);
 });
-afterEach(() => vi.useRealTimers());
+afterEach(() => { vi.useRealTimers(); vi.unstubAllEnvs(); });
 
 describe("remaining meeting date consumers", () => {
   for (const [name, handler] of [

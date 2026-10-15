@@ -18,8 +18,8 @@ afterEach(() => { vi.unstubAllEnvs(); vi.restoreAllMocks(); });
 it("rejects a ZIP signature with no actual ZIP package", () => {
   expect(validatePptxUploadBytes(Buffer.concat([Buffer.from("PK\x03\x04"), Buffer.alloc(8000)]), "deck.pptx").ok).toBe(false);
 });
-it("validates the actual generated private fixture without revealing its contents", () => {
-  expect(validatePptxUploadBytes(readFileSync("artifacts/pathway-K/K4-TAKEOVER/private/source-staging-5b71c396.pptx"), "deck.pptx").ok).toBe(true);
+it("validates the wholly SYNTHETIC source package without private evidence dependencies", () => {
+  expect(validatePptxUploadBytes(readFileSync("tests/fixtures/k4/synthetic-rnt.pptx"), "deck.pptx").ok).toBe(true);
 });
 it.each(["traversal", "duplicate", "bomb", "missing-part", "doctype", "external-file", "corrupt"])("rejects unsafe package %s", (name) => {
   expect(validatePptxUploadBytes(readFileSync(`tests/fixtures/k4/${name}.pptx`), "deck.pptx").ok).toBe(false);

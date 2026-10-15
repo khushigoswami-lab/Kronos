@@ -30,13 +30,44 @@ export function memberImageSvgError(
   }
 
   if (bytes) {
-    // Scan the complete XML rather than a short header: comments/DOCTYPE can
-    // precede the root. Removing NULs also exposes ASCII markup in UTF-16/32;
-    // the optional replacement pair accounts for their byte-order marks.
-    const text = Buffer.from(bytes).toString("utf8").replace(/\0/g, "");
+    // XML bytes must be decoded before examining names: treating UTF-16 as
+    // UTF-8 can turn a Unicode prefix's low byte into another ':' separator.
+    const buffer = Buffer.from(bytes);
+    const asciiXmlStart = (byte: number) => [0x3c, 0x20, 0x09, 0x0a, 0x0d].includes(byte);
+    const [a, b, c, d] = buffer;
+    // UTF-32/UCS-4 (including unusual byte orders) and EBCDIC are unsupported.
+    // Their signatures cannot be raster images; fail closed instead of guessing.
+    if ((a === 0 && b === 0 && ((c === 0 && asciiXmlStart(d)) || (asciiXmlStart(c) && d === 0) ||
+          (c === 0xfe && d === 0xff) || (c === 0xff && d === 0xfe))) ||
+        (a === 0xff && b === 0xfe && c === 0 && d === 0) ||
+        (asciiXmlStart(a) && b === 0 && c === 0) || (a === 0 && asciiXmlStart(b) && c === 0 && d === 0) ||
+        (a === 0x4c && b === 0x6f && c === 0xa7 && d === 0x94)) {
+      return SVG_UPLOAD_ERROR;
+    }
+    let encoding = "utf-8";
+    if ((a === 0xff && b === 0xfe) || (asciiXmlStart(a) && b === 0)) encoding = "utf-16le";
+    else if ((a === 0xfe && b === 0xff) || (a === 0 && asciiXmlStart(b))) encoding = "utf-16be";
+
+    // Leave raster bytes alone. For XML candidates, reject malformed sequences
+    // rather than silently replacing characters and inspecting a different name.
+    const xmlCandidate = encoding !== "utf-8" || /^\s*</u.test(buffer.toString("utf8"));
+    if (!xmlCandidate) return null;
+    let text: string;
+    try {
+      text = new TextDecoder(encoding, { fatal: true }).decode(buffer);
+    } catch {
+      return SVG_UPLOAD_ERROR;
+    }
+    if (text.includes("\0")) return SVG_UPLOAD_ERROR;
+    const declaredEncoding = /^\s*<\?xml\s[^?]*\bencoding\s*=\s*["']([^"']+)["']/iu.exec(text)?.[1].toLowerCase();
+    if (declaredEncoding && declaredEncoding !== encoding &&
+        !(declaredEncoding === "utf-16" && encoding.startsWith("utf-16"))) {
+      return SVG_UPLOAD_ERROR;
+    }
+    // Scan the complete XML: comments/DOCTYPE can precede the SVG root.
     // Conservatively accept any bounded XML prefix token here, including all
     // Unicode XML Name characters, rather than ASCII-only JavaScript \w.
-    if (/^\s*(?:\uFFFD{2})?\s*</.test(text) && /<(?:[^\s<>/:]+:)?svg(?=[\s/>])/iu.test(text)) {
+    if (/^\s*</u.test(text) && /<(?:[^\s<>/:]+:)?svg(?=[\s/>])/iu.test(text)) {
       return SVG_UPLOAD_ERROR;
     }
   }

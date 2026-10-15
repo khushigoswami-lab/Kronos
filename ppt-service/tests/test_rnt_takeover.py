@@ -1,4 +1,4 @@
-"""K4 regressions. Private fixture tests report counts/hashes, never member text."""
+"""SYNTHETIC K4 regressions. REAL standalone receipts remain outside CI fixtures."""
 import hashlib
 import io
 import json
@@ -15,12 +15,12 @@ from rnt_swap import swap_rnt_numbers
 from rnt_package import validate_pptx_bytes
 
 ROOT = Path(__file__).resolve().parents[2]
-SOURCE = ROOT / "artifacts/pathway-K/K4-TAKEOVER/private/source-staging-5b71c396.pptx"
-SOURCE_SHA = "494fcaa7f523ac3ebd237e9cdcb97dc0f637f0d56458fb2766dedd7237390a41"
+SOURCE = ROOT / "tests/fixtures/k4/synthetic-rnt.pptx"
+SOURCE_SHA = "e31499d74cc456407f0cff477a194bbdbcd0cf9d791f699ef89bfa37f6f07203"
 NS = {"a": "http://schemas.openxmlformats.org/drawingml/2006/main"}
 
 
-def _private_names(raw):
+def _synthetic_names(raw):
     prs = Presentation(io.BytesIO(raw))
     names = []
     for slide in prs.slides:
@@ -36,23 +36,35 @@ def _private_names(raw):
     return names
 
 
-def test_real_generated_deck_changes_only_three_text_nodes_and_keeps_every_other_part(tmp_path):
+def test_synthetic_package_changes_only_three_text_nodes_and_keeps_every_other_part(tmp_path):
     raw = SOURCE.read_bytes()
     assert hashlib.sha256(raw).hexdigest() == SOURCE_SHA
-    names = _private_names(raw)
+    # Rebuild from source in-process, proving no private artifact is a hidden input.
+    import runpy
+    generate = runpy.run_path(str(SOURCE.with_name("generate-synthetic-rnt.py")))["generate"]
+    assert generate() == raw
+    validate_pptx_bytes(raw)
+    names = _synthetic_names(raw)
     assert len(names) > 2
+    assert names == ["QA Synthetic 01", "QA Synthetic 02", "QA Synthetic 03"]
     unique = next(n for n in names if names.count(n) == 1)
     out = tmp_path / "result.pptx"
     result = swap_rnt_numbers(io.BytesIO(raw), {unique: {"oneToOnes": 71, "referrals": 72, "ceus": 73}}, out)
-    assert len(result["swapped"]) == 1, "Expected one actual-deck match"
+    assert result["swapped"] == [unique], "Expected one synthetic-deck match"
     changed = 0
     media = 0
     with ZipFile(io.BytesIO(raw)) as before, ZipFile(out) as after:
         assert before.namelist() == after.namelist()
+        assert before.comment == after.comment
+        assert len([n for n in before.namelist() if n.endswith('.mp4')]) == 6
         for name in before.namelist():
             a, b = before.read(name), after.read(name)
+            ia, ib = before.getinfo(name), after.getinfo(name)
+            for attribute in ('date_time', 'compress_type', 'external_attr', 'internal_attr', 'create_system', 'extra', 'comment'):
+                assert getattr(ia, attribute) == getattr(ib, attribute), (name, attribute)
             if name.startswith("ppt/media/"):
                 media += 1
+                assert a == b, "Synthetic media bytes changed"
             if a == b:
                 continue
             changed += 1
@@ -91,7 +103,7 @@ def test_actual_route_refuses_disk_path_input():
     assert response.status_code == 400
 
 
-def test_actual_route_returns_private_deck_not_static_url():
+def test_actual_route_returns_synthetic_deck_as_private_response_not_static_url():
     from app import app
     response = app.test_client().post("/rnt-swap", data={"file": (io.BytesIO(SOURCE.read_bytes()), "deck.pptx"), "stats": json.dumps({})}, content_type="multipart/form-data")
     assert response.status_code == 200
@@ -106,10 +118,10 @@ def test_package_rejects_unsafe_archives(name):
         validate_pptx_bytes((ROOT / f"tests/fixtures/k4/{name}.pptx").read_bytes())
 
 
-def test_real_deck_duplicate_names_remain_unchanged(tmp_path):
+def test_synthetic_deck_duplicate_names_remain_unchanged(tmp_path):
     raw = SOURCE.read_bytes()
-    names = _private_names(raw)
-    copied = tmp_path / "duplicate-private.pptx"
+    names = _synthetic_names(raw)
+    copied = tmp_path / "duplicate-synthetic.pptx"
     changed = False
     with ZipFile(io.BytesIO(raw)) as a, ZipFile(copied, "w") as b:
         for item in a.infolist():

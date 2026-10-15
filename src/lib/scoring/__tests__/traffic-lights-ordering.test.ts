@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import { DEFAULT_SCORING_RULES } from "@/lib/validations/scoring-rules";
+import { SYNTHETIC_AUTH_SECRET, SYNTHETIC_PIN_SETTINGS, syntheticPinCookie } from "@/test/synthetic-public-auth";
 
-const ch = { id: "c1", meetingDay: "TUESDAY", timezone: "UTC", slipCutoffTimeOfDay: "09:00", currency: "INR" };
+const ch = { id: "c1", status: "ACTIVE", settings: SYNTHETIC_PIN_SETTINGS, meetingDay: "TUESDAY", timezone: "UTC", slipCutoffTimeOfDay: "09:00", currency: "INR" };
 const mockPrisma = vi.hoisted(() => ({
   chapter: { findUnique: vi.fn() },
   monthlyScore: { findMany: vi.fn(), count: vi.fn(), groupBy: vi.fn(), aggregate: vi.fn() },
@@ -21,8 +22,16 @@ import { GET as pubGET } from "@/app/api/public/[token]/scores/route";
 
 const privP = { params: Promise.resolve({ chapterId: "c1" }) };
 const pubP = { params: Promise.resolve({ token: "c1" }) };
-const pG = (q: string) => privGET(new NextRequest(`http://a${q}`), privP).then(r => r.json());
-const uG = (q: string) => pubGET(new NextRequest(`http://a${q}`), pubP).then(r => r.json());
+const pG = async (q: string) => {
+  const response = await privGET(new NextRequest(`http://a${q}`), privP);
+  expect(response.status).toBe(200);
+  return response.json();
+};
+const uG = async (q: string) => {
+  const response = await pubGET(new NextRequest(`http://a${q}`, { headers: { cookie: syntheticPinCookie("c1") } }), pubP);
+  expect(response.status).toBe(200);
+  return response.json();
+};
 
 const d = { attendanceRate: 100, oneToOnePerWeek: 1, ceuPerWeek: 1, referralsPerWeek: 1, tyfcbRatio: 1, visitorCount: 1, sponsorCount: 0, oneToOneScore: 20, ceuScore: 10, referralScore: 10, tyfcbScore: 10, visitorScore: 10, sponsorScore: 0, meetingsInPeriod: 24, colorStatus: "GREEN" };
 const makeScore = (id: string, totalScore = 70, attendanceScore = 10) => ({
@@ -52,11 +61,12 @@ function mockPrismaStore(ds: any[]) {
 describe("traffic-lights ordering and pagination", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.stubEnv("APP_SECRET", SYNTHETIC_AUTH_SECRET);
     vi.useFakeTimers().setSystemTime(new Date("2026-10-01T12:00:00Z"));
     mockPrisma.chapter.findUnique.mockResolvedValue(ch);
     mockPrisma.rawActivityData.findMany.mockResolvedValue([]);
   });
-  afterEach(() => vi.useRealTimers());
+  afterEach(() => { vi.useRealTimers(); vi.unstubAllEnvs(); });
 
   it("page 1 is prefix of full list, page 2 has remaining IDs, and APIs agree", async () => {
     mockPrismaStore(Array.from({ length: 30 }, (_, i) => makeScore(`m-${String(i + 1).padStart(2, "0")}`)));

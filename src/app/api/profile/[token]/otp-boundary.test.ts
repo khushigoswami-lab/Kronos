@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import { createSignedPublicPinCookie, getPublicPinCookieName } from "@/lib/public-pin";
-import { createProfileAccessGrantCookie, hashProfileAccessGrantNonce, hashProfileAccessGrantRecipient } from "@/lib/profile-access-grant";
+import { createProfileAccessGrantCookie, hashProfileAccessGrantNonce, hashProfileAccessGrantRecipient, PROFILE_ACCESS_GRANT_COOKIE } from "@/lib/profile-access-grant";
 
 vi.mock("@/lib/prisma", () => ({ prisma: {
   memberProfile: { findUnique: vi.fn() }, member: { findMany: vi.fn() },
@@ -104,12 +104,6 @@ describe("ordinary legacy profile uses real member-bound OTP and transactional c
     expect(prisma.member.findMany).not.toHaveBeenCalled();
     expect(submitProfileRevision).not.toHaveBeenCalled();
   });
-  it.each(["member", "chapter"])("keeps inactive %s inaccessible", async (scope) => {
-    (scope === "member" ? profile.member : profile.member.chapter).status = "INACTIVE";
-    expect((await GET(request("GET", true), params)).status).toBe(404);
-    expect((await POST(request("POST", true), params)).status).toBe(404);
-    expect(submitProfileRevision).not.toHaveBeenCalled();
-  });
   it("keeps PIN authorization ahead of OTP and data access", async () => {
     expect((await POST(request("POST", true, payload, false), params)).status).toBe(401);
     expect(prisma.profileAccessGrant.findUnique).not.toHaveBeenCalled();
@@ -120,5 +114,85 @@ describe("ordinary legacy profile uses real member-bound OTP and transactional c
     expect((await GET(request("GET"), params)).status).toBe(200);
     expect((await POST(request("POST"), params)).status).toBe(201);
     expect(tx.profileAccessGrant.updateMany).not.toHaveBeenCalled();
+  });
+});
+
+// A GET-only active-status check used to break the historical read contract
+// and mask PIN/OTP denials with 404. Exercise real authorization for each state.
+describe.each([
+  ["inactive chapter", "INACTIVE", "ACTIVE"],
+  ["inactive member", "ACTIVE", "INACTIVE"],
+  ["inactive chapter and member", "INACTIVE", "INACTIVE"],
+])("secured legacy historical read: %s", (_label, chapterStatus, memberStatus) => {
+  beforeEach(() => {
+    profile.member.chapter.status = chapterStatus;
+    profile.member.status = memberStatus;
+  });
+
+  it("returns 200 with chapter PIN and bound OTP, redacts metadata and never consumes or writes", async () => {
+    const originalGrant = structuredClone(grant);
+    const response = await GET(request("GET", true), params);
+    expect(response.status).toBe(200);
+    const body = await response.json();
+    expect(body).toMatchObject({ data: { id: "synthetic-profile-id", member: {
+      id: "synthetic-member", chapterId: "synthetic-chapter", email: recipient,
+    } }, members: [] });
+    expect(body.data.member).not.toHaveProperty("chapter");
+    expect(body.data.member).not.toHaveProperty("status");
+    expect(JSON.stringify(body)).not.toMatch(/publicPin|requireProfileOtp|nonceHash|recipientHash|consumedAt|synthetic-grant/);
+    expect(prisma.member.findMany).toHaveBeenCalledExactlyOnceWith({
+      where: { chapterId: "synthetic-chapter", status: "ACTIVE" },
+      select: { id: true, firstName: true, lastName: true }, orderBy: { firstName: "asc" },
+    });
+    expect(grant).toEqual(originalGrant);
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+    expect(submitProfileRevision).not.toHaveBeenCalled();
+  });
+
+  it.each(["missing", "tampered", "foreign chapter"])("returns 401 for %s PIN despite valid OTP", async (pin) => {
+    const req = request("GET", true, payload, false);
+    if (pin === "tampered") req.cookies.set(getPublicPinCookieName("synthetic-chapter"), "invalid-signature");
+    if (pin === "foreign chapter") req.cookies.set(getPublicPinCookieName("foreign-chapter"), createSignedPublicPinCookie("foreign-chapter"));
+    const response = await GET(req, params);
+    expect(response.status).toBe(401);
+    expect((await response.json()).error).toMatch(/pin/i);
+    expect(prisma.profileAccessGrant.findUnique).not.toHaveBeenCalled();
+    expect(prisma.member.findMany).not.toHaveBeenCalled();
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["missing cookie", 401], ["tampered cookie", 401], ["missing grant", 401],
+    ["foreign member", 403], ["foreign chapter", 403], ["foreign recipient", 401],
+    ["wrong nonce", 403], ["expired grant", 401], ["consumed grant", 401],
+  ] as const)("denies %s with %i despite valid chapter PIN", async (invalid, status) => {
+    const req = request("GET", invalid !== "missing cookie");
+    if (invalid === "tampered cookie") req.cookies.set(PROFILE_ACCESS_GRANT_COOKIE, "invalid-signature");
+    if (invalid === "missing grant") vi.mocked(prisma.profileAccessGrant.findUnique).mockResolvedValue(null);
+    if (invalid === "foreign member") grant.memberId = "foreign-member";
+    if (invalid === "foreign chapter") grant.chapterId = "foreign-chapter";
+    if (invalid === "foreign recipient") grant.recipientHash = hashProfileAccessGrantRecipient("foreign@example.test");
+    if (invalid === "wrong nonce") grant.nonceHash = hashProfileAccessGrantNonce("foreign-nonce");
+    if (invalid === "expired grant") grant.expiresAt = new Date(0);
+    if (invalid === "consumed grant") grant.consumedAt = new Date();
+    const response = await GET(req, params);
+    expect(response.status).toBe(status);
+    expect((await response.json()).error).toMatch(/verification/i);
+    expect(prisma.member.findMany).not.toHaveBeenCalled();
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+    expect(submitProfileRevision).not.toHaveBeenCalled();
+  });
+
+  it("returns 200 with PIN alone only when configured OTP is OFF", async () => {
+    profile.member.chapter.settings.requireProfileOtp = false;
+    expect((await GET(request("GET"), params)).status).toBe(200);
+    expect(prisma.profileAccessGrant.findUnique).not.toHaveBeenCalled();
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it("keeps POST at 404 even with valid PIN and bound OTP", async () => {
+    expect((await POST(request("POST", true), params)).status).toBe(404);
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+    expect(submitProfileRevision).not.toHaveBeenCalled();
   });
 });

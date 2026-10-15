@@ -1,5 +1,6 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
+import { SYNTHETIC_AUTH_SECRET, SYNTHETIC_PIN_SETTINGS, syntheticPinCookie } from "@/test/synthetic-public-auth";
 
 vi.mock("@/lib/prisma", () => ({
   prisma: {
@@ -39,17 +40,17 @@ import { GET as profileGET, POST as profilePOST } from "@/app/api/public/[token]
 import { GET as draftGET, PUT as draftPUT } from "@/app/api/public/[token]/members/[memberId]/profile/draft/route";
 import { GET as legacyTokenGET, POST as legacyTokenPOST } from "@/app/api/profile/[token]/route";
 
-const INACTIVE_SRC = { id: "ch-s", name: "Source", slug: "test-kronos", status: "INACTIVE", settings: {} };
-const ACTIVE_KRONOS = { id: "ch-k", name: "Kronos", slug: "kronos", status: "ACTIVE", settings: {} };
+const INACTIVE_SRC = { id: "ch-s", name: "Source", slug: "test-kronos", status: "INACTIVE", settings: SYNTHETIC_PIN_SETTINGS };
+const ACTIVE_KRONOS = { id: "ch-k", name: "Kronos", slug: "kronos", status: "ACTIVE", settings: SYNTHETIC_PIN_SETTINGS };
 const SRC_MEM = { id: "m-s", chapterId: "ch-s", firstName: "S", lastName: "P", email: "s@e.co", company: "C", category: "K", status: "ACTIVE" };
 const CANONICAL_MEM = { id: "m-c", chapterId: "ch-k", firstName: "S", lastName: "P", email: "s@e.co", company: "C", category: "K", status: "ACTIVE" };
 
 const pParams = (token = "test-kronos", memberId = "m-s") => ({ params: Promise.resolve({ token, memberId }) });
 const lParams = (token = "leg-tok") => ({ params: Promise.resolve({ token }) });
 const req = (url: string, body?: unknown, method = "POST") => new NextRequest(url, {
-  method, headers: { "content-type": "application/json" }, body: body !== undefined ? JSON.stringify(body) : undefined,
+  method, headers: { "content-type": "application/json", cookie: syntheticPinCookie("ch-s", "ch-k") }, body: body !== undefined ? JSON.stringify(body) : undefined,
 });
-const getReq = () => new NextRequest("http://localhost/test");
+const getReq = () => new NextRequest("http://localhost/test", { headers: { cookie: syntheticPinCookie("ch-s", "ch-k") } });
 
 const submitBody = { requestId: "r1", draftId: "d1", expectedDraftRevision: 1, displayFirstName: "S", displayLastName: "P", companyName: "A", presentingCategory: "S" };
 const draftBody = { requestId: "rd", draftId: "d1", expectedRevision: 1, draftData: { note: "t" } };
@@ -81,7 +82,7 @@ function mockActiveCanonical() {
 function legProf(chStat = "ACTIVE", mStat = "ACTIVE", chId = "ch-k") {
   return {
     id: "leg-prof", profileToken: "leg-tok", memberId: "m-s",
-    member: { id: "m-s", chapterId: chId, firstName: "H", lastName: "M", email: "s@e.co", company: "C", category: "A", status: mStat, chapter: { status: chStat, settings: {} } },
+    member: { id: "m-s", chapterId: chId, firstName: "H", lastName: "M", email: "s@e.co", company: "C", category: "A", status: mStat, chapter: { id: chId, status: chStat, settings: SYNTHETIC_PIN_SETTINGS } },
   };
 }
 const expectConflictArchived = () =>
@@ -89,6 +90,7 @@ const expectConflictArchived = () =>
 
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.stubEnv("APP_SECRET", SYNTHETIC_AUTH_SECRET);
   vi.mocked(prisma.$transaction).mockImplementation(async (cb: any) => cb({}));
   vi.mocked(requireProfileAccess).mockResolvedValue({ ok: true, required: false } as never);
   vi.mocked(resolvePublicProfileAliasForScopedMember).mockResolvedValue(RETAIN);
@@ -97,6 +99,7 @@ beforeEach(() => {
   vi.mocked(saveProfileDraftRevision).mockResolvedValue({ ok: true, entityId: "d-1", revision: 1, replayed: false });
   vi.mocked(readCanonicalProfileConsolidationContext).mockResolvedValue({ kind: "NO_ALIAS" } as never);
 });
+afterEach(() => vi.unstubAllEnvs());
 
 describe("retired source profile endpoints", () => {
   describe("GET /api/public/[token]/members/[memberId]/profile", () => {

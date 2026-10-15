@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import { installPublicPinFixture, withTestPublicPin } from "@/test/public-pin-fixture";
 import { createSignedPublicPinCookie, getPublicPinCookieName } from "@/lib/public-pin";
+import { ambiguousXmlCases, encodedSvgCases, svgOtpCookie, svgOtpGrant, svgOtpKey } from "@/test/svg-encoding-fixture";
 
 // Keep real validators, storage orchestration and public POST; intercept only
 // filesystem, database and transcode service boundaries. PIN/OTP checks are real.
@@ -9,7 +10,7 @@ const storage = vi.hoisted(() => ({
   mkdir: vi.fn(), readdir: vi.fn(), open: vi.fn(), writeFile: vi.fn(), close: vi.fn(),
 }));
 vi.mock("fs", () => ({ default: { promises: storage } }));
-vi.mock("@/lib/prisma", () => ({ prisma: { member: { findFirst: vi.fn() } } }));
+vi.mock("@/lib/prisma", () => ({ prisma: { member: { findFirst: vi.fn() }, profileAccessGrant: { findUnique: vi.fn() } } }));
 vi.mock("@/lib/public-token", () => ({ resolveChapterByToken: vi.fn() }));
 vi.mock("@/lib/uploads/video-transcode", () => ({
   fetchVideoTranscode: vi.fn(() => { throw new Error("Unexpected service request"); }),
@@ -38,14 +39,14 @@ beforeEach(() => {
   vi.mocked(prisma.member.findFirst).mockResolvedValue({ id: "s4-3-member", email: "fixture@example.test", status: "ACTIVE" } as never);
 });
 
-function request(file: File, category: string, pinChapter: string | null = "s4-3-chapter") {
+function request(file: File, category: string, pinChapter: string | null = "s4-3-chapter", otp = false) {
   const form = new FormData();
   form.set("file", file);
   form.set("category", category);
   form.set("memberId", "s4-3-member");
   return new NextRequest("http://localhost/api/public/s4-3-token/upload", {
     method: "POST", body: form,
-    headers: pinChapter ? { cookie: `${getPublicPinCookieName(pinChapter)}=${createSignedPublicPinCookie(pinChapter)}` } : {},
+    headers: { cookie: [pinChapter ? `${getPublicPinCookieName(pinChapter)}=${createSignedPublicPinCookie(pinChapter)}` : "", otp ? svgOtpCookie() : ""].filter(Boolean).join("; ") },
   });
 }
 
@@ -54,6 +55,34 @@ function expectNoStorage() {
 }
 
 describe.each(["photo", "logo"] as const)("S4.3 public %s upload", (category) => {
+  it.each([...encodedSvgCases, ...ambiguousXmlCases])("rejects %s after real signed PIN/OTP without storage", async (_label, bytes) => {
+    vi.stubEnv("PROFILE_ACCESS_SIGNING_KEY", svgOtpKey);
+    vi.mocked(resolveChapterByToken).mockResolvedValue(withTestPublicPin({ id: "s4-3-chapter", settings: { requireProfileOtp: true } }) as never);
+    vi.mocked(prisma.profileAccessGrant.findUnique).mockResolvedValue(svgOtpGrant() as never);
+    const response = await POST(request(new File([Uint8Array.from(bytes)], "portrait.png", { type: "image/png" }), category, "s4-3-chapter", true), { params: Promise.resolve({ token: "s4-3-token" }) });
+    expect(response.status).toBe(400);
+    expect((await response.json()).error).toMatch(/SVG.*(?:PNG|JPG)/i);
+    expect(prisma.profileAccessGrant.findUnique).toHaveBeenCalledOnce();
+    expectNoStorage();
+  });
+  it.each([["png", "image/png", png], ["jpg", "image/jpeg", jpeg]])("persists %s after real signed PIN/OTP", async (ext, type, bytes) => {
+    vi.stubEnv("PROFILE_ACCESS_SIGNING_KEY", svgOtpKey);
+    vi.mocked(resolveChapterByToken).mockResolvedValue(withTestPublicPin({ id: "s4-3-chapter", settings: { requireProfileOtp: true } }) as never);
+    vi.mocked(prisma.profileAccessGrant.findUnique).mockResolvedValue(svgOtpGrant() as never);
+    const response = await POST(request(new File([Uint8Array.from(bytes)], `portrait.${ext}`, { type }), category, "s4-3-chapter", true), { params: Promise.resolve({ token: "s4-3-token" }) });
+    expect(response.status).toBe(200);
+    expect(storage.writeFile).toHaveBeenCalledWith(bytes);
+    expect(prisma.profileAccessGrant.findUnique).toHaveBeenCalledOnce();
+  });
+
+  it("denies a signed foreign-member OTP before encoded SVG inspection", async () => {
+    vi.stubEnv("PROFILE_ACCESS_SIGNING_KEY", svgOtpKey);
+    vi.mocked(resolveChapterByToken).mockResolvedValue(withTestPublicPin({ id: "s4-3-chapter", settings: { requireProfileOtp: true } }) as never);
+    vi.mocked(prisma.profileAccessGrant.findUnique).mockResolvedValue({ ...svgOtpGrant(), memberId: "foreign-member" } as never);
+    const response = await POST(request(new File([Uint8Array.from(encodedSvgCases[1][1])], "portrait.png", { type: "image/png" }), category, "s4-3-chapter", true), { params: Promise.resolve({ token: "s4-3-token" }) });
+    expect(response.status).toBe(403);
+    expectNoStorage();
+  });
   it.each([
     ["portrait.SVG", "image/png"],
     ["portrait.png", "image/svg+xml"],
@@ -90,7 +119,7 @@ describe.each(["photo", "logo"] as const)("S4.3 public %s upload", (category) =>
   });
 
   it.each([null, "foreign-chapter"])("denies missing/foreign PIN (%s) before reading multipart data or storage", async (pinChapter) => {
-    const upload = request(new File([svg], "portrait.png", { type: "image/png" }), category, pinChapter);
+    const upload = request(new File([Uint8Array.from(encodedSvgCases[1][1])], "portrait.png", { type: "image/png" }), category, pinChapter);
     const readForm = vi.spyOn(upload, "formData");
     const response = await POST(upload, { params: Promise.resolve({ token: "s4-3-token" }) });
     expect(response.status).toBe(401);
@@ -101,7 +130,7 @@ describe.each(["photo", "logo"] as const)("S4.3 public %s upload", (category) =>
 
   it("preserves the real OTP denial after a valid PIN and before SVG storage", async () => {
     vi.mocked(resolveChapterByToken).mockResolvedValue(withTestPublicPin({ id: "s4-3-chapter", settings: { requireProfileOtp: true } }) as never);
-    const response = await POST(request(new File([svg], "portrait.png", { type: "image/png" }), category), { params: Promise.resolve({ token: "s4-3-token" }) });
+    const response = await POST(request(new File([Uint8Array.from(encodedSvgCases[1][1])], "portrait.png", { type: "image/png" }), category), { params: Promise.resolve({ token: "s4-3-token" }) });
     expect(response.status).toBe(401);
     expect((await response.json()).error).toMatch(/verification/i);
     expectNoStorage();
@@ -109,7 +138,7 @@ describe.each(["photo", "logo"] as const)("S4.3 public %s upload", (category) =>
 
   it("refuses a member outside the active chapter scope before storage", async () => {
     vi.mocked(prisma.member.findFirst).mockResolvedValue(null);
-    const response = await POST(request(new File([png], "portrait.png", { type: "image/png" }), category), { params: Promise.resolve({ token: "s4-3-token" }) });
+    const response = await POST(request(new File([Uint8Array.from(encodedSvgCases[1][1])], "portrait.png", { type: "image/png" }), category), { params: Promise.resolve({ token: "s4-3-token" }) });
     expect(response.status).toBe(404);
     expect(prisma.member.findFirst).toHaveBeenCalledWith({ where: { id: "s4-3-member", chapterId: "s4-3-chapter", status: "ACTIVE" } });
     expectNoStorage();
@@ -117,6 +146,18 @@ describe.each(["photo", "logo"] as const)("S4.3 public %s upload", (category) =>
 });
 
 describe("S4.3 storage guard", () => {
+  it.each(["product", "video"] as const)("preserves direct %s storage scope for original bytes", async (category) => {
+    const bytes = encodedSvgCases[1][1];
+    await expect(saveFile(new File([Uint8Array.from(bytes)], "synthetic.mp4", { type: category === "video" ? "video/mp4" : "image/png" }), "s4-3-chapter", "s4-3-member", category)).resolves.toContain("/uploads/s4-3-chapter/s4-3-member/");
+    expect(storage.writeFile).toHaveBeenCalledWith(bytes);
+  });
+  describe.each(["photo", "logo"] as const)("direct %s", (category) => {
+    it.each([...encodedSvgCases, ...ambiguousXmlCases])("rejects %s without validateFile or any filesystem operation", async (_label, bytes) => {
+      await expect(saveFile(new File([Uint8Array.from(bytes)], "portrait.png", { type: "image/png" }), "s4-3-chapter", "s4-3-member", category))
+        .rejects.toThrow(/SVG.*(?:PNG|JPG)/i);
+      expectNoStorage();
+    });
+  });
   it.each(["é", "𐀀"])("rejects Unicode namespace %s for direct photo storage", async (prefix) => {
     const bytes = Buffer.from(`<${prefix}:svg xmlns:${prefix}="http://www.w3.org/2000/svg"/>`);
     await expect(saveFile(new File([bytes], "portrait.png", { type: "image/png" }), "s4-3-chapter", "s4-3-member", "photo"))
