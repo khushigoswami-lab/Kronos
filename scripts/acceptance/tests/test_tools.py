@@ -94,7 +94,7 @@ class Contracts(unittest.TestCase):
         self.assertEqual(receipt['version_before'], 'ec3e9d07')
         self.assertEqual(receipt['version_after'], '12345678')
         self.assertFalse(receipt['evidence_valid'])
-        self.assertIsNone(manager.status())
+        self.assertEqual(manager.status(), lease)
 
     def test_release_wrong_id_cannot_remove_another_lease(self):
         m, manager, clock, health = self.lease()

@@ -124,6 +124,14 @@ and leave sufficient lease time for generation. A lease lasts at most 30 minutes
 `staging_lease.py`: acquire before any deck generation; record its lease ID and
 version. Release after proof. Expiry/drift voids evidence; failure preserves the
 lease for controller inspection. `status` is local; `assert` and `release` read health.
+An invalid release writes an invalid receipt and retains the occupied lease;
+it never accepts evidence or reacquires automatically. The persisted invalid
+receipt blocks further authorization or successful release
+even if health returns to the original SHA. After reconciliation,
+only the explicit `cancel-expired --actor ORC --lease-id <lease-id>` workflow
+can clear an expired matching lease. Clock rollback invalidates authorization.
+The client rechecks ownership and expiry after slow health probes, immediately
+before returning health authorization, so no generation can follow an expired probe.
 
 ```powershell
 $env:GG_PROOF_LOCK_ROOT = 'G:/Projects/GoGreen/artifacts/ppt-tuesday-20261013/tools/.locks'
@@ -207,6 +215,27 @@ in the MR. Only after controller inspection, manually remove the specific stale
 file(s) by literal path; never remove the whole root, a live owner's lock, or
 historical receipts. Reacquire a fresh lease at the authorized SHA before a new
 proof. Do not treat manual removal as successful release or proof acceptance.
+
+Lease health reads use at most three transport attempts (20 seconds per attempt,
+250 ms between attempts). Connection/timeouts and interrupted response bodies may
+retry; TLS errors, HTTP status errors, redirects, invalid JSON, unhealthy status/DB
+and malformed versions fail immediately. A healthy changed SHA fails the lease
+comparison immediately. Lease ownership and expiry are checked again before each
+retry and after the read; retries do not extend the lease. No generation POST is
+retried or resubmitted.
+
+Immediately after a valid job ID is admitted, generation atomically writes a
+sibling `<output-name>.job-status.json`, outside the still-fresh deck directory.
+It contains only job ID, allowlisted job status, pinned health version and
+`evidence_valid: false`. Validated polling statuses update it. It contains no
+credentials, request payload, chapter/member data or response URLs and remains
+available when a later health check or download fails. It is an inspection
+checkpoint, never a successful download receipt or proof. An existing checkpoint
+stops a new invocation before HTTP so the earlier identity cannot be overwritten.
+Controller recovery of an existing READY job remains a separate operation; these
+tools add no resume command. Preserve the checkpoint and failed attempt; do not
+choose a new output merely to resubmit the same generation. ZIP validation,
+atomic extraction and the final `deck-receipt.json` retain their existing roles.
 
 Still pending for later work: health is checked on each 1 MiB download chunk
 (the lease/expiry check should remain while avoiding that extra health read);

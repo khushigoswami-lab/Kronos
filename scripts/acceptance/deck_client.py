@@ -108,6 +108,7 @@ class DeckClient:
             raise ProofError('Health/version validation failed')
         if self.expected_version is not None and data['version'] != self.expected_version:
             raise ProofError('Health differs from the pinned authorized version')
+        self.guard()  # A slow health probe must not outlive its authorization.
         return data['version']
 
     def login(self, pair):
@@ -124,6 +125,9 @@ class DeckClient:
 
     def generate(self, output, meeting, sequence=OMIT, timeout=900, poll_seconds=3):
         output = validate_generation(output, meeting, sequence, timeout)
+        checkpoint = output.with_name(output.name + '.job-status.json')
+        if checkpoint.exists():
+            raise ProofError('Admission checkpoint exists; stop for controller inspection')
         before = self.health()
         start = time.monotonic()
         body = {'chapterId': self.chapter, 'meetingDate': meeting, 'weeklyMembers': []}
@@ -133,6 +137,8 @@ class DeckClient:
         job_id = submitted.get('jobId', '')
         if not isinstance(job_id, str) or not re.fullmatch('[A-Za-z0-9_-]{1,128}', job_id):
             raise ProofError('Invalid job identifier')
+        admission = {'job_id': job_id, 'status': 'ADMITTED', 'version_before': before, 'evidence_valid': False}
+        atomic_json(checkpoint, admission)
         status_path = f'/api/ppt/jobs/{job_id}?chapterId={self.chapter}'
         download_path = f'/api/ppt/jobs/{job_id}/download?chapterId={self.chapter}'
         # Do not trust response-provided URLs, even same-origin URLs for another job.
@@ -149,6 +155,8 @@ class DeckClient:
             polls += 1
             if status.get('jobId', job_id) != job_id:
                 raise ProofError('Job identifier changed during polling')
+            if status.get('status') in ('QUEUED', 'RUNNING', 'READY', 'FAILED'):
+                atomic_json(checkpoint, admission | {'status': status['status']})
             if status.get('status') == 'READY':
                 break
             if status.get('status') not in ('QUEUED', 'RUNNING'):
