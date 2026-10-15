@@ -23,6 +23,7 @@ const mocks = vi.hoisted(() => ({
     member: { findMany: vi.fn() },
     slideDefinition: { findMany: vi.fn(), findUnique: vi.fn() },
     chapterDesignation: { findMany: vi.fn() },
+    roleDefinition: { findMany: vi.fn().mockResolvedValue([]) },
     roleSlideMapping: { findMany: vi.fn() },
     masterLayout: { findMany: vi.fn() },
     layoutAsset: { findMany: vi.fn() },
@@ -458,7 +459,7 @@ describe("POST /api/ppt/auto-generate skip-safe warnings", () => {
   );
 
   it.each(["multi_person", "champions_auto"].flatMap(template =>
-    [{ count: 4, sizes: [2, 2] }, { count: 7, sizes: [4, 3] }, { count: 8, sizes: [4, 4] }].flatMap(page =>
+    [{ count: 4, sizes: template === "champions_auto" ? [2, 2] : [4] }, { count: 7, sizes: [4, 3] }, { count: 8, sizes: [4, 4] }].flatMap(page =>
       [true, false].map(rootEnabled => ({ template, ...page, rootEnabled }))))) (
     "retains mixed $template $count balanced holders and enabled copies (root=$rootEnabled)",
     async ({ template, count, sizes, rootEnabled }) => {
@@ -476,13 +477,27 @@ describe("POST /api/ppt/auto-generate skip-safe warnings", () => {
       const peopleField = template === "champions_auto" ? "members" : "people";
       expect(payload.enabled).toMatchObject({ [ROLE_KEY]: rootEnabled, role_copy: true, archived_role_copy: false });
       expect(payload.slide_order).toEqual(catalog.map(def => def.slideKey));
-      expect([payload.slides[ROLE_KEY][peopleField].length, payload.slides[`${ROLE_KEY}__2`][peopleField].length]).toEqual(sizes);
-      expect([payload.slides[ROLE_KEY]._designation_layout_count, payload.slides[`${ROLE_KEY}__2`]._designation_layout_count]).toEqual([4, 4]);
       expect(payload.slides.role_copy).toEqual(payload.slides[ROLE_KEY]);
-      expect(payload.slides.role_copy__2).toEqual(payload.slides[`${ROLE_KEY}__2`]);
+      if (sizes.length === 1) {
+        // Ordinary roles retain four holders on one page at capacity six.
+        expect([payload.slides[ROLE_KEY][peopleField].length]).toEqual(sizes);
+        expect(payload.slides).not.toHaveProperty(`${ROLE_KEY}__2`);
+        expect(payload.slides).not.toHaveProperty("role_copy__2");
+        expect(payload.slides[ROLE_KEY]._designation_layout_count).toBeUndefined();
+        expect(payload.slides.role_copy._designation_layout_count).toBeUndefined();
+        expect(numbering).toEqual({ [ROLE_KEY]: { start: 1, end: 1 }, closing: { start: 2, end: 2 } });
+      } else {
+        expect([payload.slides[ROLE_KEY][peopleField].length, payload.slides[`${ROLE_KEY}__2`][peopleField].length]).toEqual(sizes);
+        expect([payload.slides[ROLE_KEY]._designation_layout_count, payload.slides[`${ROLE_KEY}__2`]._designation_layout_count]).toEqual([4, 4]);
+        expect(payload.slides.role_copy__2).toEqual(payload.slides[`${ROLE_KEY}__2`]);
+        expect(numbering).toEqual({
+          [ROLE_KEY]: { start: 1, end: 2 }, [`${ROLE_KEY}__2`]: { start: 2, end: 2 }, closing: { start: 3, end: 3 },
+        });
+      }
+      expect(payload.slides).not.toHaveProperty(`${ROLE_KEY}__3`);
+      expect(payload.slides).not.toHaveProperty("role_copy__3");
       expect(payload.slides.custom_static.title).toBe("Live Static Title");
       expect(JSON.stringify(payload.slides)).not.toContain("Departed");
-      expect(numbering).toMatchObject({ [ROLE_KEY]: { start: 1, end: 2 }, closing: { start: 3, end: 3 } });
     },
   );
 });
