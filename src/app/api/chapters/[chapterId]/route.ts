@@ -45,6 +45,23 @@ function pinLabel(settings: unknown): string {
   return "None";
 }
 
+// Call only after the handler's existing chapter authorization. Never replace
+// the encrypted PIN on the persistence result or its settings object.
+function chapterDisplayCopy<T extends { settings: unknown }>(chapter: T) {
+  const settings = chapter.settings;
+  if (!settings || typeof settings !== "object" || Array.isArray(settings) || !("publicPin" in settings)) {
+    return { ...chapter };
+  }
+  const raw = settings.publicPin;
+  if (raw != null && typeof raw !== "string") {
+    throw new Error("Invalid public PIN setting");
+  }
+  return {
+    ...chapter,
+    settings: { ...settings, publicPin: typeof raw === "string" ? decryptPin(raw) : raw },
+  };
+}
+
 function isRetainedPermissionAuditConstraint(error: unknown): boolean {
   if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== "P2003") {
     return false;
@@ -100,18 +117,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
       return access;
     }
 
-    if (
-      chapter.settings &&
-      typeof chapter.settings === "object" &&
-      "publicPin" in (chapter.settings as Record<string, unknown>)
-    ) {
-      const raw = (chapter.settings as Record<string, unknown>).publicPin;
-      if (typeof raw === "string") {
-        (chapter.settings as Record<string, unknown>).publicPin = decryptPin(raw);
-      }
-    }
-
-    return NextResponse.json({ data: chapter });
+    return NextResponse.json({ data: chapterDisplayCopy(chapter) });
   } catch (error) {
     console.error("Error fetching chapter:", error);
     return NextResponse.json(
@@ -256,7 +262,7 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
       );
     }
 
-    return NextResponse.json({ data: chapter });
+    return NextResponse.json({ data: chapterDisplayCopy(chapter) });
   } catch (error) {
     if (error instanceof Error && error.name === "ZodError") {
       console.log("Zod error:", error);
