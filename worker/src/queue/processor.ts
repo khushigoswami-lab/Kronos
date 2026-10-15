@@ -448,10 +448,31 @@ export async function processJob(
         const error = profileSubmitResult.error || "Main app rejected profile data submit";
         for (const reportType of profileReportTypes) {
           results.set(reportType, { ...results.get(reportType), reportType, success: false, error });
-          await prisma.bniFetchHistory.update({
-            where: { id: downloadHistoryIds.get(reportType) },
-            data: { success: false, errorMessage: error },
-          });
+          try {
+            await prisma.bniFetchHistory.update({
+              where: { id: downloadHistoryIds.get(reportType) },
+              data: { success: false, errorMessage: error },
+            });
+          } catch (historyError) {
+            // As in the ordinary report path, append a failed row if correcting
+            // the scrape row fails. Continue marking the other rejected profile.
+            logger.warn("Could not correct rejected profile history; recording failure", {
+              jobId: job.id,
+              reportType,
+              error: historyError instanceof Error ? historyError.message : String(historyError),
+            });
+            await prisma.bniFetchHistory.create({
+              data: {
+                chapterId: job.chapterId,
+                jobId: job.id,
+                reportType,
+                reportMonth: job.reportMonth || getCurrentMonth(),
+                success: false,
+                errorMessage: error,
+                completedAt: new Date(),
+              },
+            });
+          }
         }
         logger.error("Profile data submit failed — failing job", {
           jobId: job.id,
