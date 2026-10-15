@@ -163,3 +163,8 @@ def apply_bound_layout(slide, doc, asset_lookup):
                     _font(paragraph.font, slot["defaultFont"])
                     for run in paragraph.runs:
                         _font(run.font, slot["defaultFont"])
+            # Source template fitting must run after final geometry, margins,
+            # paragraph controls and explicit run overrides from the saved slot.
+            if shape.shape_id in getattr(shape.part, "_k2_template_text_fit_ids", set()):
+                from template_text import refit_template_text_after_layout
+                refit_template_text_after_layout(shape)

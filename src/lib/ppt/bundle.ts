@@ -12,11 +12,29 @@ import {
 
 type SlideConfig = Record<string, unknown>;
 
+export type MissingExternalPresentation = {
+  slideKey: string;
+  attachmentKey: string;
+  reason: "No presentation uploaded.";
+};
+
+import { SLIDE_CATALOG } from "../ppt-slides";
+
+const EXTERNAL_CATALOG_KEYS = new Set(
+  SLIDE_CATALOG.filter((s) => s.templateKey === "external_pptx").map((s) => s.id),
+);
+
 /**
  * Bake relative hyperlinks into external-PPTX slides and return their source
  * paths for attachment validation. Mutates matching slide configs in place.
  */
-export function prepareExternalPptxPayload(body: unknown): Record<string, string> {
+export function prepareExternalPptxPayload(
+  body: unknown,
+  options: {
+    onMissingPresentation?: (missing: MissingExternalPresentation) => void;
+    templateKeys?: Record<string, string | null>;
+  } = {},
+): Record<string, string> {
   const externalMap: Record<string, string> = {};
   if (!body || typeof body !== "object") return externalMap;
   const payload = body as Record<string, unknown>;
@@ -28,7 +46,14 @@ export function prepareExternalPptxPayload(body: unknown): Record<string, string
     ? enabled as Record<string, unknown>
     : null;
   const isEnabledInDeck = (slideId: string) =>
-    enabledBySlide === null || enabledBySlide[slideId] === true;
+    enabledBySlide === null || enabledBySlide[slideId] === true ||
+    (enabledBySlide[slideId] === undefined && enabledBySlide[slideId.replace(/__\d+$/, "")] === true);
+  for (const [slideId, templateKey] of Object.entries(options.templateKeys ?? {})) {
+    if (templateKey === "external_pptx" && isEnabledInDeck(slideId) && !(slideId in slides)) {
+      (slides as Record<string, unknown>)[slideId] = {};
+      slideEntries.push([slideId, (slides as Record<string, unknown>)[slideId]]);
+    }
+  }
   const slideAttachmentKeys = new Set(
     slideEntries
       .filter(([slideId, configValue]) => {
@@ -40,15 +65,24 @@ export function prepareExternalPptxPayload(body: unknown): Record<string, string
       .map(([slideId]) => slideId),
   );
 
-  const addExternalPptx = (
+  const handleExternalPptx = (
+    slideKey: string,
     attachmentKey: string,
     pptxPath: unknown,
     config: SlideConfig,
   ) => {
-    if (typeof pptxPath !== "string" || !pptxPath.startsWith("/uploads/")) {
+    delete config.pptx_rel_target;
+    if (pptxPath === undefined || pptxPath === null || pptxPath === "") {
+      options.onMissingPresentation?.({ slideKey, attachmentKey, reason: "No presentation uploaded." });
       return;
     }
+    if (typeof pptxPath !== "string" || !pptxPath.startsWith("/uploads/")) {
+      throw new Error("Invalid PPT asset path");
+    }
     const sourcePath = resolveExternalPptAssetUrl(pptxPath);
+    if (!sourcePath.toLowerCase().endsWith(".pptx")) {
+      throw new Error("External PPT must be a .pptx file");
+    }
     config.pptx_rel_target = `./presentations/${attachmentKey}.pptx`;
     externalMap[attachmentKey] = sourcePath;
   };
@@ -57,7 +91,18 @@ export function prepareExternalPptxPayload(body: unknown): Record<string, string
     if (!isEnabledInDeck(slideId)) continue;
     if (!configValue || typeof configValue !== "object") continue;
     const config = configValue as SlideConfig;
-    addExternalPptx(slideId, config.pptx_path, config);
+
+    const isExternalSlide =
+      config.templateKey === "external_pptx" ||
+      config.template === "external_pptx" ||
+      config._template_key === "external_pptx" ||
+      options.templateKeys?.[slideId.replace(/__\d+$/, "")] === "external_pptx" ||
+      "pptx_path" in config ||
+      EXTERNAL_CATALOG_KEYS.has(slideId);
+
+    if (isExternalSlide) {
+      handleExternalPptx(slideId, slideId, config.pptx_path, config);
+    }
 
     const cards = config._cards;
     if (!Array.isArray(cards)) continue;
@@ -77,7 +122,7 @@ export function prepareExternalPptxPayload(body: unknown): Record<string, string
       while (slideAttachmentKeys.has(attachmentKey) || attachmentKey in externalMap) {
         attachmentKey = `${baseAttachmentKey}-${suffix++}`;
       }
-      addExternalPptx(attachmentKey, powerSlot.media_path, powerSlot);
+      handleExternalPptx(slideId, attachmentKey, powerSlot.media_path, powerSlot);
     });
   }
 

@@ -1,3 +1,6 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { DeckWarnings } from "@/components/ppt/DeckWarnings";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -329,7 +332,7 @@ describe("POST /api/ppt/auto-generate skip-safe warnings", () => {
       reason: "Its linked PowerPoint file is missing.",
       cutoffDate: "2026-08-25T16:00:00.000Z",
     }]);
-    expect(submittedPayload().enabled.slide_a).toBe(false);
+    expect(submittedPayload().enabled.slide_a).toBe(true);
     expect(mocks.submitPptJob.mock.calls[0][0].attachments).toEqual([]);
     expect(JSON.stringify(submittedPayload().warnings)).not.toContain("/app/");
   });
@@ -390,6 +393,63 @@ describe("POST /api/ppt/auto-generate skip-safe warnings", () => {
     expect((await POST(validRequest())).status).toBe(status);
     expect(mocks.prepareExternalPptxPayload).not.toHaveBeenCalled();
     expect(mocks.submitPptJob).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { context: "computed", cutoffDate: "2026-08-25T16:00:00.000Z" },
+    { context: "locked", cutoffDate: "2026-08-26T00:11:00.000Z" },
+    { context: "legacy", cutoffDate: undefined },
+  ])("submits actual no-upload and Power Slot callback warnings with definition labels ($context)", async ({ context, cutoffDate }) => {
+    if (context === "locked") {
+      const receipt = { v: 1, payloadHash: "fixture", result: { success: true } };
+      mocks.prisma.bniFetchJob.findMany.mockResolvedValue([{
+        id: "fixture-lock", chapterId: CHAPTER_ID, status: "COMPLETED", triggerType: "RT_LOCK",
+        completedAt: new Date("2026-08-26T00:11:00Z"), resultData: {
+          rtLock: { v: 1, meetingDate: "2026-08-26", role: "LOCK", seq: 1, slipsMeetingDate: "2026-08-26", slipsOutcome: "IMPORTED" },
+          bniWorkerSubmissionReceipts: { PALMS: receipt, SLIPS_AUDIT: receipt },
+        },
+      }]);
+    }
+    const actual = await vi.importActual<typeof import("@/lib/ppt/bundle")>("@/lib/ppt/bundle");
+    mocks.prepareExternalPptxPayload.mockImplementation(actual.prepareExternalPptxPayload);
+    mocks.resolveAssetPathsDeep.mockImplementation(actual.resolveAssetPathsDeep);
+    mocks.prisma.slideDefinition.findMany.mockResolvedValue([
+      definition(SLIDE_A, "slide_a", true, { isCustom: true, templateKey: "external_pptx", label: "Test Linked Deck", config: {} }),
+      definition(SLIDE_B, "slide_b", true, { isCustom: true, templateKey: "weekly_presentation", label: "Weekly Members" }),
+      definition(SLIDE_C, "slide_c", false, { isCustom: true, templateKey: "external_pptx", label: "Off" }),
+    ]);
+    mocks.buildChapterGeneratedSlides.mockResolvedValue({ slides: {
+      slide_a: { templateKey: "external_pptx" },
+      slide_b: { _cards: [{ name: "Before" }, { __unit: "power_slot", media_type: "pptx", pptx_rel_target: "./stale.pptx" }, { name: "After" }] },
+      slide_c: { templateKey: "external_pptx" },
+    }, warnings: [] });
+    expect((await POST(validRequest(context === "legacy" ? { meetingDate: undefined } : {}))).status).toBe(202);
+    const payload = mocks.submitPptJob.mock.calls[0][0].payload;
+    const cutoffContext = cutoffDate ? { cutoffDate } : {};
+    expect(payload.warnings).toEqual([
+      { code: "ATTACHMENT_MISSING", slideKey: "slide_a", label: "Test Linked Deck", reason: "No presentation uploaded.", ...cutoffContext },
+      { code: "ATTACHMENT_MISSING", slideKey: "slide_b", label: "Weekly Members (Power Slot)", reason: "No presentation uploaded.", ...cutoffContext },
+    ]);
+    if (cutoffDate) expect(payload.report_cutoff).toBe(cutoffDate);
+    else expect(payload).not.toHaveProperty("report_cutoff");
+    expect(payload.enabled).toMatchObject({ slide_a: true, slide_b: true, slide_c: false });
+    expect(payload.slides.slide_b._cards).toHaveLength(3);
+    expect(payload.slides.slide_b._cards[1]).not.toHaveProperty("pptx_rel_target");
+    const display = renderToStaticMarkup(createElement(DeckWarnings, { warnings: payload.warnings }));
+    expect(display).toContain("No presentation uploaded.");
+    expect(display).toContain("Weekly Members (Power Slot)");
+    if (cutoffDate) expect(display.split(`Report cutoff: ${cutoffDate}`)).toHaveLength(3);
+    else expect(display).not.toContain("Report cutoff:");
+    expect(display).not.toContain("Left Out");
+    if (process.env.K456_FOLLOWUP_CAPTURE_DIR) {
+      writeFileSync(path.join(process.env.K456_FOLLOWUP_CAPTURE_DIR, `${context}-auto-submission.json`), JSON.stringify(payload, null, 2), { flag: "wx" });
+    }
+    if (process.env.K447_CAPTURE_SUBMISSION === "1") {
+      const folder = path.join(process.cwd(), "artifacts/pathway-K/KFIX-447");
+      mkdirSync(folder, { recursive: true });
+      writeFileSync(path.join(folder, "actual-auto-submission.json"), JSON.stringify(payload, null, 2));
+    }
+
   });
 
   it("does not downgrade forbidden files into successful missing warnings", async () => {

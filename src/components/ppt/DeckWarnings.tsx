@@ -1,10 +1,10 @@
 "use client";
 
 import type { PptJobWarning, PptSlideWarning } from "@/lib/ppt/jobs/types";
-import { publicWarningText as publicText } from "@/lib/ppt/jobs/warnings";
+import { membershipTenureWarningReason, publicWarningText as publicText } from "@/lib/ppt/jobs/warnings";
 
 const OMITTED_CODES = new Set([
-  "SLIDE_OMITTED", "SLIDE_SKIPPED_MISSING_MEDIA", "SLIDE_NOT_IN_DECK_ORDER", "ATTACHMENT_MISSING",
+  "SLIDE_OMITTED", "SLIDE_SKIPPED_MISSING_MEDIA", "SLIDE_NOT_IN_DECK_ORDER",
 ]);
 
 function isOmission(warning: PptJobWarning): warning is PptSlideWarning {
@@ -49,15 +49,28 @@ export function DeckWarnings({
       )}
       {advisories.length > 0 && (
         <ul className="list-disc pl-5 space-y-1">
-          {advisories.map((warning, index) => (
-            <li key={`${warning.code}:${warning.slideKey}:${index}`}>
-              {warning.code === "CHAMPION_PAGE_CAP_EXCEEDED" && "requiredPages" in warning ? (
-                <>Champion recognition will include all {warning.requiredPages} required pages; the chapter advisory limit is {warning.configuredCap}.</>
-              ) : (
-                <><span className="font-medium">{publicText("label" in warning ? warning.label : undefined, publicText(warning.slideKey, "Presentation"))}</span>: A presentation warning was reported.</>
-              )}
-            </li>
-          ))}
+          {advisories.map((warning, index) => {
+            const effectiveCutoff = publicText(("cutoffDate" in warning ? warning.cutoffDate : undefined) || cutoffDate, "");
+            const tenureReason = membershipTenureWarningReason(warning);
+            return (
+              <li key={`${warning.code}:${warning.slideKey}:${index}`}>
+                {warning.code === "CHAMPION_PAGE_CAP_EXCEEDED" && "requiredPages" in warning ? (
+                  <>Champion recognition will include all {warning.requiredPages} required pages; the chapter advisory limit is {warning.configuredCap}.</>
+                ) : warning.code === "ATTACHMENT_MISSING" && "reason" in warning ? (
+                  <><span className="font-medium">{publicText("label" in warning ? warning.label : undefined, publicText(warning.slideKey, "Presentation"))}</span>: {publicText(warning.reason, "No presentation uploaded.")}</>
+                ) : tenureReason ? (
+                  <><span className="font-medium">{publicText("label" in warning ? warning.label : undefined, publicText(warning.slideKey, "Member"))}</span>: {tenureReason}</>
+                ) : (
+                  <><span className="font-medium">{publicText("label" in warning ? warning.label : undefined, publicText(warning.slideKey, "Presentation"))}</span>: A presentation warning was reported.</>
+                )}
+                {effectiveCutoff && (
+                  <span className="text-muted-foreground text-xs block mt-0.5">
+                    Report cutoff: {effectiveCutoff}
+                  </span>
+                )}
+              </li>
+            );
+          })}
         </ul>
       )}
     </div>

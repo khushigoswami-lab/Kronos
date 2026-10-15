@@ -23,6 +23,7 @@ from theme import THEME_PATH
 from theme_keepout import (_alignment, _collect_lines, _inherited_sources,
                            _insets_in, measure_ink)
 from theme_runtime import theme_build_context
+from typography_contract import assert_fit
 
 TOLERANCE = 0.002
 # Clear areas outside the body, plus the measured footer edge (x,y vertices
@@ -139,12 +140,21 @@ def test_person_stats_measured_portrait_uses_hero_size_without_moving_stats(phot
     assert [s["text"] for s in actual if s["text"]] == ["Ahmedabad Stats ", "58", "Chapters", "3080", "Members", "200+", "International Awards"]
     raw.seek(0)
     prs = Presentation(raw)
+    for shape in prs.slides[0].shapes:
+        if shape.has_text_frame and shape.text:
+            assert_fit(shape)
     assert_clear_content(prs.slides[0], prs, card_captions=False)
 
 
 @pytest.mark.parametrize("theme,key", [(THEME_A, "theme_a"), (None, "legacy")])
 def test_person_stats_nonrect_saved_builder_is_unchanged(theme, key, photo, saved_builder):
-    assert snapshot(render([stats_config(photo)], theme)) == saved_builder["cases"][key]
+    raw = render([stats_config(photo)], theme)
+    assert snapshot(raw) == saved_builder["cases"][key]
+    raw.seek(0)
+    for slide in Presentation(raw).slides:
+        for shape in slide.shapes:
+            if shape.has_text_frame and shape.text:
+                assert_fit(shape)
 
 
 @pytest.mark.parametrize("crop", [None, {"photo_crop_x": .62, "photo_crop_y": .43, "photo_crop_zoom": 1.2}])

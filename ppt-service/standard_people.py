@@ -222,6 +222,7 @@ def render_standard_people_slide(
         slots = _centred_grid_slots(count, len(people), card_width + LT20_COLUMN_GAP)
 
     primary, muted, text_color = _theme_colors()
+    caption_groups = {}
     for (index, offset), person in zip(slots, people):
         card = geometry['cards'][index]
         if offset:
@@ -255,7 +256,9 @@ def render_standard_people_slide(
                 slide, text, caption["bbox"], size=size,
                 color=color, bold=field == "name", align="left" if hero else "center",
             )
+            caption_groups.setdefault(field, []).append(shape.shape_id)
             key = bindings.get(field, field)
             if key:
                 register_shape(slide, key, shape)
+    slide.part._k2_uniform_caption_groups = list(caption_groups.values())
     return slide

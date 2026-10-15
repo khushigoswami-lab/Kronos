@@ -84,6 +84,10 @@ def _coerce_int(value, default):
         return default
 
 
+from template_text import fit_template_builder_text
+
+
+@fit_template_builder_text
 def build_single_person_slide(prs, data=None, *, name_top=4.62, binding_names=None):
     """
     Single person with photo LEFT and name/role RIGHT.
@@ -378,6 +382,7 @@ def build_single_person_slide(prs, data=None, *, name_top=4.62, binding_names=No
     return slide
 
 
+@fit_template_builder_text
 def build_side_by_side_slide(prs, data=None):
     """
     Leadership Team / VH Lead slide: photo left, role + name right with gray accent bar.
@@ -773,6 +778,9 @@ def _build_multi_person_rows(prs, title, people, title_color=None,
             # Keep the existing one-card portrait from the legacy delegation.
             slide = build_single_person_slide(prs, {
                 'title': title, 'photo': person.get('photo', ''),
+                'photo_crop_x': person.get('photo_crop_x'),
+                'photo_crop_y': person.get('photo_crop_y'),
+                'photo_crop_zoom': person.get('photo_crop_zoom'),
             }, binding_names={'photo': 'photos'})
             render_explicit_member_captions(
                 slide, person, member_fields,
@@ -785,6 +793,9 @@ def _build_multi_person_rows(prs, title, people, title_color=None,
             'name': person.get('name', ''),
             'subtitle': person.get('role', ''),
             'photo': person.get('photo', ''),
+            'photo_crop_x': person.get('photo_crop_x'),
+            'photo_crop_y': person.get('photo_crop_y'),
+            'photo_crop_zoom': person.get('photo_crop_zoom'),
         }
         return build_single_person_slide(
             prs,
@@ -951,6 +962,7 @@ def _build_multi_person_rows(prs, title, people, title_color=None,
     return slide
 
 
+@fit_template_builder_text
 def build_multi_person_slide(prs, data=None):
     """
     Unified 2+ people grid renderer (Task 2 consolidation target).
@@ -1051,6 +1063,7 @@ def build_multi_person_slide(prs, data=None):
     return slide
 
 
+@fit_template_builder_text
 def build_presenter_card_slide(prs, data=None):
     """Feature Presentation / Launch Pad: photo LEFT, name/company/category RIGHT.
 
@@ -1068,6 +1081,9 @@ def build_presenter_card_slide(prs, data=None):
         'company': data.get('company', ''),
         'category': data.get('category', ''),
         'photo': data.get('photo', ''),
+        'photo_crop_x': data.get('photo_crop_x'),
+        'photo_crop_y': data.get('photo_crop_y'),
+        'photo_crop_zoom': data.get('photo_crop_zoom'),
     })
 
 

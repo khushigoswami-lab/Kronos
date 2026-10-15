@@ -66,6 +66,10 @@ def _add_next_presenter_line(slide, next_pres: str):
     p.alignment = PP_ALIGN.LEFT
 
 
+from template_text import fit_template_builder_text
+
+
+@fit_template_builder_text
 def build_power_slot_slide(prs, data=None):
     """
     Build a Power Slot slide for one media item (video / image / pptx).

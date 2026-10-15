@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import {
   IMAGE_MIMES,
   VIDEO_MIMES,
@@ -7,12 +8,50 @@ import {
   VIDEO_MAX_BYTES,
   FIELD_KEY_PATTERN,
   validateUpload,
+  validateUploadBytes,
   buildFilename,
   isSafePathSegment,
   shouldTranscodeUpload,
 } from "../../src/lib/uploads/slide-content-upload.mjs";
 
 const ONE_MB = 1024 * 1024;
+
+test("a real PPTX passes MIME and body validation and keeps its presentation extension", () => {
+  const bytes = readFileSync(new URL("../../ppt-service/static/assets/kronos_theme.pptx", import.meta.url));
+  for (const fileName of ["deck.PPTX", "deck.bin", "deck"]) {
+    const result = validateUpload({ mime: "application/octet-stream", size: bytes.length, fileName, fieldKey: "pptx_path" });
+    assert.equal(result.ok, true);
+    assert.equal(result.category, "pptx");
+    assert.equal(result.ext, "pptx");
+    assert.equal(validateUploadBytes(bytes, result.category).ok, true);
+    assert.equal(buildFilename({ fieldKey: "pptx_path", ext: result.ext, uuid: "test-id" }), "pptx_path-test-id.pptx");
+  }
+});
+
+for (const mime of [...IMAGE_MIMES, ...VIDEO_MIMES]) {
+  for (const fileName of ["upload.png", "upload.mp4", "renamed.pptx", "no-extension"]) {
+    test(`pptx_path rejects ${mime} named ${fileName} before storage naming`, () => {
+      const result = validateUpload({ mime, size: ONE_MB, fileName, fieldKey: "pptx_path" });
+      assert.equal(result.ok, false);
+      assert.equal(result.status, 415);
+      assert.match(result.error, /pptx/i);
+      assert.equal(result.ext, undefined);
+    });
+  }
+}
+
+for (const mime of ["application/octet-stream", "application/vnd.openxmlformats-officedocument.presentationml.presentation"]) {
+  test(`pptx_path rejects renamed image/video bodies declared as ${mime}`, () => {
+    const result = validateUpload({ mime, size: ONE_MB, fileName: "renamed.pptx", fieldKey: "pptx_path" });
+    assert.equal(result.ok, true);
+    assert.equal(result.category, "pptx");
+    for (const magic of [Buffer.from([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a]), Buffer.from("....ftypisom")]) {
+      const bytes = Buffer.alloc(8192);
+      magic.copy(bytes);
+      assert.equal(validateUploadBytes(bytes, result.category).ok, false);
+    }
+  });
+}
 
 // --- validateUpload: accepts each image MIME under the image size cap ---
 for (const mime of IMAGE_MIMES) {
@@ -215,3 +254,43 @@ test("shouldTranscodeUpload returns true only for video", () => {
   assert.strictEqual(shouldTranscodeUpload("audio"), false);
   assert.strictEqual(shouldTranscodeUpload(undefined), false);
 });
+
+// --- pptx_path: force .pptx extension & reject other office formats ---
+test("validateUpload forces 'pptx' extension for pptx_path even without extension", () => {
+  const result = validateUpload({
+    mime: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    size: 1024,
+    fileName: "deck",
+    fieldKey: "pptx_path",
+  });
+  assert.strictEqual(result.ok, true);
+  assert.strictEqual(result.category, "pptx");
+  assert.strictEqual(result.ext, "pptx");
+});
+
+test("validateUpload forces 'pptx' extension for pptx_path with .bin", () => {
+  const result = validateUpload({
+    mime: "application/octet-stream",
+    size: 1024,
+    fileName: "deck.bin",
+    fieldKey: "pptx_path",
+  });
+  assert.strictEqual(result.ok, true);
+  assert.strictEqual(result.category, "pptx");
+  assert.strictEqual(result.ext, "pptx");
+});
+
+for (const ext of ["ppt", "doc", "docx", "xls", "xlsx", "pdf", "pps", "ppsx", "key", "pages", "numbers"]) {
+  test(`validateUpload rejects pptx_path with .${ext} extension as 400`, () => {
+    const result = validateUpload({
+      mime: "application/octet-stream",
+      size: 1024,
+      fileName: `presentation.${ext}`,
+      fieldKey: "pptx_path",
+    });
+    assert.strictEqual(result.ok, false);
+    assert.strictEqual(result.status, 400);
+    assert.strictEqual(result.error, "This is not a .pptx file");
+  });
+}
+
