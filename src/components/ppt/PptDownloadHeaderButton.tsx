@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useMemo, useEffect } from "react";
+import { useState, useMemo, useEffect, useRef } from "react";
 import { usePathname } from "next/navigation";
 import { Download, Loader2, Presentation, Clock, CheckCircle2, AlertCircle } from "lucide-react";
 import { formatDistanceToNow } from "date-fns";
@@ -28,7 +28,6 @@ import {
 import { useChapterContext } from "@/contexts/ChapterContext";
 import { useSession } from "next-auth/react";
 import { usePptAutoGenerate } from "@/hooks/usePptAutoGenerate";
-import { DeckWarnings } from "./DeckWarnings";
 import { PptGenerationProgress } from "./PptGenerationProgress";
 import {
   PPT_DECK_TYPE_LABELS,
@@ -72,7 +71,8 @@ export function PptDownloadHeaderButton() {
   const meetingDate = selectedMeetingDate ?? defaultDate;
   const [deckType, setDeckType] = useState<PptDeckType>("DEFAULT_MEETING_SEQUENCE");
 
-  const { generate, isGenerating, progress } = usePptAutoGenerate();
+  const { generate, resume, isGenerating, progress } = usePptAutoGenerate();
+  const submittingRef = useRef(false);
   const [downloadError, setDownloadError] = useState<string | null>(null);
   const visibleError = progress.error || downloadError;
   const [slipsAuditInfo, setSlipsAuditInfo] = useState<SlipsAuditInfo | null>(null);
@@ -123,12 +123,21 @@ export function PptDownloadHeaderButton() {
     return isPresident || isVp || isLtMember;
   }, [session]);
 
+  useEffect(() => {
+    if (!isAuthorized || !chapterId) return;
+    setDownloadError(null);
+    void resume?.({ chapterId, meetingDate }).catch(() => {
+      // Resume failures are already sanitized and rendered by the shared loader.
+    });
+  }, [chapterId, isAuthorized, meetingDate, resume]);
+
   if (!isAuthorized || !chapterId || hideOnTrafficLightsPages) {
     return null;
   }
 
   const handleDownload = async () => {
-    if (!chapterId) return;
+    if (!chapterId || isGenerating || submittingRef.current) return;
+    submittingRef.current = true;
     setDownloadError(null);
     try {
       await generate({ meetingDate, chapterId, deckType });
@@ -136,6 +145,8 @@ export function PptDownloadHeaderButton() {
       // The hook provides the public service reason. Never show arbitrary
       // exception text from an unexpected client failure.
       setDownloadError("Unable to generate the presentation. Please try again.");
+    } finally {
+      submittingRef.current = false;
     }
   };
 
@@ -145,7 +156,8 @@ export function PptDownloadHeaderButton() {
         <Button
           size="sm"
           variant="outline"
-          className="gap-2 border-primary/30 text-primary hover:bg-primary/10 transition-colors"
+          className="gap-2 border-primary/30 text-foreground hover:bg-accent transition-colors"
+          aria-label={progress.phase === "done" ? "Download PPT — Deck Ready" : "Download PPT"}
           title="Download Chapter Meeting PPT"
         >
           <Download className="h-4 w-4" />
@@ -171,6 +183,7 @@ export function PptDownloadHeaderButton() {
             <DatePicker
               value={meetingDate}
               onChange={(val) => setSelectedMeetingDate(val)}
+              disabled={isGenerating}
             />
           </div>
 
@@ -181,6 +194,7 @@ export function PptDownloadHeaderButton() {
             <Select
               value={deckType}
               onValueChange={(val) => setDeckType(val as PptDeckType)}
+              disabled={isGenerating}
             >
               <SelectTrigger id="ppt-deck-type">
                 <SelectValue />
@@ -203,7 +217,7 @@ export function PptDownloadHeaderButton() {
               </span>
               {loadingSlips ? (
                 <Badge variant="outline" className="text-xs gap-1">
-                  <Loader2 className="h-3 w-3 animate-spin" />
+                  <Loader2 className="h-3 w-3 motion-safe:animate-spin" />
                   Checking...
                 </Badge>
               ) : slipsAuditInfo?.completedAt ? (
@@ -256,46 +270,36 @@ export function PptDownloadHeaderButton() {
             )}
           </div>
 
-          <DeckWarnings warnings={progress.warnings} />
-          {visibleError && (
-            <div role="alert" className="rounded-lg border border-status-error-border bg-status-error p-3 text-sm text-status-error-text break-words">
-              {visibleError}
-            </div>
-          )}
-          {isGenerating && (
-            <PptGenerationProgress progress={progress} />
+          {(progress.phase !== "idle" || visibleError) && (
+            <PptGenerationProgress
+              progress={visibleError ? { ...progress, phase: "error", error: visibleError } : progress}
+              onRetry={handleDownload}
+              downloadLabel="Download ZIP"
+            />
           )}
         </div>
 
         <DialogFooter className="flex justify-between sm:justify-between">
-          {progress.phase === "done" && progress.downloadUrl && (
-            <Button asChild variant="outline">
-              <a href={progress.downloadUrl} download={progress.filename ?? undefined}>
-                Download ZIP
-              </a>
-            </Button>
-          )}
           <Button
             type="button"
             variant="ghost"
             onClick={() => setOpen(false)}
-            disabled={isGenerating}
           >
             Close
           </Button>
-          <Button
+          {!visibleError && <Button
             type="button"
             onClick={handleDownload}
             disabled={isGenerating || !meetingDate}
             className="gap-2"
           >
             {isGenerating ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
+              <Loader2 className="h-4 w-4 motion-safe:animate-spin" />
             ) : (
               <Download className="h-4 w-4" />
             )}
-            {visibleError ? "Try Again" : "Download Deck (ZIP)"}
-          </Button>
+            Download Deck (ZIP)
+          </Button>}
         </DialogFooter>
       </DialogContent>
     </Dialog>

@@ -1,13 +1,12 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { format, formatDistanceToNow } from "date-fns";
 import { defaultMeetingDate } from "@/lib/ppt/default-meeting-date";
 import {
   AlertCircle,
   CheckCircle2,
   Clock,
-  Download,
   FileSpreadsheet,
   Loader2,
   Zap,
@@ -37,7 +36,6 @@ import { useChapterContext } from "@/contexts/ChapterContext";
 import { usePptAutoGenerate } from "@/hooks/usePptAutoGenerate";
 import { usePptSequences } from "@/hooks/usePptSequences";
 import { useThemePresets } from "@/hooks/useThemePresets";
-import { DeckWarnings } from "./DeckWarnings";
 import { PptGenerationProgress } from "./PptGenerationProgress";
 
 /** Select value for "no saved deck": generate from the current slide order. */
@@ -84,6 +82,7 @@ export function GenerateDeckPanel({
     return "";
   }, [meetingDate]);
   const { progress, isGenerating, generate, resume, reset } = usePptAutoGenerate();
+  const submittingRef = useRef(false);
   const { sequences } = usePptSequences(selectedChapterId);
   const [deckChoice, setDeckChoice] = useState<string | null>(null);
   // K1.1: the user's pick wins while it is still a valid option; otherwise the
@@ -145,6 +144,7 @@ export function GenerateDeckPanel({
   }, [meetingDate, reset, resume, selectedChapterId]);
 
   const handleGenerate = async () => {
+    if (isGenerating || submittingRef.current) return;
     if (!meetingDate) {
       toast.error("Pick a meeting date first");
       return;
@@ -153,6 +153,7 @@ export function GenerateDeckPanel({
       toast.error("Select a chapter first");
       return;
     }
+    submittingRef.current = true;
 
     // Display Slips Audit status while generation runs in browser runtime.
     if (process.env.NODE_ENV !== "test") {
@@ -177,11 +178,10 @@ export function GenerateDeckPanel({
       toast.success(`ZIP ready with ${result.slidesCount} slides`);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "PPT generation failed. Please try again.");
+    } finally {
+      submittingRef.current = false;
     }
   };
-
-  const showDownload =
-    progress.phase === "done" && progress.downloadUrl && progress.filename;
 
   return (
     <>
@@ -267,7 +267,7 @@ export function GenerateDeckPanel({
               className="gap-2 sm:w-auto"
             >
               {isGenerating ? (
-                <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+                <Loader2 className="h-4 w-4 motion-safe:animate-spin" aria-hidden />
               ) : (
                 <Zap className="h-4 w-4" aria-hidden />
               )}
@@ -275,7 +275,7 @@ export function GenerateDeckPanel({
             </Button>
 
             <div className="w-full flex-none min-w-0 flex flex-col justify-end gap-1">
-              {progress.phase !== "idle" && (
+              {!slipsAuditModalOpen && progress.phase !== "idle" && (
                 <PptGenerationProgress
                   progress={progress}
                   onRetry={handleGenerate}
@@ -308,7 +308,7 @@ export function GenerateDeckPanel({
                 </span>
                 {loadingSlips ? (
                   <Badge variant="outline" className="text-xs gap-1">
-                    <Loader2 className="h-3 w-3 animate-spin" />
+                    <Loader2 className="h-3 w-3 motion-safe:animate-spin" />
                     Checking...
                   </Badge>
                 ) : slipsAuditInfo?.completedAt ? (
@@ -326,7 +326,7 @@ export function GenerateDeckPanel({
 
               {loadingSlips ? (
                 <div className="py-2 flex items-center justify-center text-xs text-muted-foreground gap-2">
-                  <Loader2 className="h-4 w-4 animate-spin text-primary" />
+                  <Loader2 className="h-4 w-4 motion-safe:animate-spin text-primary" />
                   <span>Loading Slips Audit timestamp...</span>
                 </div>
               ) : slipsAuditInfo?.completedAt ? (
@@ -369,14 +369,8 @@ export function GenerateDeckPanel({
               )}
             </div>
 
-            <DeckWarnings warnings={progress.warnings} />
-            {progress.phase === "error" && progress.error && (
-              <div role="alert" className="rounded-lg border border-status-error-border bg-status-error p-3 text-sm text-status-error-text break-words">
-                {progress.error}
-              </div>
-            )}
-            {isGenerating && (
-              <PptGenerationProgress progress={progress} />
+            {progress.phase !== "idle" && (
+              <PptGenerationProgress progress={progress} onRetry={handleGenerate} downloadLabel="Download" />
             )}
           </div>
 
@@ -388,14 +382,9 @@ export function GenerateDeckPanel({
             >
               Close
             </Button>
-            {progress.phase === "error" && (
-              <Button type="button" onClick={handleGenerate} disabled={isGenerating} className="min-h-[44px] sm:min-h-0">
-                Try Again
-              </Button>
-            )}
             {isGenerating ? (
               <Button disabled className="gap-2 bg-primary text-white">
-                <Loader2 className="h-4 w-4 animate-spin" />
+                <Loader2 className="h-4 w-4 motion-safe:animate-spin" />
                 Generating PPT...
               </Button>
             ) : null}

@@ -85,6 +85,7 @@ function mockBuilds(status: MeetingBuild["status"]) {
 }
 
 beforeEach(() => {
+  localStorage.clear();
   vi.clearAllMocks();
   mockBuilds("PLANNED");
   startMutateAsync.mockResolvedValue({ data: makeBuild("BUILDING") });
@@ -124,6 +125,25 @@ beforeEach(() => {
 });
 
 describe("MeetingBuildPanel deck generation", () => {
+  it("mounts one shared loader with retry across multiple build rows", () => {
+    vi.mocked(useMeetingBuilds).mockReturnValue({ data: { data: [makeBuild("BUILDING"), makeBuild("READY", { id: "other" })], canManage: true }, isLoading: false, isError: false } as never);
+    vi.mocked(usePptAutoGenerate).mockReturnValue({ progress: { phase: "error", phaseLabel: "Error", error: "Service unavailable." }, isGenerating: false, generate } as never);
+    render(<MeetingBuildPanel chapterId="chapter-1" />);
+    expect(screen.getAllByTestId("generate-status-line")).toHaveLength(1);
+    expect(screen.getByRole("alert")).toHaveTextContent("Service unavailable.");
+    expect(screen.getByRole("button", { name: "Try Again" })).toBeEnabled();
+  });
+
+  it("resumes the stored building date on return without submitting another job", async () => {
+    mockBuilds("BUILDING");
+    localStorage.setItem("ppt-generation:chapter-1:2026-08-26", "stored-pointer");
+    const resume = vi.fn().mockResolvedValue(null);
+    vi.mocked(usePptAutoGenerate).mockReturnValue({ progress: { phase: "rendering", phaseLabel: "Rendering" }, isGenerating: true, generate, resume } as never);
+    render(<MeetingBuildPanel chapterId="chapter-1" />);
+    await waitFor(() => expect(resume).toHaveBeenCalledWith({ chapterId: "chapter-1", meetingDate: "2026-08-26" }));
+    expect(screen.getByRole("status")).toHaveTextContent("Building Your Slides");
+    expect(generate).not.toHaveBeenCalled();
+  });
   it("generates a newly started build and marks it ready on success", async () => {
     vi.mocked(useMeetingBuilds).mockReturnValue({
       data: { data: [], canManage: true, isPresident: false },

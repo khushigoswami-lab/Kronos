@@ -1,20 +1,21 @@
 "use client";
 
-import { useEffect, useState, useMemo } from "react";
+import { useEffect, useId, useState } from "react";
 import { Loader2, CheckCircle2, AlertCircle, Download, RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { DeckWarnings } from "./DeckWarnings";
 import { formatElapsed } from "./GenerationElapsed";
-import type { GenerateProgress } from "@/hooks/usePptGenerationJob";
+import { describeGeneration, generationElapsed, type GenerationView } from "@/lib/ppt/generation-progress";
 import { cn } from "@/lib/utils";
 
 export interface PptGenerationProgressProps {
-  progress: GenerateProgress;
+  progress: GenerationView;
   onRetry?: () => void;
   variant?: "default" | "compact";
   className?: string;
   leavePageNote?: string;
   downloadLabel?: string;
+  showDownload?: boolean;
 }
 
 export function PptGenerationProgress({
@@ -24,8 +25,12 @@ export function PptGenerationProgress({
   className,
   leavePageNote,
   downloadLabel = "Download Deck (ZIP)",
+  showDownload = true,
 }: PptGenerationProgressProps) {
-  const [elapsedMs, setElapsedMs] = useState(0);
+  const headlineId = useId();
+  const [observedAt] = useState(Date.now);
+  const [now, setNow] = useState(Date.now);
+  const elapsedMs = generationElapsed(progress, now, observedAt);
 
   const isWorking =
     progress.phase === "queued" ||
@@ -33,73 +38,27 @@ export function PptGenerationProgress({
     progress.phase === "packaging";
 
   useEffect(() => {
-    if (!isWorking) {
-      if (progress.phase === "idle") setElapsedMs(0);
-      return;
-    }
-    const startedAt = Date.now() - elapsedMs;
+    if (!isWorking) return;
     const interval = window.setInterval(() => {
-      setElapsedMs(Date.now() - startedAt);
+      setNow(Date.now());
     }, 1000);
     return () => window.clearInterval(interval);
   }, [isWorking]);
 
-  const isTakingLong = isWorking && elapsedMs > 360_000;
-  const isReconnecting = (progress.phaseLabel || "").toLowerCase().includes("reconnect");
-
-  const stageInfo = useMemo(() => {
-    if (progress.phase === "error") {
-      return {
-        headline: "We Couldn't Finish Your Deck",
-        detail: progress.error || "Something went wrong while building your deck. Try Again.",
-      };
-    }
-    if (progress.phase === "done") {
-      const slides = progress.slidesCount ? `${progress.slidesCount} slides` : "Ready";
-      const built = elapsedMs > 0 ? `built in ${formatElapsed(elapsedMs)}` : "";
-      const details = [slides, built].filter(Boolean).join(" · ");
-      return {
-        headline: "Your Deck Is Ready",
-        detail: details ? `${details}.` : "Your presentation file is ready to download.",
-      };
-    }
-    if (isReconnecting) {
-      return {
-        headline: "Reconnecting...",
-        detail: "We lost contact with the server. Your deck is still being built here.",
-      };
-    }
-    if (isTakingLong) {
-      return {
-        headline: "Taking Longer Than Usual",
-        detail: "Your deck is still being built. You can keep waiting or leave this page.",
-      };
-    }
-    if (progress.phase === "queued") {
-      return {
-        headline: progress.phaseLabel || "Queued",
-        detail: "Another deck is being built. Yours starts as soon as it finishes.",
-      };
-    }
-    if (progress.phase === "rendering") {
-      return {
-        headline: progress.phaseLabel || "Building Your Slides",
-        detail: "This is the longest step. Photos, logos and videos are added as each slide is built.",
-      };
-    }
-    if (progress.phase === "packaging") {
-      return {
-        headline: progress.phaseLabel || "Packaging",
-        detail: `Checking the file and adding linked PowerPoint files.${
-          progress.slidesCount ? ` ${progress.slidesCount} slides.` : ""
-        }`,
-      };
-    }
-    return {
-      headline: progress.phaseLabel || "Collecting Your Meeting Data",
-      detail: "Reading members, roles and slide settings. This takes a few seconds.",
-    };
-  }, [progress.phase, progress.phaseLabel, progress.error, progress.slidesCount, isTakingLong, isReconnecting, elapsedMs]);
+  const stageInfo = describeGeneration(progress, elapsedMs);
+  const readyDetails = [
+    progress.slidesCount ? `${progress.slidesCount} slides` : "",
+    progress.artifactSize ? `${Math.round(progress.artifactSize / (progress.artifactSize >= 1_000_000 ? 1_000_000 : 1_000))} ${progress.artifactSize >= 1_000_000 ? "MB" : "KB"}` : "",
+    progress.completedAt && (progress.startedAt || progress.createdAt) ? `built in ${formatElapsed(elapsedMs)}` : "",
+  ].filter(Boolean).join(" · ");
+  const detail = progress.phase === "done"
+    ? `${readyDetails || "Your presentation file is ready to download"}.${progress.expiresAt ? ` Available until ${new Date(progress.expiresAt).toLocaleString()}.` : ""}`
+    : stageInfo.detail;
+  const leaveNote = leavePageNote || (progress.isPreparing
+    ? "Keep this page open until your deck is queued on the server."
+    : progress.canResume === false
+    ? "Your deck keeps building on the server, but this browser couldn't save a link. Keep this page open to download it."
+    : "You can leave this page. Your deck keeps building on the server. Come back to this page on this computer and pick the same meeting date to check its progress or download it if it is still stored.");
 
   if (progress.phase === "idle" && !progress.error && !progress.downloadUrl) {
     return null;
@@ -109,55 +68,53 @@ export function PptGenerationProgress({
   if (variant === "compact") {
     return (
       <div
-        className={cn("flex flex-wrap items-center gap-2 text-xs", className)}
-        role="status"
-        aria-live="polite"
+        className={cn("min-w-0 rounded-md border bg-card p-3 text-card-foreground space-y-2 text-sm break-words", className)}
+        role={progress.phase === "error" ? "alert" : undefined}
       >
-        {isWorking && (
-          <>
+        <div className="flex flex-wrap items-center gap-2">
+            {isWorking && (
             <Loader2 className="h-3.5 w-3.5 motion-safe:animate-spin text-primary shrink-0" aria-hidden="true" />
-            <span data-testid="generate-status-line" className="font-medium text-foreground">
+            )}
+            {progress.phase === "done" && <CheckCircle2 className="h-4 w-4 text-status-success-text shrink-0" aria-hidden="true" />}
+            <span id={headlineId} data-testid="generate-status-line" role={progress.phase === "error" ? undefined : "status"} aria-live={progress.phase === "error" ? undefined : "polite"} aria-atomic="true" className="font-medium text-foreground">
               {stageInfo.headline}
             </span>
+            {isWorking && (
             <span className="text-muted-foreground tabular-nums font-mono">
               Elapsed {formatElapsed(elapsedMs)}
             </span>
-          </>
-        )}
-        {progress.phase === "done" && progress.downloadUrl && (
-          <div className="flex items-center gap-2">
-            <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 shrink-0" aria-hidden="true" />
-            <span data-testid="generate-status-line" className="font-medium text-foreground">
-              Ready
-            </span>
+            )}
+        </div>
+        {progress.phase !== "error" && <p className="text-muted-foreground">{detail}</p>}
+        {isWorking && <p className="text-muted-foreground">{leaveNote}</p>}
+        <DeckWarnings warnings={progress.warnings} />
+        {progress.phase === "done" && progress.downloadUrl && showDownload && (
             <a
               href={progress.downloadUrl}
               download={progress.filename ?? undefined}
-              className="font-medium text-primary hover:underline inline-flex items-center gap-1 ml-1"
+              className="min-h-11 font-medium text-foreground underline inline-flex items-center gap-2 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               <Download className="h-3.5 w-3.5" aria-hidden="true" />
               {downloadLabel}
             </a>
-          </div>
         )}
         {progress.phase === "error" && (
-          <div className="flex items-center gap-2 text-status-error-text" role="alert">
+          <div className="flex flex-wrap items-center gap-2 rounded-md border border-status-error-border bg-status-error p-2 text-status-error-text">
             <AlertCircle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-            <span data-testid="generate-status-line">{progress.error || "Generation failed"}</span>
+            <span>{detail}</span>
             {onRetry && (
               <Button
                 type="button"
                 variant="outline"
                 size="sm"
                 onClick={onRetry}
-                className="h-6 px-2 text-xs ml-1"
+                className="min-h-11 text-sm shrink-0"
               >
                 <RotateCcw className="h-3 w-3 mr-1" /> Try Again
               </Button>
             )}
           </div>
         )}
-        <DeckWarnings warnings={progress.warnings} />
       </div>
     );
   }
@@ -166,61 +123,62 @@ export function PptGenerationProgress({
   return (
     <div
       className={cn(
-        "rounded-lg border bg-card p-4 space-y-3 min-h-[120px] flex flex-col justify-between shadow-sm",
+        "min-w-0 break-words rounded-lg border bg-card text-card-foreground p-4 space-y-3 min-h-[120px] flex flex-col justify-between shadow-sm",
         className
       )}
     >
-      <div className="space-y-2">
-        <div className="flex items-start justify-between gap-2">
+      <div className="space-y-2" role={progress.phase === "error" ? "alert" : undefined}>
+        <div className="flex flex-wrap items-start justify-between gap-2">
           <div className="flex items-center gap-2">
             {isWorking && (
               <Loader2 className="h-4 w-4 motion-safe:animate-spin text-primary shrink-0" aria-hidden="true" />
             )}
             {progress.phase === "done" && (
-              <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" aria-hidden="true" />
+              <CheckCircle2 className="h-4 w-4 text-status-success-text shrink-0" aria-hidden="true" />
             )}
             {progress.phase === "error" && (
               <AlertCircle className="h-4 w-4 text-status-error-text shrink-0" aria-hidden="true" />
             )}
             <h4
-              id="ppt-loader-headline"
+              id={headlineId}
               data-testid="generate-status-line"
-              role="status"
-              aria-live="polite"
-              className="text-sm font-semibold text-foreground"
+              role={progress.phase === "error" ? undefined : "status"}
+              aria-live={progress.phase === "error" ? undefined : "polite"}
+              aria-atomic="true"
+              className="text-base font-semibold text-foreground"
             >
               {stageInfo.headline}
             </h4>
           </div>
 
           {isWorking && (
-            <span className="text-xs text-muted-foreground tabular-nums font-mono">
+            <span className="text-sm text-muted-foreground tabular-nums font-mono">
               Elapsed {formatElapsed(elapsedMs)}
             </span>
           )}
         </div>
 
-        <p className="text-xs text-muted-foreground leading-relaxed">
-          {stageInfo.detail}
+        <p className={cn("text-sm leading-relaxed", progress.phase === "error" ? "rounded-md border border-status-error-border bg-status-error p-3 text-status-error-text" : "text-muted-foreground")}>
+          {detail}
         </p>
       </div>
 
       {isWorking && (
-        <p className="text-[11px] text-muted-foreground border-t pt-2">
-          {leavePageNote ||
-            "You can leave this page. Your deck keeps building on the server. Come back to this page and the Download button will be ready."}
+        <p className="text-sm text-muted-foreground border-t pt-2">
+          {leaveNote}
         </p>
       )}
 
-      {progress.phase === "done" && progress.downloadUrl && (
+      <DeckWarnings warnings={progress.warnings} />
+      {progress.phase === "done" && progress.downloadUrl && showDownload && (
         <div className="space-y-2 pt-1 border-t">
-          <Button asChild className="w-full sm:w-auto gap-2" size="default">
+          <Button asChild variant="outline" className="min-h-11 w-full sm:w-auto gap-2" size="default">
             <a href={progress.downloadUrl} download={progress.filename ?? undefined}>
               <Download className="h-4 w-4" aria-hidden="true" />
               {downloadLabel}
             </a>
           </Button>
-          <p className="text-[11px] text-muted-foreground">
+          <p className="text-sm text-muted-foreground">
             Unzip the file, then open main.pptx. Keep the presentations folder next to it.
           </p>
         </div>
@@ -228,14 +186,13 @@ export function PptGenerationProgress({
 
       {progress.phase === "error" && onRetry && (
         <div className="pt-1 border-t flex justify-end">
-          <Button type="button" variant="outline" size="sm" onClick={onRetry} className="gap-1.5">
+          <Button type="button" variant="outline" size="sm" onClick={onRetry} className="min-h-11 text-sm gap-1.5">
             <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
             Try Again
           </Button>
         </div>
       )}
 
-      <DeckWarnings warnings={progress.warnings} />
     </div>
   );
 }

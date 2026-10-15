@@ -23,5 +23,25 @@ describe("PPTBuilderPage L0", () => {
     expect(alert).toHaveTextContent("Unable to reach the PPT service");
     expect(alert).not.toHaveTextContent("private backend detail");
     expect(screen.getByRole("button", { name: "Auto Generate PPT" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Try Again" })).toBeEnabled();
+  });
+
+  it("renders one ready loader and native download across both builder controls", async () => {
+    const id = "11111111-1111-4111-8111-111111111111";
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
+      if (url === "/api/ppt/auto-generate" && init?.method === "POST") return new Response(JSON.stringify({
+        jobId: id, chapterId: "chapter-1", status: "READY", phase: "ready", queuePosition: null,
+        slidesCount: 1, slideKeys: ["one"], filename: "meeting.zip", artifactSize: 1024, etag: '"ready"',
+        createdAt: "2026-10-15T04:00:00Z", startedAt: "2026-10-15T04:00:01Z", completedAt: "2026-10-15T04:00:42Z", expiresAt: "2026-10-16T04:00:42Z", error: null, deduplicated: false,
+        statusUrl: `/api/ppt/jobs/${id}?chapterId=chapter-1`, downloadUrl: `/api/ppt/jobs/${id}/download?chapterId=chapter-1`,
+      }), { status: 202 });
+      return new Response(JSON.stringify({ data: [], slides: [], members: [] }), { status: 200 });
+    });
+    render(<PPTBuilderPage />);
+    fireEvent.click(await screen.findByRole("button", { name: "Auto Generate PPT" }));
+    expect(await screen.findByRole("link", { name: "Download ZIP" })).toHaveAttribute("download", "meeting.zip");
+    expect(document.querySelectorAll("a[download]")).toHaveLength(1);
+    expect(screen.getAllByTestId("generate-status-line")).toHaveLength(1);
+    expect(screen.getByTestId("generate-status-line")).toHaveTextContent("Your Deck Is Ready");
   });
 });
