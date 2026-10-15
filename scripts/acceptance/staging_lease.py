@@ -59,7 +59,6 @@ class LeaseManager:
         self.root, self.health, self.now = (lock_root() if root is None else local_path(root)), health, now
         self.state = self.root / 'staging-lease.json'
         self.guard = self.root / 'staging-lease-control.lock'
-        self._last_held_time = None
 
     def _health(self, retry_guard=None):
         if self.health is None:
@@ -76,9 +75,70 @@ class LeaseManager:
         return state
 
     def _assert_usable(self, state):
-        receipt = self.root / 'lease-receipts' / (state['lease_id'] + '.json')
+        receipt = self._receipt_path(state)
         if receipt.exists() and read_json(receipt).get('evidence_valid') is not True:
             raise ProofError('Staging lease evidence already invalid; controller reconciliation required')
+
+    def _receipt_path(self, state):
+        return self.root / 'lease-receipts' / (state['lease_id'] + '.json')
+
+    def _invalidate(self, state, reason, observed, phase, version=None):
+        """Caller holds the central mutex: the first invalid receipt is immutable."""
+        path = self._receipt_path(state)
+        if path.exists():
+            previous = read_json(path)
+            if previous.get('evidence_valid') is not True:
+                return previous
+        receipt = state | {'released_at': observed, 'version_after': version,
+                           'cancelled': False, 'evidence_valid': False,
+                           'invalidation_reason': reason, 'invalidation_phase': phase}
+        atomic_json(path, receipt)
+        return receipt
+
+    def _observe(self, state, phase):
+        """Persist a lease-bound high-water clock under the same central mutex."""
+        path = self.root / 'lease-observations' / (state['lease_id'] + '.json')
+        binding = {key: state.get(key) for key in ('lease_id', 'lane', 'acquired_at')}
+        previous = read_json(path) if path.exists() else binding | {'observed_at': state.get('acquired_at')}
+        observed = self.now()
+        if any(previous.get(key) != value for key, value in binding.items()):
+            reason = 'Staging lease clock observation binding changed; evidence void'
+        elif previous['observed_at'] is not None and observed < previous['observed_at']:
+            reason = 'Staging lease clock moved backwards; evidence void'
+        else:
+            atomic_json(path, binding | {'observed_at': observed})
+            return observed
+        self._invalidate(state, reason, observed, phase)
+        raise ProofError(reason)
+
+    def _matching(self, state):
+        current = self._owned(state['lane'], state['lease_id'])
+        if current != state:
+            raise ProofError('Staging lease changed during operation; lease retained')
+        return current
+
+    def _check_held(self, state, phase, version=None):
+        self._matching(state)
+        self._assert_usable(state)
+        observed = self._observe(state, phase)
+        reason = None
+        if observed >= state['expires_at']:
+            reason = 'Staging lease expired; evidence void'
+        elif version is not None and version != state['version_before']:
+            reason = 'Staging version drift; evidence void'
+        if reason:
+            self._invalidate(state, reason, observed, phase, version)
+            raise ProofError(reason)
+        return observed
+
+    def _check_cancellation(self, state):
+        # Cancellation permits invalid evidence, never active/renewed/replaced
+        # ownership or a rollback. This guard must not admit generation.
+        self._matching(state)
+        observed = self._observe(state, 'cancellation')
+        if observed < state['expires_at']:
+            raise ProofError('Only ORC can cancel an expired matching lease')
+        return observed
 
     def acquire(self, lane, purpose, max_minutes):
         if not re.fullmatch('[A-Za-z][A-Za-z0-9_-]{0,31}', lane) or not purpose.strip():
@@ -96,62 +156,60 @@ class LeaseManager:
             state = {'lane': lane, 'purpose': redact(purpose), 'lease_id': uuid.uuid4().hex,
                      'acquired_at': start, 'expires_at': start + max_minutes * 60,
                      'version_before': version}
+            self._observe(state, 'acquisition')
             atomic_json(self.state, state)
             return state
 
     def assert_held(self, lane, lease_id, check_health=True):
-        state = self._owned(lane, lease_id)
-        self._assert_usable(state)
-        started = self.now()
-        if started < state.get('acquired_at', started) or (self._last_held_time is not None and started < self._last_held_time):
-            raise ProofError('Staging lease clock moved backwards; evidence void')
-        self._last_held_time = started
-        if started >= state['expires_at']:
-            raise ProofError('Staging lease expired; evidence void')
-        if check_health and self._health(retry_guard=lambda: self.assert_held(lane, lease_id, check_health=False)) != state['version_before']:
-            raise ProofError('Staging version drift; evidence void')
-        # Re-read after network delay, so cancellation/replacement is detected.
-        current = self._owned(lane, lease_id)
-        self._assert_usable(current)
-        end = self.now()
-        if end < self._last_held_time or end < current.get('acquired_at', end):
-            raise ProofError('Staging lease clock moved backwards during health read')
-        if end >= current['expires_at']:
-            raise ProofError('Staging lease expired during health read')
-        self._last_held_time = end
-        return current
+        with exclusive_lock(self.guard):
+            state = self._owned(lane, lease_id)
+            self._check_held(state, 'authorization')
+            version = self._health(retry_guard=lambda: self._check_held(state, 'authorization')) if check_health else None
+            self._check_held(state, 'authorization', version)
+            return state
 
     def _finish(self, state, cancelled):
-        observed_before = self._last_held_time
-        started = self.now()
-        version = self._health(retry_guard=lambda: self.assert_held(state['lane'], state['lease_id'], check_health=False))
-        # Failure preserves the lease for controller inspection.
-        self._owned(state['lane'], state['lease_id'])
-        end = self.now()
-        clock_valid = (state.get('acquired_at', started) <= started <= end
-                       and (observed_before is None or started >= observed_before)
-                       and (self._last_held_time is None or end >= self._last_held_time))
-        if cancelled and (not clock_valid or end < state['expires_at']):
-            raise ProofError('Staging lease clock changed during cancellation; lease retained')
+        check = (lambda: self._check_cancellation(state)) if cancelled else (lambda: self._check_held(state, 'release'))
+        check()
+        version = self._health(retry_guard=check)
+        end = check() if cancelled else self._check_held(state, 'release', version)
         receipt = state | {'released_at': end, 'version_after': version,
-                           'cancelled': cancelled, 'evidence_valid':
-                           not cancelled and clock_valid and end < state['expires_at']
-                           and version == state['version_before']}
-        atomic_json(self.root / 'lease-receipts' / (state['lease_id'] + '.json'), receipt)
-        if cancelled or receipt['evidence_valid']:
-            self.state.unlink()
+                           'cancelled': cancelled, 'evidence_valid': not cancelled}
+        path = self._receipt_path(state)
+        if cancelled:
+            # Keep the invalidation's first cause/bytes; reconciliation has its
+            # own receipt, which can never be evidence acceptance.
+            atomic_json(self.root / 'lease-cancellations' / (state['lease_id'] + '.json'), receipt)
+        if not path.exists():
+            atomic_json(path, receipt)
+        self._matching(state)
+        self.state.unlink()  # Every cooperating writer holds this same mutex.
         return receipt
 
     def release(self, lane, lease_id):
         with exclusive_lock(self.guard):
             state = self._owned(lane, lease_id)
+            path = self._receipt_path(state)
+            if path.exists():
+                prior = read_json(path)
+                # Keep the established invalid authorization -> invalid release
+                # receipt contract, without probing or rewriting that receipt.
+                if prior.get('evidence_valid') is False and prior.get('invalidation_phase') == 'authorization':
+                    return prior
             self._assert_usable(state)
-            return self._finish(state, False)
+            try:
+                return self._finish(state, False)
+            except ProofError:
+                if path.exists():
+                    invalid = read_json(path)
+                    if invalid.get('evidence_valid') is False:
+                        return invalid
+                raise
 
     def cancel_expired(self, actor, lease_id):
         with exclusive_lock(self.guard):
             state = self.status()
-            if actor != 'ORC' or not state or state['lease_id'] != lease_id or self.now() < state['expires_at']:
+            if actor != 'ORC' or not state or state['lease_id'] != lease_id:
                 raise ProofError('Only ORC can cancel an expired matching lease')
             return self._finish(state, True)
 

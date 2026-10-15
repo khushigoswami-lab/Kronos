@@ -124,12 +124,25 @@ and leave sufficient lease time for generation. A lease lasts at most 30 minutes
 `staging_lease.py`: acquire before any deck generation; record its lease ID and
 version. Release after proof. Expiry/drift voids evidence; failure preserves the
 lease for controller inspection. `status` is local; `assert` and `release` read health.
-An invalid release writes an invalid receipt and retains the occupied lease;
-it never accepts evidence or reacquires automatically. The persisted invalid
-receipt blocks further authorization or successful release
-even if health returns to the original SHA. After reconciliation,
+Any observed authorization drift, expiry or clock rollback immediately writes
+the first invalid receipt and retains the occupied lease bytes. That invalid
+receipt is never overwritten, including by release or cancellation; it blocks
+further authorization and valid release even if health or the clock recovers.
+Release can return the existing invalid authorization receipt for inspection;
+it cannot clear the lease or turn that receipt into accepted evidence.
+After reconciliation,
 only the explicit `cancel-expired --actor ORC --lease-id <lease-id>` workflow
-can clear an expired matching lease. Clock rollback invalidates authorization.
+can clear an expired matching lease. Cancellation writes its separate
+`lease-cancellations/<lease-id>.json` receipt and preserves the first invalid
+`lease-receipts/<lease-id>.json` receipt. It is never evidence acceptance.
+Clock observations persist in `lease-observations/<lease-id>.json`, bound to
+the lease ID, lane and acquisition time outside the unchanged lease file.
+Acquisition, authorization, release and cancellation serialize observations and
+receipt publication under `staging-lease-control.lock`. A competing process
+stops while that mutex is occupied, including during a slow health probe;
+no process reclaims it automatically. Fresh CLI managers therefore cannot
+forget a previously observed clock or accept its rollback. Keep the observation
+sidecars and receipts for controller inspection; do not delete them to recover.
 The client rechecks ownership and expiry after slow health probes, immediately
 before returning health authorization, so no generation can follow an expired probe.
 
@@ -223,6 +236,12 @@ and malformed versions fail immediately. A healthy changed SHA fails the lease
 comparison immediately. Lease ownership and expiry are checked again before each
 retry and after the read; retries do not extend the lease. No generation POST is
 retried or resubmitted.
+
+Expired matching ORC cancellation uses a separate retry guard: it permits an
+invalid receipt, but requires unchanged matching ownership, continued expiry
+and a clock at least as high as every persisted observation, before each retry
+and after health returns. Renewal, replacement or rollback retains the lease.
+These cancellation checks never authorize an ordinary admission or release.
 
 Immediately after a valid job ID is admitted, generation atomically writes a
 sibling `<output-name>.job-status.json`, outside the still-fresh deck directory.

@@ -5,6 +5,7 @@ import os
 import sys
 import tempfile
 import unittest
+import uuid
 import zipfile
 from pathlib import Path
 from unittest.mock import patch
@@ -67,7 +68,7 @@ class HealthAdmission(unittest.TestCase):
     def lease(self):
         clock = [100]
         manager = staging_lease.LeaseManager(self.root / 'locks', now=lambda: clock[0])
-        state = {'lane': 'S', 'lease_id': 'fixture-lease', 'expires_at': 200,
+        state = {'lane': 'S', 'lease_id': uuid.uuid4().hex, 'expires_at': 200,
                  'version_before': HEALTH['version']}
         common.atomic_json(manager.state, state)
         return manager, state, clock
