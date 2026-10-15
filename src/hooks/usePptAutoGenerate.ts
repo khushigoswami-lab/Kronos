@@ -1,6 +1,8 @@
 "use client";
 
-import { useCallback } from "react";
+import { useCallback, useContext, useEffect, useRef } from "react";
+import { QueryClientContext } from "@tanstack/react-query";
+import { refreshPptChapterReads } from "@/lib/ppt/refresh-chapter-reads";
 import type { PptDeckType } from "@/lib/ppt/deck-type";
 import {
   usePptGenerationJob,
@@ -64,12 +66,42 @@ export function usePptAutoGenerate(options: UsePptAutoGenerateOptions = {}) {
   const {
     progress,
     isGenerating,
-    submit,
+    submit: submitJob,
     resume: resumeJob,
-    reset,
-    retry,
-    clearProgress,
+    reset: resetJob,
+    retry: retryJob,
+    clearProgress: clearJobProgress,
   } = usePptGenerationJob(jobOptions);
+
+  const queryClient = useContext(QueryClientContext);
+  const completionEpoch = useRef(0);
+  useEffect(() => () => { completionEpoch.current += 1; }, []);
+  const complete = useCallback(async <T extends { chapterId: string } | null>(pending: Promise<T>, epoch: number): Promise<T> => {
+    const requireCurrent = () => {
+      if (completionEpoch.current !== epoch) throw new DOMException("Operation aborted", "AbortError");
+    };
+    try {
+      const result = await pending;
+      requireCurrent();
+      if (result) await refreshPptChapterReads(queryClient, result.chapterId);
+      requireCurrent();
+      return result;
+    } catch (error) {
+      requireCurrent();
+      throw error;
+    }
+  }, [queryClient]);
+  const submit = useCallback((input: Parameters<typeof submitJob>[0]) =>
+    complete(submitJob(input), ++completionEpoch.current), [complete, submitJob]);
+  const clearProgress = useCallback(() => {
+    completionEpoch.current += 1;
+    clearJobProgress();
+  }, [clearJobProgress]);
+  const reset = useCallback(() => {
+    completionEpoch.current += 1;
+    resetJob();
+  }, [resetJob]);
+  const retry = useCallback(() => complete(retryJob(), ++completionEpoch.current), [complete, retryJob]);
 
   const generate = useCallback(
     (input: PptAutoGenerateInput) =>
@@ -92,8 +124,8 @@ export function usePptAutoGenerate(options: UsePptAutoGenerateOptions = {}) {
 
   const resume = useCallback(
     (input: Pick<PptAutoGenerateInput, "chapterId" | "meetingDate">) =>
-      resumeJob(storageKey(input.chapterId, input.meetingDate), input),
-    [resumeJob],
+      complete(resumeJob(storageKey(input.chapterId, input.meetingDate), input), ++completionEpoch.current),
+    [complete, resumeJob],
   );
 
   return { progress, isGenerating, submit, reset, clearProgress, retry, generate, resume };

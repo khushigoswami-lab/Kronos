@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // the provider scope, Showrunner business callback, panel, or generation hooks.
 const h = vi.hoisted(() => ({
   config: null as NextAuthConfig | null,
+  headerOnly: false,
   session: null as Session | null,
   userRead: vi.fn(), chapterRead: vi.fn(), chapterWrite: vi.fn(),
   userWrite: vi.fn(), designations: vi.fn(), entitlements: vi.fn(),
@@ -51,6 +52,8 @@ vi.mock("@/hooks/useThemePresets", () => ({ useThemePresets: () => ({ presets: [
 
 import "../auth";
 import { Providers } from "@/app/providers";
+import { PptDownloadHeaderButton } from "@/components/ppt/PptDownloadHeaderButton";
+import { defaultMeetingDate } from "@/lib/ppt/default-meeting-date";
 import ShowrunnerPage from "@/app/(dashboard)/[chapterSlug]/showrunner/page";
 import { canGeneratePpt } from "@/lib/authorization/ppt-generate-access";
 import { useMeetingBuilds } from "@/hooks/useShowrunner";
@@ -101,11 +104,12 @@ function ObserveCache() {
   const client = useQueryClient();
   if (!clients.includes(client)) clients.push(client);
   const builds = useMeetingBuilds("chapter");
-  return <><output data-testid="build-state">{builds.data?.data[0]?.status}</output><ShowrunnerPage /></>;
+  return <><output data-testid="build-state">{builds.data?.data[0]?.status}</output>{h.headerOnly ? <PptDownloadHeaderButton /> : <ShowrunnerPage />}</>;
 }
 const tree = () => <StrictMode><Providers><ObserveCache /></Providers></StrictMode>;
 
 beforeEach(async () => {
+  h.headerOnly = false;
   vi.clearAllMocks(); localStorage.clear(); clients = []; posts = []; patches = []; polls = []; admissions = [];
   held = null; denyLive = false; building = true;
   user = { id: "lt", role: "LT_MEMBER", status: "ACTIVE", chapterId: "chapter",
@@ -121,6 +125,7 @@ beforeEach(async () => {
   await refresh();
   vi.stubGlobal("fetch", async (input: string | URL | Request, init?: RequestInit) => {
     const url = String(input);
+    if (url.endsWith("/bni-fetch/status")) return Response.json({});
     if (url.endsWith("/showrunner/summary")) return Response.json({ data: {}, canManage: true, isPresident: false });
     if (url.endsWith("/meeting-builds")) return Response.json({ data: [{ id: "new-11am-build", meetingDate: "2026-10-15",
       status: building ? "BUILDING" : "READY", startedBy: "lt", startedAt: "2026-10-15T11:00:00.000Z",
@@ -257,5 +262,42 @@ describe("R2 real Showrunner business callback with panel and both generation ho
     expect(JSON.parse(posts[0])).toMatchObject({ chapterId: "chapter", meetingDate: "15 October 2026" });
     expect(patches).toEqual([{ url: "/api/chapters/chapter/meeting-builds/new-11am-build", body: { status: "READY" } }]);
     expect(screen.getByRole("link", { name: "Download" })).toHaveAttribute("href", ready(NEW_JOB).downloadUrl);
+  });
+});
+
+describe("K443 header through actual membership revision and scoped Providers", () => {
+  it.each(["resume", "submit"] as const)("revokes pending header %s without obsolete reads, success or business mutation", async mode => {
+    h.headerOnly = true;
+    if (mode === "resume") {
+      const meetingDate = defaultMeetingDate(new Date(), { meetingDay: "THURSDAY" });
+      const { jobId, chapterId, statusUrl, downloadUrl } = ready();
+      localStorage.setItem(`ppt-generation:chapter:${meetingDate}`, JSON.stringify({ jobId, chapterId, statusUrl, downloadUrl, meetingDate }));
+    }
+    held = deferred();
+    const view = render(tree());
+    if (mode === "submit") {
+      fireEvent.click(screen.getByTitle("Download Chapter Meeting PPT"));
+      fireEvent.click(screen.getByRole("button", { name: "Download Deck (ZIP)" }));
+    }
+    await waitFor(() => expect(mode === "resume" ? polls.filter(signal => !signal.aborted).length : posts.length).toBe(1));
+    const pending = mode === "resume" ? polls.find(signal => !signal.aborted)! : admissions[0];
+    const oldClient = clients.at(-1)!;
+    oldClient.setQueryData(["slide-definitions", "chapter"], { data: [], numberingStale: true });
+    const invalidate = vi.spyOn(oldClient, "invalidateQueries");
+    const revision = h.session!.user.permissionRevision;
+    user.member!.status = "INACTIVE";
+    await act(async () => { await refresh(); view.rerender(tree()); });
+    expect(h.session!.user.permissionRevision).not.toBe(revision);
+    expect(canGeneratePpt(h.session!.user)).toBe(false);
+    expect(clients.at(-1)).not.toBe(oldClient);
+    expect(oldClient.getQueryData(["slide-definitions", "chapter"])).toBeUndefined();
+    expect(pending.aborted).toBe(true);
+    await act(async () => { held!.resolve(); held = null; });
+    expect(invalidate).not.toHaveBeenCalled();
+    expect(screen.queryByTitle("Download Chapter Meeting PPT")).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Download ZIP" })).not.toBeInTheDocument();
+    expect(h.success).not.toHaveBeenCalled();
+    expect(patches).toEqual([]); expect(posts).toHaveLength(mode === "submit" ? 1 : 0);
+    expect(h.chapterWrite).not.toHaveBeenCalled(); expect(h.userWrite).not.toHaveBeenCalled();
   });
 });

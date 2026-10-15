@@ -17,6 +17,7 @@ import {
 } from "@/hooks/useShowrunner";
 import { usePptAutoGenerate } from "@/hooks/usePptAutoGenerate";
 import { PptGenerationProgress } from "@/components/ppt/PptGenerationProgress";
+import { PptNumberingRefreshError } from "@/lib/ppt/refresh-chapter-reads";
 import { isPptMeetingDate } from "@/lib/ppt/generation-progress";
 
 const STATUS_META: Record<MeetingBuildStatus, { label: string; variant: "outline" | "green" | "orange" | "secondary" }> = {
@@ -38,6 +39,7 @@ export function MeetingBuildPanel({ chapterId }: { chapterId: string }) {
   const startBuild = useStartMeetingBuild(chapterId);
   const advanceBuild = useAdvanceMeetingBuild(chapterId);
   const { progress, isGenerating, generate, resume, clearProgress } = usePptAutoGenerate();
+  const [numberingRefreshError, setNumberingRefreshError] = useState<string | null>(null);
   const resumedScopeRef = useRef<string | null>(null);
   const activeDateRef = useRef<string | null>(null);
   const activeChapterRef = useRef(chapterId);
@@ -75,6 +77,7 @@ export function MeetingBuildPanel({ chapterId }: { chapterId: string }) {
     const scope = `${chapterId}:${date}`;
     if (resumedScopeRef.current === scope) return;
     resumedScopeRef.current = scope;
+    setNumberingRefreshError(null);
     if (!date) {
       activeDateRef.current = null;
       setLastGeneratedMeetingDate(null);
@@ -83,12 +86,14 @@ export function MeetingBuildPanel({ chapterId }: { chapterId: string }) {
     }
     activeDateRef.current = date;
     setLastGeneratedMeetingDate(date);
-    void resume({ chapterId, meetingDate: date }).catch(() => {
-      // The shared progress card owns the public resume failure.
+    void resume({ chapterId, meetingDate: date }).catch(error => {
+      if (error instanceof PptNumberingRefreshError) setNumberingRefreshError(error.message);
+      // Other failures are sanitized and rendered by the shared job hook.
     });
   }, [builds, chapterId, clearProgress, meetingDate, resume]);
 
   const generateForMeetingDate = async (date: string) => {
+    setNumberingRefreshError(null);
     activeDateRef.current = date;
     resumedScopeRef.current = `${chapterId}:${date}`;
     setLastGeneratedMeetingDate(date);
@@ -108,6 +113,7 @@ export function MeetingBuildPanel({ chapterId }: { chapterId: string }) {
       await advanceBuild.mutateAsync({ buildId: build.id, status: "READY" });
       toast.success("PPT generated and build marked ready");
     } catch (error) {
+      if (error instanceof DOMException && error.name === "AbortError") return;
       toast.error(error instanceof Error ? error.message : "Failed to start build");
     }
   };
@@ -136,6 +142,7 @@ export function MeetingBuildPanel({ chapterId }: { chapterId: string }) {
           : "Build started",
       );
     } catch (error) {
+      if (error instanceof DOMException && error.name === "AbortError") return;
       toast.error(error instanceof Error ? error.message : "Failed to update build");
     }
   };
@@ -145,6 +152,7 @@ export function MeetingBuildPanel({ chapterId }: { chapterId: string }) {
       await generateForMeetingDate(build.meetingDate);
       toast.success("PPT regenerated");
     } catch (error) {
+      if (error instanceof DOMException && error.name === "AbortError") return;
       toast.error(error instanceof Error ? error.message : "Failed to generate deck");
     }
   };
@@ -180,6 +188,7 @@ export function MeetingBuildPanel({ chapterId }: { chapterId: string }) {
         </div>
       </CardHeader>
       <CardContent className="space-y-4">
+        {numberingRefreshError && <p role="alert" className="text-sm text-destructive">{numberingRefreshError}</p>}
         {progress.phase !== "idle" && (
           <PptGenerationProgress progress={progress} variant="compact" onRetry={canManage ? handleRetry : undefined} showDownload={!reviewBuild} downloadLabel="Review deck" />
         )}
