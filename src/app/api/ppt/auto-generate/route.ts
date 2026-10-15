@@ -697,7 +697,7 @@ export async function POST(request: NextRequest) {
           for (const definition of allSlideDefs) {
             if (!owners.has(definition.slideKey) || !enabledDict[definition.slideKey]) continue;
             generationWarnings.push(slideWarning("ATTACHMENT_MISSING", definition.slideKey,
-              `${definition.label}${attachmentKey !== slideKey ? " (Power Slot)" : ""}`, reason));
+              `${definition.label}${attachmentKey !== slideKey ? " (Power Slot)" : ""}`, reason, reportCutoff));
           }
         },
       });

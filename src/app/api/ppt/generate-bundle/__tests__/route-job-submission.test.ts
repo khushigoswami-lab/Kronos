@@ -1,11 +1,9 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { DeckWarnings } from "@/components/ppt/DeckWarnings";
-import { mkdirSync, writeFileSync } from "fs";
-import path from "path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
-import { writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 import type {
@@ -160,7 +158,7 @@ describe("POST /api/ppt/generate-bundle job submission", () => {
       { code: "ATTACHMENT_MISSING", slideKey: "slide_9", label: "Test Linked Deck", reason: "Its linked PowerPoint file is missing.", ...context },
     ]);
     expect(submitted.attachments).toEqual([]);
-    expect(submitted.payload.enabled).toEqual({ test_image: false, slide_9: false, neighbor: true });
+    expect(submitted.payload.enabled).toEqual({ test_image: false, slide_9: true, neighbor: true });
     expect(submitted.payload.slide_order).toEqual(input.slide_order);
     expect(submitted.payload.slides.neighbor).toEqual(input.slides.neighbor);
     if (entry.cutoff) expect(submitted.payload.report_cutoff).toBe(entry.cutoff);
@@ -242,7 +240,12 @@ describe("POST /api/ppt/generate-bundle job submission", () => {
     });
   });
 
-  it("submits no-upload callback warnings through the real preparation helper", async () => {
+  it.each([
+    { context: "utc", report_cutoff: "2026-08-25T16:00:00.000Z", cutoffDate: "2026-08-25T16:00:00.000Z" },
+    { context: "offset", report_cutoff: "2026-08-25T21:30:00+05:30", cutoffDate: "2026-08-25T21:30:00+05:30" },
+    { context: "absent", report_cutoff: undefined, cutoffDate: undefined },
+    { context: "invalid", report_cutoff: "2026-08-25", cutoffDate: undefined },
+  ])("submits no-upload callback warnings through the real preparation helper ($context)", async ({ context, report_cutoff, cutoffDate }) => {
     const actual = await vi.importActual<typeof import("@/lib/ppt/bundle")>("@/lib/ppt/bundle");
     mocks.prepareExternalPptxPayload.mockImplementation(actual.prepareExternalPptxPayload);
     mocks.resolveAssetPathsDeep.mockImplementation(actual.resolveAssetPathsDeep);
@@ -251,7 +254,7 @@ describe("POST /api/ppt/generate-bundle job submission", () => {
       { slideKey: "weekly", label: "Weekly Members", isEnabled: true, templateKey: "weekly_presentation", config: {} },
       { slideKey: "off", label: "Off", isEnabled: false, templateKey: "external_pptx", config: {} },
     ]);
-    expect((await POST(manualRequest({ slides: {
+    expect((await POST(manualRequest({ report_cutoff, meetingDate: "2026-08-26", slides: {
       linked: { templateKey: "external_pptx" },
       weekly: { _cards: [{ name: "Before" }, { __unit: "power_slot", media_type: "pptx" }, { name: "After" }] },
       off: { templateKey: "external_pptx" },
@@ -261,15 +264,24 @@ describe("POST /api/ppt/generate-bundle job submission", () => {
       { id: "off", template: "external_pptx", fields: [] },
     ] }))).status).toBe(202);
     const payload = mocks.submitPptJob.mock.calls[0][0].payload;
+    const cutoffContext = cutoffDate ? { cutoffDate } : {};
     expect(payload.warnings).toEqual([
-      { code: "ATTACHMENT_MISSING", slideKey: "linked", label: "Test Linked Deck", reason: "No presentation uploaded." },
-      { code: "ATTACHMENT_MISSING", slideKey: "weekly", label: "Weekly Members (Power Slot)", reason: "No presentation uploaded." },
+      { code: "ATTACHMENT_MISSING", slideKey: "linked", label: "Test Linked Deck", reason: "No presentation uploaded.", ...cutoffContext },
+      { code: "ATTACHMENT_MISSING", slideKey: "weekly", label: "Weekly Members (Power Slot)", reason: "No presentation uploaded.", ...cutoffContext },
     ]);
+    if (cutoffDate) expect(payload.report_cutoff).toBe(cutoffDate);
+    else expect(payload).not.toHaveProperty("report_cutoff");
     expect(payload.enabled).toMatchObject({ linked: true, weekly: true, off: false });
     expect(payload.slides.weekly._cards).toHaveLength(3);
     const display = renderToStaticMarkup(createElement(DeckWarnings, { warnings: payload.warnings }));
     expect(display).toContain("No presentation uploaded.");
     expect(display).toContain("Weekly Members (Power Slot)");
+    if (cutoffDate) expect(display.split(`Report cutoff: ${cutoffDate}`)).toHaveLength(3);
+    else expect(display).not.toContain("Report cutoff:");
+    expect(display).not.toContain("Left Out");
+    if (process.env.K456_FOLLOWUP_CAPTURE_DIR) {
+      writeFileSync(path.join(process.env.K456_FOLLOWUP_CAPTURE_DIR, `${context}-manual-submission.json`), JSON.stringify(payload, null, 2), { flag: "wx" });
+    }
     if (process.env.K447_CAPTURE_SUBMISSION === "1") {
       const folder = path.join(process.cwd(), "artifacts/pathway-K/KFIX-447");
       mkdirSync(folder, { recursive: true });

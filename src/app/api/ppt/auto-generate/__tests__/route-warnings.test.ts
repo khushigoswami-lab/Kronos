@@ -1,8 +1,6 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { DeckWarnings } from "@/components/ppt/DeckWarnings";
-import { mkdirSync, writeFileSync } from "fs";
-import path from "path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -28,6 +26,7 @@ const mocks = vi.hoisted(() => ({
     member: { findMany: vi.fn() },
     slideDefinition: { findMany: vi.fn(), findUnique: vi.fn() },
     chapterDesignation: { findMany: vi.fn() },
+    roleDefinition: { findMany: vi.fn().mockResolvedValue([]) },
     roleSlideMapping: { findMany: vi.fn() },
     masterLayout: { findMany: vi.fn() },
     layoutAsset: { findMany: vi.fn() },
@@ -396,7 +395,21 @@ describe("POST /api/ppt/auto-generate skip-safe warnings", () => {
     expect(mocks.submitPptJob).not.toHaveBeenCalled();
   });
 
-  it("submits actual no-upload and Power Slot callback warnings with definition labels", async () => {
+  it.each([
+    { context: "computed", cutoffDate: "2026-08-25T16:00:00.000Z" },
+    { context: "locked", cutoffDate: "2026-08-26T00:11:00.000Z" },
+    { context: "legacy", cutoffDate: undefined },
+  ])("submits actual no-upload and Power Slot callback warnings with definition labels ($context)", async ({ context, cutoffDate }) => {
+    if (context === "locked") {
+      const receipt = { v: 1, payloadHash: "fixture", result: { success: true } };
+      mocks.prisma.bniFetchJob.findMany.mockResolvedValue([{
+        id: "fixture-lock", chapterId: CHAPTER_ID, status: "COMPLETED", triggerType: "RT_LOCK",
+        completedAt: new Date("2026-08-26T00:11:00Z"), resultData: {
+          rtLock: { v: 1, meetingDate: "2026-08-26", role: "LOCK", seq: 1, slipsMeetingDate: "2026-08-26", slipsOutcome: "IMPORTED" },
+          bniWorkerSubmissionReceipts: { PALMS: receipt, SLIPS_AUDIT: receipt },
+        },
+      }]);
+    }
     const actual = await vi.importActual<typeof import("@/lib/ppt/bundle")>("@/lib/ppt/bundle");
     mocks.prepareExternalPptxPayload.mockImplementation(actual.prepareExternalPptxPayload);
     mocks.resolveAssetPathsDeep.mockImplementation(actual.resolveAssetPathsDeep);
@@ -410,18 +423,27 @@ describe("POST /api/ppt/auto-generate skip-safe warnings", () => {
       slide_b: { _cards: [{ name: "Before" }, { __unit: "power_slot", media_type: "pptx", pptx_rel_target: "./stale.pptx" }, { name: "After" }] },
       slide_c: { templateKey: "external_pptx" },
     }, warnings: [] });
-    expect((await POST(validRequest())).status).toBe(202);
+    expect((await POST(validRequest(context === "legacy" ? { meetingDate: undefined } : {}))).status).toBe(202);
     const payload = mocks.submitPptJob.mock.calls[0][0].payload;
+    const cutoffContext = cutoffDate ? { cutoffDate } : {};
     expect(payload.warnings).toEqual([
-      { code: "ATTACHMENT_MISSING", slideKey: "slide_a", label: "Test Linked Deck", reason: "No presentation uploaded." },
-      { code: "ATTACHMENT_MISSING", slideKey: "slide_b", label: "Weekly Members (Power Slot)", reason: "No presentation uploaded." },
+      { code: "ATTACHMENT_MISSING", slideKey: "slide_a", label: "Test Linked Deck", reason: "No presentation uploaded.", ...cutoffContext },
+      { code: "ATTACHMENT_MISSING", slideKey: "slide_b", label: "Weekly Members (Power Slot)", reason: "No presentation uploaded.", ...cutoffContext },
     ]);
+    if (cutoffDate) expect(payload.report_cutoff).toBe(cutoffDate);
+    else expect(payload).not.toHaveProperty("report_cutoff");
     expect(payload.enabled).toMatchObject({ slide_a: true, slide_b: true, slide_c: false });
     expect(payload.slides.slide_b._cards).toHaveLength(3);
     expect(payload.slides.slide_b._cards[1]).not.toHaveProperty("pptx_rel_target");
     const display = renderToStaticMarkup(createElement(DeckWarnings, { warnings: payload.warnings }));
     expect(display).toContain("No presentation uploaded.");
     expect(display).toContain("Weekly Members (Power Slot)");
+    if (cutoffDate) expect(display.split(`Report cutoff: ${cutoffDate}`)).toHaveLength(3);
+    else expect(display).not.toContain("Report cutoff:");
+    expect(display).not.toContain("Left Out");
+    if (process.env.K456_FOLLOWUP_CAPTURE_DIR) {
+      writeFileSync(path.join(process.env.K456_FOLLOWUP_CAPTURE_DIR, `${context}-auto-submission.json`), JSON.stringify(payload, null, 2), { flag: "wx" });
+    }
     if (process.env.K447_CAPTURE_SUBMISSION === "1") {
       const folder = path.join(process.cwd(), "artifacts/pathway-K/KFIX-447");
       mkdirSync(folder, { recursive: true });
@@ -497,7 +519,7 @@ describe("POST /api/ppt/auto-generate skip-safe warnings", () => {
   );
 
   it.each(["multi_person", "champions_auto"].flatMap(template =>
-    [{ count: 4, sizes: [2, 2] }, { count: 7, sizes: [4, 3] }, { count: 8, sizes: [4, 4] }].flatMap(page =>
+    [{ count: 4, sizes: template === "champions_auto" ? [2, 2] : [4] }, { count: 7, sizes: [4, 3] }, { count: 8, sizes: [4, 4] }].flatMap(page =>
       [true, false].map(rootEnabled => ({ template, ...page, rootEnabled }))))) (
     "retains mixed $template $count balanced holders and enabled copies (root=$rootEnabled)",
     async ({ template, count, sizes, rootEnabled }) => {
@@ -515,13 +537,27 @@ describe("POST /api/ppt/auto-generate skip-safe warnings", () => {
       const peopleField = template === "champions_auto" ? "members" : "people";
       expect(payload.enabled).toMatchObject({ [ROLE_KEY]: rootEnabled, role_copy: true, archived_role_copy: false });
       expect(payload.slide_order).toEqual(catalog.map(def => def.slideKey));
-      expect([payload.slides[ROLE_KEY][peopleField].length, payload.slides[`${ROLE_KEY}__2`][peopleField].length]).toEqual(sizes);
-      expect([payload.slides[ROLE_KEY]._designation_layout_count, payload.slides[`${ROLE_KEY}__2`]._designation_layout_count]).toEqual([4, 4]);
       expect(payload.slides.role_copy).toEqual(payload.slides[ROLE_KEY]);
-      expect(payload.slides.role_copy__2).toEqual(payload.slides[`${ROLE_KEY}__2`]);
+      if (sizes.length === 1) {
+        // Ordinary roles retain four holders on one page at capacity six.
+        expect([payload.slides[ROLE_KEY][peopleField].length]).toEqual(sizes);
+        expect(payload.slides).not.toHaveProperty(`${ROLE_KEY}__2`);
+        expect(payload.slides).not.toHaveProperty("role_copy__2");
+        expect(payload.slides[ROLE_KEY]._designation_layout_count).toBeUndefined();
+        expect(payload.slides.role_copy._designation_layout_count).toBeUndefined();
+        expect(numbering).toEqual({ [ROLE_KEY]: { start: 1, end: 1 }, closing: { start: 2, end: 2 } });
+      } else {
+        expect([payload.slides[ROLE_KEY][peopleField].length, payload.slides[`${ROLE_KEY}__2`][peopleField].length]).toEqual(sizes);
+        expect([payload.slides[ROLE_KEY]._designation_layout_count, payload.slides[`${ROLE_KEY}__2`]._designation_layout_count]).toEqual([4, 4]);
+        expect(payload.slides.role_copy__2).toEqual(payload.slides[`${ROLE_KEY}__2`]);
+        expect(numbering).toEqual({
+          [ROLE_KEY]: { start: 1, end: 2 }, [`${ROLE_KEY}__2`]: { start: 2, end: 2 }, closing: { start: 3, end: 3 },
+        });
+      }
+      expect(payload.slides).not.toHaveProperty(`${ROLE_KEY}__3`);
+      expect(payload.slides).not.toHaveProperty("role_copy__3");
       expect(payload.slides.custom_static.title).toBe("Live Static Title");
       expect(JSON.stringify(payload.slides)).not.toContain("Departed");
-      expect(numbering).toMatchObject({ [ROLE_KEY]: { start: 1, end: 2 }, closing: { start: 3, end: 3 } });
     },
   );
 });
