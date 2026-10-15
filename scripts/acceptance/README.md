@@ -126,7 +126,7 @@ version. Release after proof. Expiry/drift voids evidence; failure preserves the
 lease for controller inspection. `status` is local; `assert` and `release` read health.
 Any observed authorization drift, expiry or clock rollback immediately writes
 the first invalid receipt and retains the occupied lease bytes. That invalid
-receipt is never overwritten, including by release or cancellation; it blocks
+failure receipt is never overwritten, including by release or cancellation; it blocks
 further authorization and valid release even if health or the clock recovers.
 Release can return the existing invalid authorization receipt for inspection;
 it cannot clear the lease or turn that receipt into accepted evidence.
@@ -143,8 +143,27 @@ stops while that mutex is occupied, including during a slow health probe;
 no process reclaims it automatically. Fresh CLI managers therefore cannot
 forget a previously observed clock or accept its rollback. Keep the observation
 sidecars and receipts for controller inspection; do not delete them to recover.
-The client rechecks ownership and expiry after slow health probes, immediately
-before returning health authorization, so no generation can follow an expired probe.
+The staging entrypoint binds every client health SHA to
+`LeaseManager.observe_health(lane, lease_id, version)`. Under the central mutex,
+this API checks the actual supplied SHA against the owned lease's pinned version,
+ownership, expiry and persisted clock. It never substitutes a second health fetch
+for the client's observation. Even A -> B -> A permanently invalidates evidence
+at B; a later guard at A cannot authorize another generation or valid release.
+This also applies to a well-formed SHA in an unhealthy client health response.
+Unbound library clients retain their ordinary post-probe guard; the live staging
+entrypoint always supplies the lease-bound observer.
+
+Release and expired cancellation recheck ownership, the clock high-water mark
+and expiry after each potentially blocking receipt publication, before lease
+removal. If release publication outlives expiry or rolls the clock back, the
+provisional valid receipt becomes the first invalid receipt and the exact lease
+bytes remain occupied. Cancellation receipts are always invalid evidence;
+publication rollback retains the lease and records the first failure, preserving
+any earlier failure receipt byte for byte. A provisional cancellation receipt
+without a failure reason may be replaced by that first failure. A published
+cancellation attempt alone does not prove removal: inspect the retained lease
+and the command outcome. Cancellation still permits continued expiry, never a
+rollback even when the rolled-back time remains after expiry.
 
 ```powershell
 $env:GG_PROOF_LOCK_ROOT = 'G:/Projects/GoGreen/artifacts/ppt-tuesday-20261013/tools/.locks'

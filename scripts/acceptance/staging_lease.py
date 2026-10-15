@@ -83,11 +83,14 @@ class LeaseManager:
         return self.root / 'lease-receipts' / (state['lease_id'] + '.json')
 
     def _invalidate(self, state, reason, observed, phase, version=None):
-        """Caller holds the central mutex: the first invalid receipt is immutable."""
+        """Caller holds the central mutex: the first failure receipt is immutable."""
         path = self._receipt_path(state)
         if path.exists():
             previous = read_json(path)
-            if previous.get('evidence_valid') is not True:
+            # A cancellation receipt is not a failure observation. If its
+            # publication fails the final guard, record that first failure.
+            provisional_cancellation = previous.get('cancelled') is True and not previous.get('invalidation_reason')
+            if previous.get('evidence_valid') is not True and not provisional_cancellation:
                 return previous
         receipt = state | {'released_at': observed, 'version_after': version,
                            'cancelled': False, 'evidence_valid': False,
@@ -168,6 +171,15 @@ class LeaseManager:
             self._check_held(state, 'authorization', version)
             return state
 
+    def observe_health(self, lane, lease_id, version):
+        """Bind the client's actual SHA to its owner; never replace it by a fetch."""
+        with exclusive_lock(self.guard):
+            state = self._owned(lane, lease_id)
+            if not isinstance(version, str) or not re.fullmatch('[0-9a-f]{8}', version):
+                raise ProofError('Client health has no exact eight-character version')
+            self._check_held(state, 'authorization', version)
+            return state
+
     def _finish(self, state, cancelled):
         check = (lambda: self._check_cancellation(state)) if cancelled else (lambda: self._check_held(state, 'release'))
         check()
@@ -180,9 +192,12 @@ class LeaseManager:
             # Keep the invalidation's first cause/bytes; reconciliation has its
             # own receipt, which can never be evidence acceptance.
             atomic_json(self.root / 'lease-cancellations' / (state['lease_id'] + '.json'), receipt)
+            check()
         if not path.exists():
             atomic_json(path, receipt)
-        self._matching(state)
+        # Publication includes potentially blocking fsync/replace. A provisional
+        # PASS must be invalidated on expiry/rollback before the lease is removed.
+        check()
         self.state.unlink()  # Every cooperating writer holds this same mutex.
         return receipt
 

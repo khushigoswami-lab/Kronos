@@ -15,7 +15,8 @@ def run(args):
     args.output = local_path(args.output)
     manager = LeaseManager()
     guard = lambda: manager.assert_held(args.lane, args.lease_id)
-    client = DeckClient(STAGING, args.chapter_id, guard)
+    client = DeckClient(STAGING, args.chapter_id, guard,
+                        observe_health=lambda version: manager.observe_health(args.lane, args.lease_id, version))
     try:
         sequence = sequence_argument(args.sequence)
         args.output = validate_generation(args.output, args.meeting, sequence, args.timeout)

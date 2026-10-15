@@ -57,7 +57,7 @@ def validate_generation(output, meeting, sequence, timeout):
 
 
 class DeckClient:
-    def __init__(self, base, chapter, guard, session=None, expected_version=None, *, test_only_localhost=False):
+    def __init__(self, base, chapter, guard, session=None, expected_version=None, *, test_only_localhost=False, observe_health=None):
         if not re.fullmatch('[A-Za-z0-9_-]{1,128}', chapter):
             raise ProofError('Chapter ID must be an explicit safe identifier')
         if test_only_localhost and session is None:
@@ -65,6 +65,7 @@ class DeckClient:
         self.policy = RequestPolicy(base, chapter, test_only_localhost=test_only_localhost)
         self.chapter, self.guard = chapter, guard
         self.expected_version = expected_version
+        self.observe_health = observe_health
         self.session = session or requests.Session()
         # Ignore proxy/netrc environment configuration; auth comes only from explicit env fields.
         self.session.trust_env = False
@@ -104,11 +105,17 @@ class DeckClient:
 
     def health(self):
         data = self.json_request('GET', '/api/health')
+        version = data.get('version')
+        if self.observe_health is not None and isinstance(version, str) and re.fullmatch('[a-f0-9]{8}', version):
+            # Persist this observation before any later guard can see a recovered
+            # SHA, even when the response also reports unhealthy status or DB.
+            self.observe_health(version)
         if data.get('status') != 'ok' or data.get('db') != 'connected' or not re.fullmatch('[a-f0-9]{8}', data.get('version', '')):
             raise ProofError('Health/version validation failed')
         if self.expected_version is not None and data['version'] != self.expected_version:
             raise ProofError('Health differs from the pinned authorized version')
-        self.guard()  # A slow health probe must not outlive its authorization.
+        if self.observe_health is None:
+            self.guard()  # Bound observers already recheck ownership/time above.
         return data['version']
 
     def login(self, pair):
