@@ -1,14 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import path from "path";
 import crypto from "crypto";
-import { mkdir, writeFile } from "fs/promises";
+import { mkdir, writeFile, unlink } from "fs/promises";
 import { prisma } from "@/lib/prisma";
 import { resolveChapterByToken } from "@/lib/public-token";
-import { requirePublicPin } from "@/lib/public-pin";
-import { findEffectiveRtLock } from "@/lib/bni-automation/rt-lock";
-import { getNextMeetingDate } from "@/lib/meeting-registration/next-meeting-date";
+import { requirePublicPin, getClientIp } from "@/lib/public-pin";
 import {
-  computeScheduledLockTime,
+  loadPublicRntLock, readRntBody, RntBodyTooLarge, RNT_MAX_UPLOAD_BYTES, rntSwapSummarySchema,
   loadLockedMemberStats,
   validatePptxUploadBytes,
 } from "@/lib/rnt-public";
@@ -34,15 +32,8 @@ export async function POST(
     const pinBlock = await requirePublicPin(req, chapter);
     if (pinBlock) return pinBlock;
 
-    const nextMeetingDate = getNextMeetingDate(chapter.meetingDay);
-    const lock = await findEffectiveRtLock(prisma, chapter.id, nextMeetingDate);
-
-    // SC1: Before the lock, refuse uploads with 409 and report opening time
-    if (!lock || !lock.completedAt) {
-      const { scheduledIso, formatted } = computeScheduledLockTime(
-        nextMeetingDate,
-        chapter,
-      );
+    const { meetingDate: nextMeetingDate, lock, scheduledIso, formatted } = await loadPublicRntLock(chapter);
+    if (!lock) {
       return NextResponse.json(
         {
           error: "R&T editing is locked until the meeting lock finishes",
@@ -54,7 +45,12 @@ export async function POST(
       );
     }
 
-    const formData = await req.formData().catch(() => null);
+    const declaredLength = req.headers.get("content-length");
+    if (declaredLength && (!/^\d+$/.test(declaredLength) || Number(declaredLength) > RNT_MAX_UPLOAD_BYTES + 1024 * 1024)) {
+      return NextResponse.json({ error: "Presentation exceeds 100 MB" }, { status: 413 });
+    }
+    const multipart = await readRntBody(req.body, RNT_MAX_UPLOAD_BYTES + 1024 * 1024);
+    const formData = await new Response(new Uint8Array(multipart), { headers: { "content-type": req.headers.get("content-type") ?? "" } }).formData().catch(() => null);
     if (!formData) {
       return NextResponse.json(
         { error: "Invalid multipart form data" },
@@ -72,6 +68,7 @@ export async function POST(
 
     const fileObj = file as File;
     const fileName = fileObj.name || "presentation.pptx";
+    if (fileObj.size > RNT_MAX_UPLOAD_BYTES) return NextResponse.json({ error: "Presentation exceeds 100 MB" }, { status: 413 });
     const arrayBuffer = await fileObj.arrayBuffer();
     const fileBuf = Buffer.from(arrayBuffer);
 
@@ -101,57 +98,35 @@ export async function POST(
     const swapRes = await fetch(`${PPT_SERVICE_URL}/rnt-swap`, {
       method: "POST",
       body: forwardData,
+      signal: AbortSignal.timeout(120000),
+      redirect: "error",
     });
 
     if (!swapRes.ok) {
-      const errText = await swapRes.text();
-      return NextResponse.json(
-        { error: `R&T swap engine error: ${errText}` },
-        { status: 502 },
-      );
+      return NextResponse.json({ error: "R&T swap engine refused the presentation" }, { status: 502 });
     }
-
-    const swapResult = (await swapRes.json()) as {
-      status: string;
-      url: string;
-      filename: string;
-      swapped?: string[];
-      notFound?: string[];
-      unchanged?: string[];
-      duplicates?: string[];
-      slidesSkipped?: number;
-    };
-
-    // Download the resulting swapped deck from ppt-service to persist for 24h
-    const deckFetch = await fetch(`${PPT_SERVICE_URL}${swapResult.url}`);
-    if (!deckFetch.ok) {
-      return NextResponse.json(
-        { error: "Failed to retrieve swapped presentation from ppt-service" },
-        { status: 502 },
-      );
-    }
-
-    const swappedDeckBuf = Buffer.from(await deckFetch.arrayBuffer());
+    const summaryHeader = swapRes.headers.get("x-rnt-swap-summary");
+    if (!summaryHeader || summaryHeader.length > 16000) return NextResponse.json({ error: "Invalid swap response" }, { status: 502 });
+    const parsed = rntSwapSummarySchema.safeParse(JSON.parse(summaryHeader));
+    if (!parsed.success) return NextResponse.json({ error: "Invalid swap response" }, { status: 502 });
+    const swapResult = parsed.data;
+    const swappedDeckBuf = await readRntBody(swapRes.body, RNT_MAX_UPLOAD_BYTES);
+    if (!validatePptxUploadBytes(swappedDeckBuf, "presentation.pptx").ok) return NextResponse.json({ error: "Invalid swapped presentation" }, { status: 502 });
     const downloadId = crypto.randomUUID();
 
     const storageDir = path.join(process.cwd(), "uploads", "rnt-swap");
     await mkdir(storageDir, { recursive: true });
     await writeFile(path.join(storageDir, `${downloadId}.pptx`), swappedDeckBuf);
 
-    // SC4: Write log row (time, IP, file name, counts)
-    const forwardedHeader = req.headers.get("x-forwarded-for");
-    const ip =
-      forwardedHeader?.split(",")[0]?.trim() ||
-      req.headers.get("x-real-ip") ||
-      "127.0.0.1";
-
+    // Durable log contains counts and safe metadata, never member lists or the public token.
+    const ip = getClientIp(req);
+    try {
     await prisma.rntUploadLog.create({
       data: {
         id: downloadId,
         chapterId: chapter.id,
-        token,
         ip,
-        fileName,
+        fileName: "presentation.pptx",
         fileSize: fileBuf.length,
         downloadId,
         meetingDate: nextMeetingDate,
@@ -160,9 +135,14 @@ export async function POST(
         notFoundCount: swapResult.notFound?.length ?? 0,
         unchangedCount: swapResult.unchanged?.length ?? 0,
         duplicatesCount: swapResult.duplicates?.length ?? 0,
-        slidesSkippedCount: swapResult.slidesSkipped ?? 0,
+        slidesSkippedCount: swapResult.slidesSkipped.length,
       },
     });
+
+    } catch {
+      await unlink(path.join(storageDir, `${downloadId}.pptx`)).catch(() => undefined);
+      throw new Error("Upload log write failed");
+    }
 
     // SC2 & SC6: Return swapped/missed lists, meeting date, lock time, downloadId
     return NextResponse.json({
@@ -174,10 +154,10 @@ export async function POST(
       notFound: swapResult.notFound ?? [],
       unchanged: swapResult.unchanged ?? [],
       duplicates: swapResult.duplicates ?? [],
-      slidesSkipped: swapResult.slidesSkipped ?? 0,
+      slidesSkipped: swapResult.slidesSkipped.length,
     });
   } catch (err) {
-    console.error("[POST /api/public/[token]/rnt/upload] failed:", err);
+    if (err instanceof RntBodyTooLarge) return NextResponse.json({ error: "Presentation exceeds 100 MB" }, { status: 413 });
     return NextResponse.json(
       { error: "Internal Server Error" },
       { status: 500 },

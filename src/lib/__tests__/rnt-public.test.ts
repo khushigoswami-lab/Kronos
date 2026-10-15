@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, test, expect, vi } from "vitest";
 import {
   validatePptxUploadBytes,
@@ -8,9 +9,8 @@ import {
 } from "../rnt-public";
 
 describe("validatePptxUploadBytes", () => {
-  test("accepts valid PPTX buffer with ZIP header", () => {
-    const validHeader = Buffer.from([0x50, 0x4b, 0x03, 0x04]);
-    const buf = Buffer.concat([validHeader, Buffer.alloc(RNT_MIN_PPTX_BYTES)]);
+  test("accepts an actual synthetic PPTX package", () => {
+    const buf = readFileSync("tests/fixtures/k4/valid.pptx");
     const res = validatePptxUploadBytes(buf, "deck.pptx");
     expect(res.ok).toBe(true);
     expect(res.error).toBeUndefined();
@@ -67,13 +67,22 @@ describe("computeScheduledLockTime", () => {
 
     const { scheduledIso, formatted } = computeScheduledLockTime(meetingDate, chapter);
 
-    expect(scheduledIso).toBe("2026-10-13T21:30:00.000Z");
+    expect(scheduledIso).toBe("2026-10-13T16:00:00.000Z");
     expect(formatted).toContain("Oct");
     expect(formatted).toContain("2026");
   });
 });
 
 describe("loadLockedMemberStats", () => {
+  test("does not invent zero stats when the locked report has no slipsDraft", async () => {
+    const db = { rawActivityData: { findFirst: async () => ({ reportMonth: "2026-10" }), findMany: async () => [{ member: { firstName: "Synthetic", lastName: "Member" }, rawRowData: {} }] } };
+    expect(await loadLockedMemberStats("synthetic", new Date("2026-10-13T16:05:00Z"), db as never)).toEqual({});
+  });
+  test("refuses ambiguous duplicate report names instead of silently overwriting their stats", async () => {
+    const row = { member: { firstName: "Synthetic", lastName: "Member" }, rawRowData: { slipsDraft: { ceus: 1 } } };
+    const db = { rawActivityData: { findFirst: async () => ({ reportMonth: "2026-10" }), findMany: async () => [row, row] } };
+    await expect(loadLockedMemberStats("synthetic", new Date("2026-10-13T16:05:00Z"), db as never)).rejects.toThrow();
+  });
   test("SC5: queries only records strictly before the lock cutoff date", async () => {
     const cutoff = new Date("2026-10-13T16:00:00.000Z");
     const chapterId = "ch-test-1";

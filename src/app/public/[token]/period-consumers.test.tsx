@@ -1,3 +1,4 @@
+import { installPublicPinFixture, publicPinTestCookies, withTestPublicPin } from "@/test/public-pin-fixture";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const { mockPrisma, mockRedirect } = vi.hoisted(() => ({
@@ -11,6 +12,7 @@ const { mockPrisma, mockRedirect } = vi.hoisted(() => ({
 }));
 
 vi.mock("@/lib/prisma", () => ({ prisma: mockPrisma }));
+vi.mock("next/headers", () => ({ cookies: async () => publicPinTestCookies() }));
 vi.mock("@/lib/public-token", () => ({ resolveChapterByToken: vi.fn() }));
 vi.mock("@/lib/chapter-public-logo", () => ({ resolveChapterPublicLogoUrl: vi.fn() }));
 vi.mock("@/lib/scoring/projected-calculator", () => ({ ensureProjectedScores: vi.fn() }));
@@ -43,7 +45,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   vi.useFakeTimers();
   vi.setSystemTime(new Date("2026-10-01T12:00:00Z"));
-  vi.mocked(resolveChapterByToken).mockResolvedValue(chapter as never);
+  vi.mocked(resolveChapterByToken).mockResolvedValue(withTestPublicPin(chapter as never));
   vi.mocked(resolveChapterPublicLogoUrl).mockResolvedValue(null);
   mockPrisma.monthlyScore.findMany.mockResolvedValue([]);
 });
@@ -52,10 +54,10 @@ afterEach(() => vi.useRealTimers());
 
 describe("public traffic period consumers", () => {
   it("preserves an explicit period when a legacy public token redirects to the canonical slug", async () => {
-    vi.mocked(resolveChapterByToken).mockResolvedValue({
+    vi.mocked(resolveChapterByToken).mockResolvedValue(withTestPublicPin({
       ...chapter,
       matchedBy: "token",
-    } as never);
+    } as never));
 
     await expect(PublicScoreBoardPage({
       params: Promise.resolve({ token: "legacy-token" }),
@@ -107,3 +109,5 @@ describe("public traffic period consumers", () => {
     }));
   });
 });
+
+installPublicPinFixture();

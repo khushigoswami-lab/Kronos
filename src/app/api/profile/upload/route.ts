@@ -9,6 +9,7 @@ import path from "path";
 import { randomUUID } from "crypto";
 import { profileUploadConfig, type ProfileUploadKind } from "@/lib/validations/profile-uploads";
 import { prisma } from "@/lib/prisma";
+import { requirePublicProfilePin } from "@/lib/public-pin";
 import { requireProfileAccess } from "@/lib/profile-access";
 import { resolveTrustedProfileOtpRecipient } from "@/lib/profile-otp-policy";
 import { resolvePublicProfileAliasWithPrisma } from "@/lib/profile-consolidation-route-adapter";
@@ -52,6 +53,8 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    const pinBlock = await requirePublicProfilePin(request, token, prisma);
+    if (pinBlock) return pinBlock;
     const profile = await prisma.memberProfile.findUnique({
       where: { profileToken: token },
       include: {
@@ -96,7 +99,7 @@ export async function POST(request: NextRequest) {
     if (!access.ok) return access.response;
 
     // Create upload directory only after stored identity and access checks.
-    const uploadDir = path.join(process.cwd(), "public", "uploads", config.folder);
+    const uploadDir = path.join(process.cwd(), "uploads", profile.member.chapterId, profile.member.id);
     await mkdir(uploadDir, { recursive: true });
 
     // Save file with unique name
@@ -105,7 +108,7 @@ export async function POST(request: NextRequest) {
     const bytes = await file.arrayBuffer();
     await writeFile(filePath, Buffer.from(bytes));
 
-    const fileUrl = `/uploads/${config.folder}/${filename}`;
+    const fileUrl = `/uploads/${profile.member.chapterId}/${profile.member.id}/${filename}`;
     return NextResponse.json({ fileUrl, filename });
   } catch (error) {
     console.error("Error uploading file:", error);

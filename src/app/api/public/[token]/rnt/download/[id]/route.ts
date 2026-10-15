@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import path from "path";
-import { stat, readFile } from "fs/promises";
+import { lstat, readFile } from "fs/promises";
 import { resolveChapterByToken } from "@/lib/public-token";
 import { requirePublicPin } from "@/lib/public-pin";
+import { prisma } from "@/lib/prisma";
 
 export const runtime = "nodejs";
 
@@ -27,11 +28,21 @@ export async function GET(
       return NextResponse.json({ error: "Invalid download ID" }, { status: 400 });
     }
 
+    const log = await prisma.rntUploadLog.findFirst({
+      where: { chapterId: chapter.id, downloadId: id },
+      select: { createdAt: true },
+    });
+    if (!log) return NextResponse.json({ error: "Swapped presentation not found or expired" }, { status: 404 });
+    const age = Date.now() - log.createdAt.getTime();
+    if (!Number.isFinite(age) || age < 0 || age >= MAX_AGE_MS) {
+      return NextResponse.json({ error: "This download link has expired (24 hour retention period)" }, { status: 410 });
+    }
+
     const filePath = path.join(process.cwd(), "uploads", "rnt-swap", `${id}.pptx`);
 
     let fileStat;
     try {
-      fileStat = await stat(filePath);
+      fileStat = await lstat(filePath);
     } catch {
       return NextResponse.json(
         { error: "Swapped presentation not found or expired" },
@@ -39,7 +50,7 @@ export async function GET(
       );
     }
 
-    if (Date.now() - fileStat.mtimeMs > MAX_AGE_MS) {
+    if (!fileStat.isFile() || fileStat.size > 100 * 1024 * 1024) {
       return NextResponse.json(
         { error: "This download link has expired (24 hour retention period)" },
         { status: 410 },
@@ -60,8 +71,7 @@ export async function GET(
         "Cache-Control": "private, no-cache, no-store, must-revalidate",
       },
     });
-  } catch (err) {
-    console.error("[GET /api/public/[token]/rnt/download/[id]] failed:", err);
+  } catch {
     return NextResponse.json({ error: "Internal Server Error" }, { status: 500 });
   }
 }

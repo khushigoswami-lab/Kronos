@@ -1,4 +1,6 @@
 import { Suspense } from "react";
+import { cookies } from "next/headers";
+import { canAccessPublicChapter } from "@/lib/public-pin";
 import { notFound, redirect } from "next/navigation";
 import Link from "next/link";
 import { resolveChapterByToken } from "@/lib/public-token";
@@ -22,6 +24,7 @@ export async function generateMetadata({
   const { token, memberId } = await params;
   const chapter = await resolveChapterByToken(token);
   if (!chapter) return { title: "Member Scorecard", robots: "noindex, nofollow" };
+  if (!canAccessPublicChapter(await cookies(), chapter)) return { title: "Member Scorecard", robots: "noindex, nofollow" };
   const member = await prisma.member.findFirst({
     where: { id: memberId, chapterId: chapter.id },
     select: { firstName: true, lastName: true },
@@ -53,6 +56,7 @@ export default async function PublicMemberScorePage({
   const { period: requestedPeriod } = await searchParams;
   const chapter = await resolveChapterByToken(token);
   if (!chapter) notFound();
+  if (!canAccessPublicChapter(await cookies(), chapter)) return null;
   // Old opaque-token URLs get redirected to the friendly slug URL so the
   // address bar matches what's shared going forward. Bookmarks keep working.
   if (chapter.matchedBy === "token") {

@@ -119,7 +119,7 @@ def test_sc2_misspelled_name_in_not_found_and_not_changed():
     result = swap_rnt_numbers(prs, stats)
 
     assert "Jon Doe" in result["notFound"]
-    assert "John Doe" in result["unchanged"]
+    assert "John Doe" in result["notFound"]
     assert len(result["swapped"]) == 0
 
     # Ensure numbers were not touched
@@ -296,12 +296,11 @@ def test_flask_rnt_swap_endpoint():
     )
 
     assert response.status_code == 200
-    data = response.get_json()
-    assert data["status"] == "ok"
+    data = json.loads(response.headers["X-Rnt-Swap-Summary"])
     assert "Karan Mehra" in data["swapped"]
-    assert "filename" in data
-    assert "url" in data
-    assert data["url"].startswith("/static/downloads/")
+    assert response.mimetype == "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+    assert response.headers["Cache-Control"] == "private, no-store"
+    assert len(Presentation(BytesIO(response.data)).slides) == 2
 
 
 def test_unchanged_when_deck_numbers_already_match():

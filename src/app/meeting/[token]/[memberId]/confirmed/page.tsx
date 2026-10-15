@@ -1,3 +1,6 @@
+import { cookies } from "next/headers";
+import { canAccessPublicChapter } from "@/lib/public-pin";
+import { PublicPinGate } from "@/components/public/PublicPinGate";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { CheckCircle2, HelpCircle, XCircle } from "lucide-react";
@@ -37,6 +40,9 @@ export default async function MeetingConfirmedPage({
 
   const chapter = await resolveChapterByToken(token);
   if (!chapter) notFound();
+  if (!canAccessPublicChapter(await cookies(), chapter)) {
+    return <PublicPinGate pinRequired={true} token={token} chapterName={chapter.name}>{null}</PublicPinGate>;
+  }
 
   if (chapter.matchedBy === "token") {
     const qs = new URLSearchParams();

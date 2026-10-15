@@ -7,6 +7,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
+import { requirePublicProfilePin } from "@/lib/public-pin";
 import { profileSubmissionSchema } from "@/lib/validations/profile";
 import { appendProfileRevision, canonicalJsonSha256, submitProfileRevision } from "@/lib/profile-preservation";
 import { requireProfileAccess } from "@/lib/profile-access";
@@ -23,6 +24,9 @@ export async function GET(
 ) {
   try {
     const { token } = await params;
+
+    const pinBlock = await requirePublicProfilePin(request, token, prisma);
+    if (pinBlock) return pinBlock;
 
     const profile = await prisma.memberProfile.findUnique({
       where: { profileToken: token },
@@ -82,6 +86,9 @@ export async function POST(
 ) {
   try {
     const { token } = await params;
+
+    const pinBlock = await requirePublicProfilePin(request, token, prisma);
+    if (pinBlock) return pinBlock;
 
     const profile = await prisma.memberProfile.findUnique({
       where: { profileToken: token },

@@ -1,9 +1,8 @@
 import { notFound } from "next/navigation";
+import { cookies } from "next/headers";
+import { canAccessPublicChapter } from "@/lib/public-pin";
 import { resolveChapterByToken } from "@/lib/public-token";
-import { prisma } from "@/lib/prisma";
-import { findEffectiveRtLock } from "@/lib/bni-automation/rt-lock";
-import { getNextMeetingDate } from "@/lib/meeting-registration/next-meeting-date";
-import { computeScheduledLockTime } from "@/lib/rnt-public";
+import { loadPublicRntLock } from "@/lib/rnt-public";
 import { PublicRntUploader } from "./PublicRntUploader";
 
 export async function generateMetadata({
@@ -30,10 +29,9 @@ export default async function PublicRntPage({
   const { token } = await params;
   const chapter = await resolveChapterByToken(token);
   if (!chapter) notFound();
+  if (!canAccessPublicChapter(await cookies(), chapter)) return null;
 
-  const nextMeetingDate = getNextMeetingDate(chapter.meetingDay);
-  const lock = await findEffectiveRtLock(prisma, chapter.id, nextMeetingDate);
-  const { formatted } = computeScheduledLockTime(nextMeetingDate, chapter);
+  const { meetingDate: nextMeetingDate, lock, formatted } = await loadPublicRntLock(chapter);
 
   return (
     <div className="py-6 sm:py-10 space-y-6">

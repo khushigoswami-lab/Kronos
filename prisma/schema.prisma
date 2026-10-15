@@ -2099,11 +2099,10 @@ model SubscriptionEntitlementAudit {
 model RntUploadLog {
   id                 String    @id @default(uuid())
   chapterId          String
-  token              String
   ip                 String
   fileName           String
   fileSize           Int
-  downloadId         String?
+  downloadId         String?   @unique
   meetingDate        String?
   lockedAt           DateTime?
   swappedCount       Int       @default(0)

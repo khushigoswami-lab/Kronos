@@ -97,6 +97,11 @@ const nextConfig: NextConfig = {
           source: "/uploads/layouts/:chapterId/:filename",
           destination: "/api/public/layout-assets/:chapterId/:filename",
         },
+        { source: "/uploads/members/:path*", destination: "/api/uploads/members/:path*" },
+        { source: "/uploads/profile/:path*", destination: "/api/uploads/profile/:path*" },
+        { source: "/uploads/slide-content/:path*", destination: "/api/uploads/slide-content/:path*" },
+        { source: "/uploads/rnt-swap/:path*", destination: "/api/uploads/rnt-swap/:path*" },
+        { source: "/uploads/:chapterId([0-9a-fA-F-]{36})/:path*", destination: "/api/uploads/:chapterId/:path*" },
       ],
       afterFiles: [
         { source: "/uploads/:path*", destination: "/api/uploads/:path*" },

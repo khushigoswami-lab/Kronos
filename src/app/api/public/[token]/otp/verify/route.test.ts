@@ -1,4 +1,5 @@
-﻿import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { publicPinTestRequest, withTestPublicPin } from "@/test/public-pin-fixture";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
 vi.mock("@/lib/prisma", () => ({
@@ -22,15 +23,17 @@ const CHAPTER_ID = "chapter-aaaaa";
 const MEMBER_ID = "member-bbbbb";
 const params = { params: Promise.resolve({ token: TOKEN }) };
 
+const AuthorizedNextRequest = publicPinTestRequest(CHAPTER_ID);
+
 function request(body: unknown) {
-  return new NextRequest(`http://localhost/api/public/${TOKEN}/otp/verify`, {
+  return new AuthorizedNextRequest(`http://localhost/api/public/${TOKEN}/otp/verify`, {
     method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
   });
 }
 
 beforeEach(() => {
   vi.clearAllMocks();
-  vi.mocked(resolveChapterByToken).mockResolvedValue({ id: CHAPTER_ID, settings: { requireProfileOtp: true } } as never);
+  vi.mocked(resolveChapterByToken).mockResolvedValue(withTestPublicPin({ id: CHAPTER_ID, settings: { requireProfileOtp: true } } as never));
   vi.mocked(prisma.member.findFirst).mockResolvedValue({ id: MEMBER_ID, email: "Real@Example.com", status: "ACTIVE" } as never);
   vi.mocked(resolvePublicProfileAliasForScopedMember).mockResolvedValue({ kind: "RETAIN_SOURCE" });
   vi.mocked(issueProfileAccessGrant).mockResolvedValue({ ok: true, grantId: "grant-1", expiresAt: new Date(Date.now() + 30_000) } as never);
@@ -72,7 +75,7 @@ describe("POST /api/public/:token/otp/verify", () => {
   });
 
   it("keeps OFF chapters compatible without issuing a cookie or transaction", async () => {
-    vi.mocked(resolveChapterByToken).mockResolvedValue({ id: CHAPTER_ID, settings: {} } as never);
+    vi.mocked(resolveChapterByToken).mockResolvedValue(withTestPublicPin({ id: CHAPTER_ID, settings: {} } as never));
     const response = await POST(request({ memberId: MEMBER_ID, code: "any" }), params);
 
     expect(response.status).toBe(200);

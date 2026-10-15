@@ -1,3 +1,4 @@
+import { publicPinTestRequest, withTestPublicPin } from "@/test/public-pin-fixture";
 // P08: the public upload response must retain the immutable source URL while
 // a separate optimization is merely queued.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -36,19 +37,21 @@ const SOURCE_BYTES = Buffer.from([1, 2, 3, 4]);
 const sha = (value: Uint8Array) => createHash("sha256").update(value).digest("hex");
 let sourcePath = "";
 
+const AuthorizedNextRequest = publicPinTestRequest("chapter-1");
+
 function uploadRequest(): NextRequest {
   const form = new FormData();
   form.set("file", new File([new Uint8Array([1, 2, 3, 4])], "source.mp4", { type: "video/mp4" }));
   form.set("memberId", MEMBER_ID);
   form.set("category", "video");
-  return { formData: vi.fn().mockResolvedValue(form) } as unknown as NextRequest;
+  return new AuthorizedNextRequest(`http://localhost/api/public/${TOKEN}/upload`, { method: "POST", body: form });
 }
 
 describe("POST /api/public/:token/upload", () => {
   beforeEach(async () => {
     vi.clearAllMocks();
     vi.mocked(requireProfileAccess).mockResolvedValue({ ok: true, required: false } as never);
-    vi.mocked(resolveChapterByToken).mockResolvedValue({ id: "chapter-1" } as never);
+    vi.mocked(resolveChapterByToken).mockResolvedValue(withTestPublicPin({ id: "chapter-1" } as never));
     vi.mocked(prisma.member.findFirst).mockResolvedValue({ id: MEMBER_ID } as never);
     vi.mocked(validateFile).mockReturnValue(null);
     vi.mocked(saveFile).mockResolvedValue("/uploads/chapter-1/member-1/video-v1.mp4");

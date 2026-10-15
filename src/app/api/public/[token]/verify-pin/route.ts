@@ -17,19 +17,10 @@ type RouteParams = { params: Promise<{ token: string }> };
 export async function POST(request: NextRequest, { params }: RouteParams) {
   try {
     const { token } = await params;
-    const body = await request.json().catch(() => ({}));
-    const { pin } = body;
+    const body = await request.json().catch(() => null);
+    const pin = body && typeof body === "object" && !Array.isArray(body) ? body.pin : null;
 
-    const ip = getClientIp(request);
-    const rateCheck = checkPinRateLimit(ip, token);
-    if (!rateCheck.allowed) {
-      return NextResponse.json(
-        { error: "Too many failed attempts. Please try again later." },
-        { status: 429 }
-      );
-    }
-
-    if (!pin || typeof pin !== "string" || !pin.trim()) {
+    if (!pin || typeof pin !== "string" || !pin.trim() || pin.length > 128) {
       return NextResponse.json({ error: "PIN is required" }, { status: 400 });
     }
 
@@ -38,16 +29,22 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       return NextResponse.json({ error: "Chapter not found" }, { status: 404 });
     }
 
+    const ip = getClientIp(request);
+    // Slug, opaque token and historic aliases MUST share the chapter bucket.
+    const rateToken = chapter.id;
+    if (!checkPinRateLimit(ip, rateToken).allowed) {
+      return NextResponse.json({ error: "Too many failed attempts. Please try again later." }, { status: 429 });
+    }
+
     const correctPin = getChapterPin(chapter.settings);
 
-    // If chapter has no PIN configured, verification succeeds
     if (!correctPin) {
-      return NextResponse.json({ success: true });
+      return NextResponse.json({ error: "Public PIN is unavailable" }, { status: 503 });
     }
 
     const matches = timingSafeCompare(pin.trim(), correctPin.trim());
     if (!matches) {
-      const record = recordFailedPinAttempt(ip, token);
+      const record = recordFailedPinAttempt(ip, rateToken);
       if (!record.allowed) {
         return NextResponse.json(
           { error: "Too many failed attempts. Please try again later." },
@@ -58,7 +55,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     }
 
     // Success: reset rate limit attempts
-    resetPinRateLimit(ip, token);
+    resetPinRateLimit(ip, rateToken);
 
     const cookieValue = createSignedPublicPinCookie(chapter.id);
     const cookieName = getPublicPinCookieName(chapter.id);
@@ -73,8 +70,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     });
 
     return res;
-  } catch (error) {
-    console.error("Error verifying PIN:", error);
-    return NextResponse.json({ error: "Internal server error" }, { status: 500 });
+  } catch {
+    return NextResponse.json({ error: "Public PIN is unavailable" }, { status: 503 });
   }
 }

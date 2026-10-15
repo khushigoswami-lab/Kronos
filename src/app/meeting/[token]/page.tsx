@@ -1,3 +1,6 @@
+import { cookies } from "next/headers";
+import { canAccessPublicChapter } from "@/lib/public-pin";
+import { PublicPinGate } from "@/components/public/PublicPinGate";
 import { notFound, redirect } from "next/navigation";
 import { resolveChapterByToken } from "@/lib/public-token";
 import { resolveChapterPublicLogoUrl } from "@/lib/chapter-public-logo";
@@ -17,6 +20,9 @@ export default async function MeetingTokenPage({
 
   const chapter = await resolveChapterByToken(token);
   if (!chapter) notFound();
+  if (!canAccessPublicChapter(await cookies(), chapter)) {
+    return <PublicPinGate pinRequired={true} token={token} chapterName={chapter.name}>{null}</PublicPinGate>;
+  }
 
   if (chapter.matchedBy === "token") {
     const qs = requestedDate ? `?date=${requestedDate}` : "";

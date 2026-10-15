@@ -1,3 +1,4 @@
+import { installPublicPinFixture, publicPinTestCookies, withTestPublicPin } from "@/test/public-pin-fixture";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import ProfileFormPage from "./page";
@@ -8,6 +9,7 @@ const m = vi.hoisted(() => ({
   findTheme: vi.fn(), findLayoutAsset: vi.fn(),
 }));
 
+vi.mock("next/headers", () => ({ cookies: async () => publicPinTestCookies() }));
 vi.mock("@/lib/public-token", () => ({ resolveChapterByToken: m.resolveChapterByToken }));
 vi.mock("@/lib/prisma", () => ({
   prisma: {
@@ -50,7 +52,7 @@ const NOT_FOUND_404 = { digest: "NEXT_HTTP_ERROR_FALLBACK;404" };
 describe("ProfileFormPage retired source SSR handling", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    m.resolveChapterByToken.mockResolvedValue(KRONOS);
+    m.resolveChapterByToken.mockResolvedValue(withTestPublicPin(KRONOS));
     m.findMember.mockResolvedValue({ id: "m-1" });
     m.findProfile.mockResolvedValue(null);
     m.resolveAliasRoute.mockResolvedValue({ kind: "RETAIN_SOURCE" });
@@ -61,7 +63,7 @@ describe("ProfileFormPage retired source SSR handling", () => {
   });
 
   it("redirects mapped exact member alias even when source chapter is INACTIVE", async () => {
-    m.resolveChapterByToken.mockResolvedValue(RETIRED_SOURCE);
+    m.resolveChapterByToken.mockResolvedValue(withTestPublicPin(RETIRED_SOURCE));
     m.findProfile.mockResolvedValue({ id: "sp-1" });
     m.resolveAliasRoute.mockResolvedValue({ kind: "CANONICAL_REDIRECT", canonicalUrl: "/profile/kronos/canonical-88" });
 
@@ -73,7 +75,7 @@ describe("ProfileFormPage retired source SSR handling", () => {
   });
 
   it("redirects to canonical chapter member picker when source is INACTIVE and has validated chapter alias", async () => {
-    m.resolveChapterByToken.mockResolvedValue(RETIRED_SOURCE);
+    m.resolveChapterByToken.mockResolvedValue(withTestPublicPin(RETIRED_SOURCE));
     m.resolveChapterAlias.mockResolvedValue({ kind: "CANONICAL_REDIRECT", canonicalUrl: "/profile/kronos" });
     m.queryRaw.mockResolvedValue([CHAPTER_ALIAS_LINK]);
     m.findMember.mockResolvedValue({ id: "unlinked-mem" });
@@ -82,7 +84,7 @@ describe("ProfileFormPage retired source SSR handling", () => {
   });
 
   it("triggers notFound when source is INACTIVE and has NO chapter alias", async () => {
-    m.resolveChapterByToken.mockResolvedValue(RETIRED_SOURCE);
+    m.resolveChapterByToken.mockResolvedValue(withTestPublicPin(RETIRED_SOURCE));
     m.findMember.mockResolvedValue({ id: "unlinked-mem" });
 
     await expect(ProfileFormPage(p("test-kronos", "unlinked-mem"))).rejects.toMatchObject(NOT_FOUND_404);
@@ -98,7 +100,7 @@ describe("ProfileFormPage retired source SSR handling", () => {
   });
 
   it("redirects legacy opaque token to canonical slug URL when chapter is ACTIVE", async () => {
-    m.resolveChapterByToken.mockResolvedValue({ ...KRONOS, matchedBy: "token" });
+    m.resolveChapterByToken.mockResolvedValue(withTestPublicPin({ ...KRONOS, matchedBy: "token" }));
     await expect(ProfileFormPage(p("opaque-tok", "canonical-mem")))
       .rejects.toMatchObject({ digest: "NEXT_REDIRECT;replace;/profile/kronos/canonical-mem;307;" });
     expect(m.findMember).not.toHaveBeenCalled();
@@ -110,15 +112,17 @@ describe("ProfileFormPage retired source SSR handling", () => {
   });
 
   it("triggers notFound when chapter token does not resolve", async () => {
-    m.resolveChapterByToken.mockResolvedValue(null);
+    m.resolveChapterByToken.mockResolvedValue(withTestPublicPin(null));
     await expect(ProfileFormPage(p("unknown", "m-1"))).rejects.toMatchObject(NOT_FOUND_404);
   });
 
   it("passes configured chapter OTP policy to active member form", async () => {
-    m.resolveChapterByToken.mockResolvedValue({ ...KRONOS, settings: { requireProfileOtp: true } });
+    m.resolveChapterByToken.mockResolvedValue(withTestPublicPin({ ...KRONOS, settings: { requireProfileOtp: true } }));
     m.findMember.mockResolvedValue({ id: "canonical-mem" });
 
     render(await ProfileFormPage(p("kronos", "canonical-mem")));
     expect(screen.getByRole("status")).toHaveAttribute("data-require-profile-otp", "true");
   });
 });
+
+installPublicPinFixture();

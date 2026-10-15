@@ -14,7 +14,7 @@ import {
   resolveChapterFromRouteParam,
 } from "@/lib/chapter-api-access";
 import { authorizeChapterAction } from "@/lib/authorization/chapter-action";
-import { encryptPin, decryptPin } from "@/lib/public-pin";
+import { preparePublicPinSettings, decryptPin } from "@/lib/public-pin";
 
 type RouteParams = { params: Promise<{ chapterId: string }> };
 
@@ -180,13 +180,7 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
         ...(data.tagline !== undefined && { tagline: data.tagline }),
         ...(isSuperAdmin && data.status && { status: data.status }),
         ...(data.publicPin !== undefined || (isSuperAdmin && data.settings) ? {
-          settings: {
-            ...(typeof existingChapter.settings === "object" && existingChapter.settings ? existingChapter.settings : {}),
-            ...(isSuperAdmin && typeof data.settings === "object" && data.settings ? data.settings : {}),
-            ...(data.publicPin !== undefined ? {
-              publicPin: data.publicPin?.trim() ? encryptPin(data.publicPin.trim()) : null
-            } : {})
-          } as Prisma.InputJsonValue
+          settings: preparePublicPinSettings(existingChapter.settings, isSuperAdmin ? data.settings : undefined, data.publicPin) as Prisma.InputJsonValue
         } : {}),
         ...(isSuperAdmin && data.isReferenceChapter !== undefined && {
           isReferenceChapter: data.isReferenceChapter,

@@ -1,3 +1,4 @@
+import { publicPinTestRequest, withTestPublicPin } from "@/test/public-pin-fixture";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { NextRequest } from "next/server";
 
@@ -35,8 +36,10 @@ const params = {
   }),
 };
 
+const AuthorizedNextRequest = publicPinTestRequest(CHAPTER_ID);
+
 function makeRequest(): NextRequest {
-  return new NextRequest(
+  return new AuthorizedNextRequest(
     `http://localhost/api/public/${TOKEN}/members/${MEMBER_ID}/profile/review-decision/${SUBMISSION_ID}/ack`,
     { method: "PATCH" },
   );
@@ -53,7 +56,7 @@ beforeEach(() => {
 
 describe("PATCH /api/public/:token/members/:memberId/profile/review-decision/:submissionId/ack", () => {
   it("sets decisionAcknowledgedAt for an unacknowledged approved/rejected submission", async () => {
-    vi.mocked(resolveChapterByToken).mockResolvedValue(mockChapter);
+    vi.mocked(resolveChapterByToken).mockResolvedValue(withTestPublicPin(mockChapter));
     vi.mocked(prisma.member.findFirst).mockResolvedValue(mockMember);
     vi.mocked(prisma.profileSubmission.updateMany).mockResolvedValue({ count: 1 });
 
@@ -74,7 +77,7 @@ describe("PATCH /api/public/:token/members/:memberId/profile/review-decision/:su
   });
 
   it("returns 404 when token/member do not match or nothing is updated", async () => {
-    vi.mocked(resolveChapterByToken).mockResolvedValue(mockChapter);
+    vi.mocked(resolveChapterByToken).mockResolvedValue(withTestPublicPin(mockChapter));
     vi.mocked(prisma.member.findFirst).mockResolvedValue(mockMember);
     vi.mocked(prisma.profileSubmission.updateMany).mockResolvedValue({ count: 0 });
 
@@ -84,7 +87,7 @@ describe("PATCH /api/public/:token/members/:memberId/profile/review-decision/:su
   });
 
   it("returns 404 when the public token is invalid", async () => {
-    vi.mocked(resolveChapterByToken).mockResolvedValue(null);
+    vi.mocked(resolveChapterByToken).mockResolvedValue(withTestPublicPin(null));
 
     const res = await PATCH(makeRequest(), params);
 
@@ -93,7 +96,7 @@ describe("PATCH /api/public/:token/members/:memberId/profile/review-decision/:su
   });
 
   it("does not acknowledge a decision when profile access is denied", async () => {
-    vi.mocked(resolveChapterByToken).mockResolvedValue(mockChapter);
+    vi.mocked(resolveChapterByToken).mockResolvedValue(withTestPublicPin(mockChapter));
     vi.mocked(prisma.member.findFirst).mockResolvedValue(mockMember);
     vi.mocked(requireProfileAccess).mockResolvedValue({
       ok: false, response: Response.json({ error: "Profile verification is required" }, { status: 401 }),
@@ -106,7 +109,7 @@ describe("PATCH /api/public/:token/members/:memberId/profile/review-decision/:su
   });
 
   it("does not acknowledge a mapped source review decision", async () => {
-    vi.mocked(resolveChapterByToken).mockResolvedValue(mockChapter);
+    vi.mocked(resolveChapterByToken).mockResolvedValue(withTestPublicPin(mockChapter));
     vi.mocked(prisma.member.findFirst).mockResolvedValue(mockMember);
     vi.mocked(resolvePublicProfileAliasForScopedMember).mockResolvedValue({
       kind: "CANONICAL_REDIRECT", canonicalUrl: "/profile/canonical/member", sourceProfileId: "source-profile",

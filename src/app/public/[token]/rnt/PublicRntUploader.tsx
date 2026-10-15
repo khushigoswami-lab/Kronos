@@ -47,8 +47,11 @@ export function PublicRntUploader({
   const [result, setResult] = useState<SwapResult | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const formattedLockedAt = lockedAtIso
-    ? new Date(lockedAtIso).toLocaleString("en-IN", {
+  const effectiveLockedAt = result?.lockedAt ?? lockedAtIso;
+  const formattedLockedAt = effectiveLockedAt
+    ? new Date(effectiveLockedAt).toLocaleString("en-IN", {
+        timeZone: "Asia/Kolkata",
+        timeZoneName: "short",
         weekday: "short",
         day: "numeric",
         month: "short",

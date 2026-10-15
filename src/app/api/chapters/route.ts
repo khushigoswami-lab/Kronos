@@ -23,6 +23,7 @@ export async function POST(request: NextRequest) {
   try {
     const session = await auth(); const authorization = await authorizePlatformAction(session, "chapters.create"); if (!authorization.ok) return authorization.response;
     const body = await request.json(); const data = createChapterSchema.parse(body);
+    if (Object.hasOwn(data.settings, "publicPin")) return NextResponse.json({ error: "Set the public PIN through chapter settings after creating the chapter" }, { status: 400 });
     const creationRequestId = typeof body?.creationRequestId === "string" ? body.creationRequestId : randomUUID();
     const command = parseChapterProvisioningCommand({ creationRequestId, input: { ...data, settings: { ...(data.settings ?? {}), requireProfileOtp: true } } });
     const outcome = await provisionChapterOnce({ prisma, command, authority: { kind: "ADMIN_USER", userId: authorization.actor.userId } });

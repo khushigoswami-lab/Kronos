@@ -1,4 +1,6 @@
 import { describe, test, expect, vi, beforeEach, afterEach } from "vitest";
+import { readFileSync } from "node:fs";
+import { unlink } from "node:fs/promises";
 import { NextRequest } from "next/server";
 import { GET as getStatus } from "../status/route";
 import { POST as uploadRnt } from "../upload/route";
@@ -13,7 +15,7 @@ vi.mock("@/lib/prisma", () => ({
     chapter: { findUnique: vi.fn(), findFirst: vi.fn() },
     bniFetchJob: { findMany: vi.fn() },
     rawActivityData: { findFirst: vi.fn(), findMany: vi.fn() },
-    rntUploadLog: { create: vi.fn() },
+    rntUploadLog: { create: vi.fn(), findFirst: vi.fn() },
   },
 }));
 
@@ -36,14 +38,19 @@ describe("R&T Public Routes (K4.3)", () => {
     settings: { publicPin: "1234" },
   };
 
+  const createdDownloads: string[] = [];
   beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-10-13T16:05:00Z"));
+    vi.stubEnv("PUBLIC_PIN_IP_HEADER", "x-real-ip");
     vi.clearAllMocks();
     vi.mocked(resolveChapterByToken).mockResolvedValue(mockChapter as any);
     vi.spyOn(publicPin, "requirePublicPin").mockResolvedValue(null); // allow by default
   });
 
-  afterEach(() => {
-    vi.restoreAllMocks();
+  afterEach(async () => {
+    vi.restoreAllMocks(); vi.useRealTimers(); vi.unstubAllEnvs(); vi.unstubAllGlobals();
+    for (const id of createdDownloads.splice(0)) await unlink(`uploads/rnt-swap/${id}.pptx`);
   });
 
   describe("PIN Protection", () => {
@@ -95,6 +102,18 @@ describe("R&T Public Routes (K4.3)", () => {
   });
 
   describe("SC3: Input Validation & Renamed PDF rejection", () => {
+    test("refuses an oversized declared body before reading multipart or calling the engine", async () => {
+      vi.spyOn(rtLock, "findEffectiveRtLock").mockResolvedValue({ id: "synthetic-lock", completedAt: new Date("2026-10-13T16:00:00Z"), triggerType: "RT_LOCK" });
+      const req = new NextRequest("http://localhost/api/public/token/rnt/upload", { method: "POST", headers: { "content-length": String(102 * 1024 * 1024) } });
+      expect((await uploadRnt(req, { params: Promise.resolve({ token }) })).status).toBe(413);
+      expect(prisma.rawActivityData.findMany).not.toHaveBeenCalled();
+      expect(prisma.rntUploadLog.create).not.toHaveBeenCalled();
+    });
+    test("refuses malformed multipart after authorization and effective lock", async () => {
+      vi.spyOn(rtLock, "findEffectiveRtLock").mockResolvedValue({ id: "synthetic-lock", completedAt: new Date("2026-10-13T16:00:00Z"), triggerType: "RT_LOCK" });
+      const req = new NextRequest("http://localhost/api/public/token/rnt/upload", { method: "POST", headers: { "content-type": "multipart/form-data; boundary=synthetic" }, body: "malformed" });
+      expect((await uploadRnt(req, { params: Promise.resolve({ token }) })).status).toBe(400);
+    });
     test("SC3: rejects renamed PDF file with clear message", async () => {
       vi.spyOn(rtLock, "findEffectiveRtLock").mockResolvedValue({
         id: "lock-job-1",
@@ -140,10 +159,7 @@ describe("R&T Public Routes (K4.3)", () => {
         "Amit Verma": { oneToOnes: 5, referrals: 7, ceus: 1 },
       });
 
-      const validZip = Buffer.concat([
-        Buffer.from([0x50, 0x4b, 0x03, 0x04]),
-        Buffer.alloc(8000),
-      ]);
+      const validZip = readFileSync("tests/fixtures/k4/valid.pptx");
       const blob = new Blob([validZip]);
       const formData = new FormData();
       formData.append("file", blob, "meeting_deck.pptx");
@@ -156,29 +172,18 @@ describe("R&T Public Routes (K4.3)", () => {
         notFound: ["Unknown Member"],
         unchanged: [],
         duplicates: [],
-        slidesSkipped: 0,
+        slidesSkipped: [],
       };
 
-      global.fetch = vi.fn().mockImplementation(async (url: string) => {
-        if (url.includes("/rnt-swap")) {
-          return new Response(JSON.stringify(mockSwapResponse), {
-            status: 200,
-            headers: { "Content-Type": "application/json" },
-          });
-        }
-        if (url.includes("/static/downloads/")) {
-          return new Response(validZip, {
-            status: 200,
-            headers: { "Content-Type": "application/octet-stream" },
-          });
-        }
-        throw new Error(`Unexpected fetch URL: ${url}`);
-      });
+      vi.stubGlobal("fetch", vi.fn(async () => new Response(new Uint8Array(validZip), {
+        status: 200,
+        headers: { "content-type": "application/vnd.openxmlformats-officedocument.presentationml.presentation", "x-rnt-swap-summary": JSON.stringify(mockSwapResponse) },
+      })));
 
       const req = new NextRequest("http://localhost/api/public/token/rnt/upload", {
         method: "POST",
         body: formData,
-        headers: { "x-forwarded-for": "203.0.113.195" },
+        headers: { "x-real-ip": "203.0.113.195" },
       });
 
       const res = await uploadRnt(req, { params: Promise.resolve({ token }) });
@@ -188,6 +193,7 @@ describe("R&T Public Routes (K4.3)", () => {
       // SC2 & SC6 assertions:
       expect(data.status).toBe("ok");
       expect(data.downloadId).toBeDefined();
+      createdDownloads.push(data.downloadId);
       expect(data.meetingDate).toBeDefined();
       expect(data.lockedAt).toBe(lockCompletedAt.toISOString());
       expect(data.swapped).toEqual(["Amit Verma"]);
@@ -197,9 +203,8 @@ describe("R&T Public Routes (K4.3)", () => {
       expect(prisma.rntUploadLog.create).toHaveBeenCalledWith({
         data: expect.objectContaining({
           chapterId: mockChapter.id,
-          token,
           ip: "203.0.113.195",
-          fileName: "meeting_deck.pptx",
+          fileName: "presentation.pptx",
           swappedCount: 1,
           notFoundCount: 1,
           meetingDate: expect.any(String),
@@ -225,6 +230,7 @@ describe("R&T Public Routes (K4.3)", () => {
     });
 
     test("returns 404 for non-existent presentation file", async () => {
+      vi.mocked(prisma.rntUploadLog.findFirst).mockResolvedValue(null);
       const req = new NextRequest(
         "http://localhost/api/public/token/rnt/download/11111111-1111-1111-1111-111111111111",
       );

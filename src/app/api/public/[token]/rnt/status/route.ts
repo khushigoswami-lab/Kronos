@@ -1,10 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
-import { prisma } from "@/lib/prisma";
 import { resolveChapterByToken } from "@/lib/public-token";
 import { requirePublicPin } from "@/lib/public-pin";
-import { findEffectiveRtLock } from "@/lib/bni-automation/rt-lock";
-import { getNextMeetingDate } from "@/lib/meeting-registration/next-meeting-date";
-import { computeScheduledLockTime } from "@/lib/rnt-public";
+import { loadPublicRntLock } from "@/lib/rnt-public";
 
 export const runtime = "nodejs";
 
@@ -22,12 +19,7 @@ export async function GET(
     const pinBlock = await requirePublicPin(req, chapter);
     if (pinBlock) return pinBlock;
 
-    const nextMeetingDate = getNextMeetingDate(chapter.meetingDay);
-    const lock = await findEffectiveRtLock(prisma, chapter.id, nextMeetingDate);
-    const { scheduledIso, formatted } = computeScheduledLockTime(
-      nextMeetingDate,
-      chapter,
-    );
+    const { meetingDate: nextMeetingDate, lock, scheduledIso, formatted } = await loadPublicRntLock(chapter);
 
     return NextResponse.json({
       chapterName: chapter.name,
@@ -38,8 +30,7 @@ export async function GET(
       scheduledLockIso: scheduledIso,
       scheduledLockFormatted: formatted,
     });
-  } catch (err) {
-    console.error("[GET /api/public/[token]/rnt/status] failed:", err);
+  } catch {
     return NextResponse.json({ error: "Internal Server Error" }, { status: 500 });
   }
 }

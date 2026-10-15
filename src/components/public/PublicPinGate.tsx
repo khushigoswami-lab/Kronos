@@ -1,11 +1,8 @@
 "use client";
 
-import { useState, useCallback } from "react";
+import { useCallback } from "react";
+import { useRouter } from "next/navigation";
 import { PublicPinPrompt } from "./PublicPinPrompt";
-
-function unlockStorageKey(token: string) {
-  return `public-scoreboard-unlock:${token}`;
-}
 
 interface PublicPinGateProps {
   pinRequired: boolean;
@@ -15,11 +12,7 @@ interface PublicPinGateProps {
   children: React.ReactNode;
 }
 
-/**
- * In-memory session PIN gate for public scoreboard routes.
- * Ensures that if a user refreshes the page, the state resets and prompts for the PIN,
- * while soft navigation between chapter ranking and member scorecards remains unlocked.
- */
+/** The server decides authorization. Refresh after verify-pin sets its signed cookie. */
 export function PublicPinGate({
   pinRequired,
   token,
@@ -27,23 +20,12 @@ export function PublicPinGate({
   chapterLogoUrl,
   children,
 }: PublicPinGateProps) {
-  const storageKey = unlockStorageKey(token);
-  const [unlocked, setUnlocked] = useState(() => {
-    if (!pinRequired) return true;
-    if (typeof window === "undefined") return false;
-    return sessionStorage.getItem(storageKey) === "1";
-  });
-
+  const router = useRouter();
   const handleUnlock = useCallback(() => {
-    try {
-      sessionStorage.setItem(storageKey, "1");
-    } catch {
-      // ignore private mode / quota errors
-    }
-    setUnlocked(true);
-  }, [storageKey]);
+    router.refresh();
+  }, [router]);
 
-  if (!unlocked) {
+  if (pinRequired) {
     return (
       <div className="w-full py-8 sm:py-12">
         <PublicPinPrompt

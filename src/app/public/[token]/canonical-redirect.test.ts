@@ -1,3 +1,4 @@
+import { installPublicPinFixture, publicPinTestCookies, withTestPublicPin } from "@/test/public-pin-fixture";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import PublicScoreBoardPage from "./page";
 import PublicMemberScorePage from "./[memberId]/page";
@@ -13,6 +14,7 @@ vi.mock("next/navigation", () => ({
   }),
 }));
 
+vi.mock("next/headers", () => ({ cookies: async () => publicPinTestCookies() }));
 vi.mock("@/lib/public-token", () => ({
   resolveChapterByToken: mocks.resolveChapterByToken,
 }));
@@ -33,7 +35,7 @@ const KRONOS = {
 describe("public canonical redirects", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mocks.resolveChapterByToken.mockResolvedValue(KRONOS);
+    mocks.resolveChapterByToken.mockResolvedValue(withTestPublicPin(KRONOS));
   });
 
   it("keeps the selected period when an opaque scoreboard URL is canonicalized", async () => {
@@ -54,3 +56,5 @@ describe("public canonical redirects", () => {
     ).rejects.toThrow("redirect:/public/kronos/member-a?period=2026-09");
   });
 });
+
+installPublicPinFixture();

@@ -1,5 +1,6 @@
-﻿import { beforeEach, describe, expect, it, vi } from "vitest";
+﻿import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
 import { NextRequest, NextResponse } from "next/server";
+import { createSignedPublicPinCookie, getPublicPinCookieName } from "@/lib/public-pin";
 
 vi.mock("@/lib/prisma", () => ({
   prisma: {
@@ -35,17 +36,18 @@ const profile = {
     id: "source-member", chapterId: "source-chapter", email: "member@example.test",
     firstName: "Test", lastName: "Member", company: null, category: null, joinDate: null,
     status: "ACTIVE",
-    chapter: { settings: {}, status: "ACTIVE" },
+    chapter: { id: "source-chapter", settings: { publicPin: "1234" }, status: "ACTIVE" },
   },
 };
 
 function post(body: unknown) {
   return new NextRequest("http://localhost/api/profile/legacy-token", {
-    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
+    method: "POST", headers: { "content-type": "application/json", cookie: `${getPublicPinCookieName("source-chapter")}=${createSignedPublicPinCookie("source-chapter")}` }, body: JSON.stringify(body),
   });
 }
 
 beforeEach(() => {
+  vi.stubEnv("APP_SECRET", "synthetic-k4-only-0123456789abcdef0123456789");
   vi.clearAllMocks();
   vi.mocked(prisma.memberProfile.findUnique).mockResolvedValue(profile as never);
   vi.mocked(prisma.member.findMany).mockResolvedValue([] as never);
@@ -57,13 +59,15 @@ beforeEach(() => {
   } as never);
 });
 
+afterEach(() => vi.unstubAllEnvs());
+
 describe("legacy profile-token consolidation alias guard", () => {
   it("redirects an exactly mapped legacy profile GET without disclosing source data", async () => {
     vi.mocked(resolvePublicProfileAliasWithPrisma).mockResolvedValue({
       kind: "CANONICAL_REDIRECT", canonicalUrl: "/profile/canonical/member",
     });
 
-    const response = await GET(new NextRequest("http://localhost/api/profile/legacy-token"), params);
+    const response = await GET(new NextRequest("http://localhost/api/profile/legacy-token", { headers: { cookie: `${getPublicPinCookieName("source-chapter")}=${createSignedPublicPinCookie("source-chapter")}` } }), params);
 
     expect(response.status).toBe(307);
     expect(response.headers.get("location")).toContain("/profile/canonical/member");

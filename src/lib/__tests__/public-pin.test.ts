@@ -1,4 +1,4 @@
-import { describe, expect, it, beforeEach } from "vitest";
+import { describe, expect, it, beforeEach, afterEach, vi } from "vitest";
 import { NextRequest } from "next/server";
 import {
   encryptPin,
@@ -15,6 +15,9 @@ import {
   requirePublicPin,
   getPublicPinCookieName,
 } from "../public-pin";
+
+beforeEach(() => vi.stubEnv("APP_SECRET", "synthetic-k4-only-0123456789abcdef0123456789"));
+afterEach(() => vi.unstubAllEnvs());
 
 describe("public-pin encryption and decryption", () => {
   it("encrypts and decrypts a PIN string", () => {
@@ -134,10 +137,10 @@ describe("public-pin signed cookie sessions (SC2, SC4)", () => {
 describe("requirePublicPin route helper (SC3)", () => {
   const chapterId = "chapter-test-id";
 
-  it("allows access when chapter does not have a PIN configured", async () => {
+  it("refuses access when chapter does not have a PIN configured", async () => {
     const req = new NextRequest("http://localhost/api/public/test/scores");
     const result = await requirePublicPin(req, { id: chapterId, settings: {} });
-    expect(result).toBeNull();
+    expect(result?.status).toBe(401);
   });
 
   it("blocks access with 401 when chapter has PIN but request has no cookie", async () => {

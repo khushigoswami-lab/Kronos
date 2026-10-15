@@ -1,3 +1,4 @@
+import { publicPinTestRequest, withTestPublicPin } from "@/test/public-pin-fixture";
 // Unit tests for the public profile status endpoint.
 //
 // Returns metadata-only summary of the member's latest pending submission
@@ -33,8 +34,10 @@ const TOKEN = "valid-token-1234567890";
 const CHAPTER_ID = "chapter-aaaaa";
 const MEMBER_ID = "member-bbbbb";
 
+const AuthorizedNextRequest = publicPinTestRequest(CHAPTER_ID);
+
 function makeRequest(): NextRequest {
-  return new NextRequest(
+  return new AuthorizedNextRequest(
     `http://localhost/api/public/${TOKEN}/members/${MEMBER_ID}/profile/status`,
     { method: "GET" }
   );
@@ -54,13 +57,13 @@ beforeEach(() => {
 
 describe("GET /api/public/:token/members/:memberId/profile/status", () => {
   it("returns 404 when token is invalid", async () => {
-    vi.mocked(resolveChapterByToken).mockResolvedValue(null);
+    vi.mocked(resolveChapterByToken).mockResolvedValue(withTestPublicPin(null));
     const res = await GET(makeRequest(), params);
     expect(res.status).toBe(404);
   });
 
   it("does not disclose status when an ON-policy access check denies the request", async () => {
-    vi.mocked(resolveChapterByToken).mockResolvedValue(mockChapter);
+    vi.mocked(resolveChapterByToken).mockResolvedValue(withTestPublicPin(mockChapter));
     vi.mocked(prisma.member.findFirst).mockResolvedValue(mockMember);
     vi.mocked(requireProfileAccess).mockResolvedValue({
       ok: false, response: Response.json({ error: "Profile verification is required" }, { status: 401 }),
@@ -73,7 +76,7 @@ describe("GET /api/public/:token/members/:memberId/profile/status", () => {
   });
 
   it("returns 404 when member is missing/inactive", async () => {
-    vi.mocked(resolveChapterByToken).mockResolvedValue(mockChapter);
+    vi.mocked(resolveChapterByToken).mockResolvedValue(withTestPublicPin(mockChapter));
     vi.mocked(prisma.member.findFirst).mockResolvedValue(null);
 
     const res = await GET(makeRequest(), params);
@@ -81,7 +84,7 @@ describe("GET /api/public/:token/members/:memberId/profile/status", () => {
   });
 
   it("redirects an exact mapped source route before exposing review metadata", async () => {
-    vi.mocked(resolveChapterByToken).mockResolvedValue(mockChapter);
+    vi.mocked(resolveChapterByToken).mockResolvedValue(withTestPublicPin(mockChapter));
     vi.mocked(prisma.member.findFirst).mockResolvedValue(mockMember);
     vi.mocked(resolvePublicProfileAliasForScopedMember).mockResolvedValue({
       kind: "CANONICAL_REDIRECT", canonicalUrl: "/profile/canonical/member", sourceProfileId: "source-profile",
@@ -92,7 +95,7 @@ describe("GET /api/public/:token/members/:memberId/profile/status", () => {
   });
 
   it("returns nulls when no submissions exist", async () => {
-    vi.mocked(resolveChapterByToken).mockResolvedValue(mockChapter);
+    vi.mocked(resolveChapterByToken).mockResolvedValue(withTestPublicPin(mockChapter));
     vi.mocked(prisma.member.findFirst).mockResolvedValue(mockMember);
     vi.mocked(prisma.profileSubmission.findFirst)
       .mockResolvedValueOnce(null) // pending
@@ -113,7 +116,7 @@ describe("GET /api/public/:token/members/:memberId/profile/status", () => {
     const submittedAt = new Date("2026-04-27T11:00:00Z");
     const reviewedAt = new Date("2026-04-20T08:30:00Z");
 
-    vi.mocked(resolveChapterByToken).mockResolvedValue(mockChapter);
+    vi.mocked(resolveChapterByToken).mockResolvedValue(withTestPublicPin(mockChapter));
     vi.mocked(prisma.member.findFirst).mockResolvedValue(mockMember);
     vi.mocked(prisma.profileSubmission.findFirst)
       .mockResolvedValueOnce({
@@ -143,7 +146,7 @@ describe("GET /api/public/:token/members/:memberId/profile/status", () => {
   it("returns the latest unacknowledged review decision without submittedData", async () => {
     const reviewedAt = new Date("2026-08-18T10:00:00Z");
 
-    vi.mocked(resolveChapterByToken).mockResolvedValue(mockChapter);
+    vi.mocked(resolveChapterByToken).mockResolvedValue(withTestPublicPin(mockChapter));
     vi.mocked(prisma.member.findFirst).mockResolvedValue(mockMember);
     vi.mocked(prisma.profileSubmission.findFirst)
       .mockResolvedValueOnce(null)
@@ -189,7 +192,7 @@ describe("GET /api/public/:token/members/:memberId/profile/status", () => {
 
   it("returns fieldCount=0 if submittedData is not a plain object", async () => {
     const submittedAt = new Date("2026-04-27T11:00:00Z");
-    vi.mocked(resolveChapterByToken).mockResolvedValue(mockChapter);
+    vi.mocked(resolveChapterByToken).mockResolvedValue(withTestPublicPin(mockChapter));
     vi.mocked(prisma.member.findFirst).mockResolvedValue(mockMember);
     vi.mocked(prisma.profileSubmission.findFirst)
       .mockResolvedValueOnce({
@@ -209,7 +212,7 @@ describe("GET /api/public/:token/members/:memberId/profile/status", () => {
 
   it("returns lastApprovedAt only when there is no pending", async () => {
     const reviewedAt = new Date("2026-04-25T12:00:00Z");
-    vi.mocked(resolveChapterByToken).mockResolvedValue(mockChapter);
+    vi.mocked(resolveChapterByToken).mockResolvedValue(withTestPublicPin(mockChapter));
     vi.mocked(prisma.member.findFirst).mockResolvedValue(mockMember);
     vi.mocked(prisma.profileSubmission.findFirst)
       .mockResolvedValueOnce(null)
