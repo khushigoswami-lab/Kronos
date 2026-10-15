@@ -37,13 +37,15 @@ async function fixture() {
   const nonce = randomUUID();
   const actor = await prisma.user.create({ data: { email: nonce + "@example.test", passwordHash: "synthetic-only", firstName: "Fixture", lastName: "Actor", role: "SUPER_ADMIN" } });
   const chapter = await prisma.chapter.create({ data: { name: "S2.1 Fixture " + nonce, slug: "s2-1-" + nonce } });
-  const job = await prisma.bniFetchJob.create({ data: { chapterId: chapter.id, reportTypes: ["SPONSOR"], reportMonth: "2026-10", status: "PROCESSING", lockedAt: new Date(), lockedBy: "s2-1-db-worker", triggeredBy: actor.id, triggerType: "MANUAL" } });
-  return { actor, chapter, job };
+  const lockedAt = new Date();
+  const job = await prisma.bniFetchJob.create({ data: { chapterId: chapter.id, reportTypes: ["SPONSOR"], reportMonth: "2026-10", status: "PROCESSING", lockedAt, lockedBy: "s2-1-db-worker", attempts: 1, triggeredBy: actor.id, triggerType: "MANUAL" } });
+  const claim = Object.freeze({ id: job.id, lockedBy: "s2-1-db-worker", lockedAtMs: lockedAt.getTime(), attempts: 1 });
+  return { actor, chapter, job, claim };
 }
-async function submit(jobId: string, htmlContent: string) {
+async function submit(jobId: string, htmlContent: string, claim: Readonly<{ id: string; lockedBy: string; lockedAtMs: number; attempts: number }>) {
   return POST(new NextRequest("http://localhost/api/internal/bni-fetch/submit", {
     method: "POST", headers: { "x-api-key": "synthetic-s2-1-db-key", "content-type": "application/json" },
-    body: JSON.stringify({ jobId, reportType: "SPONSOR", workerId: "s2-1-db-worker", reportMonth: "2026-10", htmlContent }),
+    body: JSON.stringify({ jobId, reportType: "SPONSOR", workerId: "s2-1-db-worker", claim, reportMonth: "2026-10", htmlContent }),
   }));
 }
 async function member(chapterId: string, name: string, email: string) {
@@ -53,13 +55,13 @@ async function member(chapterId: string, name: string, email: string) {
 
 describe("S2.1 local PostgreSQL sponsor receipt and read-back", () => {
   it("reads back 10 exact active names against displayed reference totals and persists unmatched names in job results", async () => {
-    const { actor, chapter, job } = await fixture();
+    const { actor, chapter, job, claim } = await fixture();
     const sample = displayed.slice(0, 10);
     const members = [];
     for (const [index, sponsor] of sample.entries()) {
       members.push(await member(chapter.id, sponsor.name, `${job.id}-${index}@example.test`));
     }
-    const response = await submit(job.id, `<!-- BNI_CONNECT_ACTIVE_CHAPTER=${chapter.name} -->\n` + reference);
+    const response = await submit(job.id, `<!-- BNI_CONNECT_ACTIVE_CHAPTER=${chapter.name} -->\n` + reference, claim);
     const body = await response.json();
     expect(body).toMatchObject({ success: true, sponsorsProcessed: 148, membersUpdated: 10 });
     expect(body.unmatchedSponsors).toHaveLength(138);
@@ -75,7 +77,7 @@ describe("S2.1 local PostgreSQL sponsor receipt and read-back", () => {
   });
 
   it("never clears existing raw values when the submitted sponsor HTML cannot be parsed", async () => {
-    const { actor, chapter, job } = await fixture();
+    const { actor, chapter, job, claim } = await fixture();
     const existingMember = await member(chapter.id, "Fake Sponsor", job.id + "@example.test");
     const row = await prisma.rawActivityData.create({ data: {
       chapterId: chapter.id, memberId: existingMember.id, reportMonth: "2026-10", reportType: "MONTHLY",
@@ -84,7 +86,7 @@ describe("S2.1 local PostgreSQL sponsor receipt and read-back", () => {
     } });
     const before = await prisma.rawActivityData.findUniqueOrThrow({ where: { id: row.id } });
     const html = `<!-- SPONSOR REPORT --><!-- BNI_CONNECT_ACTIVE_CHAPTER=${chapter.name} -->` + " ".repeat(150);
-    const response = await submit(job.id, html);
+    const response = await submit(job.id, html, claim);
     expect(await response.json()).toMatchObject({ success: false, sponsorsProcessed: 0, membersUpdated: 0 });
     expect(await prisma.rawActivityData.findUniqueOrThrow({ where: { id: row.id } })).toEqual(before);
     const history = await prisma.bniFetchHistory.findFirstOrThrow({ where: { jobId: job.id } });
@@ -93,7 +95,7 @@ describe("S2.1 local PostgreSQL sponsor receipt and read-back", () => {
 });
 
 it("corrects verified complete lifetime totals with a real PostgreSQL CAS and preserves historical/unmatched rows", async () => {
-  const { actor, chapter, job } = await fixture();
+  const { actor, chapter, job, claim } = await fixture();
   const exact = await member(chapter.id, "Fake Sponsor", job.id + "-exact@example.test");
   const unmatched = await member(chapter.id, "Fake Unmatched", job.id + "-unmatched@example.test");
   const createRow = (memberId: string, month: string) => prisma.rawActivityData.create({ data: {
@@ -107,7 +109,7 @@ it("corrects verified complete lifetime totals with a real PostgreSQL CAS and pr
   const now = new Date();
   const end = `${String(now.getDate()).padStart(2, "0")}/${String(now.getMonth() + 1).padStart(2, "0")}/${now.getFullYear()}`;
   const html = `<!-- SPONSOR REPORT --><table id="parameter_table"><tr><td>Chapter:</td><td>${chapter.name}</td><td>From:</td><td>01/01/2000</td><td>To:</td><td>${end}</td></tr></table><table id="__bookmark_1"><tr><th>Sponsor Name</th><th>Total Members Sponsored</th></tr><tr id="__TOC_1"><td>Fake Sponsor</td><td>1</td></tr><tr><td></td><td></td><td></td><td>Fake Recipient</td><td>Fake Region</td><td>Fake Chapter</td><td>01/10/2026</td></tr></table>`;
-  const body = await (await submit(job.id, html)).json();
+  const body = await (await submit(job.id, html, claim)).json();
   expect(body).toMatchObject({ success: true, membersUpdated: 1, lifetimeConflicts: [] });
   expect((await prisma.rawActivityData.findUniqueOrThrow({ where: { id: current.id } })).rawRowData).toEqual({ lifetimeSponsorships: 1, siblingFact: { preserve: true } });
   expect(await prisma.rawActivityData.findUniqueOrThrow({ where: { id: historical.id } })).toEqual(historical);

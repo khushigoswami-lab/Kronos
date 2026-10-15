@@ -58,6 +58,7 @@ function makeSlipsHtml(chapterName: string, memberName: string, meetingDate: str
 
 function makeSubmitRequest(body: {
   jobId: string;
+  claim: Readonly<{ id: string; lockedBy: string; lockedAtMs: number; attempts: number }>;
   reportType: 'PALMS' | 'SLIPS_AUDIT' | 'SPONSOR';
   htmlContent: string;
   reportMonth: string;
@@ -113,18 +114,21 @@ async function createProcessingJob(
   reportType: 'PALMS' | 'SLIPS_AUDIT' | 'SPONSOR',
   reportMonth: string,
 ) {
-  return prisma.bniFetchJob.create({
+  const lockedAt = new Date();
+  const job = await prisma.bniFetchJob.create({
     data: {
       chapterId,
       reportTypes: [reportType],
       reportMonth,
       status: 'PROCESSING',
-      lockedAt: new Date(),
+      lockedAt,
       lockedBy: WORKER_ID,
+      attempts: 1,
       triggeredBy: actorId,
       triggerType: 'MANUAL',
     },
   });
+  return { ...job, claim: Object.freeze({ id: job.id, lockedBy: WORKER_ID, lockedAtMs: lockedAt.getTime(), attempts: 1 }) };
 }
 
 pg('clubs recognition carryforward across month rollover (real PostgreSQL)', () => {
@@ -214,6 +218,7 @@ pg('clubs recognition carryforward across month rollover (real PostgreSQL)', () 
 
     const res = await POST(makeSubmitRequest({
       jobId: job.id,
+      claim: job.claim,
       reportType: 'PALMS',
       htmlContent,
       reportMonth: '2026-11',
@@ -302,6 +307,7 @@ pg('clubs recognition carryforward across month rollover (real PostgreSQL)', () 
 
     const res = await POST(makeSubmitRequest({
       jobId: job.id,
+      claim: job.claim,
       reportType: 'SLIPS_AUDIT',
       htmlContent,
       reportMonth: '2026-11',
@@ -365,6 +371,7 @@ pg('clubs recognition carryforward across month rollover (real PostgreSQL)', () 
 
     const res = await POST(makeSubmitRequest({
       jobId: job.id,
+      claim: job.claim,
       reportType: 'PALMS',
       htmlContent,
       reportMonth: '2026-11',
@@ -427,6 +434,7 @@ pg('clubs recognition carryforward across month rollover (real PostgreSQL)', () 
 
     const res = await POST(makeSubmitRequest({
       jobId: job.id,
+      claim: job.claim,
       reportType: 'SLIPS_AUDIT',
       htmlContent,
       reportMonth: '2026-11',
@@ -478,6 +486,7 @@ pg('clubs recognition carryforward across month rollover (real PostgreSQL)', () 
     const novHtml = makePalmsHtml(chapter.name, `${member.firstName} ${member.lastName}`);
     const novRes = await POST(makeSubmitRequest({
       jobId: novJob.id,
+      claim: novJob.claim,
       reportType: 'PALMS',
       htmlContent: novHtml,
       reportMonth: '2026-11',
@@ -488,6 +497,7 @@ pg('clubs recognition carryforward across month rollover (real PostgreSQL)', () 
     const decHtml = makePalmsHtml(chapter.name, `${member.firstName} ${member.lastName}`);
     const decRes = await POST(makeSubmitRequest({
       jobId: decJob.id,
+      claim: decJob.claim,
       reportType: 'PALMS',
       htmlContent: decHtml,
       reportMonth: '2026-12',
