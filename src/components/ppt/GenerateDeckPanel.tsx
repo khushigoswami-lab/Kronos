@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { format, formatDistanceToNow } from "date-fns";
 import { defaultMeetingDate } from "@/lib/ppt/default-meeting-date";
 import {
@@ -103,6 +103,22 @@ export function GenerateDeckPanel({
   }, [meetingDate]);
   const { progress, isGenerating, generate, resume, clearProgress } = usePptAutoGenerate();
   const submittingRef = useRef(false);
+  const completionEpochRef = useRef(0);
+  const onGeneratedRef = useRef(onGenerated);
+  useEffect(() => { onGeneratedRef.current = onGenerated; }, [onGenerated]);
+  const completeGeneration = useCallback(async (result: { slidesCount: number }, epoch: number) => {
+    if (completionEpochRef.current !== epoch) return;
+    try {
+      await onGeneratedRef.current?.();
+    } catch {
+      // Refetch errors may contain private response details. Keep the READY
+      // job/download, but do not claim that the page's numbering is fresh.
+      throw new Error("PPT is ready, but slide numbering could not be refreshed. Reload Slide Manager to try again.");
+    }
+    if (completionEpochRef.current === epoch) {
+      toast.success(`ZIP ready with ${result.slidesCount} slides`);
+    }
+  }, []);
   const { sequences } = usePptSequences(selectedChapterId);
   const [deckChoice, setDeckChoice] = useState<string | null>(null);
   // K1.1: the user's pick wins while it is still a valid option; otherwise the
@@ -154,14 +170,23 @@ export function GenerateDeckPanel({
   }, [selectedChapterId]);
 
   useEffect(() => {
+    const epoch = ++completionEpochRef.current;
     if (!selectedChapterId || !isPptMeetingDate(meetingDate)) {
       clearProgress();
-      return;
+    } else {
+      void resume({ chapterId: selectedChapterId, meetingDate }).then(async result => {
+        if (result) await completeGeneration(result, epoch);
+      }).catch(error => {
+        if (completionEpochRef.current === epoch && !(error instanceof DOMException && error.name === "AbortError")) {
+          toast.error(error instanceof Error ? error.message : "PPT generation failed. Please try again.");
+        }
+      });
     }
-    void resume({ chapterId: selectedChapterId, meetingDate }).catch(() => {
-      // The hook owns the sanitized resume error shown by the panel.
-    });
-  }, [clearProgress, meetingDate, resume, selectedChapterId]);
+    return () => {
+      completionEpochRef.current += 1;
+      submittingRef.current = false;
+    };
+  }, [clearProgress, completeGeneration, meetingDate, resume, selectedChapterId]);
 
   const handleGenerate = async () => {
     if (isGenerating || submittingRef.current) return;
@@ -174,6 +199,7 @@ export function GenerateDeckPanel({
       return;
     }
     submittingRef.current = true;
+    const epoch = ++completionEpochRef.current;
 
     // Display Slips Audit status while generation runs in browser runtime.
     if (process.env.NODE_ENV !== "test") {
@@ -194,12 +220,13 @@ export function GenerateDeckPanel({
           : {}),
         ...(selectedTheme !== ACTIVE_THEME ? { themePresetId: selectedTheme } : {}),
       });
-      await onGenerated?.();
-      toast.success(`ZIP ready with ${result.slidesCount} slides`);
+      await completeGeneration(result, epoch);
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "PPT generation failed. Please try again.");
+      if (completionEpochRef.current === epoch && !(error instanceof DOMException && error.name === "AbortError")) {
+        toast.error(error instanceof Error ? error.message : "PPT generation failed. Please try again.");
+      }
     } finally {
-      submittingRef.current = false;
+      if (completionEpochRef.current === epoch) submittingRef.current = false;
     }
   };
 

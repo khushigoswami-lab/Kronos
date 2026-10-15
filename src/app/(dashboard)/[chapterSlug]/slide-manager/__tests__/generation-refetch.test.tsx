@@ -3,12 +3,14 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DragEndEvent } from "@dnd-kit/core";
 import type { SlideDefinition } from "@/hooks/useSlideDefinitions";
+import { StrictMode } from "react";
 
 // Real page -> GenerateDeckPanel -> auto-generation hook -> job hook ->
 // onGenerated -> actual chapter query. Mock external I/O and unrelated panels.
 const harness = vi.hoisted(() => ({
   dragEnd: undefined as ((event: DragEndEvent) => void) | undefined,
   chapterId: "chapter",
+  permissionRevision: "allowed",
 }));
 const feedback = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn() }));
 vi.mock("sonner", () => ({ toast: feedback }));
@@ -19,12 +21,17 @@ vi.mock("@dnd-kit/core", async importOriginal => {
     return <real.DndContext {...props} />;
   } };
 });
-vi.mock("@/contexts/ChapterContext", () => ({ useChapterContext: () => ({
+vi.mock("@/contexts/ChapterContext", () => ({ ChapterProvider: ({ children }: { children: React.ReactNode }) => children, useChapterContext: () => ({
   selectedChapterId: harness.chapterId,
   selectedChapter: { id: harness.chapterId, name: "Fixture", meetingDay: "WEDNESDAY" },
 }) }));
 // No primary chapter: the UI must not depend on incidental session revision.
-vi.mock("next-auth/react", () => ({ useSession: () => ({ data: { user: { role: "SUPER_ADMIN", chapterId: null } } }) }));
+vi.mock("next-auth/react", () => ({
+  SessionProvider: ({ children }: { children: React.ReactNode }) => children,
+  useSession: () => ({ status: "authenticated", data: { user: { id: "admin", role: "SUPER_ADMIN", chapterId: null, permissionRevision: harness.permissionRevision } } }),
+}));
+vi.mock("next-themes", () => ({ ThemeProvider: ({ children }: { children: React.ReactNode }) => children }));
+vi.mock("@/components/ui/sonner", () => ({ Toaster: () => null }));
 vi.mock("@/hooks/useSlideHealth", () => ({ useSlideHealth: () => ({ data: { rows: [] } }) }));
 vi.mock("@/hooks/usePptSequences", () => ({ usePptSequences: () => ({ sequences: [] }) }));
 vi.mock("@/hooks/useThemePresets", () => ({ useThemePresets: () => ({ presets: [] }) }));
@@ -33,6 +40,7 @@ vi.mock("../SlidePreviewPanel", () => ({ SlidePreviewPanel: () => null }));
 vi.mock("../SequencesPanel", () => ({ SequencesPanel: () => null }));
 vi.mock("@/components/slide-manager/AddSlideDialog", () => ({ AddSlideDialog: () => null }));
 import SlideManagerPage from "../page";
+import { Providers } from "@/app/providers";
 
 function deferred() {
   let resolve!: () => void;
@@ -61,9 +69,14 @@ let hold: ReturnType<typeof deferred>;
 let refetchStarted: ReturnType<typeof deferred>;
 let reuse: boolean;
 let failRefetch: boolean;
+let pollHold: ReturnType<typeof deferred> | null;
+let polls: AbortSignal[];
+let submissions: number;
+let resumedPending: "QUEUED" | "RUNNING" | null;
 
 beforeEach(() => {
   harness.chapterId = "chapter";
+  harness.permissionRevision = "allowed";
   window.history.replaceState({}, "", "/fixture/slide-manager");
   localStorage.clear(); feedback.error.mockClear(); feedback.success.mockClear();
   rows = ["a", "b"].map((id, i) => ({ id, slideKey: id, label: id,
@@ -71,6 +84,7 @@ beforeEach(() => {
     slideType: "STATIC", templateKey: "static", isEnabled: true,
     isCustom: false, config: {}, masterLayoutId: null }));
   fresh = true; generated = false; reads = 0; statusReads = 0; reuse = false; failRefetch = false;
+  pollHold = null; polls = []; submissions = 0; resumedPending = null;
   hold = deferred(); refetchStarted = deferred();
   client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity }, mutations: { retry: false } } });
   client.setQueryData(["slide-definitions", "other", false, false], { data: [], numberingStale: true });
@@ -93,21 +107,32 @@ beforeEach(() => {
         numberingGeneratedAt: "2026-10-15T08:01:00.000Z", numberingSlidesCount: 2 });
     }
     if (url === "/api/ppt/auto-generate") {
+      submissions++;
       expect(JSON.parse(String(init?.body))).toMatchObject({ chapterId: "chapter" });
       if (reuse) { fresh = true; generated = true; }
       return Response.json({ ...job(reuse), deduplicated: reuse }, { status: 202 });
     }
     if (url.startsWith("/api/ppt/jobs/")) {
-      statusReads++; fresh = true; generated = true;
+      statusReads++;
+      polls.push(init!.signal as AbortSignal);
+      if (harness.permissionRevision === "revoked") return Response.json({}, { status: 403 });
+      const gate = pollHold;
+      if (gate) await gate.promise; // Deliberately late I/O, even after abort.
+      if (init?.signal?.aborted) return Response.json(job(true));
+      if (resumedPending) {
+        const status = resumedPending; resumedPending = null;
+        return Response.json({ ...job(false), status, phase: status === "RUNNING" ? "rendering" : "queued" });
+      }
+      fresh = true; generated = true;
       return Response.json(job(true));
     }
     throw new Error(`Unexpected fixture request: ${url}`);
   });
 });
-afterEach(() => { hold.resolve(); client.clear(); vi.unstubAllGlobals(); });
+afterEach(() => { hold.resolve(); pollHold?.resolve(); client.clear(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 async function moveSaveGenerate() {
-  render(<QueryClientProvider client={client}><SlideManagerPage /></QueryClientProvider>);
+  const view = render(<QueryClientProvider client={client}><SlideManagerPage /></QueryClientProvider>);
   await screen.findByRole("button", { name: "Preview b" });
   act(() => harness.dragEnd!({ active: { id: "b" }, over: { id: "a" } } as DragEndEvent));
   fireEvent.click(screen.getByRole("button", { name: /^Save Changes/ }));
@@ -115,6 +140,7 @@ async function moveSaveGenerate() {
   expect(screen.getAllByTitle(/Out of date, generate to refresh/)).toHaveLength(2);
   feedback.success.mockClear();
   fireEvent.click(screen.getByRole("button", { name: "Auto Generate PPT" }));
+  return view;
 }
 
 describe("K1.1 actual Slide Manager generation callback", { timeout: 15_000 }, () => {
@@ -128,6 +154,8 @@ describe("K1.1 actual Slide Manager generation callback", { timeout: 15_000 }, (
     expect(client.getQueryState(["slide-definitions", "other", false, false])?.isInvalidated).toBe(false);
     await act(async () => { hold.resolve(); });
     await waitFor(() => expect(feedback.success).toHaveBeenCalledWith("ZIP ready with 2 slides"));
+    expect(feedback.success).toHaveBeenCalledTimes(1);
+    expect(submissions).toBe(1);
     expect(screen.queryByTitle(/Out of date, generate to refresh/)).not.toBeInTheDocument();
     const preview = screen.getByRole("button", { name: "Preview b" });
     expect(preview.closest("[data-slide-id]") ?? preview.parentElement?.parentElement).toHaveTextContent("Slide 1");
@@ -142,5 +170,100 @@ describe("K1.1 actual Slide Manager generation callback", { timeout: 15_000 }, (
     await waitFor(() => expect(feedback.error).toHaveBeenCalled());
     expect(feedback.success).not.toHaveBeenCalled();
     expect(screen.getAllByTitle(/Out of date, generate to refresh/)).toHaveLength(2);
+  });
+
+  it.each(["QUEUED", "RUNNING"] as const)("reloads a saved %s job and awaits exactly one chapter refetch in StrictMode", async status => {
+    pollHold = deferred();
+    const old = await moveSaveGenerate();
+    await waitFor(() => expect(polls).toHaveLength(1));
+    const key = Object.keys(localStorage).find(key => key.startsWith("ppt-generation:"))!;
+    const pointer = localStorage.getItem(key);
+    old.unmount();
+    expect(polls[0].aborted).toBe(true);
+    client.clear();
+    const invalidate = vi.spyOn(client, "invalidateQueries");
+    resumedPending = status;
+    render(<StrictMode><QueryClientProvider client={client}><SlideManagerPage /></QueryClientProvider></StrictMode>);
+    await waitFor(() => expect(polls.length).toBeGreaterThan(1));
+    await screen.findByRole("button", { name: "Preview b" });
+    const before = reads;
+    expect(invalidate).not.toHaveBeenCalled();
+    expect(feedback.success).not.toHaveBeenCalled();
+    await act(async () => { pollHold!.resolve(); pollHold = null; });
+    // This retained server job is older than six minutes; both live pending
+    // states truthfully display the existing long-running warning.
+    await screen.findByText("Taking Longer Than Usual");
+    expect(screen.getByRole("button", { name: "Auto Generate PPT" })).toBeDisabled();
+    expect(screen.queryByRole("link", { name: "Download" })).not.toBeInTheDocument();
+    expect(invalidate).not.toHaveBeenCalled();
+    await waitFor(() => expect(invalidate).toHaveBeenCalledTimes(1), { timeout: 5000 });
+    expect(invalidate.mock.calls[0]).toEqual([{ queryKey: ["slide-definitions", "chapter"] }, { throwOnError: true }]);
+    expect(reads).toBe(before + 1);
+    expect(feedback.success).not.toHaveBeenCalled();
+    expect(screen.getAllByTitle(/Out of date, generate to refresh/)).toHaveLength(2);
+    await act(async () => { hold.resolve(); });
+    await waitFor(() => expect(feedback.success).toHaveBeenCalledTimes(1));
+    expect(screen.queryByTitle(/Out of date, generate to refresh/)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Preview b" }).parentElement?.parentElement).toHaveTextContent("Slide 1");
+    expect(screen.getByRole("link", { name: "Download" })).toHaveAttribute("href", job(true).downloadUrl);
+    expect(localStorage.getItem(key)).toBe(pointer);
+    expect(submissions).toBe(1);
+    expect(invalidate).toHaveBeenCalledTimes(1);
+  });
+
+  it("makes a resumed refetch failure visible while retaining the ready pointer and download", async () => {
+    pollHold = deferred();
+    const old = await moveSaveGenerate();
+    await waitFor(() => expect(polls).toHaveLength(1));
+    old.unmount(); client.clear(); failRefetch = true;
+    render(<QueryClientProvider client={client}><SlideManagerPage /></QueryClientProvider>);
+    await screen.findByRole("button", { name: "Preview b" });
+    const before = reads;
+    await act(async () => { pollHold!.resolve(); pollHold = null; });
+    await waitFor(() => expect(reads).toBe(before + 1));
+    await act(async () => { hold.resolve(); });
+    await waitFor(() => expect(feedback.error).toHaveBeenCalled());
+    expect(feedback.success).not.toHaveBeenCalled();
+    expect(screen.getAllByTitle(/Out of date, generate to refresh/)).toHaveLength(2);
+    expect(screen.getByRole("link", { name: "Download" })).toBeInTheDocument();
+    expect(Object.keys(localStorage).filter(key => key.startsWith("ppt-generation:"))).toHaveLength(1);
+    expect(submissions).toBe(1);
+  });
+
+  it("never refreshes the new chapter when an old resumed response arrives after a chapter change", async () => {
+    pollHold = deferred();
+    const old = await moveSaveGenerate();
+    await waitFor(() => expect(polls).toHaveLength(1));
+    old.unmount(); client.clear();
+    const view = render(<QueryClientProvider client={client}><SlideManagerPage /></QueryClientProvider>);
+    await waitFor(() => expect(polls).toHaveLength(2));
+    const invalidate = vi.spyOn(client, "invalidateQueries");
+    harness.chapterId = "other";
+    view.rerender(<QueryClientProvider client={client}><SlideManagerPage /></QueryClientProvider>);
+    await act(async () => { pollHold!.resolve(); pollHold = null; });
+    expect(invalidate).not.toHaveBeenCalled();
+    expect(feedback.success).not.toHaveBeenCalled();
+    expect(submissions).toBe(1);
+  });
+
+  it("rejects an old completion across the real auth-scoped provider remount and preserves live denial", async () => {
+    pollHold = deferred();
+    const old = await moveSaveGenerate();
+    await waitFor(() => expect(polls).toHaveLength(1));
+    old.unmount(); client.clear();
+    const view = render(<Providers><SlideManagerPage /></Providers>);
+    await waitFor(() => expect(polls).toHaveLength(2));
+    const resumedSignal = polls[1];
+    const invalidate = vi.spyOn(QueryClient.prototype, "invalidateQueries");
+    harness.permissionRevision = "revoked";
+    view.rerender(<Providers><SlideManagerPage /></Providers>);
+    await waitFor(() => expect(polls).toHaveLength(3));
+    expect(resumedSignal.aborted).toBe(true);
+    await act(async () => { pollHold!.resolve(); pollHold = null; });
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent(/permission|access/i));
+    expect(invalidate).not.toHaveBeenCalled();
+    expect(feedback.success).not.toHaveBeenCalled();
+    expect(screen.queryByRole("link", { name: "Download" })).not.toBeInTheDocument();
+    expect(submissions).toBe(1);
   });
 });
