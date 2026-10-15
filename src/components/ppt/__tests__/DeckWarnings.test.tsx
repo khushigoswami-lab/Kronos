@@ -1,8 +1,34 @@
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { DeckWarnings } from "../DeckWarnings";
+import { parsePptJobStatus } from "@/lib/ppt/jobs/types";
 
 describe("DeckWarnings", () => {
+  it("renders parsed public omissions with their own cutoff taking precedence over the prop", () => {
+    const status = parsePptJobStatus({
+      jobId: "11111111-1111-4111-8111-111111111111", chapterId: "fixture", status: "READY", phase: "ready", queuePosition: null,
+      slidesCount: 1, slideKeys: ["neighbor"], filename: "deck.zip", artifactSize: 12, etag: "etag",
+      createdAt: "2026-08-26T00:00:00Z", startedAt: null, completedAt: "2026-08-26T00:00:01Z", expiresAt: "2026-08-27T00:00:01Z", error: null,
+      warnings: [
+        { code: "SLIDE_SKIPPED_MISSING_MEDIA", slideKey: "test_image", label: "Test Image", reason: "Its required media is missing.", cutoffDate: "2026-08-25T16:00:00.000Z" },
+        { code: "ATTACHMENT_MISSING", slideKey: "copied", label: "Copied Deck", reason: "Its linked PowerPoint file is missing.", cutoffDate: "2026-08-25T16:00:00.000Z" },
+      ],
+    });
+    render(<DeckWarnings warnings={status.warnings} cutoffDate="2026-08-26" />);
+    expect(screen.getByText("Test Image")).toBeInTheDocument();
+    expect(screen.getByText("Copied Deck")).toBeInTheDocument();
+    expect(screen.getAllByText("Report cutoff: 2026-08-25T16:00:00.000Z")).toHaveLength(2);
+    expect(screen.getByRole("alert")).not.toHaveTextContent("Report cutoff: 2026-08-26");
+  });
+  it.each(["/app/uploads/private-member.jpg", "C:\\private\\member.jpg", "\\\\server\\private\\member.jpg", "Traceback private-member", "2026-08-25T16:00:00Z /private/member.jpg"])("redacts private cutoff text at both UI inputs (%s)", (cutoffDate) => {
+    render(<DeckWarnings cutoffDate={cutoffDate} warnings={[
+      { code: "SLIDE_SKIPPED_MISSING_MEDIA", slideKey: "image", label: "Test Image", reason: "Its required media is missing.", cutoffDate },
+      { code: "ATTACHMENT_MISSING", slideKey: "linked", label: "Test Linked Deck", reason: "Its linked PowerPoint file is missing." },
+    ]} />);
+    expect(screen.getByRole("alert")).not.toHaveTextContent(/Report cutoff|private|Traceback|uploads|server/);
+    expect(screen.getByText("Test Image")).toBeInTheDocument();
+    expect(screen.getByText("Test Linked Deck")).toBeInTheDocument();
+  });
   it("names each omitted slide and reason without counting a champion advisory as an omission", () => {
     render(<DeckWarnings warnings={[
       { code: "SLIDE_OMITTED", slideKey: "broken", label: "Test Broken Slide", reason: "Its layout is missing." },
@@ -37,5 +63,20 @@ describe("DeckWarnings", () => {
   it("renders nothing without warnings", () => {
     const { container } = render(<DeckWarnings warnings={[]} />);
     expect(container).toBeEmptyDOMElement();
+  });
+  it("names the skipped slide and the report cutoff date", () => {
+    render(<DeckWarnings warnings={[
+      { code: "SLIDE_SKIPPED_MISSING_MEDIA", slideKey: "weekly_pres", label: "Weekly Presentation", reason: "Its required media is missing.", cutoffDate: "2026-08-26" },
+    ]} />);
+    expect(screen.getByText("Weekly Presentation")).toBeInTheDocument();
+    expect(screen.getByText(/Its required media is missing\./)).toBeInTheDocument();
+    expect(screen.getByText(/Report cutoff: 2026-08-26/)).toBeInTheDocument();
+  });
+  it("displays report cutoff date passed as prop when not on individual warning", () => {
+    render(<DeckWarnings cutoffDate="Wed 26 Aug 2026" warnings={[
+      { code: "SLIDE_OMITTED", slideKey: "slide_1", label: "Custom Slide", reason: "The slide could not be included." },
+    ]} />);
+    expect(screen.getByText("Custom Slide")).toBeInTheDocument();
+    expect(screen.getByText(/Report cutoff: Wed 26 Aug 2026/)).toBeInTheDocument();
   });
 });

@@ -1,6 +1,6 @@
 import { collectExternalAttachments } from "@/lib/ppt/bundle";
 import type { PptExternalAttachment, PptSlideWarning } from "./types";
-import { slideWarning } from "./warnings";
+import { reportCutoffFromPayload, slideWarning } from "./warnings";
 
 function record(value: unknown): Record<string, unknown> | null {
   return value && typeof value === "object" && !Array.isArray(value)
@@ -34,6 +34,7 @@ export async function collectSkipSafeAttachments(
   ));
   const attachments: PptExternalAttachment[] = [];
   const warnings: PptSlideWarning[] = [];
+  const reportCutoff = reportCutoffFromPayload(payload);
   const slides = record(payload.slides) ?? {};
   const enabled = record(payload.enabled);
   const isVisible = (key: string) => enabled === null || enabled[key] === true ||
@@ -57,7 +58,7 @@ export async function collectSkipSafeAttachments(
         if (isVisible(slideKey)) {
           const publicKey = stablePublicSlideKey(slideKey);
           warnings.push(slideWarning("ATTACHMENT_MISSING", publicKey, labels[publicKey] || publicKey,
-            "Its linked PowerPoint file is missing."));
+            "Its linked PowerPoint file is missing.", reportCutoff));
         }
       }
       if (Array.isArray(config._cards)) {
@@ -71,7 +72,7 @@ export async function collectSkipSafeAttachments(
           if (isVisible(slideKey)) {
             const publicKey = stablePublicSlideKey(slideKey);
             warnings.push(slideWarning("ATTACHMENT_MISSING", publicKey,
-              `${labels[publicKey] || publicKey} (Power Slot)`, "Its linked PowerPoint file is missing."));
+              `${labels[publicKey] || publicKey} (Power Slot)`, "Its linked PowerPoint file is missing.", reportCutoff));
           }
         }
       }
@@ -79,7 +80,7 @@ export async function collectSkipSafeAttachments(
     if (!matched) {
       const publicKey = stablePublicSlideKey(result.key);
       warnings.push(slideWarning("ATTACHMENT_MISSING", publicKey,
-        labels[publicKey] || publicKey, "Its linked PowerPoint file is missing."));
+        labels[publicKey] || publicKey, "Its linked PowerPoint file is missing.", reportCutoff));
     }
   }
   return { attachments, warnings };

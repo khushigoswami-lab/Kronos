@@ -1,0 +1,22 @@
+{
+  "custom_slide_defs": [
+    {"id": "fixture_before", "template": "title_only", "label": "Before Slide"},
+    {"id": "fixture_exception", "template": "title_only", "label": "Broken Slide With Exception"},
+    {"id": "fixture_after", "template": "title_only", "label": "After Slide"}
+  ],
+  "slides": {
+    "fixture_before": {"title": "Before Slide"},
+    "fixture_exception": {"title": {"fixture": "N01_RENDERER_EXCEPTION"}},
+    "fixture_after": {"title": "After Slide"}
+  },
+  "enabled": {
+    "fixture_before": true,
+    "fixture_exception": true,
+    "fixture_after": true
+  },
+  "slide_order": [
+    "fixture_before",
+    "fixture_exception",
+    "fixture_after"
+  ]
+}

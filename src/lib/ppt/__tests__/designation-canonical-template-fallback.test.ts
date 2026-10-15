@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/lib/prisma", () => ({
   prisma: {
     chapterDesignation: { findMany: mocks.designations },
+    roleDefinition: { findMany: vi.fn().mockResolvedValue([]) },
     slideDefinition: { findMany: mocks.slideDefinitions },
     chapter: { findUnique: mocks.chapter },
   },

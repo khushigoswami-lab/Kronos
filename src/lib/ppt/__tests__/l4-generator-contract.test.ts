@@ -47,7 +47,8 @@ describe("portable L4 generator-to-renderer contract", () => {
       resolveUploadPath: (url) => url ?? "",
       lookupCatalogTemplateKey: () => undefined,
     });
-    // Compare the entire output, including fields, facts, crop keys and order.
+    // The owner's ordinary-role decision matches this preserved literal
+    // fixture, including its unsplit four-holder layout and all crop facts.
     expect({ slides, autoFilledRoles }).toEqual(entry!.output);
   });
 });

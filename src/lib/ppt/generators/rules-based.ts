@@ -18,7 +18,7 @@ import { getCurrentPeriodMonth } from "@/lib/utils/current-period";
 import { normalizeApprovedWeeklyMedia } from "../approved-weekly-media";
 import { buildChampionPagePlan } from "../champion-pages.mjs";
 import { formatMembershipTenure } from "@/lib/membership-tenure/formatter";
-import { distributeEvenly } from "./distribute-evenly";
+import { designationRolePageSizes } from "../designation-slide-count.mjs";
 
 // Comparison only: mirror the existing ppt-service/theme.py title_case name
 // pass. titleCaseName differs on commas, trailing dots and lower-case "dr",
@@ -67,6 +67,10 @@ async function rebuildRecognitionFallback(
 ): Promise<void> {
   const existing = slides[slideKey];
   if (!existing) return;
+  // Rebuild the physical grid contract with the new pages; the previous
+  // roster/capacity may no longer describe either their count or photo size.
+  const baseData = { ...existing };
+  delete baseData._designation_layout_count;
   const assignments = await prisma.chapterDesignation.findMany({
     where: {
       chapterId, member: { status: "ACTIVE" },
@@ -95,7 +99,7 @@ async function rebuildRecognitionFallback(
   })).sort(compareRecognitionMembers);
   if (people.length === 0) {
     slides[slideKey] = {
-      ...existing,
+      ...baseData,
       _template_key: "multi_person",
       roleDisplayMode: "MEMBER_NAME",
       memberFields: { role: false, category: false, company: false },
@@ -105,15 +109,16 @@ async function rebuildRecognitionFallback(
     return;
   }
   const configuredSize = assignments[0]?.roleDefinition.maxPerSlide;
-  const capacity = typeof configuredSize === "number" && Number.isSafeInteger(configuredSize) && configuredSize > 0
-    ? configuredSize : 8;
+  const pageSizes = designationRolePageSizes(people.length, "multi_person", configuredSize);
+  const layoutContract = pageSizes.length > 1
+    ? { _designation_layout_count: Math.max(...pageSizes) } : {};
   let offset = 0;
-  distributeEvenly(people.length, capacity).forEach((size, index) => {
+  pageSizes.forEach((size: number, index: number) => {
     const page = people.slice(offset, offset + size).map(({ name, photo, photo_crop_x, photo_crop_y, photo_crop_zoom }) =>
       ({ name, photo, photo_crop_x, photo_crop_y, photo_crop_zoom }));
     offset += size;
     slides[index === 0 ? slideKey : `${slideKey}__${index + 1}`] = {
-      ...existing, _template_key: "multi_person", roleDisplayMode: "MEMBER_NAME",
+      ...baseData, ...layoutContract, _template_key: "multi_person", roleDisplayMode: "MEMBER_NAME",
       memberFields: { role: false, category: false, company: false },
       people: page,
       // Saved atomic card masters consume these facts separately from people.
@@ -249,7 +254,7 @@ export async function buildRulesBasedSlides(
     // splice them into weeklyCards at evenly-spaced positions and rewire
     // next_presenter on the surrounding cards.
     const psRow = await prisma.slideDefinition.findUnique({
-      where: { chapterId_slideKey: { chapterId, slideKey: "slide_46a_power_slots" } },
+      where: { chapterId_slideKey: { chapterId, slideKey: "slide_46a_power_slots" }, isArchived: false },
       select: { isEnabled: true, config: true },
     });
     const powerSlots: Array<{ order: number; title?: string; media_path: string; media_type: string }> =

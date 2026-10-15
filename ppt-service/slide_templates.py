@@ -201,6 +201,7 @@ def _build_full_presentation(slides_config, output_path=None, chapter_id=None,
     origin_keys = []
 
     prs._omitted_slides = []
+    prs._generation_diagnostics = []
     slides_config = list(slides_config)
     champion_layout_counts = champion_page_layout_counts(slides_config)
     for config_index, slide_cfg in enumerate(slides_config):
@@ -416,6 +417,10 @@ def _build_full_presentation(slides_config, output_path=None, chapter_id=None,
                 # no years_in_bni (or a Power Slot / FFF unit) is untouched.
                 if template_name in TENURE_TEMPLATES and after > before:
                     add_membership_tenure(prs.slides[before], data, prs.slide_width, prs.slide_height)
+                    prs._generation_diagnostics.extend({
+                        **diagnostic, 'origin_id': origin_id, 'template': template_name,
+                        'slide_index': before,
+                    } for diagnostic in getattr(prs.slides[before], '_membership_tenure_diagnostics', []))
 
                 for _ in range(after - before):
                     origin_keys.append(origin_id)
@@ -458,6 +463,7 @@ def _build_full_presentation(slides_config, output_path=None, chapter_id=None,
         return prs
     else:
         buf = io.BytesIO()
+        buf._generation_diagnostics = list(prs._generation_diagnostics)
         prs.save(buf)
         buf.seek(0)
         return buf

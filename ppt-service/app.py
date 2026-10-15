@@ -21,7 +21,7 @@ from typing import Mapping
 from flask import Flask, request, render_template, jsonify, send_file
 from slide_templates import build_full_presentation, TEMPLATE_MAP
 from meeting_config import MEETING_SLIDES
-from full_generation import NoRenderableSlidesError, generate_full_deck
+from full_generation import NoRenderableSlidesError, generate_full_deck, generation_warnings
 from theme_runtime import (
     add_page_numbers, apply_theme_palette, apply_theme_to_base, theme_build_context,
 )
@@ -1116,6 +1116,7 @@ def generate_full():
             'filename': filename,
             'slides_count': result.slides_count,
             'slide_keys': result.slide_keys,
+            'warnings': generation_warnings(result, report_cutoff=payload.get('report_cutoff')),
         })
 
     except NoRenderableSlidesError as e:

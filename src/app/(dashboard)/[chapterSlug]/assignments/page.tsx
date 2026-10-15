@@ -19,6 +19,7 @@ import {
   type SlideDisplayMode,
 } from "@/hooks/useRoleDefinitions";
 import { useMembers } from "@/hooks/useMembers";
+import { useSlideDefinitions } from "@/hooks/useSlideDefinitions";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -64,6 +65,7 @@ import { sortRolesForManage } from "@/lib/designations/sort-roles-for-manage";
 import { summarizeAssignments } from "@/lib/designations/summarize-assignments";
 import { findDuplicateAssignments } from "@/lib/designations/find-duplicate-assignments";
 import { countAssignmentChanges } from "@/lib/designations/count-assignment-changes";
+import { isMemberInactive } from "@/lib/designations/is-member-inactive";
 import { resolveHighlightTab } from "@/lib/designations/resolve-highlight-tab";
 import { UnsavedChangesBar } from "@/components/layout/UnsavedChangesBar";
 import { toast } from "sonner";
@@ -95,10 +97,24 @@ interface RoleAssignment {
   roleDefinitionId: string;
   memberId: string;
   memberName: string;
+  /** True when the holder is no longer ACTIVE in BNI (K3.1). */
+  memberInactive?: boolean;
   title?: string | null;
 }
 
 // --- Constants ---
+
+function InactiveInBniBadge() {
+  return (
+    <Badge
+      variant="outline"
+      className="shrink-0 border-amber-500/40 bg-amber-500/10 text-[10px] font-medium text-amber-700 dark:text-amber-400"
+      data-testid="inactive-in-bni-badge"
+    >
+      Inactive in BNI
+    </Badge>
+  );
+}
 
 const FREQUENCY_GROUPS = [
   { key: "WEEKLY" as const, label: "Review Weekly", description: "These roles typically change each meeting", color: "text-amber-500", bgColor: "bg-amber-500" },
@@ -171,6 +187,10 @@ function DesignationsPageInner() {
   const { data: rolesData, isLoading: loadingRoles } = useRoleDefinitions(selectedChapterId, { includeInactive: true });
   const { data: designationsData, isLoading: loadingDesignations } = useDesignations(selectedChapterId);
   const { data: membersData, isLoading: loadingMembers } = useMembers(selectedChapterId, { status: "ACTIVE", limit: 100 });
+  const { data: slideDefinitions } = useSlideDefinitions(selectedChapterId, false, true, true);
+  const archivedSlideKeys = useMemo(() => new Set(
+    (slideDefinitions?.data ?? []).filter(slide => slide.isArchived).map(slide => slide.slideKey),
+  ), [slideDefinitions]);
   const saveMutation = useSaveDesignations(selectedChapterId);
 
   const { data: session } = useSession();
@@ -228,6 +248,7 @@ function DesignationsPageInner() {
         roleDefinitionId: d.roleDefinitionId,
         memberId: d.memberId,
         memberName: `${d.member.firstName} ${d.member.lastName}`,
+        memberInactive: isMemberInactive(d.member.status),
         title: d.title,
       }));
       setAssignments(initial);
@@ -348,7 +369,7 @@ function DesignationsPageInner() {
         chapterId: selectedChapterId,
         assignments: assignmentSaveRows(assignments, baselineAssignments, new Set(roleDefinitions.filter((role) => !role.isActive).map((role) => role.id))),
       });
-      const persisted = saved.data.map((row) => ({ clientId: newClientId(), id: row.id, roleDefinitionId: row.roleDefinitionId, memberId: row.memberId, memberName: `${row.member.firstName} ${row.member.lastName}`, title: row.title, isPrimary: row.isPrimary, order: row.order }));
+      const persisted = saved.data.map((row) => ({ clientId: newClientId(), id: row.id, roleDefinitionId: row.roleDefinitionId, memberId: row.memberId, memberName: `${row.member.firstName} ${row.member.lastName}`, memberInactive: isMemberInactive(row.member.status), title: row.title, isPrimary: row.isPrimary, order: row.order }));
       setAssignments(persisted);
       setBaselineAssignments(persisted);
       setHasChanges(false);
@@ -525,6 +546,7 @@ function DesignationsPageInner() {
                       <RoleSection
                         key={role.id}
                         role={role}
+                        archivedSlideKeys={archivedSlideKeys}
                         chapterId={selectedChapterId}
                         assignments={getAssignmentsForRole(role.id)}
                         members={members}
@@ -559,6 +581,7 @@ function DesignationsPageInner() {
                 <RoleSection
                   key={role.id}
                   role={role}
+                  archivedSlideKeys={archivedSlideKeys}
                   chapterId={selectedChapterId}
                   assignments={getAssignmentsForRole(role.id)}
                   members={members}
@@ -685,6 +708,7 @@ function DesignationsPageInner() {
 
 interface RoleSectionProps {
   role: RoleDefinition;
+  archivedSlideKeys: Set<string>;
   chapterId: string;
   assignments: RoleAssignment[];
   members: { id: string; name: string; company: string }[];
@@ -707,7 +731,7 @@ interface RoleSectionProps {
   highlightActive?: boolean;
 }
 
-function RoleSection({ role, chapterId, assignments, members, justAddedClientId, duplicateClientIds, onAdd, onRemove, onReorder, onTitleChange, onRequestEdit, onRequestDelete, cardRef, highlightActive }: RoleSectionProps) {
+function RoleSection({ role, archivedSlideKeys, chapterId, assignments, members, justAddedClientId, duplicateClientIds, onAdd, onRemove, onReorder, onTitleChange, onRequestEdit, onRequestDelete, cardRef, highlightActive }: RoleSectionProps) {
   const [addingMember, setAddingMember] = useState(false);
   const [expanded, setExpanded] = useState(false);
   // When user picks a member already assigned to this allowMultiple role, we
@@ -755,14 +779,15 @@ function RoleSection({ role, chapterId, assignments, members, justAddedClientId,
   );
   const roleHasDuplicates = duplicateInRoleCount > 0;
 
-  const showDisplayMode = role.slideMappings.length > 0;
-  const hasMultiSlide = role.slideMappings.some((m) => {
+  const linkedSlideMappings = role.slideMappings.filter(mapping => !archivedSlideKeys.has(mapping.slideId));
+  const showDisplayMode = linkedSlideMappings.length > 0;
+  const hasMultiSlide = linkedSlideMappings.some((m) => {
     const fromMapping = m.templateKey;
     const fromCatalog = SLIDE_SPEC_MAP.get(m.slideId)?.templateKey ?? "";
     return MULTI_SLIDE_TEMPLATES.has(fromMapping || fromCatalog);
   });
   const showMaxPerSlide = role.allowMultiple && hasMultiSlide;
-  const isChampionsRole = role.slideMappings.some(
+  const isChampionsRole = linkedSlideMappings.some(
     (m) => (m.templateKey || SLIDE_SPEC_MAP.get(m.slideId)?.templateKey) === "champions_auto"
   );
 
@@ -894,14 +919,14 @@ function RoleSection({ role, chapterId, assignments, members, justAddedClientId,
               </div>
             )}
 
-            {role.slideMappings.length > 0 && (
+            {linkedSlideMappings.length > 0 && (
               <div className="space-y-1">
                 <p className="text-xs text-muted-foreground">
-                  Linked to {role.slideMappings.length} slide
-                  {role.slideMappings.length === 1 ? "" : "s"}
+                  Linked to {linkedSlideMappings.length} slide
+                  {linkedSlideMappings.length === 1 ? "" : "s"}
                 </p>
                 <div className="max-h-[120px] overflow-y-auto space-y-0.5">
-                  {role.slideMappings.map((m) => (
+                  {linkedSlideMappings.map((m) => (
                     <p
                       key={m.slideId}
                       className="text-xs text-muted-foreground pl-2 truncate"
@@ -986,6 +1011,7 @@ function RoleSection({ role, chapterId, assignments, members, justAddedClientId,
               className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs bg-muted/70 border"
             >
               {a.memberName}
+              {a.memberInactive && <InactiveInBniBadge />}
               {a.title && <span className="text-muted-foreground">· {a.title}</span>}
             </span>
           ))}
@@ -1131,6 +1157,7 @@ function SortableAssignmentRow({ assignment, role, autoFocusTitle, isDuplicate, 
           <GripVertical className="h-3.5 w-3.5" />
         </button>
         <span className="font-medium text-sm truncate">{assignment.memberName}</span>
+        {assignment.memberInactive && <InactiveInBniBadge />}
         {(role.allowMultiple || role.displayMode === "ROLE_TITLE") && (
           <Input
             ref={titleInputRef}
@@ -1148,6 +1175,8 @@ function SortableAssignmentRow({ assignment, role, autoFocusTitle, isDuplicate, 
               isDuplicate && "border-destructive focus-visible:ring-destructive",
             )}
             aria-label={`Sub-role title for ${assignment.memberName}`}
+            disabled={assignment.memberInactive}
+            title={assignment.memberInactive ? "Inactive in BNI: remove or replace this person to change the assignment" : undefined}
             aria-invalid={isDuplicate || undefined}
           />
         )}

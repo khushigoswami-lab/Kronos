@@ -4,6 +4,38 @@ vi.mock("fs/promises", () => ({ stat: mocks.stat }));
 import { collectSkipSafeAttachments, stablePublicSlideKey } from "../attachments";
 
 describe("skip-safe attachments", () => {
+  it.each(["ENOENT", "ENOTDIR"])("carries the explicit cutoff on missing copied and Power Slot files (%s)", async (code) => {
+    mocks.stat.mockImplementation(async (sourcePath: string) => {
+      if (sourcePath.endsWith("present.pptx")) return { isFile: () => true, size: BigInt(123), mtimeNs: BigInt(456000000) };
+      throw Object.assign(new Error("/private/missing.pptx"), { code });
+    });
+    const first = { title: "Before" }, last = { title: "After" };
+    const payload = {
+      report_cutoff: "2026-08-25T16:00:00.000Z",
+      slides: {
+        copied: { pptx_path: "/app/uploads/missing.pptx", pptx_rel_target: "./presentations/root.pptx" },
+        weekly: { _cards: [first, { pptx_rel_target: "./presentations/power-weekly-1.pptx" }, last] },
+        neighbor: { title: "Present" },
+      },
+      enabled: { copied: true, weekly: true, neighbor: true },
+      slide_order: ["copied", "weekly", "neighbor"],
+    };
+    const result = await collectSkipSafeAttachments({ root: "/app/uploads/missing.pptx", "power-weekly-1": "/app/uploads/missing.pptx", neighbor: "/app/uploads/present.pptx" }, payload, { copied: "Copied Deck", weekly: "Weekly Presentation" });
+    expect(result.warnings).toEqual([
+      { code: "ATTACHMENT_MISSING", slideKey: "weekly", label: "Weekly Presentation (Power Slot)", reason: "Its linked PowerPoint file is missing.", cutoffDate: "2026-08-25T16:00:00.000Z" },
+      { code: "ATTACHMENT_MISSING", slideKey: "copied", label: "Copied Deck", reason: "Its linked PowerPoint file is missing.", cutoffDate: "2026-08-25T16:00:00.000Z" },
+    ]);
+    expect(result.attachments).toEqual([{ memberName: "presentations/neighbor.pptx", sourcePath: "/app/uploads/present.pptx", size: 123, mtimeNs: "456000000" }]);
+    expect(payload.enabled).toEqual({ copied: true, weekly: true, neighbor: true });
+    expect(payload.slides.copied).toEqual({});
+    expect(payload.slides.weekly._cards).toEqual([first, {}, last]);
+    expect(payload.slides.neighbor).toEqual({ title: "Present" });
+    expect(payload.slide_order).toEqual(["copied", "weekly", "neighbor"]);
+  });
+  it.each([undefined, null, "", "2026-08-25", "2026-02-30T16:00:00Z", "2026-08-25T16:00:00", "/private/member.jpg", 42, {}])("does not invent attachment cutoff context from invalid/absent input %j", async (report_cutoff) => {
+    const result = await collectSkipSafeAttachments({ linked: "/app/uploads/missing.pptx" }, { report_cutoff, meetingDate: "2026-08-26T00:00:00Z" }, {});
+    expect(result.warnings).toEqual([{ code: "ATTACHMENT_MISSING", slideKey: "linked", label: "linked", reason: "Its linked PowerPoint file is missing." }]);
+  });
   beforeEach(() => {
     vi.resetAllMocks();
     mocks.stat.mockRejectedValue(Object.assign(new Error("/private/missing.pptx"), { code: "ENOENT" }));
