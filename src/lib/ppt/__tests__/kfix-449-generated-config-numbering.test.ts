@@ -26,6 +26,7 @@ vi.mock("@/lib/ppt/rules-based-counts", () => ({ loadRulesBasedCounts: vi.fn().m
 
 import { applyGeneratedSlideDefinitionConfig, buildChapterGeneratedSlides } from "../build-chapter-generated-slides";
 import { fetchSlideNumbering } from "../slide-numbering.ts";
+import { isEmptyDesignationSlide } from "../generators/designation-core.mjs";
 
 const chapterId = "chapter-fixture";
 type Member = ReturnType<typeof member>;
@@ -103,16 +104,18 @@ describe("KFIX-449 real generated role / saved-config integration", () => {
     expect(pages.map(page => page._designation_layout_count)).toEqual([4, 4]);
   });
 
-  it("allows a later rules-generated champion page to supersede an empty assignment source", async () => {
+  it("keeps empty assignment omission authoritative if a later writer supplies champion data", async () => {
     const definition = setup("slide_37_champions", "champions_auto", [member("Departed", "INACTIVE")], {
       members: [{ name: "Departed Person" }], title: "Saved role title", showTimer: false,
     });
     const result = await buildChapterGeneratedSlides(chapterId, {});
     result.slides.slide_37_champions = { title: "Most Referrals", members: [{ name: "Active Winner" }], _champion_source: "PALMS" };
     applyGeneratedSlideDefinitionConfig(result.slides, [definition]);
-    expect(result.slides.slide_37_champions).toMatchObject({
-      title: "Most Referrals", members: [{ name: "Active Winner" }], showTimer: false,
-    });
+    // Owner contract: zero ACTIVE holders always wins. Both preview and export
+    // consult this predicate, and saved config must not decorate/revive it.
+    expect(isEmptyDesignationSlide({ ...result.slides }, definition.slideKey)).toBe(true);
+    expect(result.slides.slide_37_champions.showTimer).toBeUndefined();
+    expect((await fetchSlideNumbering(chapterId, [definition]))[definition.slideKey]).toEqual({ start: 0, end: 0 });
   });
 });
 

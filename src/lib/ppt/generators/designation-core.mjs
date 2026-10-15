@@ -67,7 +67,7 @@ const EMPTY_DESIGNATION_SLIDES = Symbol("emptyDesignationSlides");
 
 export function isEmptyDesignationSlide(slides, slideKey) {
   const baseKey = slideKey.replace(/__\d+$/, "");
-  return Boolean(slides[EMPTY_DESIGNATION_SLIDES]?.has(baseKey) && !slides[baseKey]);
+  return Boolean(slides[EMPTY_DESIGNATION_SLIDES]?.has(baseKey));
 }
 
 /** Exactly one video source per sponsor: slot override, then profile. */
@@ -122,8 +122,13 @@ export function buildDesignationSlidesCore(slides, groups, deps) {
     for (const mapping of role.slideMappings) {
       if (roleMembers.length === 0) {
         (slides[EMPTY_DESIGNATION_SLIDES] ??= new Set()).add(mapping.slideId);
+        for (const key of Object.keys(slides)) {
+          if (key === mapping.slideId || (key.startsWith(`${mapping.slideId}__`)
+            && /^\d+$/.test(key.slice(mapping.slideId.length + 2)))) delete slides[key];
+        }
         continue;
       }
+      if (isEmptyDesignationSlide(slides, mapping.slideId)) continue;
       // Per-mapping templateKey is the source of truth for DESIGNATION slides.
       // The catalog no longer carries a default templateKey for DESIGNATION
       // entries, so `lookupCatalogTemplateKey(slideId)` usually returns
