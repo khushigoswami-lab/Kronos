@@ -177,6 +177,7 @@ function selectProposedMapping(
 
 const memberSelect = {
   id: true,
+  status: true,
   chapterId: true,
   firstName: true,
   lastName: true,

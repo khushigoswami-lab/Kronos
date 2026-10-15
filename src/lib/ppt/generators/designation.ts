@@ -92,6 +92,19 @@ export async function buildDesignationSlides(
     byRoleDef.get(key)!.members.push({ ...d.member, subRoleTitle: d.title });
   }
 
+  // A persisted mapping remains authoritative after its last assignment is
+  // removed. Send that empty role through the core so saved names/photos can
+  // never resurrect it in export or preview. Unmapped config-backed slides
+  // retain their existing fallback behavior.
+  const unassignedMappedRoles = await prisma.roleDefinition.findMany({
+    where: { chapterId, slideMappings: { some: { chapterId } }, designations: { none: {} } },
+    include: { slideMappings: { orderBy: { displayOrder: "asc" } } },
+    orderBy: { displayOrder: "asc" },
+  });
+  for (const role of unassignedMappedRoles) {
+    if (!byRoleDef.has(role.id)) byRoleDef.set(role.id, { role, members: [] });
+  }
+
   const chapterRow = await prisma.chapter.findUnique({
     where: { id: chapterId },
     select: { settings: true },

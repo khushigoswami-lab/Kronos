@@ -22,6 +22,18 @@ REASON = 'The membership tenure could not be shown because its area is occupied.
 MISMATCH = 'The existing membership tenure does not match the current member tenure.'
 
 
+def test_tenure_warnings_keep_distinct_member_cards_but_deduplicate_one_card():
+    from full_generation import generation_warnings
+    first = {'code': 'membership_tenure_collision', 'status': 'blocked', 'severity': 'warning',
+             'origin_id': 'weekly__2', 'slide_index': 1, 'label': 'Weekly', 'member_name': 'Ada Fixture'}
+    second = {**first, 'origin_id': 'weekly__3', 'slide_index': 2, 'member_name': 'Grace Fixture'}
+    warnings = generation_warnings(GenerationResult(2, ['weekly', 'weekly'], [], [first, first, second]))
+    assert warnings == [
+        {'code': 'MEMBERSHIP_TENURE_BLOCKED', 'slideKey': 'weekly', 'label': 'Weekly: Ada Fixture', 'reason': REASON},
+        {'code': 'MEMBERSHIP_TENURE_BLOCKED', 'slideKey': 'weekly', 'label': 'Weekly: Grace Fixture', 'reason': REASON},
+    ]
+
+
 def _payload(kind, template='weekly_presentation'):
     tenure = '' if kind == 'absent' else '5 Years In BNI'
     return {'custom_slide_defs': [{'id': 'fixture__2', 'template': template, 'label': 'Test Member'}],
@@ -74,7 +86,7 @@ def test_real_renderer_advisory_survives_job_reload_public_status_and_download(t
     ready = store.load(record.job_id)
     assert ready.status is JobStatus.READY
     expected = [] if reason is None else [{'code': 'MEMBERSHIP_TENURE_BLOCKED', 'slideKey': 'fixture',
-                                         'label': 'Test Member', 'reason': reason}]
+                                         'label': 'Test Member: Fixture Member', 'reason': reason}]
     assert [w.to_public_dict() for w in ready.warnings] == expected
     reloaded = PptJobManager(JobStore(tmp_path / 'jobs'), tmp_path / 'downloads',
                              allowed_attachment_roots=[], min_free_bytes=0)
@@ -103,7 +115,7 @@ def test_sync_response_uses_same_sanitized_advisory(tmp_path, monkeypatch, obstr
     response = app_module.app.test_client().post('/generate-full', json=_payload(kind))
     assert response.status_code == 200
     expected = [] if reason is None else [{'code': 'MEMBERSHIP_TENURE_BLOCKED', 'slideKey': 'fixture',
-                                         'label': 'Test Member', 'reason': reason}]
+                                         'label': 'Test Member: Fixture Member', 'reason': reason}]
     assert response.json['warnings'] == expected
     assert response.json['slides_count'] == 1
     assert '/private/' not in json.dumps(response.json) and 'Private shape text' not in json.dumps(response.json)
@@ -120,6 +132,7 @@ def test_public_warning_never_uses_private_shape_data_or_unsafe_definition(label
     from full_generation import generation_warnings
     diagnostic = {'code': 'membership_tenure_collision', 'status': 'blocked', 'severity': 'warning',
                   'origin_id': origin, 'label': label, 'reason': 'Private shape text',
+                  'member_name': '/private/member.png',
                   'collisions': [{'name': '/private/shape.png', 'text': 'Private shape text'}]}
     result = GenerationResult(1, [origin], [], [diagnostic, diagnostic])
     assert generation_warnings(result) == [{'code': 'MEMBERSHIP_TENURE_BLOCKED',
@@ -143,7 +156,7 @@ def test_data_backed_foreign_master_collision_reaches_generation_without_builder
     assert result.slides_count == 1 and result.omitted == []
     assert result.diagnostics[0]['code'] == 'membership_tenure_collision'
     assert generation_warnings(result) == [{'code': 'MEMBERSHIP_TENURE_BLOCKED', 'slideKey': 'fixture',
-                                           'label': 'Test Member', 'reason': REASON}]
+                                           'label': 'Test Member: Fixture Member', 'reason': REASON}]
     slide = Presentation(output).slides[0]
     assert not any(shape.name == TENURE_SHAPE_NAME for shape in slide.shapes)
     assert any([round(v / 914400, 2) for v in (shape.left, shape.top, shape.width, shape.height)]

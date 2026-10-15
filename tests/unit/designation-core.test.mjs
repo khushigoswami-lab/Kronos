@@ -13,6 +13,7 @@ import {
   SINGLE_MEMBER_TEMPLATES,
   MULTI_MEMBER_TEMPLATES,
   SPONSOR_SEQUENCE_TEMPLATES,
+  isEmptyDesignationSlide,
 } from "../../src/lib/ppt/generators/designation-core.mjs";
 
 // ── Fixtures ────────────────────────────────────────────────────────────────
@@ -225,7 +226,8 @@ test("single_person with 0 designations → 0 slides emitted for that mapping", 
     lookupCatalogTemplateKey: () => undefined,
   });
 
-  assert.deepEqual(slides, {});
+  assert.deepEqual(Object.keys(slides), []);
+  assert.equal(isEmptyDesignationSlide(slides, "slide_empty"), true);
 });
 
 // ── multi_person existing behavior preserved ────────────────────────────────
@@ -344,7 +346,7 @@ test("champions_auto splits role members evenly (1-8 members)", () => {
   }
 });
 
-test("multi_person splits four holders 2+2 even with capacity six", () => {
+test("ordinary multi_person keeps four holders together at capacity six", () => {
   const slides = {};
   const members = Array.from({ length: 4 }, (_, i) => mkMember(`M${i}`, `Last${i}`));
   buildDesignationSlidesCore(slides, [mkGroup({
@@ -354,8 +356,47 @@ test("multi_person splits four holders 2+2 even with capacity six", () => {
     buildSlideData: mockBuildSlideData, resolveUploadPath: mockResolveUploadPath,
     lookupCatalogTemplateKey: () => undefined,
   });
-  assert.deepEqual(Object.values(slides).map(slide => slide.memberCount), [2, 2]);
+  assert.deepEqual(Object.values(slides).map(slide => slide.memberCount), [4]);
   assert.deepEqual(Object.values(slides).flatMap(slide => slide.memberNames), members.map(m => `${m.firstName} ${m.lastName}`));
+});
+
+test("ordinary multi_person keeps 4/7/8 holders on one page at capacity eight", () => {
+  for (const count of [4, 7, 8]) {
+    const slides = {};
+    const members = Array.from({ length: count }, (_, index) => mkMember(`M${index}`, "Fixture"));
+    buildDesignationSlidesCore(slides, [mkGroup({ name: "Committee", maxPerSlide: 8,
+      slideMappings: [{ slideId: "committee", templateKey: "multi_person" }], members,
+    })], { buildSlideData: mockBuildSlideData, resolveUploadPath: mockResolveUploadPath,
+      lookupCatalogTemplateKey: () => undefined });
+    assert.deepEqual(Object.values(slides).map(slide => slide.memberCount), [count]);
+    assert.equal(slides.committee._designation_layout_count, undefined);
+  }
+});
+
+test("mapped roles with zero assignment rows are explicitly empty", () => {
+  for (const templateKey of ["single_person", "multi_person", "champions_auto", "sponsor_video_sequence"]) {
+    const slides = {};
+    buildDesignationSlidesCore(slides, [mkGroup({ name: "Unassigned",
+      slideMappings: [{ slideId: "empty_role", templateKey }], members: [],
+    })], { buildSlideData: mockBuildSlideData, resolveUploadPath: mockResolveUploadPath,
+      lookupCatalogTemplateKey: () => undefined });
+    assert.equal(isEmptyDesignationSlide(slides, "empty_role"), true, templateKey);
+    assert.equal(isEmptyDesignationSlide({ ...slides }, "empty_role__2"), true, templateKey);
+    assert.deepEqual(Object.keys(slides), []);
+  }
+});
+
+test("ordinary role capacity ten with nineteen holders stays within both renderer limits", () => {
+  const slides = {};
+  const members = Array.from({ length: 19 }, (_, i) => mkMember(`M${i}`, "Fixture"));
+  buildDesignationSlidesCore(slides, [mkGroup({ name: "Large team", maxPerSlide: 10,
+    slideMappings: [{ slideId: "large_role", templateKey: "multi_person" }], members,
+  })], { buildSlideData: mockBuildSlideData, resolveUploadPath: mockResolveUploadPath,
+    lookupCatalogTemplateKey: () => undefined });
+  assert.deepEqual(Object.values(slides).map(slide => slide.memberCount), [7, 6, 6]);
+  assert.ok(Object.values(slides).every(slide => slide._designation_layout_count <= 8));
+  assert.deepEqual(Object.values(slides).flatMap(slide => slide.memberNames),
+    members.map(m => `${m.firstName} ${m.lastName}`));
 });
 
 test("champions_auto needs three complete pages for eighteen winners", () => {
@@ -476,7 +517,8 @@ test("sponsor_video_sequence with 0 sponsors → 0 slides emitted", () => {
     lookupCatalogTemplateKey: () => undefined,
   });
 
-  assert.deepEqual(slides, {});
+  assert.deepEqual(Object.keys(slides), []);
+  assert.equal(isEmptyDesignationSlide(slides, "slide_49"), true);
 });
 
 test("sponsor_video_sequence: falsy video fields (empty string) produce no video unit", () => {

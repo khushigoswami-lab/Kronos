@@ -29,7 +29,7 @@ export const SINGLE_MEMBER_TEMPLATES = new Set([
  * `multi_person`.
  *
  * Designation pages balance holders across the configured capacity;
- * four holders use 2+2 whenever capacity permits. Page caps are advisory
+ * only Champions uses 2+2 for four holders. Page caps are advisory
  * and never discard assigned holders.
  */
 export const MULTI_MEMBER_TEMPLATES = new Set(["multi_person", "champions_auto"]);
@@ -45,13 +45,21 @@ export const CHAMPIONS_AUTO_MAX_PAGES = 2;
  */
 export const SPONSOR_SEQUENCE_TEMPLATES = new Set(["sponsor_video_sequence"]);
 
+/** Eight is safe for both rectangle (8) and circle (10) role renderers.
+ * Plan once here so Python never adds hidden physical pages behind numbering.
+ */
+export function designationRolePageCapacity(templateKey, maxPerSlide) {
+  if (templateKey === "champions_auto") return clampChampionPageCapacity(maxPerSlide);
+  return Number.isFinite(maxPerSlide)
+    ? Math.min(8, Math.max(1, Math.floor(maxPerSlide))) : 8;
+}
+
 /** Shared physical page policy, independent of generator I/O. */
 export function designationRolePageSizes(memberCount, templateKey, maxPerSlide) {
   if (memberCount <= 0) return [];
-  const capacity = templateKey === "champions_auto"
-    ? clampChampionPageCapacity(maxPerSlide)
-    : Math.max(1, Math.floor(maxPerSlide || 8));
-  return distributeEvenly(memberCount, memberCount === 4 ? Math.min(2, capacity) : capacity);
+  const capacity = designationRolePageCapacity(templateKey, maxPerSlide);
+  return distributeEvenly(memberCount,
+    templateKey === "champions_auto" && memberCount === 4 ? Math.min(2, capacity) : capacity);
 }
 
 /**

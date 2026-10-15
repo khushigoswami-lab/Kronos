@@ -14,11 +14,52 @@ from test_champions_category_geometry import (
     _row_centre, _saved_deck,
 )
 
-COUNTS = [(1, [1]), (2, [2]), (3, [3]), (4, [2, 2]), (5, [5]),
+COUNTS = [(1, [1]), (2, [2]), (3, [3]), (4, [4]), (5, [5]),
           (6, [6]), (7, [4, 3]), (8, [4, 4])]
 CAPTIONS = [dict(zip(('role', 'company', 'category'), values))
             for values in itertools.product((False, True), repeat=3)
             if not values[0] or not (values[1] or values[2])]
+
+
+@pytest.mark.parametrize('theme', [None, RECT_THEME], ids=['circle', 'rectangle'])
+@pytest.mark.parametrize('count,wanted', [(10, [5, 5]), (19, [7, 6, 6])])
+def test_capacity_ten_keeps_every_holder_on_physically_safe_pages(tmp_path, theme, count, wanted):
+    photo = tmp_path / 'capacity.png'
+    Image.new('RGB', (90, 100), '#317A80').save(photo)
+    configs = _real_designation_configs(count, photo, 'multi_person', capacity=10)
+    # Render before checking page counts: oversized layout contracts must fail
+    # here on the original rectangle renderer, not be hidden by a count check.
+    deck = _saved_deck(configs, tmp_path, theme)
+    assert [len(_photo_boxes(slide)) for slide in deck.slides] == wanted
+    names = [shape.text.splitlines()[0] for slide in deck.slides for shape in slide.shapes
+             if shape.has_text_frame and shape.text.startswith('Champion ')]
+    assert names == [f'Champion {index:02d}' for index in range(1, count + 1)]
+    assert [len(page['data']['people']) for page in configs] == wanted
+    for slide in deck.slides:
+        for left, top, width, height in _photo_boxes(slide):
+            assert 0 <= left < left + width <= deck.slide_width
+            assert 0 <= top < top + height <= deck.slide_height
+
+
+@pytest.mark.parametrize('theme', [None, RECT_THEME], ids=['circle', 'rectangle'])
+@pytest.mark.parametrize('count', [10, 19])
+def test_legacy_capacity_ten_contract_is_clamped_after_physical_pagination(tmp_path, theme, count):
+    photo = tmp_path / 'legacy-capacity.png'
+    Image.new('RGB', (90, 100), '#317A80').save(photo)
+    configs = _real_designation_configs(count, photo, 'multi_person', capacity=10)
+    data = copy.deepcopy(configs[0]['data'])
+    data['people'] = [person for page in configs for person in page['data']['people']]
+    data['_designation_layout_count'] = 10
+    deck = _saved_deck([{'template': 'multi_person', '_origin_id': 'legacy_role', 'data': data}], tmp_path, theme)
+    assert sum(len(_photo_boxes(slide)) for slide in deck.slides) == count
+    names = [shape.text.splitlines()[0] for slide in deck.slides for shape in slide.shapes
+             if shape.has_text_frame and shape.text.startswith('Champion ')]
+    assert names == [f'Champion {index:02d}' for index in range(1, count + 1)]
+    assert all(len(_photo_boxes(slide)) <= (8 if theme else 10) for slide in deck.slides)
+    for slide in deck.slides:
+        for left, top, width, height in _photo_boxes(slide):
+            assert 0 <= left < left + width <= deck.slide_width
+            assert 0 <= top < top + height <= deck.slide_height
 
 
 @pytest.fixture(scope='module')
@@ -87,7 +128,7 @@ def test_js_multi_person_1_to_8_preserves_physical_photos_and_all_captions(
 
 
 @pytest.mark.parametrize('theme', [None, RECT_THEME], ids=['circle', 'rectangle'])
-@pytest.mark.parametrize('count,wanted', [(4, [2, 2]), (7, [4, 3]), (8, [4, 4])])
+@pytest.mark.parametrize('count,wanted', [(4, [4]), (7, [4, 3]), (8, [4, 4])])
 @pytest.mark.parametrize('mode', ['overlay', 'replace'])
 @pytest.mark.parametrize('fields', CAPTIONS)
 def test_js_multi_person_reference_envelope_survives_bound_master(
