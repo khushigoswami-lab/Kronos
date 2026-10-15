@@ -41,7 +41,7 @@ async function computeSectionBoundaryDisplayOrder(
   // canonical-block invariant doesn't apply to orphan rows by definition.
   if (targetIdx === -1) {
     const last = await tx.slideDefinition.findFirst({
-      where: { chapterId },
+      where: { chapterId, isArchived: false },
       orderBy: { displayOrder: "desc" },
       select: { displayOrder: true },
     });
@@ -52,7 +52,7 @@ async function computeSectionBoundaryDisplayOrder(
   // displayOrder of any section that has slides.
   for (let i = targetIdx - 1; i >= 0; i -= 1) {
     const prev = await tx.slideDefinition.findFirst({
-      where: { chapterId, section: SLIDE_SECTIONS[i] },
+      where: { chapterId, section: SLIDE_SECTIONS[i], isArchived: false },
       orderBy: { displayOrder: "desc" },
       select: { displayOrder: true },
     });
@@ -285,8 +285,8 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     const slideKey = validated.slideKey || `slide_custom_${Date.now()}`;
 
     // R9 / M29 — placement is now section-block aware. The shift + insert
-    // run in a single transaction so a concurrent insert on the same
-    // chapter can't observe a half-applied state. Three cases:
+    // share archive/restore/clone/reorder's chapter lock and Serializable
+    // transaction so placement cannot race a changed live list. Three cases:
     //
     //   (a) Caller passed an explicit displayOrder (e.g. "Insert after
     //       slide X" from the Add Slide dialog) — honour it as-is and
@@ -301,12 +301,13 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     //       insert just after the last canonical predecessor's last slide.
     //       Default 1 if no predecessor exists.
     const slide = await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "Chapter" WHERE "id" = ${chapterId} FOR UPDATE`);
       let newDisplayOrder: number;
       if (validated.displayOrder !== undefined) {
         newDisplayOrder = validated.displayOrder;
       } else {
         const lastInSection = await tx.slideDefinition.findFirst({
-          where: { chapterId, section: validated.section },
+          where: { chapterId, section: validated.section, isArchived: false },
           orderBy: { displayOrder: "desc" },
           select: { displayOrder: true },
         });
@@ -321,11 +322,12 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
         }
       }
 
-      // Shift any rows that now collide with newDisplayOrder by +1. When
+      // Shift live rows only; archives retain their saved order and row bytes.
+      // When
       // appending past the end (newDisplayOrder > current max) this is a
       // no-op — updateMany matches zero rows.
       await tx.slideDefinition.updateMany({
-        where: { chapterId, displayOrder: { gte: newDisplayOrder } },
+        where: { chapterId, isArchived: false, displayOrder: { gte: newDisplayOrder } },
         data: { displayOrder: { increment: 1 } },
       });
 
@@ -344,10 +346,16 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
           updatedBy: authorization.actor.userId,
         },
       });
-    });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
 
     return NextResponse.json({ data: slide }, { status: 201 });
   } catch (error) {
+    if ((error instanceof Prisma.PrismaClientKnownRequestError &&
+        (error.code === 'P2034' || (error.code === 'P2010' && ['40001', '40P01'].includes(String(error.meta?.code))))) ||
+        // Prisma 5 can surface native PostgreSQL deadlocks as connector errors.
+        (error instanceof Prisma.PrismaClientUnknownRequestError && /PostgresError \{ code: "(?:40001|40P01)"/.test(error.message))) {
+      return NextResponse.json({ code: 'SLIDE_CREATE_CONFLICT', error: 'Slides changed during creation. Keep your draft, reload slides and retry.' }, { status: 409 });
+    }
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
       return NextResponse.json({ code: 'SLIDE_KEY_CONFLICT', error: 'A slide with this key already exists, including Deleted slides. Restore it or choose a different key.' }, { status: 409 });
     }

@@ -19,6 +19,7 @@ import { normalizeApprovedWeeklyMedia } from "../approved-weekly-media";
 import { buildChampionPagePlan } from "../champion-pages.mjs";
 import { formatMembershipTenure } from "@/lib/membership-tenure/formatter";
 import { designationRolePageSizes } from "../designation-slide-count.mjs";
+import { isEmptyDesignationSlide } from "./designation-core.mjs";
 
 // Comparison only: mirror the existing ppt-service/theme.py title_case name
 // pass. titleCaseName differs on commas, trailing dots and lower-case "dr",
@@ -597,7 +598,7 @@ export async function buildRulesBasedSlides(
     month: prevMonth,
   });
 
-  if (championPlan.source === "PALMS") {
+  if (!isEmptyDesignationSlide(slides, "slide_37_champions") && championPlan.source === "PALMS") {
     for (const key of Object.keys(slides)) {
       if (key === "slide_37_champions" || /^slide_37_champions__\d+$/.test(key)) {
         delete slides[key];
@@ -655,8 +656,24 @@ export async function buildRulesBasedSlides(
     });
   }
 
-  // ── Green Smiley Members — GREEN in 3 consecutive months EXCLUDING current month ──
-  const greenGenerated = await buildConsecutiveGreenSlide(slides, chapterId, latestMonth.month, {
+  await buildRecognitionSlides(slides, chapterId, latestMonth.month, cutoff);
+  return generationWarnings;
+}
+
+export const RECOGNITION_SLIDE_KEYS = new Set([
+  ...CLUB_TIERS.flatMap(tier => tier.slideKey ? [tier.slideKey] : []),
+  "slide_21_green_smiley",
+]);
+
+// Shared recognition selection for generation and numbering. The designation
+// pass owns empty-role omission; populated rules replace all role pages, while
+// empty rules retain the active assignment fallback and its configured grid.
+export async function buildRecognitionSlides(
+  slides: Record<string, SlideData>, chapterId: string, currentMonth: string, cutoff?: Date,
+): Promise<void> {
+  const importedAtFilter = cutoff ? { importedAt: { lt: cutoff } } : {};
+  // Green Smiley requires GREEN in three previous consecutive calendar months.
+  const greenGenerated = await buildConsecutiveGreenSlide(slides, chapterId, currentMonth, {
     slideKey: "slide_21_green_smiley",
     requiredMonths: 3,
   });
@@ -665,7 +682,7 @@ export async function buildRulesBasedSlides(
   // ── Club Tiers (Silver/Gold/Vilfredo/Diamond) from lifetime sponsor data ──
   // Read lifetimeSponsorships from rawRowData of the latest RawActivityData per member
   const latestRawData = await prisma.rawActivityData.findMany({
-    where: { chapterId, reportMonth: latestMonth.month, reportType: "MONTHLY", member: { status: "ACTIVE" }, ...importedAtFilter },
+    where: { chapterId, reportMonth: currentMonth, reportType: "MONTHLY", member: { status: "ACTIVE" }, ...importedAtFilter },
     select: {
       memberId: true,
       rawRowData: true,
@@ -728,6 +745,7 @@ export async function buildRulesBasedSlides(
   // Emit one slide per populated tier, keyed by the Python-side slide ID.
   // Empty tiers keep only their ACTIVE designation fallback, when present.
   for (const tier of CLUB_TIERS) {
+    if (tier.slideKey && isEmptyDesignationSlide(slides, tier.slideKey)) continue;
     const tierMembersList = tierMembers.get(tier.key);
     if (!tierMembersList || tierMembersList.length === 0) {
       if (tier.slideKey) await rebuildRecognitionFallback(slides, chapterId, tier.slideKey);
@@ -759,8 +777,6 @@ export async function buildRulesBasedSlides(
       memberCardFacts: sortedPeople.map(() => ({ assignment: "", category: "", company: "" })),
     };
   }
-
-  return generationWarnings;
 }
 
 async function buildConsecutiveGreenSlide(
@@ -769,6 +785,7 @@ async function buildConsecutiveGreenSlide(
   currentMonth: string,
   opts: { slideKey: string; requiredMonths: number }
 ): Promise<boolean> {
+  if (isEmptyDesignationSlide(slides, opts.slideKey)) return false;
   const expectedMonths = previousCalendarMonths(currentMonth, opts.requiredMonths);
   const previousMonths = await prisma.monthlyScore.findMany({
     where: { chapterId, month: { in: expectedMonths } },
