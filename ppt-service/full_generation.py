@@ -331,9 +331,7 @@ def generate_full_deck(payload: Mapping[str, Any], output_path: str) -> Generati
         for key in list(getattr(presentation, '_origin_keys', []))
     ]
     labels_by_origin = {config.get('_origin_id'): config.get('label') for config in slides_config}
-    member_names_by_origin = {config.get('_origin_id'): config.get('data', {}).get('name')
-                              for config in slides_config}
-    diagnostics = [{**diagnostic, 'label': labels_by_origin.get(diagnostic.get('origin_id')),
-                    'member_name': member_names_by_origin.get(diagnostic.get('origin_id'))}
+    # An origin can expand to many member cards; keep each renderer-bound name.
+    diagnostics = [{**diagnostic, 'label': labels_by_origin.get(diagnostic.get('origin_id'))}
                    for diagnostic in getattr(presentation, '_generation_diagnostics', [])]
     return GenerationResult(len(presentation.slides), slide_keys, omitted, diagnostics)
