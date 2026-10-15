@@ -80,7 +80,7 @@ export function usePptAutoGenerate(options: UsePptAutoGenerateOptions = {}) {
     completionEpoch.current += 1;
     completionController.current?.abort();
   }, []);
-  const complete = useCallback(async <T extends { chapterId: string } | null>(pending: Promise<T>, epoch: number): Promise<T> => {
+  const complete = useCallback(async <T extends { chapterId: string; jobId: string } | null>(pending: Promise<T>, epoch: number): Promise<T> => {
     completionController.current?.abort();
     const controller = new AbortController();
     completionController.current = controller;
@@ -90,7 +90,7 @@ export function usePptAutoGenerate(options: UsePptAutoGenerateOptions = {}) {
     try {
       const result = await pending;
       requireCurrent();
-      if (result) await refreshPptChapterReads(queryClient, result.chapterId, controller.signal);
+      if (result) await refreshPptChapterReads(queryClient, result.chapterId, controller.signal, result.jobId);
       requireCurrent();
       return result;
     } catch (error) {

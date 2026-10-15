@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { onlineManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { onlineManager, QueryClient, QueryClientProvider, useQueryClient } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DragEndEvent } from "@dnd-kit/core";
 import type { SlideDefinition } from "@/hooks/useSlideDefinitions";
@@ -470,5 +470,91 @@ describe("K443 header full-page completion", { timeout: 15_000 }, () => {
     expect(feedback.success).not.toHaveBeenCalled();
     expect(invalidate.mock.calls[0]).toEqual([{ queryKey: ["slide-definitions", "chapter"], refetchType: "none" }, { throwOnError: true }]);
     view.unmount();
+  });
+});
+
+
+// Actual production Providers defaults and both real READY consumers. Keep the
+// earlier 274-case assertions above intact; these expose the shared ownership race.
+function seedProductionCache(scoped: QueryClient) {
+  if (client !== scoped || !scoped.getQueryState(["slide-definitions", "chapter", false, false])) {
+    client = scoped;
+    client.setQueryData(["slide-definitions", "chapter", false, false], {
+      data: rows, sections: ["Opening"], numberingStale: true,
+      numbering: { a: { start: 2, end: 2 }, b: { start: 1, end: 1 } },
+    });
+  }
+}
+function ProductionCache({ children }: { children: React.ReactNode }) {
+  seedProductionCache(useQueryClient());
+  return children;
+}
+describe("K443 concurrent header and page under actual Providers", () => {
+  afterEach(() => cleanup());
+  it.each([false, true].flatMap(strict => ["none", "header", "page"].map(leaving => [strict, leaving] as const)))("both resume; shared read survives READY and departure (StrictMode %s, leaving %s)", async (strict, leaving) => {
+    harness.headerMode = true; fresh = false; storedHeaderJob();
+    const statusGates = [deferred(), deferred(), deferred(), deferred()];
+    const readSignals: AbortSignal[] = [];
+    const fixtureFetch = globalThis.fetch;
+    let statusCalls = 0;
+    vi.stubGlobal("fetch", async (input: string | URL | Request, init?: RequestInit) => {
+      const url = String(input);
+      if (url.startsWith("/api/ppt/jobs/")) {
+        const index = statusCalls++;
+        await statusGates[index].promise;
+      }
+      if (url.includes("slide-definitions?")) readSignals.push(init!.signal as AbortSignal);
+      return fixtureFetch(input, init);
+    });
+    const tree = (showPage = true, showHeader = true) => <Providers><ProductionCache>{showPage && <SlideManagerPage key="page" />}{showHeader && <PptDownloadHeaderButton key="header" />}</ProductionCache></Providers>;
+    // The layout Providers is already mounted when route consumers appear.
+    const shell = <Providers><ProductionCache>{null}</ProductionCache></Providers>;
+    const view = render(strict ? <StrictMode>{shell}</StrictMode> : shell);
+    view.rerender(strict ? <StrictMode>{tree()}</StrictMode> : tree());
+    await waitFor(() => expect(statusCalls).toBe(strict ? 4 : 2));
+    // Effects run page first, header second; StrictMode's first pair is obsolete.
+    await act(async () => { statusGates[strict ? 2 : 0].resolve(); });
+    await waitFor(() => expect(readSignals).toHaveLength(1));
+    await act(async () => { statusGates[strict ? 3 : 1].resolve(); });
+    await waitFor(() => expect(polls.filter(signal => !signal.aborted)).toHaveLength(2));
+    expect(readSignals[0].aborted).toBe(false);
+    expect(readSignals).toHaveLength(1);
+    expect(feedback.success).not.toHaveBeenCalled();
+    if (leaving !== "none") {
+      const remaining = tree(leaving !== "page", leaving !== "header");
+      view.rerender(strict ? <StrictMode>{remaining}</StrictMode> : remaining);
+      expect(readSignals[0].aborted).toBe(false);
+    }
+    await act(async () => { hold.resolve(); statusGates.forEach(gate => gate.resolve()); });
+    await waitFor(() => expect(screen.queryByTitle(/Out of date, generate to refresh/)).not.toBeInTheDocument());
+    await waitFor(() => expect(client.getQueryData(["slide-definitions", "chapter", false, false])).toMatchObject({ numberingStale: false }));
+    expect(feedback.success).toHaveBeenCalledTimes(leaving === "page" ? 0 : 1);
+    expect(feedback.error).not.toHaveBeenCalled();
+    if (leaving !== "header") {
+      openHeader();
+      expect(within(screen.getByRole("dialog")).queryByRole("alert")).not.toBeInTheDocument();
+      expect(screen.getByRole("link", { name: "Download ZIP" })).toHaveAttribute("href", job(true).downloadUrl);
+    }
+    expect(submissions).toBe(0);
+  });
+  it("offline header READY recovers stale page numbering using production reconnect defaults", async () => {
+    harness.headerMode = true; fresh = false;
+    render(<Providers><ProductionCache><SlideManagerPage /></ProductionCache></Providers>);
+    await screen.findByRole("button", { name: "Preview b" });
+    expect(client.getDefaultOptions().queries?.refetchOnReconnect).toBe(false);
+    act(() => onlineManager.setOnline(false)); storedHeaderJob();
+    cleanup();
+    // New actor cache, still offline; both actual consumers resume the durable job.
+    render(<Providers><ProductionCache><SlideManagerPage /><PptDownloadHeaderButton /></ProductionCache></Providers>);
+    await screen.findByRole("link", { name: "Download" }); openHeader();
+    await waitFor(() => expect(within(screen.getByRole("dialog")).getByRole("alert")).toHaveTextContent("PPT is ready, but slide numbering could not be refreshed."));
+    expect(reads).toBe(0);
+    expect(client.getQueryState(["slide-definitions", "chapter", false, false])?.isInvalidated).toBe(true);
+    act(() => onlineManager.setOnline(true));
+    await waitFor(() => expect(reads).toBe(1));
+    await act(async () => { hold.resolve(); });
+    await waitFor(() => expect(client.getQueryData(["slide-definitions", "chapter", false, false])).toMatchObject({ numberingStale: false }));
+    expect(submissions).toBe(0);
+    expect(screen.getByRole("link", { name: "Download ZIP" })).toHaveAttribute("href", job(true).downloadUrl);
   });
 });

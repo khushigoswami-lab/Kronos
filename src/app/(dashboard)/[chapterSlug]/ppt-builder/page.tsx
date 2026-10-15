@@ -105,7 +105,7 @@ export default function PPTBuilderPage() {
     setNumberingRefreshError(null);
     clearJobProgress();
   }, [clearJobProgress]);
-  const refreshAutoReads = useCallback(async (chapterId: string, epoch: number) => {
+  const refreshAutoReads = useCallback(async (chapterId: string, epoch: number, jobId: string) => {
     const requireCurrent = () => {
       if (completionEpoch.current !== epoch) throw new DOMException("Operation aborted", "AbortError");
     };
@@ -114,7 +114,7 @@ export default function PPTBuilderPage() {
     const controller = new AbortController();
     refreshController.current = controller;
     try {
-      await refreshPptChapterReads(queryClient, chapterId, controller.signal);
+      await refreshPptChapterReads(queryClient, chapterId, controller.signal, jobId);
       requireCurrent();
     } catch (error) {
       requireCurrent();
@@ -128,7 +128,7 @@ export default function PPTBuilderPage() {
     const result = await resumeJob(storageKey, scope);
     // The durable flow identity matters: a manual/custom deck cannot publish
     // the chapter's physical order, even when its job is READY.
-    if (result && storageKey.endsWith(":auto")) await refreshAutoReads(scope.chapterId, epoch);
+    if (result && storageKey.endsWith(":auto")) await refreshAutoReads(scope.chapterId, epoch, result.jobId);
     return result;
   }, [resumeJob, refreshAutoReads]);
 
@@ -299,7 +299,7 @@ export default function PPTBuilderPage() {
         chapterId: selectedChapterId,
         meetingDate,
       });
-      await refreshAutoReads(selectedChapterId, epoch);
+      await refreshAutoReads(selectedChapterId, epoch, result.jobId);
       toast.success(`ZIP ready with ${result.slidesCount} slides`);
     } catch (e) {
       if (completionEpoch.current !== epoch) return;
