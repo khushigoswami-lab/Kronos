@@ -63,10 +63,9 @@ services:
   db:
     restart: always
 
-    # Expose port only to localhost (not to external network)
-    # Commented out to avoid port conflicts with Windows PostgreSQL
-    # ports:
-    #   - "127.0.0.1:5432:5432"
+    # Keep host-network monitoring on localhost:5433.
+    ports:
+      - "127.0.0.1:5433:5432"
 
     # Production environment
     env_file:
