@@ -9,6 +9,7 @@ from io import BytesIO
 from pathlib import Path
 from typing import Any, Mapping
 from zipfile import ZipFile
+from xml.parsers import expat
 
 from lxml import etree
 from pptx import Presentation
@@ -105,7 +106,11 @@ def _member_name(shapes, excluded):
         if id(s) in excluded or not text or any(word in lower for word in ("testimonial", "next presenter", "in bni", "no photo", "fastest finger", "category:")) or text.isdigit():
             continue
         p = s.text_frame.paragraphs[0]
-        if p.font.bold or (p.runs and all(r.font.bold for r in p.runs)):
+        # python-pptx's .font getters create empty style elements on reads.
+        # Inspect existing properties so name discovery cannot mutate the tree.
+        props = p._p.pPr
+        paragraph_bold = props is not None and props.defRPr is not None and props.defRPr.b
+        if paragraph_bold or (p.runs and all(r._r.rPr is not None and r._r.rPr.b for r in p.runs)):
             candidates.append(s)
     # Name selection is independent of report keys: company/report-name collisions cannot select a name.
     if not candidates:
@@ -118,25 +123,84 @@ def _member_name(shapes, excluded):
 
 def _patch_text_xml(original, modified):
     """Replace only changed drawing text content, preserving every other XML byte."""
-    before = etree.fromstring(original, etree.XMLParser(resolve_entities=False, no_network=True))
+    def parse(raw):
+        return etree.fromstring(raw, etree.XMLParser(resolve_entities=False, no_network=True, strip_cdata=False))
+
+    before = parse(original)
+    # Byte offsets below are deliberately limited to UTF-8. Never silently
+    # write UTF-8 replacement bytes into a differently encoded part.
+    if before.getroottree().docinfo.encoding.upper().replace("-", "") != "UTF8":
+        raise ValueError("Unsupported XML encoding; expected UTF-8")
+    original.decode("utf-8-sig", errors="strict")
     old = list(before.iter(A_TEXT))
     new = list(modified.iter(A_TEXT))
     if len(old) != len(new):
         raise ValueError("Text structure changed")
-    prefixes = {node.prefix for node in old}
-    if None in prefixes:
-        raise ValueError("Unsupported text namespace")
-    pattern = rb"<((?:" + b"|".join(re.escape(p.encode()) for p in prefixes) + rb"):t)(?:\s[^>]*)?>(.*?)</\1>"
-    matches = list(re.finditer(pattern, original, re.S))
-    if len(matches) != len(old):
+
+    # Expat locates actual element tokens, ignoring comments/CDATA and resolving
+    # namespace aliases. Scan ONLY a parser-identified start tag for its end;
+    # quoted '>' characters are legal in attributes.
+    parser = expat.ParserCreate(namespace_separator="}")
+    spans, stack = [], []
+
+    def start_element(name, _attrs):
+        start = parser.CurrentByteIndex
+        end, quote = start, None
+        while end < len(original):
+            char = original[end]
+            if quote is not None:
+                if char == quote:
+                    quote = None
+            elif char in (34, 39):
+                quote = char
+            elif char == 62:
+                break
+            end += 1
+        if end == len(original):
+            raise ValueError("Ambiguous XML start tag")
+        span = [start, end + 1, None, original[start:end].rstrip().endswith(b"/")]
+        stack.append((name, span))
+        if name == A_TEXT[1:]:
+            spans.append(span)
+
+    def end_element(name):
+        opened, span = stack.pop()
+        if opened != name:
+            raise ValueError("Ambiguous XML text structure")
+        span[2] = parser.CurrentByteIndex
+
+    def reject_doctype(*_args):
+        raise ValueError("Unsupported XML doctype")
+
+    parser.StartElementHandler = start_element
+    parser.EndElementHandler = end_element
+    parser.StartDoctypeDeclHandler = reject_doctype
+    parser.Parse(original, True)
+    if len(spans) != len(old):
         raise ValueError("Ambiguous text serialization")
     out, start = [], 0
-    for match, a, b in zip(matches, old, new):
+    for span, a, b in zip(spans, old, new):
+        if len(a) or len(b):
+            raise ValueError("Unsupported nested XML text structure")
         if a.text != b.text:
-            out.extend([original[start:match.start(2)], escape(b.text or "", quote=False).encode("utf-8")])
-            start = match.end(2)
+            opening, content, closing, empty = span
+            text = escape(b.text or "", quote=False).encode("utf-8")
+            if empty:
+                tag = original[opening:content]
+                qname = re.match(rb"<([^\s/>]+)", tag).group(1)
+                slash = tag.rfind(b"/")
+                out.extend([original[start:opening], tag[:slash] + b">" + text + b"</" + qname + b">"])
+                start = content
+            else:
+                out.extend([original[start:content], text])
+                start = closing
     out.append(original[start:])
-    return b"".join(out)
+    patched = b"".join(out)
+    # This checks the WHOLE intended tree (names, labels, attributes, comments,
+    # namespaces, tails and ordering), not only the replacement/count list.
+    if etree.tostring(parse(patched), method="c14n") != etree.tostring(modified, method="c14n"):
+        raise ValueError("Patched XML differs from intended tree")
+    return patched
 
 
 def swap_rnt_numbers(prs_or_path, member_stats, output_path=None):

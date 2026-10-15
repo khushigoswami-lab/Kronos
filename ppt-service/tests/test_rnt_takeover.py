@@ -1,12 +1,16 @@
 """SYNTHETIC K4 regressions. REAL standalone receipts remain outside CI fixtures."""
+import copy
 import hashlib
 import io
 import json
+import os
+import runpy
 import sys
 from pathlib import Path
-from zipfile import ZipFile
+from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile
 
 import pytest
+import pptx
 from lxml import etree
 from pptx import Presentation
 
@@ -18,6 +22,105 @@ ROOT = Path(__file__).resolve().parents[2]
 SOURCE = ROOT / "tests/fixtures/k4/synthetic-rnt.pptx"
 SOURCE_SHA = "e31499d74cc456407f0cff477a194bbdbcd0cf9d791f699ef89bfa37f6f07203"
 NS = {"a": "http://schemas.openxmlformats.org/drawingml/2006/main"}
+
+
+def _assert_reconstructed_package(expected, actual):
+    # Deflate bytes depend on the Python/zlib build. Compare every decompressed
+    # part exactly, without weakening XML, names, metrics or media to semantics.
+    with ZipFile(io.BytesIO(expected)) as before, ZipFile(io.BytesIO(actual)) as after:
+        for archive in (before, after):
+            names = archive.namelist()
+            assert len(names) == len(set(names)), "Duplicate package part"
+        assert set(before.namelist()) == set(after.namelist()), "Package part inventory changed"
+        assert before.comment == after.comment
+        for name in before.namelist():
+            assert before.read(name) == after.read(name), f"Package part bytes changed: {name}"
+
+
+def _repacked_fixture(*, compression=ZIP_DEFLATED, reverse=False, mutation=None):
+    output = io.BytesIO()
+    with ZipFile(SOURCE) as source, ZipFile(output, "w", compression=compression, compresslevel=1) as target:
+        parts = [(item.filename, source.read(item)) for item in source.infolist()]
+        if mutation is not None:
+            parts = mutation(parts)
+        for name, raw in reversed(parts) if reverse else parts:
+            item = copy.copy(source.getinfo(name)) if name in source.namelist() else name
+            target.writestr(item, raw, compress_type=compression, compresslevel=1)
+    return output.getvalue()
+
+
+@pytest.mark.parametrize("compression,reverse", [(ZIP_STORED, False), (ZIP_DEFLATED, False), (ZIP_DEFLATED, True)])
+def test_fixture_reconstruction_accepts_different_zip_encoding(compression, reverse):
+    rebuilt = _repacked_fixture(compression=compression, reverse=reverse)
+    assert rebuilt != SOURCE.read_bytes(), "Control must exercise different ZIP bytes"
+    _assert_reconstructed_package(SOURCE.read_bytes(), rebuilt)
+
+
+@pytest.mark.parametrize("mutation", ["member-name", "metric", "media", "missing-part", "extra-part", "duplicate-part", "non-stat-xml"])
+def test_fixture_reconstruction_rejects_changed_or_missing_content(mutation):
+    def mutate(parts):
+        if mutation == "missing-part":
+            return parts[1:]
+        if mutation == "extra-part":
+            return parts + [("unexpected-private-artifact.bin", b"synthetic forbidden extra")]
+        if mutation == "duplicate-part":
+            return parts + [parts[0]]
+        name = "ppt/media/synthetic-timer-1.mp4" if mutation == "media" else "ppt/slides/slide1.xml"
+        changed = []
+        for part, raw in parts:
+            if part == name:
+                if mutation == "member-name":
+                    replacement = raw.replace(b"QA Synthetic 01", b"QA Altered 01")
+                elif mutation == "metric":
+                    replacement = raw.replace(b"<a:t>1</a:t>", b"<a:t>999</a:t>", 1)
+                elif mutation == "non-stat-xml":
+                    replacement = raw.replace(b'<p:cSld>', b'<p:cSld name="changed">', 1)
+                else:
+                    replacement = raw + b" altered synthetic media"
+                assert replacement != raw, "Mutation control must change content"
+                raw = replacement
+            changed.append((part, raw))
+        return changed
+
+    if mutation == "duplicate-part":
+        with pytest.warns(UserWarning, match="Duplicate name"):
+            rebuilt = _repacked_fixture(mutation=mutate)
+    else:
+        rebuilt = _repacked_fixture(mutation=mutate)
+    with pytest.raises(AssertionError):
+        _assert_reconstructed_package(SOURCE.read_bytes(), rebuilt)
+
+
+def test_synthetic_generator_can_read_only_the_installed_default_template():
+    # Compile the public generator before enabling the guard; execute both its
+    # top-level code and generate() under an audit hook. No private/repo fixture
+    # input is allowed, including the committed PPTX used by the comparator.
+    generator = SOURCE.with_name("generate-synthetic-rnt.py")
+    code = compile(generator.read_bytes(), str(generator), "exec")
+    template = (Path(pptx.__file__).parent / "templates/default.pptx").resolve()
+    reads = []
+    active = True
+
+    def guard(event, args):
+        if active and event == "open":
+            path, mode, flags = args
+            assert isinstance(path, (str, bytes)), "Generator opened a file descriptor"
+            opened = Path(path.decode() if isinstance(path, bytes) else path).resolve()
+            assert opened == template, "Generator attempted a non-template filesystem input"
+            write_flags = os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_TRUNC | os.O_APPEND
+            assert mode == "r" and not flags & write_flags, "Generator attempted a filesystem write"
+            reads.append(opened)
+
+    sys.addaudithook(guard)
+    try:
+        namespace = {"__name__": "synthetic_fixture", "__file__": str(generator)}
+        exec(code, namespace)
+        rebuilt = namespace["generate"]()
+    finally:
+        # Audit hooks cannot be removed; disable this one for subsequent tests.
+        active = False
+    assert reads and set(reads) == {template}
+    _assert_reconstructed_package(SOURCE.read_bytes(), rebuilt)
 
 
 def _synthetic_names(raw):
@@ -40,9 +143,8 @@ def test_synthetic_package_changes_only_three_text_nodes_and_keeps_every_other_p
     raw = SOURCE.read_bytes()
     assert hashlib.sha256(raw).hexdigest() == SOURCE_SHA
     # Rebuild from source in-process, proving no private artifact is a hidden input.
-    import runpy
     generate = runpy.run_path(str(SOURCE.with_name("generate-synthetic-rnt.py")))["generate"]
-    assert generate() == raw
+    _assert_reconstructed_package(raw, generate())
     validate_pptx_bytes(raw)
     names = _synthetic_names(raw)
     assert len(names) > 2
