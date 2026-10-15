@@ -32,6 +32,7 @@ declare module "next-auth" {
       renewalLockoutAt: string | null;
       pptSetupCompleted?: boolean;
       memberId?: string | null;
+      pptMemberActive?: boolean;
       designations?: string[];
       allowedPages?: string[];
       seatLimitExceeded?: boolean;
@@ -92,6 +93,7 @@ declare module "next-auth/jwt" {
     renewalLockoutAt: string | null;
     pptSetupCompleted?: boolean;
     memberId?: string | null;
+    pptMemberActive?: boolean;
     designations?: string[];
     allowedPages?: string[];
     seatLimitExceeded?: boolean;

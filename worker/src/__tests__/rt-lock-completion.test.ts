@@ -1,3 +1,4 @@
+import { capturedClaim } from "./helpers/fake-job-db";
 // @vitest-environment node
 //
 // R&T lock (T1) — the REAL job-completion path must stamp the proof that
@@ -19,10 +20,10 @@ vi.mock("../db/prisma", () => ({
 vi.mock("../utils/logger", () => ({
   logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
 }));
-vi.mock("../queue/poller", () => ({
-  completeJob: vi.fn(),
-  rescheduleJob: vi.fn(),
-}));
+vi.mock("../queue/poller", async () => {
+  const { prisma } = await import("../db/prisma");
+  return (await import("./helpers/mock-claim-api")).mockClaimApi(prisma);
+});
 vi.mock("../browser/manager", () => ({ BrowserManager: class {} }));
 vi.mock("../browser/bni-login", () => ({ loginToBniConnect: vi.fn(), isSessionValid: vi.fn() }));
 vi.mock("../browser/report-download", () => ({ downloadReport: vi.fn() }));
@@ -32,6 +33,8 @@ import type { BniReportType } from "@prisma/client";
 import { prisma } from "../db/prisma";
 import { logger } from "../utils/logger";
 import { completeJob } from "../queue/poller";
+import * as pollerMock from "../queue/poller";
+const claimWrites = (pollerMock as unknown as ReturnType<typeof import("./helpers/mock-claim-api").mockClaimApi>).writes;
 import { handleJobResult } from "../queue/processor";
 import type { ProcessResult } from "../queue/processor";
 import type { ClaimedJob } from "../queue/poller";
@@ -52,7 +55,7 @@ function lockResultData(extra: Record<string, unknown> = {}, rtLockExtra: Record
 }
 
 function makeJob(overrides: Partial<ClaimedJob> = {}): ClaimedJob {
-  return {
+  return capturedClaim({
     id: "lock-1",
     chapterId: "chapter-1",
     reportTypes: ["PALMS", "SLIPS_AUDIT"],
@@ -81,7 +84,7 @@ function makeJob(overrides: Partial<ClaimedJob> = {}): ClaimedJob {
       slipCutoffTimeOfDay: "21:30",
     },
     ...overrides,
-  } as ClaimedJob;
+  } as ClaimedJob);
 }
 
 function slipsImported(date = M): DownloadResult {
@@ -103,7 +106,8 @@ function completedWith(): StoredResultData {
   const call = vi.mocked(completeJob).mock.calls.at(-1);
   expect(call).toBeDefined();
   expect(call![1]).toBe(true);
-  return call![2] as StoredResultData;
+  expect(call![0].claim).toBeDefined();
+  return claimWrites.mock.calls.at(-1)![0].data.resultData as StoredResultData;
 }
 
 beforeEach(() => {
@@ -242,12 +246,11 @@ describe("handleJobResult — RT_LOCK success stamps the slips proof", () => {
     expect(logger.warn).toHaveBeenCalledWith("RT lock job completed but is not an effective lock", expect.objectContaining({ jobId: "lock-1" }));
   });
 
-  test("falls back to the claimed row's resultData when the persisted row cannot be read", async () => {
+  test("rejects completion when the locked persisted row no longer exists", async () => {
     vi.mocked(prisma.bniFetchJob.findUnique).mockResolvedValue(null as never);
 
-    await handleJobResult(makeJob(), { success: true, results: results([["SLIPS_AUDIT", slipsImported()]]) });
-
-    expect(completedWith().rtLock).toMatchObject({ meetingDate: M, slipsMeetingDate: M, slipsOutcome: "IMPORTED" });
+    await expect(handleJobResult(makeJob(), { success: true, results: results([["SLIPS_AUDIT", slipsImported()]]) })).rejects.toMatchObject({ name: "LostClaimError" });
+    expect(claimWrites).not.toHaveBeenCalled();
   });
 
   test("other job types are left exactly as before: no rtLock marker is invented", async () => {

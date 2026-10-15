@@ -1,3 +1,4 @@
+import { capturedClaim } from "./helpers/fake-job-db";
 // @vitest-environment node
 //
 // R&T lock (T1) — what processJob does differently for an RT_LOCK job:
@@ -12,14 +13,17 @@ import { vi, describe, test, expect, beforeEach } from "vitest";
 vi.mock("../db/prisma", () => ({
   prisma: {
     bniCredential: { findUnique: vi.fn(), update: vi.fn() },
-    bniFetchHistory: { findMany: vi.fn(), create: vi.fn() },
+    bniFetchHistory: { findMany: vi.fn(), create: vi.fn(), update: vi.fn() },
     bniFetchJob: { findUnique: vi.fn(), updateMany: vi.fn() },
   },
 }));
 vi.mock("../utils/logger", () => ({
   logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
 }));
-vi.mock("../queue/poller", () => ({ completeJob: vi.fn(), rescheduleJob: vi.fn() }));
+vi.mock("../queue/poller", async () => {
+  const { prisma } = await import("../db/prisma");
+  return (await import("./helpers/mock-claim-api")).mockClaimApi(prisma);
+});
 vi.mock("../browser/manager", () => ({ BrowserManager: class {} }));
 vi.mock("../browser/bni-login", () => ({ loginToBniConnect: vi.fn(), isSessionValid: vi.fn() }));
 vi.mock("../browser/report-download", () => ({ downloadReport: vi.fn() }));
@@ -27,6 +31,9 @@ vi.mock("../crypto/credentials", () => ({ decryptCredentials: vi.fn() }));
 
 import type { BniReportType } from "@prisma/client";
 import { config } from "../config";
+import * as pollerMock from "../queue/poller";
+const claimWrites = (pollerMock as unknown as ReturnType<typeof import("./helpers/mock-claim-api").mockClaimApi>).writes;
+
 import { prisma } from "../db/prisma";
 import { logger } from "../utils/logger";
 import { loginToBniConnect, isSessionValid } from "../browser/bni-login";
@@ -41,7 +48,7 @@ const M = "2026-10-07";
 const browserManager = { getPage: vi.fn(async () => ({})) } as unknown as BrowserManager;
 
 function makeJob(overrides: Partial<ClaimedJob> = {}): ClaimedJob {
-  return {
+  return capturedClaim({
     id: "lock-1",
     chapterId: "chapter-1",
     reportTypes: ["PALMS", "SLIPS_AUDIT"],
@@ -70,7 +77,7 @@ function makeJob(overrides: Partial<ClaimedJob> = {}): ClaimedJob {
       slipCutoffTimeOfDay: "21:30",
     },
     ...overrides,
-  } as ClaimedJob;
+  } as ClaimedJob);
 }
 
 const palmsOk: DownloadResult = { success: true, reportType: "PALMS", htmlContent: "<palms/>" };
@@ -98,9 +105,10 @@ beforeEach(() => {
   } as never);
   vi.mocked(prisma.bniCredential.update).mockResolvedValue({} as never);
   vi.mocked(prisma.bniFetchHistory.findMany).mockResolvedValue([] as never);
-  vi.mocked(prisma.bniFetchHistory.create).mockResolvedValue({} as never);
+  vi.mocked(prisma.bniFetchHistory.create).mockResolvedValue({ id: "scrape-history" } as never);
+  vi.mocked(prisma.bniFetchHistory.update).mockResolvedValue({} as never);
   vi.mocked(prisma.bniFetchJob.findUnique).mockResolvedValue({ resultData: { rtLock: { v: 1, meetingDate: M, role: "LOCK", seq: 1 } } } as never);
-  vi.mocked(prisma.bniFetchJob.updateMany).mockResolvedValue({ count: 1 } as never);
+  claimWrites.mockImplementation(async () => {});
   vi.mocked(decryptCredentials).mockReturnValue({ username: "user", password: "pw" } as never);
   vi.mocked(loginToBniConnect).mockResolvedValue({ success: true } as never);
   vi.mocked(isSessionValid).mockResolvedValue(true);
@@ -111,8 +119,8 @@ beforeEach(() => {
   downloads({ PALMS: palmsOk, SLIPS_AUDIT: slipsImported });
 });
 
-type UpdateManyArgs = {
-  where: Record<string, unknown>;
+type ClaimWriteArgs = {
+  claim: ClaimedJob["claim"];
   data: {
     resultData: {
       rtLock?: Record<string, unknown>;
@@ -175,15 +183,15 @@ describe("processJob — persisting what Slips Audit read", () => {
 
     await processJob(makeJob(), browserManager);
 
-    expect(prisma.bniFetchJob.updateMany).toHaveBeenCalledTimes(1);
-    const call = vi.mocked(prisma.bniFetchJob.updateMany).mock.calls[0][0] as UpdateManyArgs;
+    expect(claimWrites).toHaveBeenCalledTimes(1);
+    const call = vi.mocked(claimWrites).mock.calls[0][0] as ClaimWriteArgs;
     // only while this worker still owns the claim
-    expect(call.where).toEqual({ id: "lock-1", lockedBy: config.workerId, status: "PROCESSING" });
+    expect(call.claim).toEqual({ id: "lock-1", lockedBy: config.workerId, lockedAtMs: +new Date("2026-10-06T16:00:05Z"), attempts: 1 });
     expect(call.data.resultData.rtLock).toMatchObject({ meetingDate: M, slipsMeetingDate: M, slipsOutcome: "IMPORTED" });
     expect(call.data.resultData.bniWorkerSubmissionReceipts?.PALMS?.result?.success).toBe(true);
 
     // ordered before the Slips Audit submit (second fetch: PALMS submits first)
-    const stampOrder = vi.mocked(prisma.bniFetchJob.updateMany).mock.invocationCallOrder[0];
+    const stampOrder = vi.mocked(claimWrites).mock.invocationCallOrder[0];
     const fetchOrders = vi.mocked(globalThis.fetch).mock.invocationCallOrder;
     expect(fetchOrders).toHaveLength(2);
     expect(stampOrder).toBeGreaterThan(fetchOrders[0]);
@@ -195,7 +203,7 @@ describe("processJob — persisting what Slips Audit read", () => {
 
     await processJob(makeJob(), browserManager);
 
-    const call = vi.mocked(prisma.bniFetchJob.updateMany).mock.calls[0][0] as UpdateManyArgs;
+    const call = vi.mocked(claimWrites).mock.calls[0][0] as ClaimWriteArgs;
     expect(call.data.resultData.rtLock).toMatchObject({ slipsMeetingDate: M, slipsOutcome: "MEETING_COMPLETE" });
     expect(vi.mocked(globalThis.fetch)).toHaveBeenCalledTimes(1); // PALMS only
   });
@@ -206,7 +214,7 @@ describe("processJob — persisting what Slips Audit read", () => {
     const out = await processJob(makeJob(), browserManager);
 
     expect(out.success).toBe(false);
-    expect(prisma.bniFetchJob.updateMany).not.toHaveBeenCalled();
+    expect(claimWrites).not.toHaveBeenCalled();
   });
 
   test("a retry that skips Slips Audit as already fetched does not touch the persisted stamp", async () => {
@@ -216,7 +224,7 @@ describe("processJob — persisting what Slips Audit read", () => {
     const out = await processJob(makeJob({ attempts: 2 }), browserManager);
 
     expect(vi.mocked(downloadReport).mock.calls.some((c) => c[1] === "SLIPS_AUDIT")).toBe(false);
-    expect(prisma.bniFetchJob.updateMany).not.toHaveBeenCalled();
+    expect(claimWrites).not.toHaveBeenCalled();
     expect(out.results.get("SLIPS_AUDIT")?.htmlContent).toBe("(already fetched)");
     // the placeholder says when that earlier read began, so promotion can tell it is not from before the cutoff
     expect(out.results.get("SLIPS_AUDIT")?.priorFetchStartedAt).toEqual(new Date("2026-10-06T16:00:30Z"));
@@ -225,26 +233,29 @@ describe("processJob — persisting what Slips Audit read", () => {
   test("jobs that are not locks never write an rtLock stamp", async () => {
     await processJob(makeJob({ triggerType: "MANUAL", resultData: null }), browserManager);
 
-    expect(prisma.bniFetchJob.updateMany).not.toHaveBeenCalled();
+    expect(claimWrites).not.toHaveBeenCalled();
   });
 
-  test("a failure to persist the stamp is logged and does not fail the job or stop the submit", async () => {
-    vi.mocked(prisma.bniFetchJob.updateMany).mockRejectedValue(new Error("db down"));
+  test("an IMPORTED stamp persistence failure is logged and prevents Slips submit and successful history", async () => {
+    vi.mocked(claimWrites).mockRejectedValue(new Error("db down"));
 
     const out = await processJob(makeJob(), browserManager);
 
-    expect(out.success).toBe(true);
-    expect(vi.mocked(globalThis.fetch)).toHaveBeenCalledTimes(2);
+    expect(out.success).toBe(false);
+    expect(out.results.get("SLIPS_AUDIT")).toMatchObject({ success: false, error: expect.stringContaining("stamp was not persisted") });
+    expect(vi.mocked(globalThis.fetch)).toHaveBeenCalledTimes(1); // PALMS only
+    expect(vi.mocked(prisma.bniFetchHistory.update)).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ reportType: "SLIPS_AUDIT" }),
+      data: expect.objectContaining({ success: false }),
+    }));
     expect(logger.warn).toHaveBeenCalledWith("Could not persist the RT lock Slips Audit stamp", expect.objectContaining({ jobId: "lock-1", error: "db down" }));
   });
 
-  test("if the claim was lost (no row updated) it is logged but the attempt carries on", async () => {
-    vi.mocked(prisma.bniFetchJob.updateMany).mockResolvedValue({ count: 0 } as never);
+  test("if the claim was lost the attempt stops before Slips Audit submit", async () => {
+    claimWrites.mockRejectedValue(new pollerMock.LostClaimError("lock-1"));
+    await expect(processJob(makeJob(), browserManager)).rejects.toMatchObject({name:"LostClaimError"});
+    expect(globalThis.fetch).toHaveBeenCalledTimes(1); // PALMS precedes stamp
 
-    const out = await processJob(makeJob(), browserManager);
-
-    expect(out.success).toBe(true);
-    expect(logger.warn).toHaveBeenCalledWith("RT lock Slips Audit stamp not persisted: the job is no longer claimed by this worker", expect.objectContaining({ jobId: "lock-1" }));
   });
 });
 
@@ -282,8 +293,9 @@ describe("processJob — promotion candidates (T3)", () => {
   });
 
   test("the candidate persists a partial stamp (no meetingDate yet, so it is not a lock row) right after the download, keeping the receipts", async () => {
-    // First read (start of the attempt): nothing submitted yet. Later reads (the stamp): this attempt's
+    // Sponsor eligibility and the start-of-attempt discard see nothing submitted yet. Later reads (the stamp): this attempt's
     // own PALMS receipt is there.
+    vi.mocked(prisma.bniFetchJob.findUnique).mockResolvedValueOnce({ resultData: null } as never);
     vi.mocked(prisma.bniFetchJob.findUnique).mockResolvedValueOnce({ resultData: null } as never);
     vi.mocked(prisma.bniFetchJob.findUnique).mockResolvedValue({
       resultData: { bniWorkerSubmissionReceipts: { PALMS: { v: 1, payloadHash: "p", result: { success: true } } } },
@@ -291,9 +303,9 @@ describe("processJob — promotion candidates (T3)", () => {
 
     await processJob(candidate(), browserManager);
 
-    expect(prisma.bniFetchJob.updateMany).toHaveBeenCalledTimes(1);
-    const call = vi.mocked(prisma.bniFetchJob.updateMany).mock.calls[0][0] as UpdateManyArgs;
-    expect(call.where).toEqual({ id: "manual-1", lockedBy: config.workerId, status: "PROCESSING" });
+    expect(claimWrites).toHaveBeenCalledTimes(1);
+    const call = vi.mocked(claimWrites).mock.calls[0][0] as ClaimWriteArgs;
+    expect(call.claim).toEqual({ id: "manual-1", lockedBy: config.workerId, lockedAtMs: +new Date("2026-10-06T16:00:05Z"), attempts: 1 });
     expect(call.data.resultData.rtLock).toEqual({ v: 1, slipsMeetingDate: M, slipsOutcome: "IMPORTED" });
     expect(call.data.resultData.rtLock?.meetingDate).toBeUndefined();
     expect(call.data.resultData.bniWorkerSubmissionReceipts?.PALMS?.result?.success).toBe(true);
@@ -306,7 +318,7 @@ describe("processJob — promotion candidates (T3)", () => {
 
     await processJob(candidate(), browserManager);
 
-    const call = vi.mocked(prisma.bniFetchJob.updateMany).mock.calls[0][0] as UpdateManyArgs;
+    const call = vi.mocked(claimWrites).mock.calls[0][0] as ClaimWriteArgs;
     expect(call.data.resultData.rtLock).toMatchObject({ slipsMeetingDate: M, slipsOutcome: "IMPORTED" });
   });
 
@@ -315,7 +327,7 @@ describe("processJob — promotion candidates (T3)", () => {
 
     await processJob(candidate(), browserManager);
 
-    expect(prisma.bniFetchJob.updateMany).not.toHaveBeenCalled();
+    expect(claimWrites).not.toHaveBeenCalled();
   });
 });
 
@@ -341,8 +353,8 @@ describe("processJob - a read from before the cutoff is not carried over to a lo
     ({ reportType, success, startedAt: startedAt === null ? null : new Date(startedAt) });
   const oldReceipt = (hash: string) => ({ v: 1, payloadHash: hash, result: { success: true } });
   const downloaded = (type: string) => vi.mocked(downloadReport).mock.calls.some((c) => c[1] === type);
-  const updateManyCalls = () => vi.mocked(prisma.bniFetchJob.updateMany).mock.calls.map((c) => c[0] as UpdateManyArgs);
-  const receiptsWritten = (call: UpdateManyArgs) =>
+  const claimWriteCalls = () => vi.mocked(claimWrites).mock.calls.map((c) => c[0] as ClaimWriteArgs);
+  const receiptsWritten = (call: ClaimWriteArgs) =>
     (call.data.resultData as { bniWorkerSubmissionReceipts?: unknown }).bniWorkerSubmissionReceipts !== undefined;
 
   beforeEach(() => {
@@ -390,8 +402,8 @@ describe("processJob - a read from before the cutoff is not carried over to a lo
 
     await processJob(candidate({ attempts: 2 }), browserManager);
 
-    const discard = updateManyCalls()[0];
-    expect(discard.where).toEqual({ id: "manual-1", lockedBy: config.workerId, status: "PROCESSING" });
+    const discard = claimWriteCalls()[0];
+    expect(discard.claim).toEqual({ id: "manual-1", lockedBy: config.workerId, lockedAtMs: +new Date("2026-10-06T16:40:00Z"), attempts: 2 });
     const stored = discard.data.resultData as unknown as {
       bniWorkerSubmissionReceipts: Record<string, unknown>;
       keepMe: unknown;
@@ -399,7 +411,7 @@ describe("processJob - a read from before the cutoff is not carried over to a lo
     expect(stored.bniWorkerSubmissionReceipts.PALMS).toBeUndefined();
     expect(stored.bniWorkerSubmissionReceipts.SPONSOR).toEqual(oldReceipt("sponsor")); // other receipts survive
     expect(stored.keepMe).toEqual({ x: 1 }); // and every other key
-    expect(vi.mocked(prisma.bniFetchJob.updateMany).mock.invocationCallOrder[0]).toBeLessThan(
+    expect(vi.mocked(claimWrites).mock.invocationCallOrder[0]).toBeLessThan(
       vi.mocked(downloadReport).mock.invocationCallOrder[0],
     );
   });
@@ -413,7 +425,7 @@ describe("processJob - a read from before the cutoff is not carried over to a lo
     expect(out.results.get("PALMS")).toMatchObject({ success: true, htmlContent: "(already fetched)" });
     expect(out.results.get("PALMS")?.priorFetchStartedAt).toEqual(new Date("2026-10-06T16:00:00.000Z"));
     // no receipt is touched when nothing is re-read (updateMany is only the slips stamp)
-    expect(updateManyCalls().some(receiptsWritten)).toBe(false);
+    expect(claimWriteCalls().some(receiptsWritten)).toBe(false);
   });
 
   test("a read that began one millisecond before the cutoff is stale", async () => {
@@ -458,7 +470,7 @@ describe("processJob - a read from before the cutoff is not carried over to a lo
     await processJob(candidate({ attempts: 2 }), browserManager);
 
     expect(downloaded("PALMS")).toBe(true);
-    const stored = updateManyCalls()[0].data.resultData as unknown as { bniWorkerSubmissionReceipts: Record<string, unknown> };
+    const stored = claimWriteCalls()[0].data.resultData as unknown as { bniWorkerSubmissionReceipts: Record<string, unknown> };
     expect(stored.bniWorkerSubmissionReceipts.PALMS).toBeUndefined();
   });
 
@@ -472,7 +484,7 @@ describe("processJob - a read from before the cutoff is not carried over to a lo
 
     expect(downloaded("PALMS")).toBe(true);
     // whatever is written next to it (the slips stamp), the failed PALMS receipt is carried along untouched
-    for (const call of updateManyCalls()) {
+    for (const call of claimWriteCalls()) {
       const receipts = (call.data.resultData as unknown as { bniWorkerSubmissionReceipts: Record<string, unknown> }).bniWorkerSubmissionReceipts;
       expect(receipts.PALMS).toEqual({ v: 1, payloadHash: "x", result: { success: false } });
     }
@@ -486,21 +498,24 @@ describe("processJob - a read from before the cutoff is not carried over to a lo
 
     expect(downloaded("PALMS")).toBe(true);
     // only the slips stamp is written
-    expect(updateManyCalls()).toHaveLength(1);
-    expect((updateManyCalls()[0].data.resultData as { rtLock?: unknown }).rtLock).toBeDefined();
+    expect(claimWriteCalls()).toHaveLength(1);
+    expect((claimWriteCalls()[0].data.resultData as { rtLock?: unknown }).rtLock).toBeDefined();
   });
 
   test.each([
-    ["the claim was lost (no row updated)", () => vi.mocked(prisma.bniFetchJob.updateMany).mockResolvedValue({ count: 0 } as never)],
-    ["the database write fails", () => vi.mocked(prisma.bniFetchJob.updateMany).mockRejectedValue(new Error("db down"))],
+    ["the claim was lost (no row updated)", () => vi.mocked(claimWrites).mockRejectedValue(new pollerMock.LostClaimError("lock-1"))],
+    ["the database write fails", () => vi.mocked(claimWrites).mockRejectedValue(new Error("db down"))],
   ])("if the stale receipt cannot be discarded (%s) the attempt fails closed: nothing is downloaded or submitted", async (_label, arrange) => {
     givenPalmsReadAt2100Ist();
     arrange();
 
-    const out = await processJob(candidate({ attempts: 2 }), browserManager);
-
-    expect(out.success).toBe(false);
-    expect(out.error).toBeTruthy();
+    if (_label.startsWith("the claim")) {
+      await expect(processJob(candidate({ attempts: 2 }), browserManager)).rejects.toMatchObject({name:"LostClaimError"});
+    } else {
+      const out = await processJob(candidate({ attempts: 2 }), browserManager);
+      expect(out.success).toBe(false);
+      expect(out.error).toBeTruthy();
+    }
     expect(downloadReport).not.toHaveBeenCalled();
     expect(vi.mocked(globalThis.fetch)).not.toHaveBeenCalled();
   });
@@ -524,11 +539,17 @@ describe("processJob - a read from before the cutoff is not carried over to a lo
 
     expect(downloaded("PALMS")).toBe(false);
     expect(out.results.get("PALMS")?.htmlContent).toBe("(already fetched)");
-    expect(prisma.bniFetchJob.updateMany).not.toHaveBeenCalled();
+    expect(claimWrites).not.toHaveBeenCalled();
   });
 
   test("other report types are never touched: a stale SPONSOR read is still skipped", async () => {
     vi.mocked(prisma.bniFetchHistory.findMany).mockResolvedValue([rowAt("SPONSOR", true, "2026-10-06T15:30:00Z")] as never);
+    // Sponsor is outside the R&T cutoff rule, but a scrape alone is no import proof.
+    vi.mocked(prisma.bniFetchJob.findUnique).mockResolvedValue({ resultData: { bniWorkerSubmissionReceipts: {
+      SPONSOR: { v: 1, payloadHash: "a".repeat(64), result: { success: true, recalculate: "SPONSOR",
+        response: { success: true, sponsorsProcessed: 1, membersUpdated: 1 },
+        alert: { reportType: "SPONSOR", chapterId: "chapter-1" } } },
+    } } } as never);
 
     await processJob(candidate({ attempts: 2 }), browserManager);
 

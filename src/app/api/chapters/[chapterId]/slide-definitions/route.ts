@@ -229,8 +229,8 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
     const sections = [...new Set(slides.map((s) => s.section))];
 
     // R12-architecture: numbering comes from Chapter.lastDeckNumbering,
-    // which is written by /api/ppt/auto-generate after a successful Python
-    // /generate-full call. The cached `slideKeys` array is aligned 1:1
+    // which is written when an auto-generate job reaches READY. The cached
+    // `slideKeys` array is aligned 1:1
     // with the rendered .pptx, so /slide-manager positions are guaranteed
     // to match the deck the admin actually downloaded — no shadow Node-side
     // computation that can drift when the Python renderer changes.
@@ -247,11 +247,11 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
     // K1.1: after a move (or section move) the cached "Slide N" numbers no
     // longer match the live order. Judge against ALL chapter slides, never the
     // query-filtered list, so section/type/enabled filters can't skew it.
-    const liveRenderableKeys = [...copyDefinitions]
+    const liveEnabledDefinitions = [...copyDefinitions]
       .filter((s) => s.isEnabled && !s.isArchived)
       .sort((a, b) => a.displayOrder - b.displayOrder)
-      .map((s) => s.slideKey);
-    const numberingStale = isDeckNumberingStale(cache, liveRenderableKeys);
+      .map((s) => ({ slideKey: s.slideKey, section: s.section }));
+    const numberingStale = isDeckNumberingStale(cache, liveEnabledDefinitions);
 
     return NextResponse.json({
       data: slidesWithHistory,

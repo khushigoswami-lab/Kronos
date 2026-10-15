@@ -201,7 +201,7 @@ describe("meeting-day mode: the post-cutoff Slips Audit cadence is removed", () 
 });
 
 describe("applyRtLockToNewJob (the shared creation filter)", () => {
-  const chapter = { id: KRONOS_CHAPTER.id, ...KRONOS_CHAPTER };
+  const chapter = { ...KRONOS_CHAPTER };
 
   test("drops exactly PALMS and SLIPS_AUDIT while the lock is effective, keeping the order of the rest", async () => {
     fakeDb.state.jobs.push(effectiveLockJob({ meetingDate: M, completedAt: LOCK_DONE }));

@@ -26,6 +26,8 @@ const submitSchema = z.object({
   rosterHtml: z.string().optional(),
   trainingHtml: z.string().optional(),
   workerId: z.string().trim().min(1),
+  // Validated for new writes by the claim helper, after accepted-receipt replay.
+  claim: z.unknown().optional(),
 }).refine((value) => Boolean(value.rosterHtml || value.trainingHtml), {
   message: "At least one BNI profile report is required.",
 });
@@ -203,7 +205,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Invalid input", details: result.error.flatten() }, { status: 400 });
     }
 
-    const { jobId, chapterId, rosterHtml, trainingHtml, workerId } = result.data;
+    const { jobId, chapterId, rosterHtml, trainingHtml, workerId, claim } = result.data;
     const rosterMembers = rosterHtml ? parseRosterHtml(rosterHtml) : [];
     const trainingMembers = trainingHtml ? parseTrainingHtml(trainingHtml) : [];
     const merged = mergeReports(rosterMembers, trainingMembers);
@@ -215,6 +217,7 @@ export async function POST(request: NextRequest) {
     const accepted = await withClaimedBniSubmission({
       jobId,
       workerId,
+      claim,
       reportType: "PROFILE_SYNC",
       expectedReportTypes,
       requestedChapterId: chapterId,
@@ -288,6 +291,7 @@ export async function POST(request: NextRequest) {
       }
 
       const receipt = {
+        acceptedReportTypes: expectedReportTypes,
         refreshed,
         skippedUnknown,
         skippedAmbiguous,
@@ -296,11 +300,14 @@ export async function POST(request: NextRequest) {
         rosterCount: rosterMembers.length,
         trainingCount: trainingMembers.length,
       };
-      await tx.bniFetchHistory.create({
-        data: {
+      // Each submitted type needs durable acceptance in this same transaction
+      // as the profile changes and PROFILE_SYNC receipt. Worker scrape history
+      // finalization and delivery of the HTTP response can both fail later.
+      for (const reportType of expectedReportTypes) {
+        await tx.bniFetchHistory.create({ data: {
           chapterId: job.chapterId,
           jobId: job.id,
-          reportType: rosterHtml ? "CHAPTER_ROSTER" : "MEMBER_TRAINING",
+          reportType,
           reportMonth: job.reportMonth ?? new Date().toISOString().slice(0, 7),
           success: true,
           recordsFound: merged.size,
@@ -308,8 +315,8 @@ export async function POST(request: NextRequest) {
           startedAt: new Date(),
           completedAt: new Date(),
           metadata: receipt,
-        },
-      });
+        } });
+      }
       return receipt;
     });
 

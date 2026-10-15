@@ -46,6 +46,23 @@ vi.mock("@/components/ui/select", () => ({
 }));
 
 describe("PptDownloadHeaderButton", () => {
+  it.each([false, undefined])("hides linked LT grants without live active membership: %s", (pptMemberActive) => {
+    mockUseSession.mockReturnValue({ data: { user: {
+      role: "LT_MEMBER", memberId: "member-1", chapterId: "chapter-1", pptMemberActive,
+      allowedPages: ["/showrunner"], designations: ["showrunner"], planKeys: ["ppt"],
+    } } });
+    render(<PptDownloadHeaderButton />);
+    expect(screen.queryByTitle("Download Chapter Meeting PPT")).not.toBeInTheDocument();
+  });
+
+  it("hides an LT claim for a different selected chapter", () => {
+    mockUseSession.mockReturnValue({ data: { user: {
+      role: "LT_MEMBER", memberId: "member-1", chapterId: "different", pptMemberActive: true,
+      allowedPages: ["/showrunner"], planKeys: ["ppt"],
+    } } });
+    render(<PptDownloadHeaderButton />);
+    expect(screen.queryByTitle("Download Chapter Meeting PPT")).not.toBeInTheDocument();
+  });
   beforeEach(() => {
     localStorage.clear();
     vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify({
@@ -197,7 +214,7 @@ describe("PptDownloadHeaderButton", () => {
     const actual = await vi.importActual<typeof import("@/hooks/usePptAutoGenerate")>("@/hooks/usePptAutoGenerate");
     mockUsePptAutoGenerate.mockImplementation(actual.usePptAutoGenerate);
     mockUseSession.mockReturnValue({ data: { user: {
-      role: "LT_MEMBER", memberId: "member-1", designations: ["showrunner"], planKeys: ["ppt"],
+      role: "LT_MEMBER", memberId: "member-1", chapterId: "chapter-1", pptMemberActive: true, designations: ["showrunner"], planKeys: ["ppt"],
     } } });
     const jobId = "11111111-1111-4111-8111-111111111111";
     const downloadUrl = `/api/ppt/jobs/${jobId}/download?chapterId=chapter-1`;
@@ -269,7 +286,7 @@ describe("PptDownloadHeaderButton", () => {
       data: {
         user: {
           role: "LT_MEMBER",
-          memberId: "member-1",
+          memberId: "member-1", chapterId: "chapter-1", pptMemberActive: true,
           designations: ["showrunner"],
           planKeys: ["ppt"],
         },
@@ -298,7 +315,7 @@ describe("PptDownloadHeaderButton", () => {
       data: {
         user: {
           role: "LT_MEMBER",
-          memberId: "member-1",
+          memberId: "member-1", chapterId: "chapter-1", pptMemberActive: true,
           designations: [],
           allowedPages: ["/showrunner"],
           planKeys: ["ppt"],
@@ -315,7 +332,7 @@ describe("PptDownloadHeaderButton", () => {
       data: {
         user: {
           role: "LT_MEMBER",
-          memberId: "member-1",
+          memberId: "member-1", chapterId: "chapter-1", pptMemberActive: true,
           designations: ["president", "vice-president"],
           planKeys: ["ppt"],
         },
@@ -328,7 +345,7 @@ describe("PptDownloadHeaderButton", () => {
 
   it("K1.2 SC1: hides for an LT member with no designations at all", () => {
     mockUseSession.mockReturnValue({
-      data: { user: { role: "LT_MEMBER", memberId: "member-1", designations: [], planKeys: ["ppt"] } },
+      data: { user: { role: "LT_MEMBER", memberId: "member-1", chapterId: "chapter-1", pptMemberActive: true, designations: [], planKeys: ["ppt"] } },
     });
 
     render(<PptDownloadHeaderButton />);

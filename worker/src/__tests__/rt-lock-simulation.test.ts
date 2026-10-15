@@ -1,3 +1,5 @@
+import type { ClaimedJob } from "../queue/poller";
+import { capturedClaim } from "./helpers/fake-job-db";
 // @vitest-environment node
 //
 // Fake-clock simulation of the R&T lock (T1) end to end.
@@ -47,6 +49,7 @@ import { fakeDb, kronosSchedule, KRONOS_CHAPTER } from "./helpers/fake-job-db";
 // Each simulation replays up to a week of 30 s loop iterations.
 vi.setConfig({ testTimeout: 120_000 });
 
+const LEGACY_LEASE = config.lockTimeoutMs;
 const POLL_MS = 30_000;
 const MINUTE = 60_000;
 const LOCK_TIMEOUT_MS = 300_000;
@@ -91,6 +94,7 @@ function runSimulation(sc: Scenario) {
   }
 
   fakeDb.reset();
+  config.lockTimeoutMs = 24 * 60 * 60_000;
   for (const fn of [logger.info, logger.warn, logger.error, logger.debug]) vi.mocked(fn).mockClear();
   vi.useFakeTimers();
   if (sc.random !== undefined) vi.spyOn(Math, "random").mockReturnValue(sc.random);
@@ -120,7 +124,7 @@ function runSimulation(sc: Scenario) {
     row.lockedBy = config.workerId;
     row.startedAt = row.startedAt ?? new Date(now);
     row.attempts += 1;
-    return { ...row, chapter: KRONOS_CHAPTER } as never;
+    return capturedClaim({ ...row, chapter: KRONOS_CHAPTER }) as ClaimedJob;
   }
 
   const outcomes = new Map<string, boolean>();
@@ -253,6 +257,7 @@ const INJECT = [
 ];
 
 afterEach(() => {
+  config.lockTimeoutMs = LEGACY_LEASE;
   vi.useRealTimers();
   vi.restoreAllMocks();
 });

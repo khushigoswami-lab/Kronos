@@ -32,6 +32,7 @@ let POST: typeof import("../route").POST;
 let chapterId = "";
 let memberId = "";
 let jobId = "";
+let claim: Readonly<{ id: string; lockedBy: string; lockedAtMs: number; attempts: number }>;
 let draftId = "";
 let submissionId = "";
 
@@ -43,6 +44,7 @@ function request(overrides: Record<string, unknown> = {}) {
       jobId,
       chapterId,
       workerId: WORKER_ID,
+      claim,
       rosterHtml: ROSTER_HTML,
       trainingHtml: TRAINING_HTML,
       ...overrides,
@@ -99,20 +101,23 @@ pgDescribe("POST submit-profile — isolated PostgreSQL claim and receipt bounda
       },
     });
     submissionId = submission.id;
+    const lockedAt = new Date();
     const job = await prisma.bniFetchJob.create({
       data: {
         chapterId,
         reportTypes: ["CHAPTER_ROSTER", "MEMBER_TRAINING"],
         reportMonth: "2026-10",
         status: "PROCESSING",
-        lockedAt: new Date(),
+        lockedAt,
         lockedBy: WORKER_ID,
+        attempts: 1,
         triggeredBy: "BNI_WORKER",
         triggerType: "MANUAL",
         resultData: { bniAutomationCommandReceipts: { enable: { v: 1 } } },
       },
     });
     jobId = job.id;
+    claim = Object.freeze({ id: job.id, lockedBy: WORKER_ID, lockedAtMs: lockedAt.getTime(), attempts: 1 });
   });
 
   afterEach(async () => {
@@ -143,7 +148,9 @@ pgDescribe("POST submit-profile — isolated PostgreSQL claim and receipt bounda
     expect(draft).toMatchObject({ state: "EDITING", revision: 7, draftData: { localOnly: true } });
     expect(submission).toMatchObject({ status: "PENDING", revision: 3, submittedData: { pendingReview: true } });
     expect(await prisma.profileSnapshot.count({ where: { chapterId, memberId } })).toBe(2);
-    expect(await prisma.bniFetchHistory.count({ where: { jobId } })).toBe(1);
+    expect(await prisma.bniFetchHistory.count({ where: { jobId, reportType: "CHAPTER_ROSTER" } })).toBe(1);
+    expect(await prisma.bniFetchHistory.count({ where: { jobId, reportType: "MEMBER_TRAINING" } })).toBe(1);
+    expect(await prisma.bniFetchHistory.count({ where: { jobId } })).toBe(2);
 
     const completed = await prisma.bniFetchJob.update({
       where: { id: jobId },
@@ -157,7 +164,9 @@ pgDescribe("POST submit-profile — isolated PostgreSQL claim and receipt bounda
     const replay = await POST(request());
     expect(replay.status).toBe(200);
     expect(await replay.json()).toMatchObject({ success: true, replayed: true, refreshed: 1 });
-    expect(await prisma.bniFetchHistory.count({ where: { jobId } })).toBe(1);
+    expect(await prisma.bniFetchHistory.count({ where: { jobId, reportType: "CHAPTER_ROSTER" } })).toBe(1);
+    expect(await prisma.bniFetchHistory.count({ where: { jobId, reportType: "MEMBER_TRAINING" } })).toBe(1);
+    expect(await prisma.bniFetchHistory.count({ where: { jobId } })).toBe(2);
     expect(await prisma.profileSnapshot.count({ where: { chapterId, memberId } })).toBe(2);
 
     const changed = await POST(request({ rosterHtml: `${ROSTER_HTML}<!-- changed -->` }));

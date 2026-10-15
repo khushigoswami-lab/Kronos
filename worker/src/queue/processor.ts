@@ -1,7 +1,7 @@
 import { prisma } from "../db/prisma";
 import { config } from "../config";
 import { logger } from "../utils/logger";
-import { ClaimedJob, completeJob, rescheduleJob } from "./poller";
+import { ClaimedJob, completeJob, rescheduleJob, withClaimedJob, LostClaimError } from "./poller";
 import {
   ALREADY_FETCHED,
   RT_LOCKED_TYPES,
@@ -21,6 +21,7 @@ import { BrowserManager } from "../browser/manager";
 import { loginToBniConnect, isSessionValid, LoginResult } from "../browser/bni-login";
 import { downloadReport, DownloadResult } from "../browser/report-download";
 import { decryptCredentials } from "../crypto/credentials";
+import { submitRejectedSponsorDownload } from "./sponsor-failure";
 import { resolveBniConnectChapterName } from "../bni-connect-chapter-name";
 import { BniReportType, MeetingDay, Prisma } from "@prisma/client";
 
@@ -29,6 +30,25 @@ export interface ProcessResult {
   success: boolean;
   results: Map<BniReportType, DownloadResult>;
   error?: string;
+}
+
+/** Only the app's accepted Sponsor import receipt can carry Sponsor over a retry. */
+function hasSuccessfulSponsorImportReceipt(resultData: unknown, chapterId: string): boolean {
+  const record = (value: unknown): value is Record<string, unknown> =>
+    value !== null && typeof value === "object" && !Array.isArray(value);
+  if (!record(resultData) || !record(resultData.bniWorkerSubmissionReceipts)) return false;
+  const receipt = resultData.bniWorkerSubmissionReceipts.SPONSOR;
+  if (!record(receipt) || receipt.v !== 1 || typeof receipt.payloadHash !== "string" ||
+    !/^[a-f0-9]{64}$/.test(receipt.payloadHash) || !record(receipt.result)) return false;
+  const result = receipt.result;
+  const response = result.response;
+  const alert = result.alert;
+  return result.success === true && result.recalculate === "SPONSOR" &&
+    record(response) && response.success === true &&
+    typeof response.sponsorsProcessed === "number" && Number.isSafeInteger(response.sponsorsProcessed) && response.sponsorsProcessed > 0 &&
+    typeof response.membersUpdated === "number" && Number.isSafeInteger(response.membersUpdated) &&
+    response.membersUpdated >= 0 && response.membersUpdated <= response.sponsorsProcessed &&
+    record(alert) && alert.reportType === "SPONSOR" && alert.chapterId === chapterId;
 }
 
 export async function processJob(
@@ -165,38 +185,15 @@ export async function processJob(
     // retry may carry over (below).
     const lockCycle = rtLockTarget ? getRtLockCycleForMeeting(rtLockTarget, job.chapter as RtLockChapter) : null;
 
-    // Skip only report types whose *latest* history row succeeded.
-    // Download often writes success:true before submit; a later submit failure
-    // must not permanently skip that report on retry.
+    // Skip only report types whose latest history row completed successfully.
+    // A scrape stays pending until submission (or its terminal no-HTML step)
+    // finishes, so claim loss before submit cannot authorize a retry skip.
     //
     // R&T lock: a job reading under a lock target never carries a PALMS / SLIPS_AUDIT read over from
     // before the cutoff. Such a read (an attempt that began at 21:00 IST, say) would otherwise be
     // skipped as "already fetched" while its receipt still says success, and the job could be promoted
     // to the lock on data that predates 21:30 IST. Those reports are re-read after the cutoff.
-    const historyRows = await prisma.bniFetchHistory.findMany({
-      where: { jobId: job.id },
-      orderBy: { createdAt: "desc" },
-      select: { reportType: true, success: true, startedAt: true },
-    });
-    const latestByType = new Map<string, { success: boolean; startedAt: Date | null }>();
-    for (const row of historyRows) {
-      if (!latestByType.has(row.reportType)) {
-        latestByType.set(row.reportType, { success: row.success, startedAt: row.startedAt ?? null });
-      }
-    }
-    const completedReportTypes = new Set<BniReportType>();
-    const priorReadStartedAt = new Map<BniReportType, Date>();
-    const readBeforeCutoff: BniReportType[] = [];
-    for (const [type, row] of latestByType) {
-      if (!row.success) continue;
-      const reportType = type as BniReportType;
-      if (lockCycle && RT_LOCKED_TYPES.includes(reportType) && !readBeganAtOrAfter(row.startedAt, lockCycle.cutoffAt)) {
-        readBeforeCutoff.push(reportType);
-        continue;
-      }
-      completedReportTypes.add(reportType);
-      if (row.startedAt) priorReadStartedAt.set(reportType, row.startedAt);
-    }
+    const { completedReportTypes, priorReadStartedAt, readBeforeCutoff } = await loadCompletedReports(job, lockCycle?.cutoffAt);
 
     // Filter out already-completed reports from sorted list
     const remainingReportTypes = sortedReportTypes.filter(
@@ -278,7 +275,7 @@ export async function processJob(
             });
 
             // Create history record for failed re-login
-            await prisma.bniFetchHistory.create({
+            await createAttemptHistory(job, {
               data: {
                 chapterId: job.chapterId,
                 jobId: job.id,
@@ -320,15 +317,22 @@ export async function processJob(
         );
         results.set(reportType, downloadResult);
 
-        // Create history record
-        const downloadHistory = await prisma.bniFetchHistory.create({
+        // Failed extraction uses a separate bounded diagnostic receipt, never
+        // an ordinary import receipt or successful retry-eligibility history.
+        await submitRejectedSponsorDownload(downloadResult, (html, diagnosticOnly) =>
+          submitToMainApp(job, "SPONSOR", html, job.reportMonth, diagnosticOnly));
+
+        // Bind this attempt to its own row, initially retryable. Publishing scrape
+        // success here would let a reclaimed attempt skip an unsubmitted report.
+        // This also covers interruption before combined profile submission.
+        const downloadHistory = await createAttemptHistory(job, {
           data: {
             chapterId: job.chapterId,
             jobId: job.id,
             reportType,
             reportMonth: job.reportMonth || getCurrentMonth(),
-            success: downloadResult.success,
-            errorMessage: downloadResult.error,
+            success: false,
+            errorMessage: downloadResult.success ? "Report downloaded; awaiting processing completion" : downloadResult.error,
             fileSize: downloadResult.fileBuffer?.length,
             startedAt: new Date(startTime),
             completedAt: new Date(),
@@ -356,14 +360,17 @@ export async function processJob(
           // the proof the lock needs.
           if (rtLockTarget && reportType === "SLIPS_AUDIT") {
             const stamp = slipsStampFromResults(new Map([[reportType, downloadResult]]));
-            if (stamp) await persistRtLockSlipsStamp(job, stamp);
+            const persisted = stamp ? await persistRtLockSlipsStamp(job, stamp) : false;
+            if (!persisted) {
+              throw new Error("Slips Audit meeting stamp was not persisted; retry required");
+            }
           }
 
           // Submit scraped HTML to main app for processing
           // Profile reports (CHAPTER_ROSTER, MEMBER_TRAINING) are submitted together after the loop
           if (downloadResult.htmlContent && reportType !== "CHAPTER_ROSTER" && reportType !== "MEMBER_TRAINING") {
             const submitResult = await submitToMainApp(
-              job.id,
+              job,
               reportType,
               downloadResult.htmlContent,
               job.reportMonth
@@ -375,16 +382,14 @@ export async function processJob(
               results.set(reportType, { ...downloadResult, success: false, error });
               // A successful scrape is not a successful import. Correct this row so a
               // retry downloads again even when the app rejected before writing history.
-              await prisma.bniFetchHistory.update({
-                where: { id: downloadHistory.id },
-                data: { success: false, errorMessage: error },
-              });
+              await recordRejectedReportHistory(job, reportType, downloadHistory.id, error);
               logger.error("Main app rejected report submit — failing job (will not treat as success)", {
                 jobId: job.id,
                 reportType,
                 error: submitResult.error,
               });
             } else {
+              await recordAcceptedReportHistory(job, reportType, downloadHistory.id);
               logger.info("Submitted to main app successfully", {
                 jobId: job.id,
                 reportType,
@@ -392,9 +397,14 @@ export async function processJob(
                 membersMatched: submitResult.membersMatched,
               });
             }
+          } else if (reportType === "SLIPS_AUDIT" && downloadResult.slipsOutcome === "MEETING_COMPLETE") {
+            // Includes terminal MEETING_COMPLETE Slips: its meeting stamp above
+            // must finish before the history can authorize carrying it over.
+            await recordAcceptedReportHistory(job, reportType, downloadHistory.id);
           }
         }
       } catch (error) {
+        if (error instanceof LostClaimError) throw error;
         const errorMessage = error instanceof Error ? error.message : String(error);
         results.set(reportType, {
           success: false,
@@ -403,19 +413,24 @@ export async function processJob(
         });
         overallSuccess = false;
 
-        await prisma.bniFetchHistory.create({
-          data: {
-            chapterId: job.chapterId,
-            jobId: job.id,
-            reportType,
-            reportMonth: job.reportMonth || getCurrentMonth(),
-            success: false,
-            errorMessage,
-            startedAt: new Date(startTime),
-            completedAt: new Date(),
-            durationMs: Date.now() - startTime,
-          },
-        });
+        const historyId = downloadHistoryIds.get(reportType);
+        if (historyId) {
+          await recordRejectedReportHistory(job, reportType, historyId, errorMessage);
+        } else {
+          await createAttemptHistory(job, {
+            data: {
+              chapterId: job.chapterId,
+              jobId: job.id,
+              reportType,
+              reportMonth: job.reportMonth || getCurrentMonth(),
+              success: false,
+              errorMessage,
+              startedAt: new Date(startTime),
+              completedAt: new Date(),
+              durationMs: Date.now() - startTime,
+            },
+          });
+        }
       }
     }
 
@@ -429,7 +444,26 @@ export async function processJob(
     const rosterHtml = profileReportTypes.includes("CHAPTER_ROSTER") ? rosterResult?.htmlContent : undefined;
     const trainingHtml = profileReportTypes.includes("MEMBER_TRAINING") ? trainingResult?.htmlContent : undefined;
 
-    if (profileReportTypes.length > 0) {
+    const requestedProfileTypes = (["CHAPTER_ROSTER", "MEMBER_TRAINING"] as const)
+      .filter((reportType) => job.reportTypes.includes(reportType));
+    // PROFILE_SYNC has one immutable canonical payload per job. Until all
+    // requested profiles are available, none may become a partial acceptance.
+    // Completed placeholders cannot fill a missing half: historical incomplete
+    // acceptances stay unchanged and require separate disposition, not repair.
+    const allProfilesCompleted = requestedProfileTypes.every((type) => completedReportTypes.has(type));
+    const allProfilesDownloaded = requestedProfileTypes.every((type) => profileReportTypes.includes(type));
+    if (!allProfilesCompleted && !allProfilesDownloaded) {
+      overallSuccess = false;
+      const error = "Profile submission deferred: all job-requested profile downloads must succeed with HTML together";
+      for (const reportType of requestedProfileTypes) {
+        const result = results.get(reportType);
+        if (result?.success && result.htmlContent !== ALREADY_FETCHED) {
+          results.set(reportType, { ...result, success: false, error });
+          await recordRejectedReportHistory(job, reportType, downloadHistoryIds.get(reportType), error);
+        }
+      }
+      logger.warn(error, { jobId: job.id, requestedProfileTypes, downloadedProfileTypes: profileReportTypes });
+    } else if (profileReportTypes.length > 0) {
       logger.info("Submitting profile data to main app", {
         jobId: job.id,
         hasRoster: !!rosterHtml,
@@ -437,7 +471,7 @@ export async function processJob(
       });
 
       const profileSubmitResult = await submitProfileData(
-        job.id,
+        job,
         job.chapterId,
         rosterHtml,
         trainingHtml
@@ -448,37 +482,16 @@ export async function processJob(
         const error = profileSubmitResult.error || "Main app rejected profile data submit";
         for (const reportType of profileReportTypes) {
           results.set(reportType, { ...results.get(reportType), reportType, success: false, error });
-          try {
-            await prisma.bniFetchHistory.update({
-              where: { id: downloadHistoryIds.get(reportType) },
-              data: { success: false, errorMessage: error },
-            });
-          } catch (historyError) {
-            // As in the ordinary report path, append a failed row if correcting
-            // the scrape row fails. Continue marking the other rejected profile.
-            logger.warn("Could not correct rejected profile history; recording failure", {
-              jobId: job.id,
-              reportType,
-              error: historyError instanceof Error ? historyError.message : String(historyError),
-            });
-            await prisma.bniFetchHistory.create({
-              data: {
-                chapterId: job.chapterId,
-                jobId: job.id,
-                reportType,
-                reportMonth: job.reportMonth || getCurrentMonth(),
-                success: false,
-                errorMessage: error,
-                completedAt: new Date(),
-              },
-            });
-          }
+          await recordRejectedReportHistory(job, reportType, downloadHistoryIds.get(reportType), error);
         }
         logger.error("Profile data submit failed — failing job", {
           jobId: job.id,
           error: profileSubmitResult.error,
         });
       } else {
+        for (const reportType of profileReportTypes) {
+          await recordAcceptedReportHistory(job, reportType, downloadHistoryIds.get(reportType));
+        }
         logger.info("Profile data submitted successfully", {
           jobId: job.id,
           refreshed: profileSubmitResult.refreshed,
@@ -497,6 +510,7 @@ export async function processJob(
       results,
     };
   } catch (error) {
+    if (error instanceof LostClaimError) throw error;
     const errorMessage = error instanceof Error ? error.message : String(error);
     logger.error("Job processing error", {
       jobId: job.id,
@@ -511,38 +525,104 @@ export async function processJob(
   }
 }
 
+/** Every new history row can change retry selection. Serialize the append with
+ * reclaim/import completion; a slow old download must not append over a newer
+ * attempt. Both the history insert and final lease check share the transaction. */
+async function createAttemptHistory(job: ClaimedJob, args: Pick<Prisma.BniFetchHistoryCreateArgs, "data">) {
+  let history!: { id: string };
+  await withClaimedJob(job, async (_row, tx) => {
+    history = await tx.bniFetchHistory.create(args);
+    return {};
+  });
+  return history;
+}
+
+/** Latest successful history is retry eligibility, with the existing R&T cutoff
+ * rule. App profile acceptance is authoritative even if a later worker failure
+ * row records response loss: re-submitting only half a combined canonical
+ * payload would conflict with the durable PROFILE_SYNC receipt. */
+export async function loadCompletedReports(job: ClaimedJob, cutoffAt?: Date) {
+  const historyRows = await prisma.bniFetchHistory.findMany({
+    where: { jobId: job.id },
+    orderBy: { createdAt: "desc" },
+    select: { reportType: true, success: true, startedAt: true, metadata: true },
+  });
+  const latestByType = new Map<string, { success: boolean; startedAt: Date | null }>();
+  const acceptedProfiles = new Map<string, { success: boolean; startedAt: Date | null }>();
+  for (const row of historyRows) {
+    if (!latestByType.has(row.reportType)) {
+      latestByType.set(row.reportType, { success: row.success, startedAt: row.startedAt ?? null });
+    }
+    // Only app-created acceptance histories carry this receipt field. Scrape
+    // success and unrelated import history must retain their latest-row rules.
+    if (row.success && (row.reportType === "CHAPTER_ROSTER" || row.reportType === "MEMBER_TRAINING")
+      && row.metadata && typeof row.metadata === "object" && !Array.isArray(row.metadata)
+      && Array.isArray(row.metadata.acceptedReportTypes) && row.metadata.acceptedReportTypes.includes(row.reportType)
+      && !acceptedProfiles.has(row.reportType)) {
+      acceptedProfiles.set(row.reportType, { success: true, startedAt: row.startedAt ?? null });
+    }
+  }
+  for (const [type, acceptance] of acceptedProfiles) latestByType.set(type, acceptance);
+  if (job.reportTypes.includes("SPONSOR")) {
+    // Scrape/diagnostic history cannot prove import acceptance. Read the current
+    // persisted receipt so committed response loss survives both later failure
+    // history and the stale claimed-job snapshot. Failed receipts stay retryable.
+    const persisted = await prisma.bniFetchJob.findUnique({
+      where: { id: job.id }, select: { resultData: true },
+    });
+    latestByType.delete("SPONSOR");
+    if (hasSuccessfulSponsorImportReceipt(persisted?.resultData, job.chapterId)) {
+      latestByType.set("SPONSOR", { success: true, startedAt: null });
+    }
+  }
+  const completedReportTypes = new Set<BniReportType>();
+  const priorReadStartedAt = new Map<BniReportType, Date>();
+  const readBeforeCutoff: BniReportType[] = [];
+  for (const [type, row] of latestByType) {
+    if (!row.success) continue;
+    const reportType = type as BniReportType;
+    if (cutoffAt && RT_LOCKED_TYPES.includes(reportType) && !readBeganAtOrAfter(row.startedAt, cutoffAt)) {
+      readBeforeCutoff.push(reportType);
+      continue;
+    }
+    completedReportTypes.add(reportType);
+    if (row.startedAt) priorReadStartedAt.set(reportType, row.startedAt);
+  }
+
+  return { completedReportTypes, priorReadStartedAt, readBeforeCutoff };
+}
+
 /**
  * Merges the Slips Audit stamp into the persisted `rtLock` marker while this worker still owns the
  * claim. The worker is the only writer between claim and completion except the app's own submit
  * (which it awaits), and the app's receipt write spreads the previous resultData, so the stamp
- * survives. Never throws: a failed stamp makes the lock ineffective (visibly), it must not fail the job.
+ * survives. Lost claims throw and stop processing. Ordinary errors return false;
+ * every lock-target Slips outcome must remain retryable until this confirms the stamp.
  */
-async function persistRtLockSlipsStamp(job: ClaimedJob, stamp: RtLockSlipsStamp): Promise<void> {
+export async function persistRtLockSlipsStamp(job: ClaimedJob, stamp: RtLockSlipsStamp): Promise<boolean> {
+  let stamped = false;
   try {
-    const row = await prisma.bniFetchJob.findUnique({ where: { id: job.id }, select: { resultData: true } });
-    const base = row?.resultData ?? job.resultData;
-    // A lock job already carries its rtLock marker. A promotion candidate does not: it gets a partial
-    // marker (the stamp only, no meetingDate) that does not make the row a lock until it is promoted.
-    const next =
-      job.triggerType === RT_LOCK_TRIGGER ? withRtLockSlipsStamp(base, stamp) : withCandidateSlipsStamp(base, stamp);
-    if (next === base) {
-      logger.warn("RT lock Slips Audit stamp not persisted: the job has no rtLock marker", { jobId: job.id });
-      return;
-    }
-    const updated = await prisma.bniFetchJob.updateMany({
-      where: { id: job.id, lockedBy: config.workerId, status: "PROCESSING" },
-      data: { resultData: next as Prisma.InputJsonValue },
+    await withClaimedJob(job, (row) => {
+      const base = row.resultData;
+      // A lock job already carries its rtLock marker. A promotion candidate does not: it gets a partial
+      // marker (the stamp only, no meetingDate) that does not make the row a lock until it is promoted.
+      const next =
+        job.triggerType === RT_LOCK_TRIGGER ? withRtLockSlipsStamp(base, stamp) : withCandidateSlipsStamp(base, stamp);
+      if (next === base) {
+        logger.warn("RT lock Slips Audit stamp not persisted: the job has no rtLock marker", { jobId: job.id });
+        return {};
+      }
+      stamped = true;
+      return { resultData: next as Prisma.InputJsonValue };
     });
-    if (updated.count === 0) {
-      logger.warn("RT lock Slips Audit stamp not persisted: the job is no longer claimed by this worker", {
-        jobId: job.id,
-      });
-    }
+    return stamped;
   } catch (error) {
+    if (error instanceof LostClaimError) throw error;
     logger.warn("Could not persist the RT lock Slips Audit stamp", {
       jobId: job.id,
       error: error instanceof Error ? error.message : String(error),
     });
+    return false;
   }
 }
 
@@ -557,23 +637,58 @@ async function persistRtLockSlipsStamp(job: ClaimedJob, stamp: RtLockSlipsStamp)
  * Fails closed: if the claim is lost or the write fails this throws, the attempt fails and nothing is
  * downloaded or submitted. Only successful receipts go; one with `success: false` proves nothing.
  */
-async function discardEarlierImportReceipts(job: ClaimedJob, types: BniReportType[]): Promise<void> {
+export async function discardEarlierImportReceipts(job: ClaimedJob, types: BniReportType[]): Promise<void> {
   if (types.length === 0) return;
-  const row = await prisma.bniFetchJob.findUnique({ where: { id: job.id }, select: { resultData: true } });
-  const next = withoutSuccessfulReceipts(row?.resultData ?? job.resultData, types);
-  if (!next) return;
-  const updated = await prisma.bniFetchJob.updateMany({
-    where: { id: job.id, lockedBy: config.workerId, status: "PROCESSING" },
-    data: { resultData: next as Prisma.InputJsonValue },
+  await withClaimedJob(job, (row) => {
+    const next = withoutSuccessfulReceipts(row.resultData, types);
+    return next ? { resultData: next as Prisma.InputJsonValue } : {};
   });
-  if (updated.count === 0) {
-    throw new Error("RT lock: the claim on this job was lost while discarding the import receipts of reports that are being re-read");
-  }
   logger.warn("R&T lock: discarded the import receipts of earlier reads that are being re-read after the cutoff", {
     jobId: job.id,
     chapterId: job.chapterId,
     reportTypes: types,
   });
+}
+
+/** Acceptance changes only the captured scrape row, never an app import or a
+ * newer attempt's row. Failure leaves it pending; never append a late success. */
+async function recordAcceptedReportHistory(
+  job: ClaimedJob, reportType: BniReportType, historyId: string | undefined,
+): Promise<void> {
+  try {
+    if (!historyId) throw new Error("Missing scrape history id");
+    await prisma.bniFetchHistory.update({
+      where: { id: historyId, jobId: job.id, chapterId: job.chapterId, reportType },
+      data: { success: true, errorMessage: null },
+    });
+  } catch (error) {
+    logger.warn("Could not finalize accepted scrape history; leaving it retryable", {
+      jobId: job.id, reportType, error: error instanceof Error ? error.message : String(error),
+    });
+  }
+}
+
+/** Exact-own-row correction is safe to repeat even after reclaim. An append
+ * would outrank newer import history, so the fallback needs current ownership
+ * and the existing transaction/final freshness fence. */
+export async function recordRejectedReportHistory(
+  job: ClaimedJob, reportType: BniReportType, historyId: string | undefined, error: string,
+): Promise<void> {
+  try {
+    if (!historyId) throw new Error("Missing scrape history id");
+    await prisma.bniFetchHistory.update({
+      where: { id: historyId, jobId: job.id, chapterId: job.chapterId, reportType },
+      data: { success: false, errorMessage: error },
+    });
+  } catch (historyError) {
+    logger.warn("Could not correct rejected history; recording failure", {
+      jobId: job.id, reportType, error: historyError instanceof Error ? historyError.message : String(historyError),
+    });
+    await createAttemptHistory(job, { data: {
+        chapterId: job.chapterId, jobId: job.id, reportType, reportMonth: job.reportMonth || getCurrentMonth(),
+        success: false, errorMessage: error, completedAt: new Date(),
+    } });
+  }
 }
 
 function mergeWorkerResultData(
@@ -631,142 +746,63 @@ export async function handleJobResult(
   job: ClaimedJob,
   result: ProcessResult
 ): Promise<void> {
+  if (!job.claim) throw new LostClaimError(job.id);
+  const attempt = job.claim.attempts;
   if (result.success) {
-    const resultData: Record<string, { success: boolean; fileSize: number | null; error: string | null }> = {};
+    const outcomes: Record<string, { success: boolean; fileSize: number | null; error: string | null }> = {};
     result.results.forEach((value, key) => {
-      resultData[key] = {
-        success: value.success,
-        fileSize: value.fileBuffer?.length ?? null,
-        error: value.error ?? null,
-      };
+      outcomes[key] = { success: value.success, fileSize: value.fileBuffer?.length ?? null, error: value.error ?? null };
     });
-
+    // The merge and credential result share the row lock, claim fence and rollback.
+    const build = async (persisted: ClaimedJob["resultData"], tx: Prisma.TransactionClient) => {
+      let data = mergeWorkerResultData(persisted, outcomes);
+      if (job.triggerType === RT_LOCK_TRIGGER) data = stampRtLockProof(job, data, result.results);
+      if (job.triggerType === "VALIDATION") {
+        await tx.bniCredential.update({ where: { chapterId: job.chapterId }, data: { validationStatus: "COMPLETED" } });
+      }
+      return data;
+    };
     if (job.triggerType !== RT_LOCK_TRIGGER && job.rtLockTarget) {
-      // A promotion candidate (the claim filter found no effective lock for the meeting): the first
-      // successful run containing SLIPS_AUDIT for that meeting becomes the lock. The same merge as
-      // below, but inside the transaction that takes the lock's advisory lock.
-      await completeJobWithPromotion(
-        job,
-        (persistedResultData) => mergeWorkerResultData(persistedResultData ?? job.resultData, resultData),
-        result.results,
-      );
+      await completeJobWithPromotion(job, build, result.results);
     } else {
-      // Routes persist replay receipts while this job is still claimed. Read the
-      // final row before completion so this worker adds report outcomes without
-      // overwriting receipt or command namespaces.
-      const persisted = await prisma.bniFetchJob.findUnique({
-        where: { id: job.id },
-        select: { resultData: true },
-      });
-      let finalResultData = mergeWorkerResultData(persisted?.resultData ?? job.resultData, resultData);
-      if (job.triggerType === RT_LOCK_TRIGGER) {
-        finalResultData = stampRtLockProof(job, finalResultData, result.results);
-      }
-      await completeJob(job.id, true, finalResultData);
+      await completeJob(job, true, build);
     }
-
-    // A successful validation records the connection result. Schedule activation
-    // and initial synchronization are explicit operator commands.
     if (job.triggerType === "VALIDATION") {
-      try {
-        await prisma.bniCredential.update({
+      logger.info("Credential validation completed; automation remains operator controlled", {
+        chapterId: job.chapterId, jobId: job.id,
+      });
+    }
+    return;
+  }
+
+  if (attempt < job.maxAttempts) {
+    const delayMs = Math.min(
+      config.retry.baseDelayMs * Math.pow(config.retry.backoffMultiplier, attempt - 1),
+      config.retry.maxDelayMs,
+    );
+    await rescheduleJob(job, delayMs, result.error, async (tx) => {
+      if (job.triggerType === "VALIDATION") {
+        await tx.bniCredential.update({
           where: { chapterId: job.chapterId },
-          data: { validationStatus: "COMPLETED" },
-        });
-
-        logger.info("Credential validation completed; automation remains operator controlled", {
-          chapterId: job.chapterId,
-          jobId: job.id,
-        });
-      } catch (error) {
-        logger.error("Failed to record credential validation completion", {
-          chapterId: job.chapterId,
-          jobId: job.id,
-          error: error instanceof Error ? error.message : String(error),
+          data: { validationStatus: `RETRYING_${attempt + 1}`, validationError: result.error || "Validation failed, retrying..." },
         });
       }
-    }
+    });
+    logger.info("Job failed, retry scheduled", {
+      jobId: job.id, chapterId: job.chapterId, attempt, maxAttempts: job.maxAttempts,
+      delaySeconds: Math.floor(delayMs / 1000), error: result.error,
+    });
   } else {
-    // Job failed - check if we should retry
-    if (job.attempts < job.maxAttempts) {
-      // Calculate backoff delay
-      const delayMs = Math.min(
-        config.retry.baseDelayMs * Math.pow(config.retry.backoffMultiplier, job.attempts - 1),
-        config.retry.maxDelayMs
-      );
-
-      logger.info("Job failed, scheduling retry", {
-        jobId: job.id,
-        chapterId: job.chapterId,
-        triggerType: job.triggerType,
-        attempt: job.attempts,
-        maxAttempts: job.maxAttempts,
-        delaySeconds: Math.floor(delayMs / 1000),
-        error: result.error,
-      });
-
-      // For validation jobs, update status to show retry
+    await completeJob(job, false, async (persisted, tx) => {
       if (job.triggerType === "VALIDATION") {
-        try {
-          await prisma.bniCredential.update({
-            where: { chapterId: job.chapterId },
-            data: {
-              validationStatus: `RETRYING_${job.attempts + 1}`, // e.g., "RETRYING_2"
-              validationError: result.error || "Validation failed, retrying...",
-            },
-          });
-
-          logger.info("Updated credential with retry status", {
-            chapterId: job.chapterId,
-            attempt: job.attempts + 1,
-          });
-        } catch (error) {
-          logger.warn("Failed to update credential retry status", {
-            error: error instanceof Error ? error.message : String(error),
-          });
-        }
+        await tx.bniCredential.update({
+          where: { chapterId: job.chapterId },
+          data: { validationStatus: "FAILED", isValidated: false, validationError: result.error || "Validation failed after multiple attempts" },
+        });
       }
-
-      await rescheduleJob(job.id, delayMs, result.error);
-    } else {
-      // Max retries exceeded
-      logger.error("Job failed after max retries", {
-        jobId: job.id,
-        chapterId: job.chapterId,
-        triggerType: job.triggerType,
-        attempts: job.attempts,
-        error: result.error,
-      });
-
-      // For validation jobs, update status to show final failure
-      if (job.triggerType === "VALIDATION") {
-        try {
-          await prisma.bniCredential.update({
-            where: { chapterId: job.chapterId },
-            data: {
-              validationStatus: "FAILED",
-              isValidated: false,
-              validationError: result.error || "Validation failed after multiple attempts",
-            },
-          });
-        } catch (error) {
-          logger.warn("Failed to update credential failure status", {
-            error: error instanceof Error ? error.message : String(error),
-          });
-        }
-      }
-
-      const persisted = await prisma.bniFetchJob.findUnique({
-        where: { id: job.id },
-        select: { resultData: true },
-      });
-      await completeJob(
-        job.id,
-        false,
-        preserveWorkerResultData(persisted?.resultData ?? job.resultData),
-        result.error,
-      );
-    }
+      return preserveWorkerResultData(persisted);
+    }, result.error);
+    logger.error("Job failed after max retries", { jobId: job.id, attempts: attempt, error: result.error });
   }
 }
 
@@ -787,11 +823,13 @@ interface SubmitResult {
  * Submit scraped HTML content to the main app for processing
  */
 async function submitToMainApp(
-  jobId: string,
+  job: ClaimedJob,
   reportType: BniReportType,
   htmlContent: string,
-  reportMonth: string | null
+  reportMonth: string | null,
+  diagnosticOnly?: true
 ): Promise<SubmitResult> {
+  if (!job.claim) throw new LostClaimError(job.id);
   if (!config.api.workerApiKey) {
     return {
       success: false,
@@ -809,11 +847,13 @@ async function submitToMainApp(
           "x-api-key": config.api.workerApiKey,
         },
         body: JSON.stringify({
-          jobId,
+          jobId: job.id,
           reportType,
           htmlContent,
           reportMonth: reportMonth || getCurrentMonth(),
-          workerId: config.workerId,
+          workerId: job.claim.lockedBy,
+          claim: job.claim,
+          ...(diagnosticOnly ? { diagnosticOnly: true } : {}),
         }),
       }
     );
@@ -862,11 +902,12 @@ interface ProfileSubmitResult {
  * Both reports are sent together for merged processing
  */
 async function submitProfileData(
-  jobId: string,
+  job: ClaimedJob,
   chapterId: string,
   rosterHtml?: string,
   trainingHtml?: string
 ): Promise<ProfileSubmitResult> {
+  if (!job.claim) throw new LostClaimError(job.id);
   if (!config.api.workerApiKey) {
     return { success: false, error: "WORKER_API_KEY not configured" };
   }
@@ -881,11 +922,12 @@ async function submitProfileData(
           "x-api-key": config.api.workerApiKey,
         },
         body: JSON.stringify({
-          jobId,
+          jobId: job.id,
           chapterId,
           rosterHtml,
           trainingHtml,
-          workerId: config.workerId,
+          workerId: job.claim.lockedBy,
+          claim: job.claim,
         }),
       }
     );

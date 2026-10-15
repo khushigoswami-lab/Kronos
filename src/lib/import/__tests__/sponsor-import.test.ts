@@ -67,6 +67,7 @@ describe("Sponsor import and preview processing (F07)", () => {
     <!-- SPONSOR REPORT -->
     <table id="parameter_table"><tr><td>Chapter:</td><td>Different Chapter</td></tr></table>
     <table id="__bookmark_1">
+      <tr><th>Sponsor Name</th><th>Count</th></tr>
       <tr id="__TOC_1"><td>Fixture Sponsor</td><td>7</td></tr>
       <tr><td></td><td></td><td></td><td>New Recruit</td><td>Region</td><td>Different Chapter</td><td>01/10/2026</td></tr>
     </table>

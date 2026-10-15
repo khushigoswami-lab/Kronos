@@ -1,8 +1,15 @@
 import { describe, it, expect } from "vitest";
-import { isDeckNumberingStale, type CachedDeckNumbering } from "../deck-numbering-from-cache";
+import { isDeckNumberingStale as checkStale, type CachedDeckNumbering } from "../deck-numbering-from-cache";
 
 function cache(slideKeys: (string | null)[]): CachedDeckNumbering {
-  return { slideKeys, slidesCount: slideKeys.length, generatedAt: "2026-10-14T05:00:00.000Z" };
+  return { slideKeys, slidesCount: slideKeys.length, generatedAt: "2026-10-14T05:00:00.000Z",
+    enabledDefinitions: [...new Set(slideKeys.filter((key): key is string => typeof key === "string"))]
+      .map(slideKey => ({ slideKey, section: "Opening" })),
+  };
+}
+
+function isDeckNumberingStale(value: CachedDeckNumbering | null | undefined, keys: string[]) {
+  return checkStale(value, keys.map(slideKey => ({ slideKey, section: "Opening" })));
 }
 
 describe("isDeckNumberingStale (K1.1 SC3)", () => {
@@ -28,9 +35,20 @@ describe("isDeckNumberingStale (K1.1 SC3)", () => {
     expect(isDeckNumberingStale(cache(["a", "w", "w", "w", "b"]), ["w", "a", "b"])).toBe(true);
   });
 
-  it("ignores unrendered slides and slides added after the last generation", () => {
-    // "empty" is enabled but rendered nothing; "fresh" was created after generating.
-    expect(isDeckNumberingStale(cache(["a", "b"]), ["a", "empty", "b", "fresh"])).toBe(false);
+  it.each([
+    ["new", "a", "b"], ["a", "new", "b"], ["a", "b", "new"],
+  ])("is stale when a newly enabled or added key joins the live order: %j", (...live) => {
+    expect(isDeckNumberingStale(cache(["a", "b"]), live)).toBe(true);
+  });
+
+  it("does not assume enabled keys absent from the cache will render nothing", () => {
+    expect(isDeckNumberingStale(cache(["a", "b"]), ["a", "empty", "b", "fresh"])).toBe(true);
+  });
+
+  it("is stale for replaced membership and empty rendered caches with enabled slides", () => {
+    expect(isDeckNumberingStale(cache(["a", "b"]), ["a", "replacement"])).toBe(true);
+    expect(isDeckNumberingStale(cache([]), ["new"])).toBe(true);
+    expect(isDeckNumberingStale(cache([]), [])).toBe(false);
   });
 
   it("is stale when a rendered slide was disabled, archived or removed since", () => {
@@ -39,5 +57,9 @@ describe("isDeckNumberingStale (K1.1 SC3)", () => {
 
   it("ignores null keys the cache could not trace to a slide definition", () => {
     expect(isDeckNumberingStale(cache([null, "a", null, "b"]), ["a", "b"])).toBe(false);
+  });
+
+  it("does not infer freshness from matching origins without a definition snapshot", () => {
+    expect(isDeckNumberingStale({ slideKeys: ["a", "b"], slidesCount: 2, generatedAt: "legacy" }, ["a", "b"])).toBe(true);
   });
 });

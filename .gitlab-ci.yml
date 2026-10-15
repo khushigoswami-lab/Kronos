@@ -73,14 +73,25 @@ unit-tests:
   variables:
     NPM_CACHE_FAMILY: "node24-alpine-v1"
     NPM_CACHE_POLICY: "pull-push"
+    S21_CHROMIUM_EXECUTABLE_PATH: "/usr/bin/chromium-browser"
   before_script:
-    - apk add --no-cache openssl bash curl
+    # Resolve from this image's Alpine repositories, then install that exact
+    # available revision. Never guess a Chromium revision or use a glibc bundle.
+    - apk update
+    - |
+      chromium_version="$(apk search --exact chromium | sed -n 's/^chromium-//p')"
+      case "$chromium_version" in
+        ''|*[!0-9a-zA-Z._-]*) echo "Expected one available Alpine Chromium revision" >&2; exit 1 ;;
+      esac
+      apk add --no-cache openssl bash curl "chromium=$chromium_version"
+    - test -x "$S21_CHROMIUM_EXECUTABLE_PATH"
+    - '"$S21_CHROMIUM_EXECUTABLE_PATH" --version'
     - npm ci --cache .npm --prefer-offline --no-audit --no-fund
     - npx prisma generate
   script:
     - mkdir -p .ci
     # Keep the existing test deadlines while limiting CPU contention with builds.
-    - npm run test:unit -- --maxWorkers=2 --reporter=json --outputFile=.ci/unit-tests.json
+    - npm run test:unit -- --maxWorkers=2 --reporter=default --reporter=json --outputFile=.ci/unit-tests.json
     - npm run test:node
   artifacts:
     when: always

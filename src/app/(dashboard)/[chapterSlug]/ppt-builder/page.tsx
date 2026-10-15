@@ -1,6 +1,8 @@
 "use client";
 
-import { useState, useEffect, useCallback, useRef, useMemo } from "react";
+import { useState, useEffect, useCallback, useRef, useMemo, useContext } from "react";
+import { QueryClientContext } from "@tanstack/react-query";
+import { PptNumberingRefreshError, refreshPptChapterReads } from "@/lib/ppt/refresh-chapter-reads";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -88,7 +90,47 @@ export default function PPTBuilderPage() {
   const { chapterSlug } = useParams<{ chapterSlug: string }>();
   const { data: membersData, refetch: refetchMembers } = useMembers(selectedChapterId, { status: "ACTIVE", limit: 100 });
   const pptJob = usePptGenerationJob();
-  const clearPptProgress = pptJob.clearProgress;
+  const { clearProgress: clearJobProgress, resume: resumeJob } = pptJob;
+  const queryClient = useContext(QueryClientContext);
+  const completionEpoch = useRef(0);
+  const refreshController = useRef<AbortController | null>(null);
+  const [numberingRefreshError, setNumberingRefreshError] = useState<string | null>(null);
+  useEffect(() => () => {
+    completionEpoch.current += 1;
+    refreshController.current?.abort();
+  }, []);
+  const clearPptProgress = useCallback(() => {
+    completionEpoch.current += 1;
+    refreshController.current?.abort();
+    setNumberingRefreshError(null);
+    clearJobProgress();
+  }, [clearJobProgress]);
+  const refreshAutoReads = useCallback(async (chapterId: string, epoch: number, jobId: string, explicitAdmission = false) => {
+    const requireCurrent = () => {
+      if (completionEpoch.current !== epoch) throw new DOMException("Operation aborted", "AbortError");
+    };
+    requireCurrent();
+    refreshController.current?.abort();
+    const controller = new AbortController();
+    refreshController.current = controller;
+    try {
+      await refreshPptChapterReads(queryClient, chapterId, controller.signal, jobId, { explicitAdmission });
+      requireCurrent();
+    } catch (error) {
+      requireCurrent();
+      if (error instanceof PptNumberingRefreshError) setNumberingRefreshError(error.message);
+      throw error;
+    }
+  }, [queryClient]);
+  const resumeBuilderJob = useCallback(async (storageKey: string, scope: { chapterId: string; meetingDate: string }) => {
+    const epoch = ++completionEpoch.current;
+    refreshController.current?.abort();
+    const result = await resumeJob(storageKey, scope);
+    // The durable flow identity matters: a manual/custom deck cannot publish
+    // the chapter's physical order, even when its job is READY.
+    if (result && storageKey.endsWith(":auto")) await refreshAutoReads(scope.chapterId, epoch, result.jobId);
+    return result;
+  }, [resumeJob, refreshAutoReads]);
 
   const [meetingConfig, setMeetingConfig] = useState<SlideDef[]>([]);
   const [meetingData, setMeetingData] = useState<MeetingData>({ slides: {}, enabled: {} });
@@ -136,7 +178,7 @@ export default function PPTBuilderPage() {
     meetingDate,
     mode,
     clearProgress: clearPptProgress,
-    resume: pptJob.resume,
+    resume: resumeBuilderJob,
     setMode,
     setMeetingDate,
   });
@@ -238,6 +280,9 @@ export default function PPTBuilderPage() {
       "auto",
     );
     const pointerIntent = persistPptBuilderJobPointer(pointer);
+    const epoch = ++completionEpoch.current;
+    refreshController.current?.abort();
+    setNumberingRefreshError(null);
     try {
       const result = await pptJob.submit({
         url: "/api/ppt/auto-generate",
@@ -254,8 +299,10 @@ export default function PPTBuilderPage() {
         chapterId: selectedChapterId,
         meetingDate,
       });
+      await refreshAutoReads(selectedChapterId, epoch, result.jobId, true);
       toast.success(`ZIP ready with ${result.slidesCount} slides`);
     } catch (e) {
+      if (completionEpoch.current !== epoch) return;
       clearPptBuilderJobPointer(selectedChapterId, pointer.storageKey, pointerIntent);
       toast.error("Error: " + (e instanceof Error ? e.message : "Auto-generation failed"));
     }
@@ -428,6 +475,9 @@ export default function PPTBuilderPage() {
       toast.error("Pick a valid meeting date first");
       return;
     }
+    completionEpoch.current += 1;
+    refreshController.current?.abort();
+    setNumberingRefreshError(null);
     let payloadForGeneration = meetingData;
     // Save current cards first, and use the response rather than stale client state.
     if (selectedSlideId) {
@@ -592,6 +642,7 @@ export default function PPTBuilderPage() {
       </div>
 
       {/* ═══ AUTO GENERATE MODE ═══ */}
+      {numberingRefreshError && <p role="alert" className="text-sm text-destructive">{numberingRefreshError}</p>}
       {mode === "auto" && (
         <div className="space-y-4">
           {/* Meeting Date + Generate Button */}
