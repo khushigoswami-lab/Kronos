@@ -1,8 +1,13 @@
 // @vitest-environment node
 // Real queue modules. Only persistence is synthetic; no browser/network mocks.
 /* eslint-disable @typescript-eslint/no-explicit-any */
-import { beforeEach, afterEach, describe, expect, test, vi } from "vitest";
+import { beforeEach, afterEach, afterAll, describe, expect, test, vi } from "vitest";
 import { Prisma } from "@prisma/client";
+import { canonicalJsonSha256 } from "@/lib/profile-preservation";
+
+// The real queue config captures the worker identity during module evaluation.
+vi.hoisted(() => { vi.stubEnv("WORKER_ID", "synthetic-worker"); });
+afterAll(() => vi.unstubAllEnvs());
 
 const persistence = vi.hoisted(() => ({ db: null as any }));
 vi.mock("../db/prisma", () => ({ prisma: new Proxy({}, { get: (_, key) => persistence.db[key] }) }));
@@ -13,7 +18,14 @@ import { applyRtLockToClaimedJob, completeJobWithPromotion, isEffectiveRtLockRow
 
 const NOW = new Date("2026-10-06T16:21:00Z");
 const chapter = { id: "chapter", name: "Synthetic", timezone: "Asia/Kolkata", meetingDay: "WEDNESDAY", slipCutoffDayOffset: -1, slipCutoffTimeOfDay: "21:30" };
-const receipts = { PALMS: { result: { success: true } }, SLIPS_AUDIT: { result: { success: true } } };
+// Persisted acceptance uses the same canonical input as the app helper.
+const acceptedReceipt = (reportType: "PALMS" | "SLIPS_AUDIT") => ({
+  v: 1,
+  payloadHash: canonicalJsonSha256({ v: 1, reportType, payload: { htmlContent: `<${reportType}/>` } }),
+  result: { success: true, recalculate: reportType, response: { success: true },
+    alert: { chapterId: chapter.id, reportType } },
+});
+const receipts = { PALMS: acceptedReceipt("PALMS"), SLIPS_AUDIT: acceptedReceipt("SLIPS_AUDIT") };
 const clone = <T>(v: T): T => structuredClone(v);
 function deferred() { let resolve!: () => void; const promise = new Promise<void>(r => { resolve = r; }); return { promise, resolve }; }
 

@@ -2,9 +2,13 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 // Actual processor + profile route + canonical receipt + preservation + claim
 // helpers. Only browser/transport and persistence I/O are injected here.
-import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { afterAll, afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { NextRequest } from 'next/server';
 import { Prisma, type BniReportType } from '@prisma/client';
+// Both the real worker config and route capture this key during module evaluation.
+vi.hoisted(() => { vi.stubEnv('WORKER_API_KEY', 's31-synthetic-key'); });
+afterAll(() => vi.unstubAllEnvs());
+
 vi.mock('@/lib/prisma', async () => ({ prisma: (await import('@/../worker/src/__tests__/helpers/fake-job-db')).fakeDb.prisma }));
 vi.mock('@/../worker/src/db/prisma', async () => ({ prisma: (await import('@/../worker/src/__tests__/helpers/fake-job-db')).fakeDb.prisma }));
 vi.mock('@/../worker/src/utils/logger', () => ({ logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() } }));
@@ -70,7 +74,6 @@ beforeEach(() => {
   loseResponse = false; rejectOther = false; activeTransactions = 0;
   profile = { id: 'synthetic-profile', memberId: 'synthetic-member', companyName: 'Before',
     productsServices: 'preserved', updatedAt: new Date('2026-10-01T00:00:00Z') };
-  config.api.workerApiKey = 's31-synthetic-key';
   fakeDb.prisma.$queryRaw.mockImplementation(rawQuery);
   fakeDb.prisma.bniFetchJob.update.mockImplementation(jobUpdate);
   fakeDb.prisma.bniFetchJob.findUnique.mockImplementation(async ({ where }: any) =>
@@ -463,7 +466,10 @@ function reportAcceptanceTransport() {
       }, async ({ tx, job }) => {
         await tx.bniFetchHistory.create({ data: { chapterId: job.chapterId, jobId: job.id, reportType: body.reportType,
           reportMonth: '2026-10', startedAt: new Date(), success: true, metadata: { injectedReportImport: true } } });
-        return { success: true };
+        // The actual helper persists this accepted import result and canonical
+        // v1 payload hash in the same claimed transaction.
+        return { success: true, recalculate: body.reportType, response: { success: true },
+          alert: { chapterId: job.chapterId, reportType: body.reportType } };
       });
       if (body.reportType === 'SLIPS_AUDIT' && duplicateSlipsResponse) {
         const replay = await withClaimedBniSubmission({ jobId: body.jobId, workerId: body.workerId, claim: body.claim,

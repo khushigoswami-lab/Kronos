@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { NextRequest } from 'next/server';
 import { Prisma } from '@prisma/client';
@@ -18,9 +18,12 @@ const pg = url ? describe : describe.skip;
 pg('sponsor import preserves existing facts on empty extraction (real PostgreSQL)', () => {
   let POST: typeof import('../route').POST;
   beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-10-15T12:00:00Z'));
     (checkFetchTransitionAndAlert as ReturnType<typeof vi.fn>).mockResolvedValue(undefined);
     (recalculateAllScores as ReturnType<typeof vi.fn>).mockResolvedValue(undefined);
   });
+  afterEach(() => vi.useRealTimers());
   beforeAll(async () => {
     process.env.WORKER_API_KEY = 'synthetic-sponsor-integrity-key';
     ({ POST } = await import('../route'));
@@ -41,7 +44,7 @@ pg('sponsor import preserves existing facts on empty extraction (real PostgreSQL
     }
     const before = await prisma.rawActivityData.findMany({ where: { id: { in: ids } }, orderBy: { id: 'asc' } });
     let htmlContent = '<!-- SPONSOR REPORT --><table id="parameter_table"><tr><td>Chapter:</td><td>'+chapter.name+'</td></tr></table>';
-    if (mode === 'supported') htmlContent += '<table id="__bookmark_1"><tr id="__TOC_1"><td>Fixture Sponsor</td><td>7</td></tr><tr><td></td><td></td><td></td><td>Fixture Recipient</td><td>Region</td><td>Chapter</td><td>01/10/2026</td></tr></table>';
+    if (mode === 'supported') htmlContent = sponsorHtml(chapter.name, 7);
     const parserSpy = mode === 'empty-parser' ? vi.spyOn(sponsorParser, 'parseHtmlSponsorReport').mockReturnValue({ success: true, warnings: [], data: { type: 'SPONSOR', metadata: { chapterName: chapter.name, dateFrom: '', dateTo: '', headerRow: 0 }, records: [], aggregatedByMember: [], totalRows: 0 } }) : null;
     const response = await POST(new NextRequest('http://localhost/api/internal/bni-fetch/submit', { method: 'POST', headers: { 'x-api-key': 'synthetic-sponsor-integrity-key', 'content-type': 'application/json' }, body: JSON.stringify({ jobId: job.id, reportType: 'SPONSOR', htmlContent, reportMonth: '2026-10', workerId: 'sponsor-integrity-fixture', claim }) }));
     parserSpy?.mockRestore();
@@ -110,9 +113,15 @@ pg('sponsor import preserves existing facts on empty extraction (real PostgreSQL
   }
 
   function sponsorHtml(chapterName: string, totalSponsored = 4): string {
-    return `<!-- SPONSOR REPORT --><table id="parameter_table"><tr><td>Chapter:</td><td>${chapterName}</td></tr></table>
-      <table id="__bookmark_1"><tr id="__TOC_1"><td>Fixture Sponsor</td><td>${totalSponsored}</td></tr>
-      <tr><td></td><td></td><td></td><td>Fixture Recipient</td><td>Region</td><td>${chapterName}</td><td>01/10/2026</td></tr></table>`;
+    // Cover the rolling window without granting full-lifetime downward correction.
+    // Exactly one detail belongs to October; the others predate the rolling window.
+    const details = Array.from({ length: totalSponsored }, (_, index) =>
+      `<tr><td></td><td></td><td></td><td>Fixture Recipient ${index + 1}</td><td></td><td>Fixture Region</td><td>${chapterName}</td><td>${index === 0 ? '01/10/2026' : '01/01/2020'}</td></tr>`
+    ).join('');
+    return `<!-- SPONSOR REPORT --><table id="parameter_table"><tr><td>Chapter:</td><td>${chapterName}</td></tr>
+      <tr><td>From:</td><td>01/01/2020</td></tr><tr><td>To:</td><td>15/10/2026</td></tr></table>
+      <table id="__bookmark_1"><tr><th>Sponsor Name</th><th>Total Members Sponsored</th></tr>
+      <tr id="__TOC_1"><td>Fixture Sponsor</td><td>${totalSponsored}</td></tr>${details}</table>`;
   }
 
   async function submitSponsorFixture(fixture: SponsorFixture, htmlContent = sponsorHtml(fixture.chapterName)) {
