@@ -778,6 +778,9 @@ def _build_multi_person_rows(prs, title, people, title_color=None,
             # Keep the existing one-card portrait from the legacy delegation.
             slide = build_single_person_slide(prs, {
                 'title': title, 'photo': person.get('photo', ''),
+                'photo_crop_x': person.get('photo_crop_x'),
+                'photo_crop_y': person.get('photo_crop_y'),
+                'photo_crop_zoom': person.get('photo_crop_zoom'),
             }, binding_names={'photo': 'photos'})
             render_explicit_member_captions(
                 slide, person, member_fields,
@@ -790,6 +793,9 @@ def _build_multi_person_rows(prs, title, people, title_color=None,
             'name': person.get('name', ''),
             'subtitle': person.get('role', ''),
             'photo': person.get('photo', ''),
+            'photo_crop_x': person.get('photo_crop_x'),
+            'photo_crop_y': person.get('photo_crop_y'),
+            'photo_crop_zoom': person.get('photo_crop_zoom'),
         }
         return build_single_person_slide(
             prs,
@@ -1075,6 +1081,9 @@ def build_presenter_card_slide(prs, data=None):
         'company': data.get('company', ''),
         'category': data.get('category', ''),
         'photo': data.get('photo', ''),
+        'photo_crop_x': data.get('photo_crop_x'),
+        'photo_crop_y': data.get('photo_crop_y'),
+        'photo_crop_zoom': data.get('photo_crop_zoom'),
     })
 
 

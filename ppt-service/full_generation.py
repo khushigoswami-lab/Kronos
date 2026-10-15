@@ -277,6 +277,10 @@ def build_slides_config(payload: Mapping[str, Any]) -> list[dict[str, Any]]:
                             ):
                                 if card_data.get(person_field_key):
                                     person[person_field_key] = card_data[person_field_key]
+                            if person_field.get('type') == 'person_list':
+                                for crop_key in ('photo_crop_x', 'photo_crop_y', 'photo_crop_zoom'):
+                                    if crop_key in card_data:
+                                        person[crop_key] = card_data[crop_key]
                             if person.get('name'):
                                 people.append(person)
                         card = {person_key: people}
