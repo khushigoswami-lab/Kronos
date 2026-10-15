@@ -128,6 +128,41 @@ function definitions() {
 }
 
 describe("POST /api/ppt/generate-bundle job submission", () => {
+  it.each([
+    { name: "UTC", report_cutoff: "2026-08-25T16:00:00.000Z", cutoff: "2026-08-25T16:00:00.000Z" },
+    { name: "explicit offset", report_cutoff: "2026-08-25T21:30:00+05:30", cutoff: "2026-08-25T21:30:00+05:30" },
+    { name: "absent", cutoff: undefined },
+    { name: "null", report_cutoff: null, cutoff: undefined },
+    ...["", "2026-08-25", "2026-02-30T16:00:00Z", "2026-08-25T16:00:00", "2026-08-25T16:00:00Z /private/member.jpg", "Traceback C:\\private\\member.jpg", 42, {}].map((report_cutoff) => ({ name: `invalid ${JSON.stringify(report_cutoff)}`, report_cutoff, cutoff: undefined })),
+  ])("uses only a valid explicit cutoff for manual omissions ($name)", async (entry) => {
+    mocks.prisma.slideDefinition.findMany.mockResolvedValue([
+      { slideKey: "test_image", label: "Test Image", isEnabled: true, templateKey: "image_slide", config: {} },
+      { slideKey: "slide_9", label: "Test Linked Deck", isEnabled: true, templateKey: "external_pptx", config: {} },
+      { slideKey: "neighbor", label: "Neighbor", isEnabled: true, templateKey: "title_only", config: {} },
+    ]);
+    mocks.collectExternalAttachments.mockRejectedValue(Object.assign(new Error("private /app/uploads/slide_9.pptx"), { code: "ENOENT" }));
+    const input = {
+      meetingDate: "2026-08-26T00:00:00.000Z",
+      ...(Object.hasOwn(entry, "report_cutoff") ? { report_cutoff: entry.report_cutoff } : {}),
+      slides: { slide_9: { pptx_path: "/uploads/slide_9.pptx", pptx_rel_target: "./presentations/slide_9.pptx" }, neighbor: { title: "Before and after" } },
+      slide_order: ["neighbor", "test_image", "slide_9"],
+    };
+    expect((await POST(manualRequest(input))).status).toBe(202);
+    const submitted = mocks.submitPptJob.mock.calls[0][0];
+    const context = entry.cutoff ? { cutoffDate: entry.cutoff } : {};
+    expect(submitted.payload.warnings).toEqual([
+      { code: "SLIDE_SKIPPED_MISSING_MEDIA", slideKey: "test_image", label: "Test Image", reason: "Its required media is missing.", ...context },
+      { code: "ATTACHMENT_MISSING", slideKey: "slide_9", label: "Test Linked Deck", reason: "Its linked PowerPoint file is missing.", ...context },
+    ]);
+    expect(submitted.attachments).toEqual([]);
+    expect(submitted.payload.enabled).toEqual({ test_image: false, slide_9: false, neighbor: true });
+    expect(submitted.payload.slide_order).toEqual(input.slide_order);
+    expect(submitted.payload.slides.neighbor).toEqual(input.slides.neighbor);
+    if (entry.cutoff) expect(submitted.payload.report_cutoff).toBe(entry.cutoff);
+    else if (Object.hasOwn(entry, "report_cutoff") && entry.report_cutoff === null) expect(submitted.payload.report_cutoff).toBeNull();
+    else expect(submitted.payload).not.toHaveProperty("report_cutoff");
+  });
+
   it.each(["live", "saved"])("excludes archived ordinary/custom/role/copy definitions from the submitted %s snapshot", async (context) => {
     const actual = await vi.importActual<typeof import("@/lib/ppt/bundle")>("@/lib/ppt/bundle");
     mocks.prepareExternalPptxPayload.mockImplementation(actual.prepareExternalPptxPayload);

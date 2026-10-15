@@ -1116,7 +1116,7 @@ def generate_full():
             'filename': filename,
             'slides_count': result.slides_count,
             'slide_keys': result.slide_keys,
-            'warnings': generation_warnings(result),
+            'warnings': generation_warnings(result, report_cutoff=payload.get('report_cutoff')),
         })
 
     except NoRenderableSlidesError as e:

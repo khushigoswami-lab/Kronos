@@ -3,6 +3,7 @@ import json
 import re
 from copy import deepcopy
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Any, Mapping
 
 from meeting_config import MEETING_SLIDES
@@ -10,6 +11,10 @@ from slide_templates import build_full_presentation, _plain_slide_label
 
 
 OVERFLOW_KEY_RE = re.compile(r'^(?P<base>.+)__(?P<idx>\d+)$')
+_REPORT_CUTOFF_RE = re.compile(
+    r'[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9]'
+    r'(?::[0-5][0-9](?:\.[0-9]+)?)?(?:Z|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])'
+)
 
 
 @dataclass(frozen=True)
@@ -24,11 +29,24 @@ MEMBERSHIP_TENURE_COLLISION_REASON = 'The membership tenure could not be shown b
 MEMBERSHIP_TENURE_MISMATCH_REASON = 'The existing membership tenure does not match the current member tenure.'
 
 
-def generation_warnings(result: GenerationResult) -> list[dict]:
+def _valid_report_cutoff(value: object) -> str | None:
+    """Match the public ISO datetime-with-offset contract, retaining its exact text."""
+    if not isinstance(value, str) or not _REPORT_CUTOFF_RE.fullmatch(value):
+        return None
+    try:
+        datetime.fromisoformat(value)
+    except ValueError:
+        return None
+    return value
+
+
+def generation_warnings(result: GenerationResult, report_cutoff: str | None = None) -> list[dict]:
     """Public tagged warnings; raw renderer diagnostics remain private."""
+    cutoff = _valid_report_cutoff(report_cutoff)
     warnings = [{
         'code': 'SLIDE_OMITTED', 'slideKey': item['slide_key'],
         'label': item['label'], 'reason': item['reason'],
+        **({'cutoffDate': cutoff} if cutoff is not None else {}),
     } for item in result.omitted]
     seen = set()
     for diagnostic in result.diagnostics:

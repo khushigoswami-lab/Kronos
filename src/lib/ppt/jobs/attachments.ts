@@ -1,6 +1,6 @@
 import { collectExternalAttachments } from "@/lib/ppt/bundle";
 import type { PptExternalAttachment, PptSlideWarning } from "./types";
-import { slideWarning } from "./warnings";
+import { reportCutoffFromPayload, slideWarning } from "./warnings";
 
 function record(value: unknown): Record<string, unknown> | null {
   return value && typeof value === "object" && !Array.isArray(value)
@@ -28,6 +28,7 @@ export async function collectSkipSafeAttachments(
   ));
   const attachments: PptExternalAttachment[] = [];
   const warnings: PptSlideWarning[] = [];
+  const reportCutoff = reportCutoffFromPayload(payload);
   const slides = record(payload.slides) ?? {};
   const enabled = record(payload.enabled) ?? {};
   for (const result of collected) {
@@ -62,7 +63,7 @@ export async function collectSkipSafeAttachments(
     payload.enabled = enabled;
     warnings.push(slideWarning("ATTACHMENT_MISSING", owner,
       `${labels[owner] || owner}${powerSlot ? " (Power Slot)" : ""}`,
-      "Its linked PowerPoint file is missing."));
+      "Its linked PowerPoint file is missing.", reportCutoff));
   }
   return { attachments, warnings };
 }

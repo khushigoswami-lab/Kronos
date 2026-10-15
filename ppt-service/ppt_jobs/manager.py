@@ -441,8 +441,9 @@ class PptJobManager:
             result = self.renderer(render_payload, str(intermediate))
             record.slides_count = result.slides_count
             record.slide_keys = list(result.slide_keys)
+            runtime_warnings = generation_warnings(result, report_cutoff=render_payload.get("report_cutoff"))
             record.warnings.extend(
-                JobWarning.from_public_dict(warning) for warning in generation_warnings(result)
+                JobWarning.from_public_dict(warning) for warning in runtime_warnings
             )
             record.phase = "packaging"
             self.store.save(record)

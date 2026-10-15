@@ -1,5 +1,6 @@
 """Weekly presentation and referral/testimonial slide templates."""
 import copy
+import io
 import logging
 import os
 import unicodedata
@@ -13,7 +14,7 @@ from theme import (
     RED, DARK_RED, BLACK, WHITE, GRAY, DARK_GRAY, NEXT_GRAY,
     SLIDE_W, SLIDE_H, BNI_LOGO, ASSETS_DIR,
     _add_rounded_photo,
-    _add_video_with_black_bg, _set_video_autoplay,
+    _set_video_autoplay,
     _video_contain_rect, _video_display_size,
     generate_countdown_video, _generate_countdown_poster, photo_rect_mode,
     fit_font_size,
@@ -778,10 +779,11 @@ def render_selected_member_master(prs, template_key, data, document, asset_looku
     media_box = None
     video_path = ""
     prepared = None
+    pad_color = _resolve_intro_pad_color(media_slot, document)
     if media_slot and has_requested_media and not is_fff:
         media_box = media_slot["bbox"]
         timer = int(data.get("timer", 30 if template_key == "weekly_presentation" else 15))
-        prepared = _resolve_intro(data, timer, media_box, media_slot["mediaFit"])
+        prepared = _resolve_intro(data, timer, media_box, media_slot["mediaFit"], pad_color)
         video_path = prepared or data.get("video_path", "")
     has_media = bool(video_path and os.path.isfile(video_path))
 
@@ -833,7 +835,7 @@ def render_selected_member_master(prs, template_key, data, document, asset_looku
 
     if has_media:
         media_start = len(slide.shapes)
-        _add_slot_movie(slide, video_path, media_box, prepare_intro_poster(video_path, _INTRO_CACHE_DIR))
+        _add_slot_movie(slide, video_path, media_box, prepare_intro_poster(video_path, _INTRO_CACHE_DIR), pad_color)
         bind_new_shapes(slide, "member_intro_media" if prepared else "video_path", media_start)
     # Product media is optional. A stale upload reference must not add an
     # ``Image not found`` card beside an otherwise valid member slide.
@@ -853,27 +855,74 @@ def render_selected_member_master(prs, template_key, data, document, asset_looku
     return True
 
 
-def _add_slot_movie(slide, path, bbox, poster_path):
-    """Draw a movie and its black letterbox background at one saved slot."""
-    black = slide.shapes.add_shape(
+def _resolve_intro_pad_color(media_slot=None, document=None):
+    if media_slot and media_slot.get("mediaBackground"):
+        return media_slot["mediaBackground"]
+    if document and isinstance(document.get("background"), dict) and document["background"].get("type") == "color" and document["background"].get("value"):
+        return document["background"]["value"]
+    theme = current_chapter_theme()
+    if theme and isinstance(theme.get("palette"), dict) and theme["palette"].get("background"):
+        return theme["palette"]["background"]
+    return "black"
+
+
+def _add_slot_movie(slide, path, bbox, poster_path, pad_color=None):
+    """Draw a movie and its background letterbox at one saved slot."""
+    bg = slide.shapes.add_shape(
         MSO_SHAPE.RECTANGLE,
         left=Inches(bbox["x"]), top=Inches(bbox["y"]),
         width=Inches(bbox["w"]), height=Inches(bbox["h"]),
     )
-    black.fill.solid()
-    black.fill.fore_color.rgb = BLACK
-    black.line.fill.background()
+    bg.fill.solid()
+    if pad_color and isinstance(pad_color, str) and (pad_color.startswith("#") or pad_color.startswith("0x")):
+        bg.fill.fore_color.rgb = _hex_to_rgb(pad_color)
+    elif pad_color and str(pad_color).lower() == "white":
+        bg.fill.fore_color.rgb = RGBColor(255, 255, 255)
+    else:
+        bg.fill.fore_color.rgb = RGBColor(0, 0, 0)
+    bg.line.fill.background()
     movie_x, movie_y, movie_w, movie_h = _video_contain_rect(
         bbox["x"], bbox["y"], bbox["w"], bbox["h"],
         *(_video_display_size(path) or (0, 0)),
     )
-    movie = slide.shapes.add_movie(
-        path,
-        left=Inches(movie_x), top=Inches(movie_y),
-        width=Inches(movie_w), height=Inches(movie_h),
-        mime_type="video/mp4",
-        poster_frame_image=str(poster_path) if poster_path else None,
-    )
+    from PIL import Image
+    from pptx.parts.image import Image as PptxImage
+    from member_intro_media import _hex_or_name_to_rgb
+    from theme import _video_poster_dimensions
+
+    resolved_poster = str(poster_path) if poster_path else None
+    try:
+        if not resolved_poster:
+            raise ValueError("missing poster")
+        with Image.open(resolved_poster) as poster:
+            poster.load()
+        # Use the same format checks as add_movie, in addition to pixel decoding.
+        PptxImage.from_file(resolved_poster).ext
+    except Exception:
+        pw, ph = _video_poster_dimensions(movie_w, movie_h)
+        resolved_poster = io.BytesIO()
+        Image.new("RGB", (pw, ph), _hex_or_name_to_rgb(pad_color or "black")).save(resolved_poster, "PNG")
+        resolved_poster.seek(0)
+
+    media_start = len(slide.shapes)
+    try:
+        movie = slide.shapes.add_movie(
+            path,
+            left=Inches(movie_x), top=Inches(movie_y),
+            width=Inches(movie_w), height=Inches(movie_h),
+            mime_type="video/mp4", poster_frame_image=resolved_poster,
+        )
+    except Exception:
+        # Optional media must never remove a member card. Drop any partially
+        # inserted movie shapes and retain its readable poster as a still.
+        for shape in list(slide.shapes)[media_start:]:
+            slide.shapes._spTree.remove(shape._element)
+        if hasattr(resolved_poster, "seek"):
+            resolved_poster.seek(0)
+        log.warning("member movie could not be embedded; using its safe still poster")
+        return slide.shapes.add_picture(resolved_poster,
+            left=Inches(movie_x), top=Inches(movie_y),
+            width=Inches(movie_w), height=Inches(movie_h))
     _set_autoplay_without_replacing_existing_timing(slide, movie)
     return movie
 
@@ -931,10 +980,12 @@ def _render_linked_weekly_slide(prs, data, document, asset_lookup):
 
     timer = int(data.get("timer", 30))
     media_bbox, fit = _weekly_media_bbox(document, slots)
-    intro_path = _resolve_intro(data, timer, media_bbox, fit) if media_bbox else None
+    pad_color = _resolve_intro_pad_color(_weekly_slot(document, "product_media", "photo_grid", 1)
+                                         or slots.get("member_intro_media") or slots.get("video_path"), document)
+    intro_path = _resolve_intro(data, timer, media_bbox, fit, pad_color) if media_bbox else None
     video_path = str(intro_path) if intro_path else data.get("video_path", "")
     if media_bbox and video_path and os.path.isfile(video_path):
-        _add_slot_movie(slide, video_path, media_bbox, prepare_intro_poster(video_path, _INTRO_CACHE_DIR))
+        _add_slot_movie(slide, video_path, media_bbox, prepare_intro_poster(video_path, _INTRO_CACHE_DIR), pad_color)
     # Product media is optional. Do not make a stale upload reference look
     # like a broken member card; the explicit portrait No Photo fallback stays
     # visible through _add_rounded_photo.
@@ -947,7 +998,7 @@ def _render_linked_weekly_slide(prs, data, document, asset_lookup):
     return slide
 
 
-def _resolve_intro(data, timer, media_bbox=None, fit="contain"):
+def _resolve_intro(data, timer, media_bbox=None, fit="contain", pad_color=None):
     """Pick video_path from uploaded member media (trim/stitch) or fall through."""
     intro = prepare_intro_media(
         member_id=str(data.get('member_id') or data.get('name') or 'unknown'),
@@ -958,6 +1009,7 @@ def _resolve_intro(data, timer, media_bbox=None, fit="contain"):
         target_width=media_bbox["w"] if media_bbox else None,
         target_height=media_bbox["h"] if media_bbox else None,
         fit=fit,
+        pad_color=pad_color or _resolve_intro_pad_color(),
     )
     return str(intro) if intro else ''
 
@@ -1144,7 +1196,8 @@ def build_weekly_presentation_slide(prs, data=None, resolved_layout=None, asset_
         return _render_linked_weekly_slide(prs, data, resolved_layout, asset_lookup or {})
     timer = int(data.get('timer', 30))
     audio_file = data.get('audio_file', None)
-    intro_path = _resolve_intro(data, timer)
+    pad_color = _resolve_intro_pad_color()
+    intro_path = _resolve_intro(data, timer, pad_color=pad_color)
     video_path = intro_path or data.get('video_path', '')
     _is_url = video_path and (video_path.startswith('http://') or video_path.startswith('https://'))
     has_video = video_path and not _is_url and os.path.exists(video_path)
@@ -1283,7 +1336,9 @@ def build_weekly_presentation_slide(prs, data=None, resolved_layout=None, asset_
         vid_w = int(SLIDE_W - LEFT_W)
         vid_h = int(SLIDE_H - BOTTOM_H)
         media_start = len(slide.shapes)
-        _add_video_with_black_bg(slide, video_path, vid_left, 0, vid_w, vid_h, autoplay=True)
+        _add_slot_movie(slide, video_path,
+            {"x": vid_left / 914400, "y": 0, "w": vid_w / 914400, "h": vid_h / 914400},
+            prepare_intro_poster(video_path, _INTRO_CACHE_DIR), pad_color)
         if intro_path:
             bind_new_shapes(slide, "member_intro_media", media_start)
         elif data.get('video_path'):
@@ -1589,7 +1644,8 @@ def build_referrals_testimonials_slide(prs, data=None):
         has_video = False
     else:
         timer = int(data.get('timer', 15))
-        intro_path = _resolve_intro(data, timer)
+        pad_color = _resolve_intro_pad_color()
+        intro_path = _resolve_intro(data, timer, pad_color=pad_color)
         video_path = intro_path or data.get('video_path', '')
         _is_url = video_path and (video_path.startswith('http://') or video_path.startswith('https://'))
         has_video = video_path and not _is_url and os.path.exists(video_path)
@@ -1767,7 +1823,9 @@ def build_referrals_testimonials_slide(prs, data=None):
         vid_w = int(SLIDE_W - LEFT_W)
         vid_h = int(SLIDE_H - BOTTOM_H)
         media_start = len(slide.shapes)
-        _add_video_with_black_bg(slide, video_path, vid_left, 0, vid_w, vid_h, autoplay=True)
+        _add_slot_movie(slide, video_path,
+            {"x": vid_left / 914400, "y": 0, "w": vid_w / 914400, "h": vid_h / 914400},
+            prepare_intro_poster(video_path, _INTRO_CACHE_DIR), pad_color)
         if intro_path:
             bind_new_shapes(slide, "member_intro_media", media_start)
         elif data.get('video_path'):
