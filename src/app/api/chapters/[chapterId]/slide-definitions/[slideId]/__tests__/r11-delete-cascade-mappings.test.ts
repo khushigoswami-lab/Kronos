@@ -1,13 +1,5 @@
-// R11 / M33 — SlideDefinition DELETE cascades to RoleSlideMapping rows.
-//
-// Pre-R11 the DELETE handler just deleted the SlideDefinition row. Because
-// RoleSlideMapping.slideId stores slideKey strings (not Prisma FKs — see
-// schema.prisma + generators/designation.ts), the mappings are NOT cascaded
-// by the database. Result: every clone-then-delete leaves orphan mappings
-// that pollute /numbering and /slide-health queries.
-//
-// R11 contract: inside the same Prisma transaction, deleteMany the
-// RoleSlideMapping rows BEFORE deleting the SlideDefinition.
+// K1.4 supersedes the R11 hard-delete cascade: role mappings and assets
+// belong to the recoverable before-image and must survive archive and Undo.
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { NextRequest } from "next/server";
 import type { Session } from "next-auth";
@@ -19,6 +11,7 @@ vi.mock("@/lib/prisma", () => {
       findMany: vi.fn(),
       delete: vi.fn(),
       update: vi.fn(),
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
     },
     roleSlideMapping: {
       deleteMany: vi.fn(),
@@ -109,83 +102,19 @@ beforeEach(() => {
   vi.mocked(prisma.roleSlideMapping.deleteMany).mockResolvedValue({ count: 0 } as never);
 });
 
-describe("R11 M33 — DELETE cascades RoleSlideMapping rows", () => {
-  it("deletes RoleSlideMapping rows for the slide's slideKey BEFORE deleting the SlideDefinition", async () => {
-    vi.mocked(prisma.slideDefinition.findFirst).mockResolvedValue(null).mockResolvedValueOnce(
-      customSlide() as never,
-    );
-    vi.mocked(prisma.roleSlideMapping.deleteMany).mockResolvedValue({
-      count: 2,
-    } as never);
-
-    // Track call order so we can assert mappings → slide.
-    const callOrder: string[] = [];
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    vi.mocked(prisma.roleSlideMapping.deleteMany as any).mockImplementationOnce(
-      async () => {
-        callOrder.push("roleSlideMapping.deleteMany");
-        return { count: 2 };
-      },
-    );
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    vi.mocked(prisma.slideDefinition.delete as any).mockImplementationOnce(
-      async () => {
-        callOrder.push("slideDefinition.delete");
-        return {};
-      },
-    );
-
-    const res = await DELETE(makeDELETE(), {
-      params: Promise.resolve({ chapterId: CHAPTER_ID, slideId: SLIDE_ID }),
+describe("K1.4 preserves mappings during recoverable delete", () => {
+  for (const isCustom of [true, false]) {
+    it(`archives ${isCustom ? 'custom' : 'catalog'} rows without deleting role mappings or assets`, async () => {
+      vi.mocked(prisma.slideDefinition.findFirst).mockResolvedValue(null).mockResolvedValueOnce(customSlide({ isCustom }) as never);
+      const response = await DELETE(makeDELETE(), { params: Promise.resolve({ chapterId: CHAPTER_ID, slideId: SLIDE_ID }) });
+      expect(response.status).toBe(200);
+      expect(prisma.roleSlideMapping.deleteMany).not.toHaveBeenCalled();
+      expect(prisma.slideDefinition.delete).not.toHaveBeenCalled();
+      expect(fsMocks.unlink).not.toHaveBeenCalled();
+      expect(prisma.slideDefinition.updateMany).toHaveBeenCalledWith({
+        where: { chapterId: CHAPTER_ID, id: { in: [SLIDE_ID] }, isArchived: false },
+        data: { isArchived: true, archiveBatchId: expect.any(String), archivedAt: expect.any(Date), updatedBy: 'user-1' },
+      });
     });
-    expect(res.status).toBe(200);
-
-    expect(prisma.roleSlideMapping.deleteMany).toHaveBeenCalledWith({
-      where: { chapterId: CHAPTER_ID, slideId: SLIDE_KEY },
-    });
-    expect(prisma.slideDefinition.delete).toHaveBeenCalledWith({
-      where: { id: SLIDE_ID, chapterId: CHAPTER_ID },
-    });
-
-    // The mappings MUST be deleted before the SlideDefinition row, so a
-    // mid-transaction failure can never orphan the mappings.
-    expect(callOrder).toEqual([
-      "roleSlideMapping.deleteMany",
-      "slideDefinition.delete",
-    ]);
-  });
-
-  it("still deletes the SlideDefinition when there are zero mappings to cascade", async () => {
-    vi.mocked(prisma.slideDefinition.findFirst).mockResolvedValue(null).mockResolvedValueOnce(
-      customSlide() as never,
-    );
-    vi.mocked(prisma.roleSlideMapping.deleteMany).mockResolvedValue({
-      count: 0,
-    } as never);
-
-    const res = await DELETE(makeDELETE(), {
-      params: Promise.resolve({ chapterId: CHAPTER_ID, slideId: SLIDE_ID }),
-    });
-    expect(res.status).toBe(200);
-    expect(prisma.roleSlideMapping.deleteMany).toHaveBeenCalledTimes(1);
-    expect(prisma.slideDefinition.delete).toHaveBeenCalledTimes(1);
-  });
-
-  it("archives catalog slides instead of cascading a hard delete", async () => {
-    vi.mocked(prisma.slideDefinition.findFirst).mockResolvedValue(null).mockResolvedValueOnce(
-      customSlide({ isCustom: false }) as never,
-    );
-    vi.mocked(prisma.slideDefinition.update).mockResolvedValue({
-      id: SLIDE_ID,
-      isArchived: true,
-    } as never);
-
-    const res = await DELETE(makeDELETE(), {
-      params: Promise.resolve({ chapterId: CHAPTER_ID, slideId: SLIDE_ID }),
-    });
-    expect(res.status).toBe(200);
-    expect(prisma.roleSlideMapping.deleteMany).not.toHaveBeenCalled();
-    expect(prisma.slideDefinition.delete).not.toHaveBeenCalled();
-    expect(prisma.slideDefinition.update).toHaveBeenCalled();
-  });
+  }
 });

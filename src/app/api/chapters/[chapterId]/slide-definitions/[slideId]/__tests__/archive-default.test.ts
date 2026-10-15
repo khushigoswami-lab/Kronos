@@ -8,6 +8,7 @@ vi.mock("@/lib/prisma", () => {
       findFirst: vi.fn(),
       findMany: vi.fn().mockResolvedValue([]),
       update: vi.fn(),
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
     },
     $queryRaw: vi.fn(),
   };
@@ -75,9 +76,9 @@ describe("DELETE default slide archives instead of hard-delete", () => {
     expect(res.status).toBe(200);
     const json = await res.json();
     expect(json.archived).toBe(true);
-    expect(prisma.slideDefinition.update).toHaveBeenCalledWith({
-      where: { id: SLIDE_ID, chapterId: CHAPTER_ID },
-      data: expect.objectContaining({ isArchived: true, isEnabled: false }),
+    expect(prisma.slideDefinition.updateMany).toHaveBeenCalledWith({
+      where: { id: { in: [SLIDE_ID] }, chapterId: CHAPTER_ID, isArchived: false },
+      data: expect.objectContaining({ isArchived: true, archiveBatchId: expect.any(String), archivedAt: expect.any(Date) }),
     });
   });
 });

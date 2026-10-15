@@ -240,9 +240,9 @@ export async function DELETE(req: NextRequest, { params }: RouteParams): Promise
 
   const { name } = parsed.data;
 
-  // Strict check: count how many slides are in this section
+  // Archived rows are recoverable history, not members of the visible section.
   const slideCount = await prisma.slideDefinition.count({
-    where: { chapterId, section: name },
+    where: { chapterId, section: name, isArchived: false },
   });
 
   if (slideCount > 0) {

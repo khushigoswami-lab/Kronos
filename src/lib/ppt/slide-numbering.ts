@@ -50,6 +50,7 @@ export interface NumberingSlideDef {
   slideType: string;
   templateKey: string;
   isEnabled: boolean;
+  isArchived?: boolean;
 }
 
 /**
@@ -61,7 +62,9 @@ export function computeSlideNumberingPure(
   defs: NumberingSlideDef[],
   counts: Record<string, number>
 ): Record<string, SlideRange> {
-  return _computeSlideNumberingPure(defs, counts) as Record<string, SlideRange>;
+  return _computeSlideNumberingPure(
+    defs.map(def => def.isArchived ? { ...def, isEnabled: false } : def), counts,
+  ) as Record<string, SlideRange>;
 }
 
 // DATA_DRIVEN slides that iterate over a `_cards` array and produce ONE
@@ -110,7 +113,7 @@ export async function fetchSlideNumbering(
   // C18: load power slot config so that slide_46a_power_slots contributes its
   // slot count to the slide numbering (each slot = 1 rendered slide position).
   const psRow = await prisma.slideDefinition.findUnique({
-    where: { chapterId_slideKey: { chapterId, slideKey: "slide_46a_power_slots" } },
+    where: { chapterId_slideKey: { chapterId, slideKey: "slide_46a_power_slots" }, isArchived: false },
     select: { isEnabled: true, config: true },
   });
   const powerSlotCount: number = (() => {
@@ -190,7 +193,7 @@ export async function fetchSlideNumbering(
   const assetMissingKeys = new Set<string>();
   const assetCheckTemplates = new Set(["image_slide", "video"]);
   const assetCheckCandidates = defs.filter(
-    (d) => d.isEnabled && assetCheckTemplates.has(d.templateKey)
+    (d) => d.isEnabled && !d.isArchived && assetCheckTemplates.has(d.templateKey)
   );
   if (assetCheckCandidates.length > 0) {
     const configs = await prisma.slideDefinition.findMany({
@@ -209,7 +212,7 @@ export async function fetchSlideNumbering(
 
   const counts: Record<string, number> = {};
   for (const def of defs) {
-    if (!def.isEnabled) {
+    if (!def.isEnabled || def.isArchived) {
       counts[def.slideKey] = 0;
       continue;
     }

@@ -21,8 +21,9 @@ export async function GET(request: NextRequest) {
     const authorization = await authorizePptChapterAction(session, requestedChapterId, "ppt.read");
     if (!authorization.ok) return pptAuthErrorResponse(authorization);
     const chapterId = authorization.chapterId;
-    const copyDefinitions = await prisma.slideDefinition.findMany({ where: { chapterId, copyOfSlideId: { not: null }, isArchived: false }, select: { slideKey: true, copyOfSlideId: true } });
-    const copyKeys = new Set(copyDefinitions.filter(def => def.copyOfSlideId).map(def => def.slideKey));
+    const definitions = await prisma.slideDefinition.findMany({ where: { chapterId }, select: { slideKey: true, copyOfSlideId: true, isArchived: true } });
+    const archivedKeys = new Set(definitions.filter(def => def.isArchived).map(def => def.slideKey));
+    const copyKeys = new Set(definitions.filter(def => def.copyOfSlideId && !def.isArchived).map(def => def.slideKey));
 
     const mappings = await prisma.roleSlideMapping.findMany({
       where: { chapterId },
@@ -56,10 +57,10 @@ export async function GET(request: NextRequest) {
         chapterId,
         slideKey: { in: [...MEMBER_CARD_SLIDE_KEYS] },
       },
-      select: { slideKey: true, isEnabled: true },
+      select: { slideKey: true, isEnabled: true, isArchived: true },
     });
     const persistedEnabledByKey = new Map(
-      memberCardDefinitions.map((definition) => [definition.slideKey, definition.isEnabled]),
+      memberCardDefinitions.map((definition) => [definition.slideKey, definition.isEnabled && !definition.isArchived]),
     );
     const enabledByKey = buildEnabledDict(
       MEMBER_CARD_SLIDE_KEYS.map((slideKey) => ({
@@ -92,7 +93,7 @@ export async function GET(request: NextRequest) {
       orderBy: { displayOrder: "asc" },
     });
 
-    const rows: SlideHealthRow[] = SLIDE_CATALOG.map((spec) => {
+    const rows: SlideHealthRow[] = SLIDE_CATALOG.filter(spec => !archivedKeys.has(spec.id)).map((spec) => {
       if (copyKeys.has(spec.id)) return { slideId: spec.id, label: spec.label, type: spec.type, section: spec.section, status: 'OK' };
       if (
         enabledMemberCardKeys.has(spec.id) &&

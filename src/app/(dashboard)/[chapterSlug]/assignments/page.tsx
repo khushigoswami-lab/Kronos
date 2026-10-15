@@ -19,6 +19,7 @@ import {
   type SlideDisplayMode,
 } from "@/hooks/useRoleDefinitions";
 import { useMembers } from "@/hooks/useMembers";
+import { useSlideDefinitions } from "@/hooks/useSlideDefinitions";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -186,6 +187,10 @@ function DesignationsPageInner() {
   const { data: rolesData, isLoading: loadingRoles } = useRoleDefinitions(selectedChapterId, { includeInactive: true });
   const { data: designationsData, isLoading: loadingDesignations } = useDesignations(selectedChapterId);
   const { data: membersData, isLoading: loadingMembers } = useMembers(selectedChapterId, { status: "ACTIVE", limit: 100 });
+  const { data: slideDefinitions } = useSlideDefinitions(selectedChapterId, false, true, true);
+  const archivedSlideKeys = useMemo(() => new Set(
+    (slideDefinitions?.data ?? []).filter(slide => slide.isArchived).map(slide => slide.slideKey),
+  ), [slideDefinitions]);
   const saveMutation = useSaveDesignations(selectedChapterId);
 
   const { data: session } = useSession();
@@ -541,6 +546,7 @@ function DesignationsPageInner() {
                       <RoleSection
                         key={role.id}
                         role={role}
+                        archivedSlideKeys={archivedSlideKeys}
                         chapterId={selectedChapterId}
                         assignments={getAssignmentsForRole(role.id)}
                         members={members}
@@ -575,6 +581,7 @@ function DesignationsPageInner() {
                 <RoleSection
                   key={role.id}
                   role={role}
+                  archivedSlideKeys={archivedSlideKeys}
                   chapterId={selectedChapterId}
                   assignments={getAssignmentsForRole(role.id)}
                   members={members}
@@ -701,6 +708,7 @@ function DesignationsPageInner() {
 
 interface RoleSectionProps {
   role: RoleDefinition;
+  archivedSlideKeys: Set<string>;
   chapterId: string;
   assignments: RoleAssignment[];
   members: { id: string; name: string; company: string }[];
@@ -723,7 +731,7 @@ interface RoleSectionProps {
   highlightActive?: boolean;
 }
 
-function RoleSection({ role, chapterId, assignments, members, justAddedClientId, duplicateClientIds, onAdd, onRemove, onReorder, onTitleChange, onRequestEdit, onRequestDelete, cardRef, highlightActive }: RoleSectionProps) {
+function RoleSection({ role, archivedSlideKeys, chapterId, assignments, members, justAddedClientId, duplicateClientIds, onAdd, onRemove, onReorder, onTitleChange, onRequestEdit, onRequestDelete, cardRef, highlightActive }: RoleSectionProps) {
   const [addingMember, setAddingMember] = useState(false);
   const [expanded, setExpanded] = useState(false);
   // When user picks a member already assigned to this allowMultiple role, we
@@ -771,14 +779,15 @@ function RoleSection({ role, chapterId, assignments, members, justAddedClientId,
   );
   const roleHasDuplicates = duplicateInRoleCount > 0;
 
-  const showDisplayMode = role.slideMappings.length > 0;
-  const hasMultiSlide = role.slideMappings.some((m) => {
+  const linkedSlideMappings = role.slideMappings.filter(mapping => !archivedSlideKeys.has(mapping.slideId));
+  const showDisplayMode = linkedSlideMappings.length > 0;
+  const hasMultiSlide = linkedSlideMappings.some((m) => {
     const fromMapping = m.templateKey;
     const fromCatalog = SLIDE_SPEC_MAP.get(m.slideId)?.templateKey ?? "";
     return MULTI_SLIDE_TEMPLATES.has(fromMapping || fromCatalog);
   });
   const showMaxPerSlide = role.allowMultiple && hasMultiSlide;
-  const isChampionsRole = role.slideMappings.some(
+  const isChampionsRole = linkedSlideMappings.some(
     (m) => (m.templateKey || SLIDE_SPEC_MAP.get(m.slideId)?.templateKey) === "champions_auto"
   );
 
@@ -910,14 +919,14 @@ function RoleSection({ role, chapterId, assignments, members, justAddedClientId,
               </div>
             )}
 
-            {role.slideMappings.length > 0 && (
+            {linkedSlideMappings.length > 0 && (
               <div className="space-y-1">
                 <p className="text-xs text-muted-foreground">
-                  Linked to {role.slideMappings.length} slide
-                  {role.slideMappings.length === 1 ? "" : "s"}
+                  Linked to {linkedSlideMappings.length} slide
+                  {linkedSlideMappings.length === 1 ? "" : "s"}
                 </p>
                 <div className="max-h-[120px] overflow-y-auto space-y-0.5">
-                  {role.slideMappings.map((m) => (
+                  {linkedSlideMappings.map((m) => (
                     <p
                       key={m.slideId}
                       className="text-xs text-muted-foreground pl-2 truncate"
