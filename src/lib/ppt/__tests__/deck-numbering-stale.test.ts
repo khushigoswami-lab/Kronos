@@ -1,8 +1,15 @@
 import { describe, it, expect } from "vitest";
-import { isDeckNumberingStale, type CachedDeckNumbering } from "../deck-numbering-from-cache";
+import { isDeckNumberingStale as checkStale, type CachedDeckNumbering } from "../deck-numbering-from-cache";
 
 function cache(slideKeys: (string | null)[]): CachedDeckNumbering {
-  return { slideKeys, slidesCount: slideKeys.length, generatedAt: "2026-10-14T05:00:00.000Z" };
+  return { slideKeys, slidesCount: slideKeys.length, generatedAt: "2026-10-14T05:00:00.000Z",
+    enabledDefinitions: [...new Set(slideKeys.filter((key): key is string => typeof key === "string"))]
+      .map(slideKey => ({ slideKey, section: "Opening" })),
+  };
+}
+
+function isDeckNumberingStale(value: CachedDeckNumbering | null | undefined, keys: string[]) {
+  return checkStale(value, keys.map(slideKey => ({ slideKey, section: "Opening" })));
 }
 
 describe("isDeckNumberingStale (K1.1 SC3)", () => {
@@ -50,5 +57,9 @@ describe("isDeckNumberingStale (K1.1 SC3)", () => {
 
   it("ignores null keys the cache could not trace to a slide definition", () => {
     expect(isDeckNumberingStale(cache([null, "a", null, "b"]), ["a", "b"])).toBe(false);
+  });
+
+  it("does not infer freshness from matching origins without a definition snapshot", () => {
+    expect(isDeckNumberingStale({ slideKeys: ["a", "b"], slidesCount: 2, generatedAt: "legacy" }, ["a", "b"])).toBe(true);
   });
 });

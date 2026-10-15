@@ -68,7 +68,6 @@ export async function GET(
 
   if (
     job.status === "READY" &&
-    job.slideKeys.length > 0 &&
     job.completedAt
   ) {
     await cacheDeckNumberingIfNewer({
