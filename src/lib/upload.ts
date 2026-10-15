@@ -1,14 +1,17 @@
 import fs from "fs";
 import path from "path";
 import mime from "mime-types";
+import { memberImageSvgError, SvgUploadError } from "@/lib/validations/profile-uploads";
+
+export { SvgUploadError } from "@/lib/validations/profile-uploads";
 
 const UPLOAD_DIR = process.env.UPLOAD_DIR || "./uploads";
 
 export type FileCategory = "photo" | "logo" | "video" | "product";
 
 const ALLOWED_TYPES: Record<FileCategory, string[]> = {
-  photo: ["image/jpeg", "image/png", "image/webp", "image/svg+xml"],
-  logo: ["image/jpeg", "image/png", "image/webp", "image/svg+xml"],
+  photo: ["image/jpeg", "image/png", "image/webp"],
+  logo: ["image/jpeg", "image/png", "image/webp"],
   video: ["video/mp4", "video/webm", "video/quicktime"],
   product: ["image/jpeg", "image/png", "image/webp", "image/gif"],
 };
@@ -40,6 +43,11 @@ export function validateFile(
     return `Unknown file category: ${category}`;
   }
 
+  if (category === "photo" || category === "logo") {
+    const svgError = memberImageSvgError(file);
+    if (svgError) return svgError;
+  }
+
   if (!allowed.includes(file.type)) {
     return `Invalid file type "${file.type}" for ${category}. Allowed: ${allowed.join(", ")}`;
   }
@@ -64,6 +72,11 @@ export async function saveFile(
   category: FileCategory,
   index?: number
 ): Promise<string> {
+  const isMemberImage = category === "photo" || category === "logo";
+  if (isMemberImage && memberImageSvgError(file)) throw new SvgUploadError();
+  const buffer = Buffer.from(await file.arrayBuffer());
+  if (isMemberImage && memberImageSvgError(file, buffer)) throw new SvgUploadError();
+
   // Determine directory
   const baseDir =
     category === "product"
@@ -83,7 +96,6 @@ export async function saveFile(
   // overwrite one another. Reserve candidates with O_EXCL ("wx") and retry
   // from fresh directory state. Historical files are never pruned because an
   // accepted or snapshotted profile can still refer to any version.
-  const buffer = Buffer.from(await file.arrayBuffer());
   const versionPattern = new RegExp(`^${prefix}-v(\\d+)\\.`);
 
   for (let attempt = 0; attempt < 64; attempt += 1) {

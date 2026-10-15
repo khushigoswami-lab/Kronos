@@ -7,7 +7,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { writeFile, mkdir } from "fs/promises";
 import path from "path";
 import { randomUUID } from "crypto";
-import { profileUploadConfig, type ProfileUploadKind } from "@/lib/validations/profile-uploads";
+import { memberImageSvgError, profileUploadConfig, type ProfileUploadKind } from "@/lib/validations/profile-uploads";
 import { prisma } from "@/lib/prisma";
 import { requirePublicProfilePin } from "@/lib/public-pin";
 import { requireProfileAccess } from "@/lib/profile-access";
@@ -33,6 +33,12 @@ export async function POST(request: NextRequest) {
     const config = profileUploadConfig(type as UploadType);
     if (!config) {
       return NextResponse.json({ error: "Invalid upload type" }, { status: 400 });
+    }
+
+    const isMemberImage = type === "member-photo" || type === "company-logo";
+    if (isMemberImage) {
+      const svgError = memberImageSvgError(file);
+      if (svgError) return NextResponse.json({ error: svgError }, { status: 400 });
     }
 
     // Validate file extension
@@ -98,6 +104,12 @@ export async function POST(request: NextRequest) {
     });
     if (!access.ok) return access.response;
 
+    const bytes = Buffer.from(await file.arrayBuffer());
+    if (isMemberImage) {
+      const svgError = memberImageSvgError(file, bytes);
+      if (svgError) return NextResponse.json({ error: svgError }, { status: 400 });
+    }
+
     // Create upload directory only after stored identity and access checks.
     const uploadDir = path.join(process.cwd(), "uploads", profile.member.chapterId, profile.member.id);
     await mkdir(uploadDir, { recursive: true });
@@ -105,8 +117,7 @@ export async function POST(request: NextRequest) {
     // Save file with unique name
     const filename = `${randomUUID()}.${ext}`;
     const filePath = path.join(uploadDir, filename);
-    const bytes = await file.arrayBuffer();
-    await writeFile(filePath, Buffer.from(bytes));
+    await writeFile(filePath, bytes);
 
     const fileUrl = `/uploads/${profile.member.chapterId}/${profile.member.id}/${filename}`;
     return NextResponse.json({ fileUrl, filename });
