@@ -9,6 +9,19 @@ function report(extra = "", date = "01/10/2026", detail = true) {
     ${detail ? `<tr><td></td><td></td><td></td><td>Fake Recipient</td><td>Fake Region</td><td>Fake Chapter</td><td>${date}</td></tr>` : `<tr><td>${date}</td></tr>`}</table>`;
 }
 describe("S21 Astra canonical report authority", () => {
+  it.each(['other-report', '__bookmark_2', ''])('rejects competing structural Sponsor tables with ID %s even when a bookmark exists', id => {
+    const second = report().replace('id="__bookmark_1"', id ? `id="${id}"` : '').replace('<td>1</td>', '<td>9</td>');
+    expect(parseHtmlSponsorReport(report() + second).success).toBe(false);
+  });
+  it.each([
+    (body: string) => `<style>#__bookmark_1 { display:none }</style>${body}`,
+    (body: string) => `<style>.hidden { display:none }</style><div class="hidden">${body}</div>`,
+    (body: string) => `<link rel="stylesheet" href="/unresolved.css">${body}`,
+  ])('never grants authority by discarding unresolved stylesheet visibility', wrap => {
+    const source = wrap(report());
+    expect(parseHtmlSponsorReport(source).success).toBe(false);
+    expect(isCompleteLifetimeSponsorHtml(source, '2026-10', now)).toBe(false);
+  });
   it("ignores commented and hidden groups in both aggregates and completeness", () => {
     for (const extra of ['<!-- <tr id="__TOC_99"><td>Fake Target</td><td>0</td></tr> -->', '<tr hidden id="__TOC_99"><td>Fake Target</td><td>0</td></tr>']) {
       const html = report(extra);

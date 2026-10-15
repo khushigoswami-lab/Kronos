@@ -576,6 +576,21 @@ export function parseHtmlSponsorReport(htmlContent: string): SponsorHtmlParseRes
       return { success: false, error: "Content does not appear to be a Sponsor Report", warnings };
     }
     const $ = load(htmlContent);
+    // This parser has no CSS renderer. Discarding a stylesheet could turn an
+    // invisible table into destructive correction authority. Worker fragments
+    // are emitted only after computed visibility validation in the source DOM.
+    if ($("style, link[rel~='stylesheet']").length) {
+      return { success: false, error: "Sponsor report stylesheet visibility cannot be verified", warnings };
+    }
+    const structuralTables = $("table").filter((_, table) => {
+      const firstRow = $(table).find("tr").filter((_, row) => $(row).closest("table")[0] === table).first();
+      const labels = firstRow.children("td,th").toArray().map(cell => $(cell).text().trim());
+      return labels.includes("Sponsor Name") && (labels.includes("Total Members Sponsored") || labels.includes("Count")) &&
+        $(table).find("tr[id^='__TOC_']").toArray().some(row => $(row).closest("table")[0] === table);
+    });
+    // Bookmark IDs are presentation details, never permission to suppress a
+    // competing source (including one subsequently removed as hidden markup).
+    if (structuralTables.length !== 1) return { success: false, error: structuralTables.length ? "No unique recognized sponsor groups table in the report" : "No recognized sponsor groups in the report", warnings };
     // DOM rows are the only source of values AND correction authority. Comments,
     // templates and explicitly hidden markup must never create phantom groups.
     $("script, style, template, noscript, [hidden], [aria-hidden='true']").remove();
@@ -591,11 +606,7 @@ export function parseHtmlSponsorReport(htmlContent: string): SponsorHtmlParseRes
       return params.length === 1 && cells.length === 1 ? sponsorDateLabel(cells.next("td,th").text()) : "";
     };
     const dateFrom = parameter("From:"), dateTo = parameter("To:");
-    let tables = $("table[id='__bookmark_1']");
-    if (tables.length === 0) tables = $("table").filter((_, table) => {
-      const labels = $(table).find("tr").first().children("td,th").toArray().map(cell => $(cell).text().trim());
-      return labels.includes("Sponsor Name") && labels.includes("Total Members Sponsored");
-    });
+    const tables = $("table").filter((_, table) => table === structuralTables[0]);
     if (tables.length !== 1) return { success: false, error: "No unique recognized sponsor groups table in the report", warnings };
     const table = tables.first();
     const labels = table.find("tr").first().children("td,th").toArray().map(cell => $(cell).text().trim());

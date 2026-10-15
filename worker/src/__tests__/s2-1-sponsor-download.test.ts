@@ -30,12 +30,13 @@ describe("S2.1 sponsor lifetime dates", () => {
 });
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { parseHtmlSponsorReport } from "../../../src/lib/import/html-parser";
 
 const browserReference = readFileSync(resolve("src/lib/import/__tests__/fixtures/s2-1/browser-reference.html"), "utf8");
 const wrongStagingReport = readFileSync(resolve("src/lib/import/__tests__/fixtures/s2-1/failed-staging.html"), "utf8");
 function iframePage(contents: string[]) {
   return {
-    locator: () => ({ all: async () => contents.map((html) => ({ elementHandle: async () => ({ contentFrame: async () => ({
+    locator: () => ({ all: async () => contents.map((html) => ({ evaluate: async () => true, elementHandle: async () => ({ contentFrame: async () => ({
       waitForSelector: async () => ({}),
       evaluate: async (fn: (input: unknown) => unknown, input: unknown) => {
         document.body.innerHTML = html;
@@ -47,11 +48,20 @@ function iframePage(contents: string[]) {
 }
 const intended = { generation: "synthetic-go", chapterName: "Fixture Chapter", dateFrom: "01/01/2000", dateTo: "15/10/2026" };
 describe("S2.1 actual staging wrong-report regression", () => {
+  it("keeps the visible captured Sponsor structure importable after computed visibility validation", async () => {
+    const params = `<table id="parameter_table"><tr><td>Chapter:</td><td>Fixture Chapter</td><td>From:</td><td>01/01/2000</td><td>To:</td><td>15/10/2026</td></tr></table>`;
+    const extracted = await download.extractSponsorReportHtml(iframePage([params + browserReference]), intended);
+    const parsed = parseHtmlSponsorReport(extracted);
+    expect(parsed.success).toBe(true);
+    expect(parsed.data?.aggregatedByMember).toHaveLength(148);
+    expect(parsed.data?.records).toHaveLength(537);
+    expect(parsed.warnings).toContain('Ambiguous sponsor total: Person0442 Example');
+  }, 60000);
   it("rejects the captured Visitor candidate alongside a Sponsor result instead of selecting either", async () => {
     // Captured source lacks date parameters; synthetic parameters test binding only.
     const params = `<table id="parameter_table"><tr><td>Chapter:</td><td>Fixture Chapter</td><td>From:</td><td>01/01/2000</td><td>To:</td><td>15/10/2026</td></tr></table>`;
     await expect(download.extractSponsorReportHtml(iframePage([wrongStagingReport, params + browserReference]), intended)).rejects.toThrow(/ambiguous/i);
-  });
+  }, 60000); // Full captured DOM computed-style validation is slower in jsdom.
   it("retains the captured Visitor document diagnostically and never returns sponsor import HTML", async () => {
     await expect(download.extractSponsorReportHtml(iframePage([wrongStagingReport]), intended)).rejects.toMatchObject({
       diagnosticHtml: expect.stringContaining("Visitor Name"),

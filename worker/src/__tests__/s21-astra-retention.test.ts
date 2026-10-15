@@ -23,6 +23,76 @@ beforeEach(() => {
 });
 afterEach(() => { vi.useRealTimers(); });
 describe("S21 Astra private owned retention (mock Linux filesystem)", () => {
+  it('treats only a missing directory during traversal as an empty scheduled sweep', async () => {
+    const pinnedOpen = io.open.getMockImplementation()!;
+    io.open.mockImplementation(async (file, ...args) => {
+      if (String(file).endsWith('/missing')) throw Object.assign(new Error('missing root'), {code:'ENOENT'});
+      return pinnedOpen(file, ...args);
+    });
+    await expect(new SponsorFailureRetention('/missing').sweep()).resolves.toBeUndefined();
+    expect(io.readdir).not.toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(1);
+  });
+  it('does not swallow ENOENT raised by readdir inside an already pinned root', async () => {
+    io.readdir.mockRejectedValue(Object.assign(new Error('lost directory read'), {code:'ENOENT'}));
+    await expect(new SponsorFailureRetention('/private').sweep()).rejects.toThrow('lost directory read');
+  });
+  it.each(['lstat', 'unlink'] as const)('continues after an entry disappears during %s, deletes later expired files and keeps the earliest deadline', async boundary => {
+    vi.setSystemTime(new Date('2026-10-15T12:00:00Z'));
+    const suffix = `-${jobId}-${'a'.repeat(64)}.html`;
+    const vanished = `${Date.now()-2}${suffix}`, expired = `${Date.now()-1}${suffix}`;
+    const soon = `${Date.now()+1000}${suffix}`, later = `${Date.now()+2000}${suffix}`;
+    let names = [vanished, expired, later, soon];
+    io.readdir.mockImplementation(async () => [...names]);
+    io.lstat.mockImplementation(async (file: string) => {
+      if (boundary === 'lstat' && file.endsWith('/'+vanished)) { names = names.filter(n => n !== vanished); throw Object.assign(new Error('disappeared'), {code:'ENOENT'}); }
+      return {...stat(), isFile: () => true};
+    });
+    io.unlink.mockImplementation(async (file: string) => {
+      names = names.filter(n => !file.endsWith('/'+n));
+      if (boundary === 'unlink' && file.endsWith('/'+vanished)) throw Object.assign(new Error('disappeared'), {code:'ENOENT'});
+    });
+    await new SponsorFailureRetention('/private').sweep();
+    expect(names).toEqual([later, soon]);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(names).toEqual([later]);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(names).toEqual([]);
+  });
+  it.each(['lstat', 'unlink'] as const)('persists a new capture despite a concurrent %s ENOENT and preserves its next deadline', async boundary => {
+    vi.setSystemTime(new Date('2026-10-15T12:00:00Z'));
+    const suffix = `-${jobId}-${'a'.repeat(64)}.html`;
+    const vanished = `${Date.now()-1}${suffix}`, soon = `${Date.now()+1000}${suffix}`;
+    let names = [vanished, soon];
+    const pinnedOpen = io.open.getMockImplementation()!;
+    io.open.mockImplementation(async (file, ...args) => {
+      const handle = await pinnedOpen(file, ...args);
+      if (String(file).endsWith('.html')) names.push(String(file).split('/').at(-1)!);
+      return handle;
+    });
+    io.readdir.mockImplementation(async () => [...names]);
+    io.lstat.mockImplementation(async (file: string) => {
+      if (boundary === 'lstat' && file.endsWith('/'+vanished)) { names = names.filter(n => n !== vanished); throw Object.assign(new Error('gone'), {code:'ENOENT'}); }
+      return {...stat(), isFile: () => true};
+    });
+    io.unlink.mockImplementation(async (file: string) => {
+      names = names.filter(n => !file.endsWith('/'+n));
+      if (boundary === 'unlink' && file.endsWith('/'+vanished)) throw Object.assign(new Error('gone'), {code:'ENOENT'});
+    });
+    const capture = await new SponsorFailureRetention('/private').retain(jobId, 'new exact capture');
+    expect(capture.status).toBe('saved');
+    expect(io.writeFile).toHaveBeenCalledWith('new exact capture', {encoding:'utf8'});
+    expect(names).toContain(capture.captureId+'.html');
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(names).toEqual([capture.captureId+'.html']);
+  });
+  it.each(['lstat', 'unlink'] as const)('propagates non-ENOENT %s errors instead of treating them as missing-root recovery', async boundary => {
+    const expired = `${Date.now()-1}-${jobId}-${'a'.repeat(64)}.html`;
+    io.readdir.mockResolvedValue([expired]);
+    io.lstat.mockResolvedValue({...stat(), isFile: () => true});
+    io[boundary].mockRejectedValue(Object.assign(new Error('denied'), {code:'EACCES'}));
+    await expect(new SponsorFailureRetention('/private').sweep()).rejects.toThrow('denied');
+  });
   it.each([[9999, 0o700], [1001, 0o777], [1001, 0o750]])("rejects foreign/readable/writable existing root uid=%s mode=%s", async (uid, mode) => {
     state.uid = uid; state.mode = mode;
     await expect(new SponsorFailureRetention("/private").retain(jobId, "fake html")).rejects.toThrow();

@@ -1,5 +1,10 @@
+// @vitest-environment jsdom
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
+import type { Page } from "playwright";
+vi.mock("../../../../../../../worker/src/config", () => ({ config: {} }));
+vi.mock("../../../../../../../worker/src/utils/logger", () => ({ logger: {debug:vi.fn(), info:vi.fn(), warn:vi.fn(), error:vi.fn()} }));
+import { extractSponsorReportHtml } from "../../../../../../../worker/src/browser/report-download";
 
 const { tx, claim, retention } = vi.hoisted(() => ({
   tx: {
@@ -32,10 +37,10 @@ function html(sponsor = "Person0001 Example") {
     <table id="__bookmark_1"><tr><th>Sponsor Name</th><th>Total Members Sponsored</th></tr>
     <tr id="__TOC_1"><td>${sponsor}</td><td>7</td></tr></table>`;
 }
-async function submit(htmlContent: string, key = "synthetic-s2-1-key") {
+async function submit(htmlContent: string, key = "synthetic-s2-1-key", diagnosticOnly = false) {
   return POST(new NextRequest("http://localhost/api/internal/bni-fetch/submit", {
     method: "POST", headers: { "x-api-key": key, "content-type": "application/json" },
-    body: JSON.stringify({ jobId, reportType: "SPONSOR", workerId: "s2-1-worker", reportMonth: "2026-10", htmlContent }),
+    body: JSON.stringify({ jobId, reportType: "SPONSOR", workerId: "s2-1-worker", reportMonth: "2026-10", htmlContent, diagnosticOnly }),
   }));
 }
 beforeAll(async () => {
@@ -126,6 +131,72 @@ function completeLifetimeHtml(total = 2) {
     .replace('<td>7</td>', `<td>${total}</td>`).replace('</table>', '</table>')
     .replace(/<\/table>$/, Array.from({ length: total }, (_, index) => `<tr><td></td><td></td><td></td><td>Fake Recipient${index}</td><td>Fake Region</td><td>Fake Chapter</td><td>01/10/2026</td></tr>`).join('') + '</table>');
 }
+
+function persistedSponsorFacts() {
+  const facts = {lifetime:9, monthly:[6,5,4,3,2,1]};
+  tx.rawActivityData.findFirst.mockImplementation(async () => ({id:'existing-1', rawRowData:{lifetimeSponsorships:facts.lifetime}}));
+  tx.rawActivityData.updateMany.mockImplementation(async ({data}) => {
+    if (data.sponsorships === 0) facts.monthly.fill(0);
+    if (typeof data.rawRowData?.lifetimeSponsorships === 'number') facts.lifetime = data.rawRowData.lifetimeSponsorships;
+    return {count:1};
+  });
+  return facts;
+}
+const hiddenSources = [
+  ['inline ancestor', (body: string) => `<div style="display:none">${body}</div>`],
+  ['stylesheet ancestor', (body: string) => `<style>.concealed { display:none }</style><div class="concealed">${body}</div>`],
+  ['stylesheet table', (body: string) => `<style>#__bookmark_1 { visibility:hidden }</style>${body}`],
+] as const;
+it.each(hiddenSources)('actual route preserves six monthly values and lifetime 9 for direct %s content', async (_name, wrap) => {
+  const facts = persistedSponsorFacts();
+  const source = wrap(completeLifetimeHtml(1));
+  const response = await (await submit(source)).json();
+  expect.soft(facts.monthly).toEqual([6,5,4,3,2,1]);
+  expect.soft(facts.lifetime).toBe(9);
+  expect(facts).toEqual({lifetime:9, monthly:[6,5,4,3,2,1]});
+  expect(response).toMatchObject({success:false, membersUpdated:0});
+  expect(tx.rawActivityData.updateMany).not.toHaveBeenCalled();
+  expect(tx.rawActivityData.update).not.toHaveBeenCalled();
+  expect(tx.rawActivityData.create).not.toHaveBeenCalled();
+});
+it.each(hiddenSources)('actual extraction-to-route retains %s content diagnostically without destructive corrections', async (_name, wrap) => {
+  const facts = persistedSponsorFacts();
+  const source = wrap(completeLifetimeHtml(1).replace('<td>From:</td>', '<td>Chapter:</td><td>Fixture Chapter</td><td>From:</td>'));
+  const end = source.match(/<td>To:<\/td><td>([^<]+)/)![1];
+  const page = {
+    locator: () => ({all:async () => [{evaluate:async () => true, elementHandle:async () => ({contentFrame:async () => ({
+      waitForSelector:async () => ({}),
+      evaluate:async (fn: (input: unknown) => unknown, input: unknown) => {
+        const saved = document.documentElement.innerHTML;
+        document.body.innerHTML = source;
+        try {return fn(input);} finally {document.documentElement.innerHTML = saved;}
+      },
+    })})}]}), evaluate:async () => [],
+  } as unknown as Page;
+  let rejected: unknown;
+  try { await extractSponsorReportHtml(page, {generation:'fixture-go', chapterName:'Fixture Chapter', dateFrom:'01/01/2000', dateTo:end}); }
+  catch (error) { rejected = error; }
+  expect(rejected).toHaveProperty('diagnosticHtml');
+  const captured = (rejected as {diagnosticHtml:string}).diagnosticHtml;
+  expect(await (await submit(captured, 'synthetic-s2-1-key', true)).json()).toMatchObject({success:false, membersUpdated:0});
+  expect(retention).toHaveBeenCalledWith(jobId, captured);
+  expect(facts).toEqual({lifetime:9, monthly:[6,5,4,3,2,1]});
+  expect(tx.rawActivityData.updateMany).not.toHaveBeenCalled();
+  expect(tx.rawActivityData.create).not.toHaveBeenCalled();
+});
+it.each(['other-report','__bookmark_2',''])('actual route preserves monthly and lifetime facts for competing Sponsor table ID %s', async id => {
+  const facts = persistedSponsorFacts();
+  const first = completeLifetimeHtml(1);
+  const second = completeLifetimeHtml(9).match(/<table id="__bookmark_1">[\s\S]*$/)![0].replace('id="__bookmark_1"', id ? `id="${id}"` : '');
+  const response = await (await submit(first+second)).json();
+  expect.soft(facts.monthly).toEqual([6,5,4,3,2,1]);
+  expect.soft(facts.lifetime).toBe(9);
+  expect(facts).toEqual({lifetime:9, monthly:[6,5,4,3,2,1]});
+  expect(response).toMatchObject({success:false, membersUpdated:0});
+  expect(tx.rawActivityData.updateMany).not.toHaveBeenCalled();
+  expect(tx.rawActivityData.create).not.toHaveBeenCalled();
+  expect(retention).toHaveBeenCalledWith(jobId, first+second);
+});
 it("corrects a stale higher total only from a complete verified lifetime report, preserving sibling JSON and CAS", async () => {
   tx.rawActivityData.findFirst.mockResolvedValue({ id: "existing-1", rawRowData: { lifetimeSponsorships: 9, sibling: { fact: 3 } } });
   expect(await (await submit(completeLifetimeHtml())).json()).toMatchObject({ success: true });

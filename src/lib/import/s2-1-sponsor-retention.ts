@@ -60,7 +60,7 @@ export class SponsorFailureRetention {
    * All subsequent file operations address the pinned inode through procfs.
    * This is Linux-only: other platforms fail closed instead of guessing ACLs.
    */
-  private async withDirectory<T>(create: boolean, apply: (directory: FileHandle) => Promise<T>): Promise<T> {
+  private async withDirectory<T>(create: boolean, apply: (directory: FileHandle) => Promise<T>): Promise<T | undefined> {
     if (process.platform !== "linux" || !constants.O_DIRECTORY || !constants.O_NOFOLLOW || !posix.isAbsolute(this.directory)) {
       throw new Error("Secure sponsor retention requires Linux directory descriptors");
     }
@@ -78,7 +78,13 @@ export class SponsorFailureRetention {
             if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
           });
         }
-        const child = await open(childPath, flags);
+        const child = await open(childPath, flags).catch(error => {
+          // Only traversal may treat a missing capture root as an empty sweep.
+          // Errors from the file-processing callback must retain their meaning.
+          if (!create && (error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+          throw error;
+        });
+        if (!child) return undefined;
         try { this.verifyDirectory(await child.stat(), final); }
         catch (error) { await child.close(); throw error; }
         const parent = handle;
@@ -97,22 +103,23 @@ export class SponsorFailureRetention {
       const match = CAPTURE_FILE.exec(name);
       if (!match) continue;
       const file = `${base}/${name}`;
-      const stat = await lstat(file);
-      if (!stat.isFile() || stat.isSymbolicLink()) continue;
-      const remaining = Number(match[1]) - Date.now();
-      if (remaining <= 0) await unlink(file);
-      else nextSweep = Math.min(nextSweep, remaining);
+      try {
+        const stat = await lstat(file);
+        if (!stat.isFile() || stat.isSymbolicLink()) continue;
+        const remaining = Number(match[1]) - Date.now();
+        if (remaining <= 0) await unlink(file);
+        else nextSweep = Math.min(nextSweep, remaining);
+      } catch (error) {
+        // Another sweep can remove this entry after readdir or lstat. Continue
+        // so later expired files and earlier live deadlines are still visited.
+        if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      }
     }
     return nextSweep;
   }
 
   private async sweepFiles() {
-    let nextSweep = SWEEP_INTERVAL_MS;
-    try {
-      nextSweep = await this.withDirectory(false, directory => this.sweepDirectory(directory));
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-    }
+    const nextSweep = await this.withDirectory(false, directory => this.sweepDirectory(directory)) ?? SWEEP_INTERVAL_MS;
     this.schedule(nextSweep);
   }
 

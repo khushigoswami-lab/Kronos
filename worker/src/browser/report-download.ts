@@ -790,7 +790,26 @@ export async function markSponsorReportGeneration(page: Page, generation: string
 }
 
 // Serialized by Playwright: keep every DOM dependency inside this function.
-function readSponsorReportDocument(input: { generation: string; dialogs?: boolean }) {
+function readSponsorReportDocument(input: { generation: string; dialogs?: boolean; containerVisible?: boolean }) {
+  // Check the live document before serializing fragments: outerHTML loses both
+  // ancestor styles and stylesheet rules. Layout rectangles are not required
+  // (valid reports may be below the fold or use display:contents wrappers).
+  const visibility = new Map<Element, boolean>();
+  const visible = (element: Element): boolean => {
+    const cached = visibility.get(element);
+    if (cached !== undefined) return cached;
+    const view = element.ownerDocument.defaultView;
+    if (!view || element.hasAttribute("hidden") || element.getAttribute("aria-hidden")?.toLowerCase() === "true") {
+      visibility.set(element, false); return false;
+    }
+    const style = view.getComputedStyle(element);
+    const result = style.display !== "none" && !/^(hidden|collapse)$/.test(style.visibility) &&
+      style.contentVisibility !== "hidden" && style.opacity !== "0" && (!element.parentElement || visible(element.parentElement));
+    visibility.set(element, result);
+    return result;
+  };
+  const hiddenContent = (element: Element) => Array.from(element.querySelectorAll("*")).some(node =>
+    (node.matches("tr,td,th,caption,col,colgroup") || Boolean(node.textContent?.trim())) && !visible(node));
   const roots = input.dialogs
     ? Array.from(document.querySelectorAll('[role="dialog"], .MuiDialog-root')).filter(root => !root.parentElement?.closest('[role="dialog"], .MuiDialog-root'))
     : [document.documentElement];
@@ -799,7 +818,7 @@ function readSponsorReportDocument(input: { generation: string; dialogs?: boolea
     const tables = Array.from(root.querySelectorAll("table")).filter(candidate => {
       const labels = Array.from(candidate.querySelectorAll("tr:first-child td, tr:first-child th"))
         .map(cell => (cell.textContent || "").replace(/\s+/g, " ").trim());
-      return labels.includes("Sponsor Name") && labels.includes("Total Members Sponsored") &&
+      return labels.includes("Sponsor Name") && (labels.includes("Total Members Sponsored") || labels.includes("Count")) &&
         Boolean(candidate.querySelector('tr[id^="__TOC_"]'));
     });
     if (!tables.length && !root.querySelector("#__bookmark_1, #parameter_table")) return [];
@@ -809,13 +828,17 @@ function readSponsorReportDocument(input: { generation: string; dialogs?: boolea
       const cells = Array.from(params?.querySelectorAll("td,th") || []).filter(cell => cell.textContent?.trim() === label);
       return cells.length === 1 ? cells[0].nextElementSibling?.textContent?.trim() || "" : "";
     };
-    const hidden = tables.some(table => table.closest('[hidden], [aria-hidden="true"]') ||
-      Array.from(table.querySelectorAll("tr")).some(row => /display\s*:\s*none|visibility\s*:\s*hidden/i.test(row.getAttribute("style") || "")));
+    const hidden = input.containerVisible === false || !visible(root) || !params || !visible(params) ||
+      hiddenContent(params) || tables.some(table => !visible(table) || hiddenContent(table));
+    // Count headers are recognized as competing legacy sources, but only the
+    // intended full Sponsor header may supply an extracted report.
+    const intendedHeader = tables.length === 1 && Array.from(tables[0].querySelectorAll("tr:first-child td, tr:first-child th"))
+      .some(cell => cell.textContent?.trim() === "Total Members Sponsored");
     return [{
       fresh,
-      valid: tables.length === 1 && !hidden,
+      valid: tables.length === 1 && intendedHeader && !hidden,
       chapter: parameter("Chapter:"), from: parameter("From:"), to: parameter("To:"),
-      html: tables.length === 1 ? ["<!-- SPONSOR REPORT -->", params?.outerHTML || "", tables[0].outerHTML].join("\n\n") : "",
+      html: tables.length === 1 && intendedHeader && !hidden ? ["<!-- SPONSOR REPORT -->", params?.outerHTML || "", tables[0].outerHTML].join("\n\n") : "",
       raw: root.outerHTML,
     }];
   });
@@ -828,8 +851,20 @@ export async function extractSponsorReportHtml(page: Page, binding?: SponsorResu
     const handle = await iframe.elementHandle().catch(() => null);
     const frame = handle ? await handle.contentFrame().catch(() => null) : null;
     if (!frame) throw new SponsorExtractionError("Cannot inspect Sponsor result frame");
+    // An iframe document's computed styles cannot reveal a hidden embedding
+    // element or its ancestors in the parent document. Check that boundary too.
+    const containerVisible = await iframe.evaluate(element => {
+      for (let node: Element | null = element; node; node = node.parentElement) {
+        const view = node.ownerDocument.defaultView;
+        if (!view || node.hasAttribute("hidden") || node.getAttribute("aria-hidden")?.toLowerCase() === "true") return false;
+        const style = view.getComputedStyle(node);
+        if (style.display === "none" || /^(hidden|collapse)$/.test(style.visibility) ||
+            style.contentVisibility === "hidden" || style.opacity === "0") return false;
+      }
+      return true;
+    }).catch(() => false);
     await frame.waitForSelector("table", { timeout: 4000 }).catch(() => null);
-    candidates.push(...await frame.evaluate(readSponsorReportDocument, { generation: binding.generation }));
+    candidates.push(...await frame.evaluate(readSponsorReportDocument, { generation: binding.generation, containerVisible }));
   }
   candidates.push(...await page.evaluate(readSponsorReportDocument, { generation: binding.generation, dialogs: true }));
   const rejected = candidates.map(candidate => candidate.raw).join("\n<!-- separate rejected document -->\n");

@@ -1,15 +1,22 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { mkdir, readFile, readdir, stat, writeFile } from "node:fs/promises";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { mkdir, mkdtemp, readFile, readdir, stat, writeFile } from "node:fs/promises";
 import { randomUUID, createHash } from "node:crypto";
 import { resolve } from "node:path";
+import { tmpdir } from "node:os";
 import { SponsorFailureRetention } from "../../../src/lib/import/s2-1-sponsor-retention";
 
 const week = 7 * 24 * 60 * 60 * 1000;
 const jobId = "11111111-1111-4111-8111-111111111111";
-const root = resolve("artifacts/pathway-S/S2.1/retention-tests");
+let root: string;
 afterEach(() => { vi.useRealTimers(); });
 
 describe.skipIf(process.platform !== "linux")("S2.1 server-only failed sponsor payload retention (real Linux filesystem)", () => {
+  beforeAll(async () => {
+    // CI checkouts may have deliberately writable ancestors. Exercise the same
+    // secure temporary-root boundary used by production without weakening it.
+    // Leave the unique fixture directory intact as local execution evidence.
+    root = await mkdtemp(resolve(tmpdir(), "s21-retention-test-"));
+  });
   it("saves exact UTF-8 HTML privately with a hash and seven-day deadline", async () => {
     const directory = resolve(root, randomUUID());
     const store = new SponsorFailureRetention(directory);

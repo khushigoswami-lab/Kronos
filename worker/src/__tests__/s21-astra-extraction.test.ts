@@ -8,29 +8,63 @@ const binding = { generation: "synthetic-current-go", chapterName: "Fixture Chap
 function html(total: number, chapter = "Fixture Chapter", to = binding.dateTo) {
   return `<table id="parameter_table"><tr><td>Chapter:</td><td>${chapter}</td><td>From:</td><td>01/01/2000</td><td>To:</td><td>${to}</td></tr></table><table id="__bookmark_1"><tr><th>Sponsor Name</th><th>Total Members Sponsored</th></tr><tr id="__TOC_1"><td>Fake Sponsor</td><td>${total}</td></tr></table>`;
 }
-function pageWithFrames(entries: { html: string; stale?: boolean }[]) {
+function pageWithFrames(entries: { html: string; stale?: boolean; containerStyle?: string }[]) {
   const frames = entries.map(entry => ({
     waitForSelector: async () => ({}),
     evaluate: async (fn: (arg: unknown) => unknown, arg: unknown) => {
-      const saved = document.documentElement.innerHTML;
-      const attr = document.documentElement.getAttribute("data-s21-before-generation");
-      document.documentElement.removeAttribute("data-s21-before-generation");
-      document.body.innerHTML = entry.html;
-      if (entry.stale) document.documentElement.setAttribute("data-s21-before-generation", binding.generation);
+      // Each real frame has its own document and stylesheet/computed-style
+      // cache. Reusing one document leaks CSS state between synthetic frames.
+      const saved = document;
+      const iframe = saved.createElement('iframe');
+      saved.body.append(iframe);
+      const frameDocument = iframe.contentDocument!;
+      frameDocument.body.innerHTML = entry.html;
+      vi.stubGlobal('document', frameDocument);
+      if (entry.stale) frameDocument.documentElement.setAttribute("data-s21-before-generation", binding.generation);
       try { return fn(arg); }
       finally {
-        document.documentElement.innerHTML = saved;
-        document.documentElement.removeAttribute("data-s21-before-generation");
-        if (attr) document.documentElement.setAttribute("data-s21-before-generation", attr);
+        vi.stubGlobal('document', saved);
+        iframe.remove();
       }
     },
   }));
-  return { locator: () => ({ all: async () => frames.map(frame => ({ elementHandle: async () => ({ contentFrame: async () => frame }) })) }),
+  return { locator: () => ({ all: async () => frames.map((frame,index) => ({
+    evaluate: async (fn: (element: Element) => boolean) => {
+      const parent = document.createElement('div'), iframe = document.createElement('iframe');
+      parent.setAttribute('style', entries[index].containerStyle || ''); parent.append(iframe); document.body.append(parent);
+      try {return fn(iframe);} finally {parent.remove();}
+    },
+    elementHandle: async () => ({ contentFrame: async () => frame }),
+  })) }),
     evaluate: async () => [],
   } as unknown as Page;
 }
 const extract = download.extractSponsorReportHtml as unknown as (page: Page, intended: typeof binding) => Promise<string>;
 describe("S21 Astra intended fresh extraction", () => {
+  it('rejects a competing legacy Count table before extraction can discard it', async () => {
+    const source = html(1) + html(9).match(/<table id="__bookmark_1">[\s\S]*$/)![0]
+      .replace('id="__bookmark_1"', 'id="other-sponsor-table"').replace('Total Members Sponsored', 'Count');
+    await expect(extract(pageWithFrames([{html:source}]),binding)).rejects.toHaveProperty('diagnosticHtml');
+  });
+  it.each(['display:none', 'visibility:hidden', 'opacity:0'])('rejects an iframe whose parent is %s even when its own document is visible', async containerStyle => {
+    await expect(extract(pageWithFrames([{html:html(1),containerStyle}]),binding)).rejects.toHaveProperty('diagnosticHtml');
+  });
+  it.each([
+    ['ancestor display', (body: string) => `<div style="display:none">${body}</div>`],
+    ['ancestor visibility', (body: string) => `<div style="visibility:hidden">${body}</div>`],
+    ['stylesheet table', (body: string) => `<style>#__bookmark_1 { display:none }</style>${body}`],
+    ['stylesheet ancestor', (body: string) => `<style>.concealed { display:none }</style><div class="concealed">${body}</div>`],
+    ['stylesheet detail', (body: string) => `<style>#__TOC_1 { visibility:collapse }</style>${body}`],
+    ['stylesheet nested name', (body: string) => `<style>.name { display:none }</style>${body.replace('Fake Sponsor', '<span class="name">Fake Sponsor</span>')}`],
+    ['hidden parameters', (body: string) => body.replace('<table id="parameter_table">', '<table style="display:none" id="parameter_table">')],
+  ] as const)("rejects %s before serialization can remove its visibility evidence", async (_name, wrap) => {
+    await expect(extract(pageWithFrames([{html: wrap(html(1))}]), binding)).rejects.toHaveProperty("diagnosticHtml");
+  });
+  it("accepts a stylesheet-visible result only after validating the original DOM", async () => {
+    const result = await extract(pageWithFrames([{html: `<style>table { display:table }</style>${html(1)}`}]), binding);
+    expect(result).toContain('<td>1</td>');
+    expect(result).not.toContain('<style>');
+  });
   it("rejects two same-chapter fresh Sponsor frames instead of returning the first", async () => {
     await expect(extract(pageWithFrames([{ html: html(1) }, { html: html(9) }]), binding)).rejects.toThrow(/ambiguous/i);
   });
