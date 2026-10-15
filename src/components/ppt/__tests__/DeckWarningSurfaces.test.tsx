@@ -5,6 +5,7 @@ import type { PptJobWarning } from "@/lib/ppt/jobs/types";
 const mocks = vi.hoisted(() => ({
   warnings: [] as PptJobWarning[], generate: vi.fn(),
   members: { data: [] }, resume: vi.fn(), reset: vi.fn(),
+  role: "LT_MEMBER" as "CHAPTER_ADMIN" | "LT_MEMBER",
 }));
 const omission: PptJobWarning = { code: "SLIDE_OMITTED", slideKey: "test_slide", label: "Test Broken Slide", reason: "Its layout is missing." };
 
@@ -14,7 +15,14 @@ function progress() {
     slidesCount: 2, error: null, jobId: "fixture", statusUrl: "/api/ppt/jobs/fixture" };
 }
 vi.mock("next/navigation", () => ({ usePathname: () => "/fixture/showrunner", useParams: () => ({ chapterSlug: "fixture" }) }));
-vi.mock("next-auth/react", () => ({ useSession: () => ({ data: { user: { role: "LT_MEMBER", memberId: "member-1", planKeys: ["ppt"], designations: ["showrunner"] } } }) }));
+vi.mock("next-auth/react", () => ({ useSession: () => ({
+  status: "authenticated",
+  data: { expires: "2099-01-01", user: {
+    id: "warning-surface-user", role: mocks.role, chapterId: "fixture",
+    memberId: "member-1", pptMemberActive: true, planKeys: ["ppt"],
+    allowedPages: [], designations: ["showrunner"],
+  } },
+}) }));
 vi.mock("@/contexts/ChapterContext", () => ({ useChapterContext: () => ({ selectedChapterId: "fixture" }) }));
 vi.mock("@/hooks/usePptAutoGenerate", () => ({ usePptAutoGenerate: () => ({ progress: progress(), isGenerating: false, generate: mocks.generate, resume: mocks.resume, reset: mocks.reset }) }));
 vi.mock("@/hooks/usePptGenerationJob", () => ({ usePptGenerationJob: () => ({ progress: progress(), isGenerating: false, submit: mocks.generate, resume: vi.fn(), reset: vi.fn() }) }));
@@ -36,6 +44,7 @@ import BuilderPage from "@/app/(dashboard)/[chapterSlug]/ppt-builder/page";
 
 beforeEach(() => {
   mocks.warnings = [];
+  mocks.role = "LT_MEMBER";
   mocks.resume.mockResolvedValue(null);
   mocks.generate.mockReset().mockImplementation(async () => ({ ...progress(), status: "READY" }));
   vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response(JSON.stringify({ data: [], members: [], payload: { slides: {}, enabled: {} }, revision: 0 }), { status: 200, headers: { "Content-Type": "application/json" } }));
@@ -58,7 +67,8 @@ describe.each([false, true])("finished deck surfaces, warnings=%s", (visible) =>
     assertWarning(visible);
     expect(screen.getByRole("link", { name: "Download" })).toHaveAttribute("href", progress().downloadUrl);
   });
-  it("header dialog stays open after generation with warnings and a download link", async () => {
+  it.each(["CHAPTER_ADMIN", "LT_MEMBER"] as const)("%s header dialog stays open after generation with warnings and a download link", async (role) => {
+    mocks.role = role;
     render(<PptDownloadHeaderButton />);
     fireEvent.click(screen.getByTitle("Download Chapter Meeting PPT"));
     fireEvent.click(screen.getByRole("button", { name: /Download Deck \(ZIP\)/i }));

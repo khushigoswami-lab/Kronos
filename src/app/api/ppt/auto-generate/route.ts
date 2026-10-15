@@ -12,9 +12,10 @@ import {
   resolveAssetPathsDeep,
 } from "@/lib/ppt/bundle";
 import { authorizePptChapterAction } from "@/lib/ppt/jobs/authorization";
-import { PptJobHttpError, PptJobTimeoutError, submitPptJob } from "@/lib/ppt/jobs/client";
+import { getPptJob, PptJobHttpError, PptJobTimeoutError, submitPptJob } from "@/lib/ppt/jobs/client";
 import { createPptJobFingerprint } from "@/lib/ppt/jobs/fingerprint";
 import { addPublicPptJobUrls, type PptJobWarning } from "@/lib/ppt/jobs/types";
+import { cacheDeckNumberingIfNewer, recordDeckNumberingDefinitions, rejectDeckNumberingSelection, reserveDeckNumberingSelection } from "@/lib/ppt/jobs/numbering";
 import { collectSkipSafeAttachments, stablePublicSlideKey } from "@/lib/ppt/jobs/attachments";
 import { slideWarning } from "@/lib/ppt/jobs/warnings";
 import { applySlideStyleOverrides } from "@/lib/ppt/slide-style-overrides";
@@ -66,6 +67,8 @@ const autoGenerateRequestSchema = z.object({
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
+// Deliver the admitted job pointer promptly even if the repair status is slow.
+const NUMBERING_REPAIR_TIMEOUT_MS = 2000;
 
 /** Fetch cutoff configuration for the caller's authorized chapter. */
 type ChapterWithCutoff = {
@@ -604,6 +607,14 @@ export async function POST(request: NextRequest) {
     // After ALL original content overrides: callers cannot supply stale copy data.
     applyCopiesFollowOriginal(slides, slideCopies.map(copy => ({ copyKey: copy.id, rootKey: copy.copy_of })));
     slideOrder = includeCopySlideOrder(slideOrder, allSlideDefs, copyIndex, sequenceKeySet ?? deckSlideIds);
+    // Snapshot the selected definition inputs BEFORE empty-role/media/other
+    // data-dependent omissions. These are separate from physical page origins.
+    const definitionsByKey = new Map(allSlideDefs.map(def => [def.slideKey, def]));
+    const enabledDefinitions = slideOrder.flatMap(slideKey => {
+      const def = definitionsByKey.get(slideKey);
+      return def?.isEnabled && !def.isArchived && copyDeckAllowed(def, copyIndex, sequenceKeySet ?? deckSlideIds)
+        ? [{ slideKey, section: def.section }] : [];
+    });
 
     // Build the `enabled` dict from the FULL SlideDefinition catalog (including
     // disabled rows) so every known slide_id has an explicit boolean. Without
@@ -864,11 +875,15 @@ export async function POST(request: NextRequest) {
       });
       const fingerprint = createPptJobFingerprint({
         chapterId,
-        payload: payloadToSubmit,
+        // Omitted-role enable/section changes can leave the render payload
+        // identical. Do not attach a different input snapshot to a reused job.
+        payload: { ...payloadToSubmit, numberingDefinitions: enabledDefinitions },
         attachments,
         rendererVersion: getDeployedBuildVersion(),
       });
       markAutoGenerateStep("fingerprint", { fingerprint: fingerprint.slice(0, 12) });
+      const selection = await reserveDeckNumberingSelection(chapterId)
+        .catch(() => { console.error("[auto-generate] numbering selection failed"); return null; });
       const job = await submitPptJob({
         fingerprint,
         chapterId,
@@ -876,8 +891,30 @@ export async function POST(request: NextRequest) {
         payload: payloadToSubmit,
         attachments,
         contractVersion: 1,
+      }).catch(async error => {
+        if (selection && error instanceof PptJobHttpError && [400, 429, 507].includes(error.status)) {
+          await rejectDeckNumberingSelection(chapterId, selection)
+            .catch(() => console.error("[auto-generate] numbering rejection cache failed"));
+        }
+        throw error;
       });
       markAutoGenerateStep("submitted", { jobId: job.jobId });
+      if (job.chapterId !== chapterId) throw new TypeError("PPT admission chapter mismatch");
+      const bound = selection && await recordDeckNumberingDefinitions(chapterId, job.jobId, enabledDefinitions, selection)
+        .catch(() => { console.error("[auto-generate] numbering snapshot cache failed"); return false; });
+      // A poll may have observed READY before admission returned. Unbound polls
+      // cannot publish; after binding, repair from a fresh exact-job lookup.
+      // READY reuse needs no extra lookup. Failure here leaves normal polling
+      // available and never cancels an admitted generation.
+      const completed = bound && (job.status === "READY" ? job :
+        ["QUEUED", "RUNNING"].includes(job.status) ? await getPptJob(job.jobId, NUMBERING_REPAIR_TIMEOUT_MS)
+          .catch(() => { console.error("[auto-generate] numbering completion lookup failed"); return null; }) : null);
+      if (selection && completed && completed.jobId === job.jobId && completed.chapterId === chapterId &&
+        completed.status === "READY" && completed.completedAt) {
+        await cacheDeckNumberingIfNewer({ chapterId, jobId: completed.jobId, slideKeys: completed.slideKeys,
+          slidesCount: completed.slidesCount ?? completed.slideKeys.length, generatedAt: completed.completedAt }, { selection })
+          .catch(() => console.error("[auto-generate] numbering cache failed"));
+      }
       return NextResponse.json(addPublicPptJobUrls(job), { status: 202 });
     } catch (error) {
       console.error("[auto-generate] job submission failed:", error);

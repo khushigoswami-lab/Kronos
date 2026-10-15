@@ -109,4 +109,19 @@ describe("parseCachedDeckNumbering", () => {
     });
     expect(out?.slidesCount).toBe(2);
   });
+
+  it("round-trips the separate enabled definition snapshot including omitted roles", () => {
+    const raw = { slideKeys: ["a", "b"], slidesCount: 2, generatedAt: "2026-10-15T08:00:00Z",
+      enabledDefinitions: [{ slideKey: "a", section: "Opening" }, { slideKey: "empty", section: "Roles" },
+        { slideKey: "b", section: "Closing" }] };
+    expect(parseCachedDeckNumbering(JSON.parse(JSON.stringify(raw)))).toEqual(raw);
+  });
+
+  it.each([null, "bad", ["a"], [{ slideKey: "a" }], [{ slideKey: "", section: "Opening" }],
+    [{ slideKey: "a", section: "Opening" }, { slideKey: "a", section: "Closing" }]])(
+    "discards a malformed definition snapshot without dropping physical numbering: %j", enabledDefinitions => {
+      expect(parseCachedDeckNumbering({ slideKeys: ["a"], slidesCount: 1, generatedAt: "legacy", enabledDefinitions }))
+        .toEqual({ slideKeys: ["a"], slidesCount: 1, generatedAt: "legacy" });
+    },
+  );
 });

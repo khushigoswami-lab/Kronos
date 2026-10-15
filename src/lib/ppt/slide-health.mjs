@@ -93,7 +93,7 @@ export const RULES_BASED_MAP = {
 export function computeSlideStatus(input) {
   const { slideId, type, mappings = [], rulesBasedCounts = {}, isCustom = false } = input;
 
-  if (type === "DESIGNATION" || (isCustom && mappings.length > 0)) {
+  if (type === "DESIGNATION" || (isCustom && (type === "STATIC" || mappings.length > 0))) {
     if (mappings.length > 1) {
       const names = mappings.map((m) => m.roleName).join(", ");
       return { status: "CONFLICT", issue: `Mapped to multiple roles: ${names}. Fix in Assignments page.` };

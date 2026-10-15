@@ -34,6 +34,7 @@ import {
   PPT_DECK_TYPES,
   type PptDeckType,
 } from "@/lib/ppt/deck-type";
+import { PptNumberingRefreshError } from "@/lib/ppt/refresh-chapter-reads";
 import { canGeneratePpt } from "@/lib/authorization/ppt-generate-access";
 
 /** Traffic Lights module pages — hide header Download PPT on these routes. */
@@ -72,8 +73,9 @@ export function PptDownloadHeaderButton() {
   const meetingDate = selectedMeetingDate ?? defaultDate;
   const [deckType, setDeckType] = useState<PptDeckType>("DEFAULT_MEETING_SEQUENCE");
 
-  const { generate, resume, isGenerating, progress } = usePptAutoGenerate();
+  const { generate, resume, clearProgress, isGenerating, progress } = usePptAutoGenerate();
   const submittingRef = useRef(false);
+  const completionEpoch = useRef(0);
   const [downloadError, setDownloadError] = useState<string | null>(null);
   const visibleError = progress.error || downloadError;
   const [slipsAuditInfo, setSlipsAuditInfo] = useState<SlipsAuditInfo | null>(null);
@@ -109,21 +111,35 @@ export function PptDownloadHeaderButton() {
     if (!session?.user) return false;
     const planKeys = session.user.planKeys ?? [];
     if (!planKeys.includes("ppt")) return false;
+    if (session.user.role === "LT_MEMBER" && session.user.chapterId !== chapterId) return false;
     return canGeneratePpt({
       role: session.user.role,
       memberId: session.user.memberId,
+      pptMemberActive: session.user.pptMemberActive,
       allowedPages: session.user.allowedPages,
       designations: session.user.designations,
     });
-  }, [session]);
+  }, [session, chapterId]);
 
   useEffect(() => {
-    if (!isAuthorized || !chapterId) return;
+    const epoch = ++completionEpoch.current;
     setDownloadError(null);
-    void resume?.({ chapterId, meetingDate }).catch(() => {
-      // Resume failures are already sanitized and rendered by the shared loader.
-    });
-  }, [chapterId, isAuthorized, meetingDate, resume]);
+    if (!isAuthorized || !chapterId) {
+      clearProgress?.();
+    } else {
+      void resume?.({ chapterId, meetingDate }).catch(error => {
+        if (completionEpoch.current === epoch && error instanceof PptNumberingRefreshError) {
+          setDownloadError(error.message);
+        }
+        // Other resume failures are sanitized and rendered by the job hook.
+      });
+    }
+    return () => {
+      completionEpoch.current += 1;
+      submittingRef.current = false;
+      clearProgress?.();
+    };
+  }, [chapterId, isAuthorized, meetingDate, resume, clearProgress]);
 
   if (!isAuthorized || !chapterId || hideOnTrafficLightsPages) {
     return null;
@@ -132,15 +148,17 @@ export function PptDownloadHeaderButton() {
   const handleDownload = async () => {
     if (!chapterId || isGenerating || submittingRef.current) return;
     submittingRef.current = true;
+    const epoch = ++completionEpoch.current;
     setDownloadError(null);
     try {
       await generate({ meetingDate, chapterId, deckType });
-    } catch {
+    } catch (error) {
+      if (completionEpoch.current !== epoch) return;
       // The hook provides the public service reason. Never show arbitrary
       // exception text from an unexpected client failure.
-      setDownloadError("Unable to generate the presentation. Please try again.");
+      setDownloadError(error instanceof PptNumberingRefreshError ? error.message : "Unable to generate the presentation. Please try again.");
     } finally {
-      submittingRef.current = false;
+      if (completionEpoch.current === epoch) submittingRef.current = false;
     }
   };
 
@@ -266,11 +284,12 @@ export function PptDownloadHeaderButton() {
 
           {(progress.phase !== "idle" || visibleError) && (
             <PptGenerationProgress
-              progress={visibleError ? { ...progress, phase: "error", error: visibleError } : progress}
-              onRetry={handleDownload}
+              progress={visibleError && progress.phase !== "done" ? { ...progress, phase: "error", error: visibleError } : progress}
+              onRetry={progress.phase === "done" ? undefined : handleDownload}
               downloadLabel="Download ZIP"
             />
           )}
+          {downloadError && progress.phase === "done" && <p role="alert" className="text-sm text-destructive">{downloadError}</p>}
         </div>
 
         <DialogFooter className="flex justify-between sm:justify-between">
