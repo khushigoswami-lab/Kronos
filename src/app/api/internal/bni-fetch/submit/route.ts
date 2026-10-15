@@ -49,6 +49,8 @@ const submitSchema = z.object({
   htmlContent: z.string().min(100, "HTML content too short"),
   reportMonth: z.string().regex(/^\d{4}-\d{2}$/).optional(),
   workerId: z.string().trim().min(1),
+  // Validated for new writes by the claim helper, after accepted-receipt replay.
+  claim: z.unknown().optional(),
   diagnosticOnly: z.boolean().optional(),
 }).refine(value => !value.diagnosticOnly || value.reportType === "SPONSOR", "Diagnostics are SPONSOR-only");
 
@@ -76,11 +78,12 @@ export async function POST(request: NextRequest) {
     if (!parsed.success) {
       return NextResponse.json({ error: "Invalid input", details: parsed.error.flatten() }, { status: 400 });
     }
-    const { jobId, reportType, htmlContent, reportMonth, workerId, diagnosticOnly } = parsed.data;
+    const { jobId, reportType, htmlContent, reportMonth, workerId, claim, diagnosticOnly } = parsed.data;
 
     const accepted = await withClaimedBniSubmission<SubmissionReceipt>({
       jobId,
       workerId,
+      claim,
       reportType,
       expectedReportTypes: [reportType],
       payload: { htmlContent, reportMonth: reportMonth ?? null, ...(diagnosticOnly ? { diagnosticOnly: true } : {}) },

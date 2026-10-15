@@ -26,6 +26,8 @@ const submitSchema = z.object({
   rosterHtml: z.string().optional(),
   trainingHtml: z.string().optional(),
   workerId: z.string().trim().min(1),
+  // Validated for new writes by the claim helper, after accepted-receipt replay.
+  claim: z.unknown().optional(),
 }).refine((value) => Boolean(value.rosterHtml || value.trainingHtml), {
   message: "At least one BNI profile report is required.",
 });
@@ -203,7 +205,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Invalid input", details: result.error.flatten() }, { status: 400 });
     }
 
-    const { jobId, chapterId, rosterHtml, trainingHtml, workerId } = result.data;
+    const { jobId, chapterId, rosterHtml, trainingHtml, workerId, claim } = result.data;
     const rosterMembers = rosterHtml ? parseRosterHtml(rosterHtml) : [];
     const trainingMembers = trainingHtml ? parseTrainingHtml(trainingHtml) : [];
     const merged = mergeReports(rosterMembers, trainingMembers);
@@ -215,6 +217,7 @@ export async function POST(request: NextRequest) {
     const accepted = await withClaimedBniSubmission({
       jobId,
       workerId,
+      claim,
       reportType: "PROFILE_SYNC",
       expectedReportTypes,
       requestedChapterId: chapterId,

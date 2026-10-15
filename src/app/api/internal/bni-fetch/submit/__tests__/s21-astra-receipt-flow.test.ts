@@ -113,7 +113,7 @@ function dispatch(request?: RequestInit) {
 async function post(htmlContent = valid, diagnosticOnly = false, overrides: Record<string, unknown> = {}) {
   return POST(new NextRequest("http://127.0.0.1:1/api/internal/bni-fetch/submit", {
     method: "POST", headers: { "x-api-key": "synthetic-s21-local-only", "content-type": "application/json" },
-    body: JSON.stringify({ jobId, reportType: "SPONSOR", workerId: "synthetic-worker", reportMonth: "2026-10", htmlContent, diagnosticOnly, ...overrides }),
+    body: JSON.stringify({ jobId, reportType: "SPONSOR", workerId: "synthetic-worker", claim: claimJob().claim, reportMonth: "2026-10", htmlContent, diagnosticOnly, ...overrides }),
   }));
 }
 function receipts() { return (state.job.resultData as Record<string, Record<string, unknown>>).bniWorkerSubmissionReceipts; }

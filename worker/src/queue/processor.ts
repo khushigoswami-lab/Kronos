@@ -320,7 +320,7 @@ export async function processJob(
         // Failed extraction uses a separate bounded diagnostic receipt, never
         // an ordinary import receipt or successful retry-eligibility history.
         await submitRejectedSponsorDownload(downloadResult, (html, diagnosticOnly) =>
-          submitToMainApp(job.id, "SPONSOR", html, job.reportMonth, diagnosticOnly));
+          submitToMainApp(job, "SPONSOR", html, job.reportMonth, diagnosticOnly));
 
         // Bind this attempt to its own row, initially retryable. Publishing scrape
         // success here would let a reclaimed attempt skip an unsubmitted report.
@@ -370,7 +370,7 @@ export async function processJob(
           // Profile reports (CHAPTER_ROSTER, MEMBER_TRAINING) are submitted together after the loop
           if (downloadResult.htmlContent && reportType !== "CHAPTER_ROSTER" && reportType !== "MEMBER_TRAINING") {
             const submitResult = await submitToMainApp(
-              job.id,
+              job,
               reportType,
               downloadResult.htmlContent,
               job.reportMonth
@@ -471,7 +471,7 @@ export async function processJob(
       });
 
       const profileSubmitResult = await submitProfileData(
-        job.id,
+        job,
         job.chapterId,
         rosterHtml,
         trainingHtml
@@ -823,12 +823,13 @@ interface SubmitResult {
  * Submit scraped HTML content to the main app for processing
  */
 async function submitToMainApp(
-  jobId: string,
+  job: ClaimedJob,
   reportType: BniReportType,
   htmlContent: string,
   reportMonth: string | null,
   diagnosticOnly?: true
 ): Promise<SubmitResult> {
+  if (!job.claim) throw new LostClaimError(job.id);
   if (!config.api.workerApiKey) {
     return {
       success: false,
@@ -846,11 +847,12 @@ async function submitToMainApp(
           "x-api-key": config.api.workerApiKey,
         },
         body: JSON.stringify({
-          jobId,
+          jobId: job.id,
           reportType,
           htmlContent,
           reportMonth: reportMonth || getCurrentMonth(),
-          workerId: config.workerId,
+          workerId: job.claim.lockedBy,
+          claim: job.claim,
           ...(diagnosticOnly ? { diagnosticOnly: true } : {}),
         }),
       }
@@ -900,11 +902,12 @@ interface ProfileSubmitResult {
  * Both reports are sent together for merged processing
  */
 async function submitProfileData(
-  jobId: string,
+  job: ClaimedJob,
   chapterId: string,
   rosterHtml?: string,
   trainingHtml?: string
 ): Promise<ProfileSubmitResult> {
+  if (!job.claim) throw new LostClaimError(job.id);
   if (!config.api.workerApiKey) {
     return { success: false, error: "WORKER_API_KEY not configured" };
   }
@@ -919,11 +922,12 @@ async function submitProfileData(
           "x-api-key": config.api.workerApiKey,
         },
         body: JSON.stringify({
-          jobId,
+          jobId: job.id,
           chapterId,
           rosterHtml,
           trainingHtml,
-          workerId: config.workerId,
+          workerId: job.claim.lockedBy,
+          claim: job.claim,
         }),
       }
     );

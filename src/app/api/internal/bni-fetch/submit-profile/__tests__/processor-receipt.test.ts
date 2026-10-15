@@ -42,6 +42,7 @@ function request(overrides: Record<string, unknown> = {}) {
   return new NextRequest('http://127.0.0.1:1/api/internal/bni-fetch/submit-profile', {
     method: 'POST', headers: { 'x-api-key': 's31-synthetic-key', 'content-type': 'application/json' },
     body: JSON.stringify({ jobId: JOB, chapterId: CHAPTER, workerId: config.workerId,
+      claim: { id: JOB, lockedBy: config.workerId, lockedAtMs: +fakeDb.state.jobs[0].lockedAt, attempts: fakeDb.state.jobs[0].attempts },
       rosterHtml: ROSTER, trainingHtml: TRAINING, ...overrides }),
   });
 }
@@ -457,7 +458,7 @@ function reportAcceptanceTransport() {
     if (body.reportType === 'SPONSOR' && rejectOther) return new Response('other report failed', { status: 422 });
     try {
       if (body.reportType === 'SLIPS_AUDIT') submittedStamps.push(structuredClone(fakeDb.state.jobs[0].resultData.rtLock));
-      const accepted = await withClaimedBniSubmission({ jobId: body.jobId, workerId: body.workerId,
+      const accepted = await withClaimedBniSubmission({ jobId: body.jobId, workerId: body.workerId, claim: body.claim,
         reportType: body.reportType, expectedReportTypes: [body.reportType], payload: { htmlContent: body.htmlContent },
       }, async ({ tx, job }) => {
         await tx.bniFetchHistory.create({ data: { chapterId: job.chapterId, jobId: job.id, reportType: body.reportType,
@@ -465,7 +466,7 @@ function reportAcceptanceTransport() {
         return { success: true };
       });
       if (body.reportType === 'SLIPS_AUDIT' && duplicateSlipsResponse) {
-        const replay = await withClaimedBniSubmission({ jobId: body.jobId, workerId: body.workerId,
+        const replay = await withClaimedBniSubmission({ jobId: body.jobId, workerId: body.workerId, claim: body.claim,
           reportType: body.reportType, expectedReportTypes: [body.reportType], payload: { htmlContent: body.htmlContent },
         }, async () => { throw Error('Duplicate receipt must not re-import'); });
         expect(replay.replayed).toBe(true); expect(replay.result).toEqual(accepted.result);

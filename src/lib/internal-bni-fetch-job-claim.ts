@@ -26,6 +26,8 @@ export type ClaimedBniSubmissionJob = {
 export type ClaimedBniSubmissionInput = {
   jobId: string;
   workerId: string;
+  /** Original UPDATE RETURNING identity, never reconstructed from the current job. */
+  claim?: unknown;
   reportType: InternalBniSubmissionReportType;
   expectedReportTypes: readonly BniReportType[];
   payload: unknown;
@@ -122,6 +124,18 @@ function validateNewClaim(
   job: ClaimedBniSubmissionJob,
   input: ClaimedBniSubmissionInput,
 ): void {
+  const claim = input.claim;
+  // Transport metadata is deliberately outside payloadHash. Normal accepted
+  // receipts replay first; every new write and every diagnostic needs this fence.
+  if (!isRecord(claim) || claim.id !== input.jobId || claim.lockedBy !== input.workerId ||
+    !Number.isSafeInteger(claim.attempts) || (claim.attempts as number) < 1 ||
+    !Number.isSafeInteger(claim.lockedAtMs) || (claim.lockedAtMs as number) <= 0 ||
+    (claim.lockedAtMs as number) > 8640000000000000 ||
+    claim.attempts !== job.attempts || claim.lockedAtMs !== job.lockedAt?.getTime()) {
+    throw new InternalBniSubmissionConflictError(
+      "The original worker claim tuple is missing, malformed or no longer current.",
+    );
+  }
   if (job.status !== "PROCESSING" || !job.lockedAt || job.lockedBy !== input.workerId) {
     throw new InternalBniSubmissionConflictError(
       "The worker no longer owns the persisted processing claim for this job.",

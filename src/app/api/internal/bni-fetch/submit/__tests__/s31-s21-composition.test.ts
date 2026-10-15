@@ -42,6 +42,7 @@ const jobUpdate = fakeDb.prisma.bniFetchJob.update.getMockImplementation()!;
 let history: any[], snapshots: any[], activities: any[], profile: any, seq: number;
 let sent: any[], statuses: number[], loseProfileResponse: boolean, loseSponsorResponse: boolean;
 let expireDuringCapture: boolean;
+let diagnosticClaim: ClaimedJob['claim'];
 const row = () => fakeDb.state.jobs[0];
 const ordinary = () => row().resultData.bniWorkerSubmissionReceipts ?? {};
 const diagnostic = () => row().resultData.bniWorkerSponsorDiagnosticReceipts;
@@ -54,7 +55,7 @@ async function start(types: readonly BniReportType[] = ['SPONSOR', ...PROFILES],
       bniWorkerSubmissionReceipts: { PALMS: { result: { success: true } } } } }
       : { triggerType: 'MANUAL', resultData: { untouched: { preserved: true } } }),
   });
-  const job = await claimNextJob(); expect(job).not.toBeNull(); return job!;
+  const job = await claimNextJob(); expect(job).not.toBeNull(); diagnosticClaim = job!.claim; return job!;
 }
 async function retry(expectedAttempt = 2) {
   vi.setSystemTime(Date.now() + config.lockTimeoutMs + 1); await releaseStaleJobs();
@@ -63,7 +64,7 @@ async function retry(expectedAttempt = 2) {
 async function diagnosticPost() {
   return submit(new NextRequest('http://127.0.0.1:1/api/internal/bni-fetch/submit', {
     method: 'POST', headers: { 'x-api-key': 's31-s21-composition-key', 'content-type': 'application/json' },
-    body: JSON.stringify({ jobId: JOB, workerId: config.workerId, reportMonth: '2026-10', reportType: 'SPONSOR', htmlContent: WRONG, diagnosticOnly: true }),
+    body: JSON.stringify({ jobId: JOB, workerId: config.workerId, claim: diagnosticClaim, reportMonth: '2026-10', reportType: 'SPONSOR', htmlContent: WRONG, diagnosticOnly: true }),
   }));
 }
 beforeEach(() => {
