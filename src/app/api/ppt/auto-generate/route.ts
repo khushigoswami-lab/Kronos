@@ -15,7 +15,7 @@ import { authorizePptChapterAction } from "@/lib/ppt/jobs/authorization";
 import { PptJobHttpError, PptJobTimeoutError, submitPptJob } from "@/lib/ppt/jobs/client";
 import { createPptJobFingerprint } from "@/lib/ppt/jobs/fingerprint";
 import { addPublicPptJobUrls, type PptJobWarning } from "@/lib/ppt/jobs/types";
-import { cacheDeckNumberingIfNewer, recordDeckNumberingDefinitions } from "@/lib/ppt/jobs/numbering";
+import { cacheDeckNumberingIfNewer, recordDeckNumberingDefinitions, reserveDeckNumberingSelection } from "@/lib/ppt/jobs/numbering";
 import { collectSkipSafeAttachments, stablePublicSlideKey } from "@/lib/ppt/jobs/attachments";
 import { slideWarning } from "@/lib/ppt/jobs/warnings";
 import { applySlideStyleOverrides } from "@/lib/ppt/slide-style-overrides";
@@ -880,6 +880,8 @@ export async function POST(request: NextRequest) {
         rendererVersion: getDeployedBuildVersion(),
       });
       markAutoGenerateStep("fingerprint", { fingerprint: fingerprint.slice(0, 12) });
+      const selection = await reserveDeckNumberingSelection(chapterId)
+        .catch(() => { console.error("[auto-generate] numbering selection failed"); return null; });
       const job = await submitPptJob({
         fingerprint,
         chapterId,
@@ -889,13 +891,13 @@ export async function POST(request: NextRequest) {
         contractVersion: 1,
       });
       markAutoGenerateStep("submitted", { jobId: job.jobId });
-      await recordDeckNumberingDefinitions(chapterId, job.jobId, enabledDefinitions)
+      if (selection) await recordDeckNumberingDefinitions(chapterId, job.jobId, enabledDefinitions, selection)
         .catch(() => console.error("[auto-generate] numbering snapshot cache failed"));
       // Deduplicated admission can already be READY; no subsequent poll is
       // required to persist that successful generation's numbering.
-      if (job.status === "READY" && job.completedAt) {
+      if (selection && job.status === "READY" && job.completedAt) {
         await cacheDeckNumberingIfNewer({ chapterId, jobId: job.jobId, slideKeys: job.slideKeys,
-          slidesCount: job.slidesCount ?? job.slideKeys.length, generatedAt: job.completedAt })
+          slidesCount: job.slidesCount ?? job.slideKeys.length, generatedAt: job.completedAt }, { selection })
           .catch(() => console.error("[auto-generate] numbering cache failed"));
       }
       return NextResponse.json(addPublicPptJobUrls(job), { status: 202 });

@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   authorizePptChapterAction: vi.fn(),
   getPptJob: vi.fn(),
   cacheDeckNumberingIfNewer: vi.fn(),
+  captureDeckNumberingSelection: vi.fn(),
 }));
 
 vi.mock("@/lib/auth", () => ({ auth: mocks.auth }));
@@ -21,6 +22,7 @@ vi.mock("@/lib/ppt/jobs/authorization", () => ({
 vi.mock("@/lib/ppt/jobs/client", () => ({ getPptJob: mocks.getPptJob }));
 vi.mock("@/lib/ppt/jobs/numbering", () => ({
   cacheDeckNumberingIfNewer: mocks.cacheDeckNumberingIfNewer,
+  captureDeckNumberingSelection: mocks.captureDeckNumberingSelection,
 }));
 
 import { GET } from "../route";
@@ -71,6 +73,7 @@ describe("GET /api/ppt/jobs/[jobId] live actor boundary", () => {
     mocks.authorizePptChapterAction.mockResolvedValue(granted());
     mocks.getPptJob.mockResolvedValue(readyJob());
     mocks.cacheDeckNumberingIfNewer.mockResolvedValue(true);
+    mocks.captureDeckNumberingSelection.mockResolvedValue(null);
   });
 
   it("requires chapter context and makes no job lookup when it is absent", async () => {
@@ -108,6 +111,7 @@ describe("GET /api/ppt/jobs/[jobId] live actor boundary", () => {
     );
     expect(mocks.getPptJob).not.toHaveBeenCalled();
     expect(mocks.cacheDeckNumberingIfNewer).not.toHaveBeenCalled();
+    expect(mocks.captureDeckNumberingSelection).not.toHaveBeenCalled();
   });
 
   it("does not use a foreign returned job to select caller context", async () => {
@@ -141,7 +145,7 @@ describe("GET /api/ppt/jobs/[jobId] live actor boundary", () => {
       slideKeys: ["opening", null],
       slidesCount: 2,
       generatedAt: "2026-08-26T08:30:02.000Z",
-    });
+    }, { pollToken: null });
   });
 
   it("forwards a merged custom slide from a READY job to deck numbering", async () => {
@@ -156,6 +160,23 @@ describe("GET /api/ppt/jobs/[jobId] live actor boundary", () => {
     expect(mocks.cacheDeckNumberingIfNewer).toHaveBeenCalledWith(expect.objectContaining({
       slideKeys: ["slide_success_story", "slide_custom_x", "slide_president_announcement"],
       slidesCount: 3,
-    }));
+    }), { pollToken: null });
+  });
+
+  it("returns authorized status but skips numbering publication when its selection read fails", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      mocks.captureDeckNumberingSelection.mockRejectedValueOnce(new Error("Synthetic selection read failure"));
+      const response = await callRoute();
+      expect(response.status).toBe(200);
+      expect(await response.json()).toMatchObject({ status: "READY", jobId: JOB_ID });
+      expect(mocks.cacheDeckNumberingIfNewer).not.toHaveBeenCalled();
+    } finally { log.mockRestore(); }
+  });
+
+  it.each(["QUEUED", "FAILED"] as const)("does not publish %s origins", async status => {
+    mocks.getPptJob.mockResolvedValue(readyJob({ status }));
+    expect((await callRoute()).status).toBe(200);
+    expect(mocks.cacheDeckNumberingIfNewer).not.toHaveBeenCalled();
   });
 });

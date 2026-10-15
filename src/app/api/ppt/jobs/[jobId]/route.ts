@@ -6,7 +6,7 @@ import {
   isValidPptJobId,
 } from "@/lib/ppt/jobs/authorization";
 import { getPptJob } from "@/lib/ppt/jobs/client";
-import { cacheDeckNumberingIfNewer } from "@/lib/ppt/jobs/numbering";
+import { cacheDeckNumberingIfNewer, captureDeckNumberingSelection } from "@/lib/ppt/jobs/numbering";
 import { addPublicPptJobUrls } from "@/lib/ppt/jobs/types";
 
 export const runtime = "nodejs";
@@ -51,6 +51,8 @@ export async function GET(
     return errorResponse(authorization.error, authorization.status);
   }
 
+  const pollToken = await captureDeckNumberingSelection(authorization.chapterId)
+    .catch(() => { console.error("[ppt-job] numbering selection read failed"); return undefined; });
   let job;
   try {
     job = await getPptJob(jobId);
@@ -68,7 +70,7 @@ export async function GET(
 
   if (
     job.status === "READY" &&
-    job.completedAt
+    job.completedAt && pollToken !== undefined
   ) {
     await cacheDeckNumberingIfNewer({
       chapterId: job.chapterId,
@@ -76,7 +78,7 @@ export async function GET(
       slideKeys: job.slideKeys,
       slidesCount: job.slidesCount ?? job.slideKeys.length,
       generatedAt: job.completedAt,
-    }).catch(() => console.error("[ppt-job] numbering cache failed"));
+    }, { pollToken }).catch(() => console.error("[ppt-job] numbering cache failed"));
   }
 
   return NextResponse.json(addPublicPptJobUrls(job), {
