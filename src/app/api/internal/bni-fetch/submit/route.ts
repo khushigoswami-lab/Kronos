@@ -26,11 +26,13 @@ import {
 import { validateChapterName } from "@/lib/import/validator";
 import { resolveBniConnectChapterName } from "@/lib/bni-connect-chapter-name";
 import {
+  isCompleteLifetimeSponsorHtml,
   parseRetainedLifetimeSponsorship,
   readRetainedLifetimeSponsorships,
 } from "@/lib/import/retained-lifetime-sponsorships";
 import { assertRtLockAllowsImport } from "@/lib/bni-automation/rt-lock-guard";
 import { shouldSkipDeactivation } from "@/lib/import/roster-sync";
+import { retainFailedSponsorHtml, type SponsorFailureCapture } from "@/lib/import/s2-1-sponsor-retention";
 
 const WORKER_API_KEY = process.env.WORKER_API_KEY;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -152,6 +154,15 @@ export async function POST(request: NextRequest) {
 
       if (reportType === "SPONSOR") {
         const imported = await processSponsorHtml(tx, job.chapterId, htmlContent, effectiveMonth, job.triggeredBy);
+        let failedSponsorPayload: SponsorFailureCapture | { status: "unavailable" } | undefined;
+        if (imported.parseFailed) {
+          try {
+            failedSponsorPayload = await retainFailedSponsorHtml(job.id, htmlContent);
+          } catch {
+            failedSponsorPayload = { status: "unavailable" };
+            console.error("S2.1 failed sponsor payload could not be retained");
+          }
+        }
         const previous = await tx.bniFetchHistory.findFirst({
           where: { chapterId: job.chapterId, reportType: "SPONSOR" },
           orderBy: { createdAt: "desc" },
@@ -169,7 +180,13 @@ export async function POST(request: NextRequest) {
             errorMessage: imported.errors?.join("; ") || null,
             startedAt: new Date(),
             completedAt: new Date(),
-            metadata: { workerId, unmatchedSponsors: imported.unmatchedSponsors } as Prisma.InputJsonValue,
+            metadata: {
+              workerId,
+              unmatchedSponsors: imported.unmatchedSponsors,
+              warnings: imported.warnings ?? [],
+              lifetimeConflicts: imported.lifetimeConflicts ?? [],
+              ...(failedSponsorPayload ? { failedSponsorPayload } : {}),
+            } as Prisma.InputJsonValue,
           },
         });
         return {
@@ -179,6 +196,8 @@ export async function POST(request: NextRequest) {
             sponsorsProcessed: imported.sponsorsProcessed,
             membersUpdated: imported.membersUpdated,
             unmatchedSponsors: imported.unmatchedSponsors,
+            warnings: imported.warnings ?? [],
+            lifetimeConflicts: imported.lifetimeConflicts ?? [],
             errors: imported.errors,
           },
           alert: {
@@ -624,6 +643,9 @@ interface SponsorImportResult {
   membersUpdated: number;
   unmatchedSponsors: string[];
   errors?: string[];
+  parseFailed?: boolean;
+  warnings?: string[];
+  lifetimeConflicts?: string[];
 }
 
 async function processSponsorHtml(
@@ -639,6 +661,8 @@ async function processSponsorHtml(
   if (!parseResult.success || !parseResult.data) {
     return {
       success: false,
+      parseFailed: true,
+      warnings: parseResult.warnings,
       sponsorsProcessed: 0,
       membersUpdated: 0,
       unmatchedSponsors: [],
@@ -647,12 +671,15 @@ async function processSponsorHtml(
   }
 
   const sponsorData = parseResult.data;
+  const authoritativeLifetime = isCompleteLifetimeSponsorHtml(htmlContent, reportMonth);
+  const lifetimeConflicts: string[] = [];
 
   // Do not clear existing rolling metrics for an empty/unrecognized extraction,
   // including a parser implementation that returns success with no sponsor rows.
   if (sponsorData.aggregatedByMember.length === 0) {
     return {
       success: false,
+      parseFailed: true,
       sponsorsProcessed: 0,
       membersUpdated: 0,
       unmatchedSponsors: [],
@@ -713,7 +740,13 @@ async function processSponsorHtml(
     select: { id: true, firstName: true, lastName: true },
   });
 
-  const matcher = new MemberMatcher(members);
+  // Sponsor identity is the trimmed full name, with no similarity, title
+  // stripping or concatenated-name aliases. Update every exact active match.
+  const exactMembers = new Map<string, typeof members>();
+  for (const member of members) {
+    const key = `${member.firstName} ${member.lastName}`.trim();
+    exactMembers.set(key, [...(exactMembers.get(key) ?? []), member]);
+  }
 
   // Rolling 6-month scoring window — same set the calculator uses.
   const rollingMonths = getRolling6Months(reportMonth);
@@ -740,7 +773,7 @@ async function processSponsorHtml(
   const sponsorPerMonth = new Map<string, Map<string, number>>(); // sponsor → (month → count)
 
   for (const agg of sponsorData.aggregatedByMember) {
-    sponsorLifetime.set(normalizeName(agg.sponsorName), agg.totalSponsored);
+    sponsorLifetime.set(agg.sponsorName.trim(), agg.totalSponsored);
   }
 
   for (const record of sponsorData.records) {
@@ -748,17 +781,18 @@ async function processSponsorHtml(
     if (!appDate) continue;
     const ym = appDateToYearMonth(appDate);
     if (!rollingMonths.includes(ym)) continue;
-    const key = normalizeName(record.sponsorName);
+    const key = record.sponsorName.trim();
     if (!sponsorPerMonth.has(key)) sponsorPerMonth.set(key, new Map());
     const inner = sponsorPerMonth.get(key)!;
     inner.set(ym, (inner.get(ym) ?? 0) + 1);
   }
 
-  // Step 1 — wipe stale `sponsorships` across the rolling window for the whole
-  // chapter. Self-heals members whose count is wrong from prior buggy runs.
+  // Rebuild monthly counts only for active, unambiguous exact matches. Unmatched
+  // members and ambiguous sponsor labels provide no evidence of zero.
   await tx.rawActivityData.updateMany({
     where: {
       chapterId,
+      memberId: { in: [...sponsorLifetime.keys()].flatMap((name) => (exactMembers.get(name) ?? []).map((member) => member.id)) },
       reportMonth: { in: rollingMonths },
       reportType: "MONTHLY",
     },
@@ -772,119 +806,124 @@ async function processSponsorHtml(
   for (const [normalizedName, lifetimeCount] of sponsorLifetime.entries()) {
     const sponsorName =
       sponsorData.aggregatedByMember.find(
-        (a) => normalizeName(a.sponsorName) === normalizedName
+        (a) => a.sponsorName.trim() === normalizedName
       )?.sponsorName || normalizedName;
 
-    const matchResult = matcher.matchName(sponsorName);
-
-    if (!matchResult.memberId) {
+    const matchingMembers = exactMembers.get(normalizedName);
+    if (!matchingMembers?.length) {
       unmatchedSponsors.push(sponsorName);
       continue;
     }
-
-    const monthCounts = sponsorPerMonth.get(normalizedName);
-    if (monthCounts) {
-      for (const [month, count] of monthCounts.entries()) {
-        const monthRow = await tx.rawActivityData.findFirst({
-          where: {
-            memberId: matchResult.memberId,
-            reportMonth: month,
-            reportType: "MONTHLY",
-          },
-          select: { id: true },
-        });
-
-        if (monthRow) {
-          await tx.rawActivityData.update({
-            where: { id: monthRow.id },
-            data: { sponsorships: count },
-          });
-        } else {
-          await tx.rawActivityData.create({
-            data: {
+    for (const matchedMember of matchingMembers) {
+      const matchResult = { memberId: matchedMember.id };
+      const monthCounts = sponsorPerMonth.get(normalizedName);
+      if (monthCounts) {
+        for (const [month, count] of monthCounts.entries()) {
+          const monthRow = await tx.rawActivityData.findFirst({
+            where: {
               memberId: matchResult.memberId,
-              chapterId,
               reportMonth: month,
               reportType: "MONTHLY",
-              attendanceRate: new Prisma.Decimal(0),
-              attendanceCount: 0,
-              totalMeetings: 0,
-              referralsGiven: 0,
-              referralsReceived: 0,
-              oneToOnes: 0,
-              weeksInPeriod: 4,
-              ceus: new Prisma.Decimal(0),
-              visitorsInvited: 0,
-              tyfcbValue: new Prisma.Decimal(0),
-              sponsorships: count,
-              source: ImportSource.BNI_AUTOMATION,
-              importedBy: resolveImportUser(userId),
-              rawRowData: month === reportMonth ? { lifetimeSponsorships: lifetimeCount } : {},
             },
+            select: { id: true },
           });
+
+          if (monthRow) {
+            await tx.rawActivityData.update({
+              where: { id: monthRow.id },
+              data: { sponsorships: count },
+            });
+          } else {
+            await tx.rawActivityData.create({
+              data: {
+                memberId: matchResult.memberId,
+                chapterId,
+                reportMonth: month,
+                reportType: "MONTHLY",
+                attendanceRate: new Prisma.Decimal(0),
+                attendanceCount: 0,
+                totalMeetings: 0,
+                referralsGiven: 0,
+                referralsReceived: 0,
+                oneToOnes: 0,
+                weeksInPeriod: 4,
+                ceus: new Prisma.Decimal(0),
+                visitorsInvited: 0,
+                tyfcbValue: new Prisma.Decimal(0),
+                sponsorships: count,
+                source: ImportSource.BNI_AUTOMATION,
+                importedBy: resolveImportUser(userId),
+                rawRowData: month === reportMonth ? { lifetimeSponsorships: lifetimeCount } : {},
+              },
+            });
+          }
         }
       }
-    }
 
-    // lifetimeSponsorships in rawRowData (for PPT generation, unaffected by the scoring fix).
-    const existing = await tx.rawActivityData.findFirst({
-      where: { memberId: matchResult.memberId, reportMonth, reportType: "MONTHLY" },
-      select: { id: true, rawRowData: true },
-    });
-    if (existing) {
-      const currentRaw = existing.rawRowData !== null &&
-        typeof existing.rawRowData === "object" &&
-        !Array.isArray(existing.rawRowData)
-        ? existing.rawRowData as Record<string, unknown>
-        : null;
-      const hasStoredLifetime = currentRaw !== null &&
-        Object.prototype.hasOwnProperty.call(currentRaw, "lifetimeSponsorships");
-      const storedLifetime = parseRetainedLifetimeSponsorship(currentRaw);
-      const canAdvanceLifetime = existing.rawRowData === null || (
-        currentRaw !== null && (
-          !hasStoredLifetime ||
-          currentRaw.lifetimeSponsorships === null ||
-          (storedLifetime !== null && storedLifetime <= lifetimeCount)
-        )
-      );
+      // lifetimeSponsorships in rawRowData (for PPT generation, unaffected by the scoring fix).
+      const existing = await tx.rawActivityData.findFirst({
+        where: { memberId: matchResult.memberId, reportMonth, reportType: "MONTHLY" },
+        select: { id: true, rawRowData: true },
+      });
+      if (existing) {
+        const currentRaw = existing.rawRowData !== null &&
+          typeof existing.rawRowData === "object" &&
+          !Array.isArray(existing.rawRowData)
+          ? existing.rawRowData as Record<string, unknown>
+          : null;
+        const hasStoredLifetime = currentRaw !== null &&
+          Object.prototype.hasOwnProperty.call(currentRaw, "lifetimeSponsorships");
+        const storedLifetime = parseRetainedLifetimeSponsorship(currentRaw);
+        const canAdvanceLifetime = existing.rawRowData === null || (
+          currentRaw !== null && (
+            !hasStoredLifetime ||
+            currentRaw.lifetimeSponsorships === null ||
+            authoritativeLifetime ||
+            (storedLifetime !== null && storedLifetime <= lifetimeCount)
+          )
+        );
 
-      if (canAdvanceLifetime) {
-        await tx.rawActivityData.updateMany({
-          where: {
-            id: existing.id,
-            rawRowData: { equals: existing.rawRowData === null ? Prisma.AnyNull : existing.rawRowData },
-          },
+        if (canAdvanceLifetime) {
+          const applied = await tx.rawActivityData.updateMany({
+            where: {
+              id: existing.id,
+              rawRowData: { equals: existing.rawRowData === null ? Prisma.AnyNull : existing.rawRowData },
+            },
+            data: {
+              rawRowData: { ...(currentRaw ?? {}), lifetimeSponsorships: lifetimeCount },
+            },
+          });
+          if (applied.count === 0) lifetimeConflicts.push(sponsorName);
+        } else {
+          lifetimeConflicts.push(sponsorName);
+        }
+      } else {
+        await tx.rawActivityData.create({
           data: {
-            rawRowData: { ...(currentRaw ?? {}), lifetimeSponsorships: lifetimeCount },
+            memberId: matchResult.memberId,
+            chapterId,
+            reportMonth,
+            reportType: "MONTHLY",
+            attendanceRate: new Prisma.Decimal(0),
+            attendanceCount: 0,
+            totalMeetings: 0,
+            referralsGiven: 0,
+            referralsReceived: 0,
+            oneToOnes: 0,
+            weeksInPeriod: 4,
+            ceus: new Prisma.Decimal(0),
+            visitorsInvited: 0,
+            tyfcbValue: new Prisma.Decimal(0),
+            sponsorships: monthCounts?.get(reportMonth) ?? 0,
+            source: ImportSource.BNI_AUTOMATION,
+            importedBy: resolveImportUser(userId),
+            rawRowData: { lifetimeSponsorships: lifetimeCount },
           },
         });
       }
-    } else {
-      await tx.rawActivityData.create({
-        data: {
-          memberId: matchResult.memberId,
-          chapterId,
-          reportMonth,
-          reportType: "MONTHLY",
-          attendanceRate: new Prisma.Decimal(0),
-          attendanceCount: 0,
-          totalMeetings: 0,
-          referralsGiven: 0,
-          referralsReceived: 0,
-          oneToOnes: 0,
-          weeksInPeriod: 4,
-          ceus: new Prisma.Decimal(0),
-          visitorsInvited: 0,
-          tyfcbValue: new Prisma.Decimal(0),
-          sponsorships: monthCounts?.get(reportMonth) ?? 0,
-          source: ImportSource.BNI_AUTOMATION,
-          importedBy: resolveImportUser(userId),
-          rawRowData: { lifetimeSponsorships: lifetimeCount },
-        },
-      });
-    }
 
-    membersUpdated++;
+      membersUpdated++;
+    }
   }
 
   return {
@@ -892,6 +931,8 @@ async function processSponsorHtml(
     sponsorsProcessed: sponsorData.aggregatedByMember.length,
     membersUpdated,
     unmatchedSponsors,
+    warnings: parseResult.warnings,
+    lifetimeConflicts: [...new Set(lifetimeConflicts)],
   };
 }
 

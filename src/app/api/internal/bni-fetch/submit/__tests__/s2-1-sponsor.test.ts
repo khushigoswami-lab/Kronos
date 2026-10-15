@@ -1,0 +1,174 @@
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { NextRequest } from "next/server";
+
+const { tx, claim, retention } = vi.hoisted(() => ({
+  tx: {
+    chapter: { findUnique: vi.fn() }, member: { findMany: vi.fn() },
+    rawActivityData: { findFirst: vi.fn(), update: vi.fn(), updateMany: vi.fn(), create: vi.fn() },
+    bniFetchHistory: { findFirst: vi.fn(), create: vi.fn() },
+  },
+  claim: vi.fn(),
+  retention: vi.fn(),
+}));
+vi.mock("@/lib/prisma", () => ({ prisma: {} }));
+vi.mock("@/lib/bni-fetch-alerts", () => ({ checkFetchTransitionAndAlert: vi.fn() }));
+vi.mock("@/lib/scoring/calculator", () => ({
+  recalculateAllScores: vi.fn().mockResolvedValue(undefined),
+  getRolling6Months: () => ["2026-10", "2026-09", "2026-08", "2026-07", "2026-06", "2026-05"],
+}));
+vi.mock("@/lib/internal-bni-fetch-job-claim", () => ({
+  withClaimedBniSubmission: claim,
+  InternalBniSubmissionConflictError: class extends Error { status = 409; },
+  isInternalBniSubmissionError: () => false,
+}));
+// The filesystem boundary is mocked here; real disk and timer behaviour has its own suite.
+vi.mock("@/lib/import/s2-1-sponsor-retention", () => ({ retainFailedSponsorHtml: retention }));
+
+let POST: typeof import("../route").POST;
+const jobId = "11111111-1111-4111-8111-111111111111";
+const capture = { status: "saved", captureId: "synthetic-capture", sha256: "fake-hash", bytes: 180, expiresAt: "2026-10-21T00:00:00.000Z" };
+function html(sponsor = "Person0001 Example") {
+  return `<!-- SPONSOR REPORT --><!-- BNI_CONNECT_ACTIVE_CHAPTER=Fixture Chapter -->
+    <table id="__bookmark_1"><tr><th>Sponsor Name</th><th>Total Members Sponsored</th></tr>
+    <tr id="__TOC_1"><td>${sponsor}</td><td>7</td></tr></table>`;
+}
+async function submit(htmlContent: string, key = "synthetic-s2-1-key") {
+  return POST(new NextRequest("http://localhost/api/internal/bni-fetch/submit", {
+    method: "POST", headers: { "x-api-key": key, "content-type": "application/json" },
+    body: JSON.stringify({ jobId, reportType: "SPONSOR", workerId: "s2-1-worker", reportMonth: "2026-10", htmlContent }),
+  }));
+}
+beforeAll(async () => {
+  process.env.WORKER_API_KEY = "synthetic-s2-1-key";
+  ({ POST } = await import("../route"));
+});
+beforeEach(() => {
+  vi.clearAllMocks();
+  tx.chapter.findUnique.mockResolvedValue({ name: "Fixture Chapter" });
+  tx.member.findMany.mockResolvedValue([{ id: "member-1", firstName: "Person0001", lastName: "Example" }]);
+  tx.rawActivityData.findFirst.mockResolvedValue(null);
+  tx.rawActivityData.create.mockResolvedValue({ id: "new-row" });
+  tx.rawActivityData.updateMany.mockResolvedValue({ count: 1 });
+  tx.bniFetchHistory.findFirst.mockResolvedValue(null);
+  tx.bniFetchHistory.create.mockResolvedValue({});
+  retention.mockResolvedValue(capture);
+  claim.mockImplementation(async (_input, apply) => ({
+    chapterId: "chapter-1", replayed: false,
+    result: await apply({ tx, job: { id: jobId, chapterId: "chapter-1", reportMonth: "2026-10", triggeredBy: "BNI_WORKER" } }),
+  }));
+});
+describe("S2.1 sponsor submission integrity", () => {
+  it("records a server-only capture receipt when parsing fails without writing member values", async () => {
+    const failed = '<!-- SPONSOR REPORT --><table id="__bookmark_1"><tr><th>Sponsor Name</th><th>Total Members Sponsored</th></tr></table>';
+    const response = await submit(failed);
+    const body = await response.json();
+    expect(body).toMatchObject({ success: false, sponsorsProcessed: 0 });
+    expect(body).not.toHaveProperty("failedSponsorPayload");
+    expect(body).not.toHaveProperty("htmlContent");
+    expect(retention).toHaveBeenCalledWith(jobId, failed);
+    expect(tx.bniFetchHistory.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ success: false, metadata: expect.objectContaining({ failedSponsorPayload: capture }) }),
+    }));
+    expect(tx.rawActivityData.updateMany).not.toHaveBeenCalled();
+    expect(tx.rawActivityData.update).not.toHaveBeenCalled();
+    expect(tx.rawActivityData.create).not.toHaveBeenCalled();
+  });
+  it("keeps capture storage failure diagnostic and never clears existing values", async () => {
+    retention.mockRejectedValueOnce(new Error("synthetic disk failure"));
+    const response = await submit("<!-- SPONSOR REPORT -->" + " ".repeat(130));
+    expect(await response.json()).toMatchObject({ success: false });
+    expect(tx.bniFetchHistory.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ metadata: expect.objectContaining({ failedSponsorPayload: { status: "unavailable" } }) }),
+    }));
+    expect(tx.rawActivityData.updateMany).not.toHaveBeenCalled();
+  });
+  it("imports the exact active name's reported total and counts sponsors in history", async () => {
+    const response = await submit(html());
+    expect(await response.json()).toMatchObject({ success: true, sponsorsProcessed: 1, membersUpdated: 1, unmatchedSponsors: [] });
+    expect(tx.member.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { chapterId: "chapter-1", status: "ACTIVE" } }));
+    expect(tx.rawActivityData.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ memberId: "member-1", rawRowData: { lifetimeSponsorships: 7 } }) }));
+    expect(tx.bniFetchHistory.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ recordsFound: 1, recordsImported: 1 }) }));
+    expect(retention).not.toHaveBeenCalled();
+  });
+  it.each(["Person0002 Example", "Person0001Example", "Dr Person0001 Example"])("lists the nonexact name %s without assigning its lifetime total", async (name) => {
+    const response = await submit(html(name));
+    expect(await response.json()).toMatchObject({ success: true, membersUpdated: 0, unmatchedSponsors: [name] });
+    expect(tx.rawActivityData.create).not.toHaveBeenCalled();
+  });
+  it("updates each active member when two stored members have the same exact full name", async () => {
+    tx.member.findMany.mockResolvedValueOnce([
+      { id: "member-1", firstName: "Person0001", lastName: "Example" },
+      { id: "member-2", firstName: "Person0001", lastName: "Example" },
+    ]);
+    expect(await (await submit(html())).json()).toMatchObject({ membersUpdated: 2, unmatchedSponsors: [] });
+    expect(tx.rawActivityData.create.mock.calls.map(([args]) => args.data.memberId)).toEqual(["member-1", "member-2"]);
+  });
+  it("does not capture unauthenticated HTML", async () => {
+    expect((await submit(html(), "wrong-key")).status).toBe(401);
+    expect(retention).not.toHaveBeenCalled();
+  });
+  it("does not parse or capture a replayed receipt", async () => {
+    claim.mockResolvedValueOnce({ chapterId: "chapter-1", replayed: true, result: { success: false, response: { success: false } } });
+    expect(await (await submit(html())).json()).toMatchObject({ success: false, replayed: true });
+    expect(retention).not.toHaveBeenCalled();
+    expect(tx.bniFetchHistory.create).not.toHaveBeenCalled();
+  });
+});
+
+function completeLifetimeHtml(total = 2) {
+  const now = new Date();
+  const end = `${String(now.getDate()).padStart(2, "0")}/${String(now.getMonth() + 1).padStart(2, "0")}/${now.getFullYear()}`;
+  return html().replace('<table id="__bookmark_1">', `<table id="parameter_table"><tr><td>From:</td><td>01/01/2000</td><td>To:</td><td>${end}</td></tr></table><table id="__bookmark_1">`)
+    .replace('<td>7</td>', `<td>${total}</td>`).replace('</table>', '</table>')
+    .replace(/<\/table>$/, Array.from({ length: total }, (_, index) => `<tr><td></td><td></td><td></td><td>Fake Recipient${index}</td><td>Fake Region</td><td>Fake Chapter</td><td>01/10/2026</td></tr>`).join('') + '</table>');
+}
+it("corrects a stale higher total only from a complete verified lifetime report, preserving sibling JSON and CAS", async () => {
+  tx.rawActivityData.findFirst.mockResolvedValue({ id: "existing-1", rawRowData: { lifetimeSponsorships: 9, sibling: { fact: 3 } } });
+  expect(await (await submit(completeLifetimeHtml())).json()).toMatchObject({ success: true });
+  expect(tx.rawActivityData.updateMany).toHaveBeenCalledWith({ where: { id: "existing-1", rawRowData: { equals: { lifetimeSponsorships: 9, sibling: { fact: 3 } } } }, data: { rawRowData: { lifetimeSponsorships: 2, sibling: { fact: 3 } } } });
+});
+it.each(["missing-dates", "partial", "wrong-start"])("preserves stale higher lifetime for %s report with explicit diagnostics", async (mode) => {
+  tx.rawActivityData.findFirst.mockResolvedValue({ id: "existing-1", rawRowData: { lifetimeSponsorships: 9, sibling: true } });
+  let content = completeLifetimeHtml();
+  if (mode === "missing-dates") content = html();
+  if (mode === "partial") content = content.replace('<td>2</td>', '<td>3</td>');
+  if (mode === "wrong-start") content = content.replace('01/01/2000', '01/01/2010');
+  const body = await (await submit(content)).json();
+  expect(body.lifetimeConflicts).toEqual(["Person0001 Example"]);
+  expect(tx.rawActivityData.updateMany.mock.calls.some(([args]) => args.data.rawRowData)).toBe(false);
+});
+it("lists ambiguity in the job result and excludes unmatched members from the metric reset", async () => {
+  const content = html().replace('</table>', '<tr id="__TOC_2"><td>Fake Ambiguous</td><td>1</td></tr><tr id="__TOC_3"><td>Fake Ambiguous</td><td>2</td></tr></table>');
+  const body = await (await submit(content)).json();
+  expect(body.warnings).toContain("Ambiguous sponsor total: Fake Ambiguous");
+  expect(tx.rawActivityData.updateMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ memberId: { in: ["member-1"] } }) }));
+});
+
+it("retains non-object JSON and reports a failed lifetime CAS instead of hiding the conflict", async () => {
+  tx.rawActivityData.findFirst.mockResolvedValue({ id: "existing-1", rawRowData: ["historical", "facts"] });
+  expect(await (await submit(completeLifetimeHtml())).json()).toMatchObject({ lifetimeConflicts: ["Person0001 Example"] });
+  expect(tx.rawActivityData.updateMany.mock.calls.some(([args]) => args.data.rawRowData)).toBe(false);
+  tx.rawActivityData.findFirst.mockResolvedValue({ id: "existing-1", rawRowData: { lifetimeSponsorships: 9, sibling: true } });
+  tx.rawActivityData.updateMany.mockResolvedValue({ count: 0 });
+  expect(await (await submit(completeLifetimeHtml())).json()).toMatchObject({ lifetimeConflicts: ["Person0001 Example"] });
+});
+it("rejects a complete lifetime report from another chapter before any member data writes", async () => {
+  const content = completeLifetimeHtml().replace("BNI_CONNECT_ACTIVE_CHAPTER=Fixture Chapter", "BNI_CONNECT_ACTIVE_CHAPTER=Other Chapter");
+  expect(await (await submit(content)).json()).toMatchObject({ success: false });
+  expect(tx.rawActivityData.updateMany).not.toHaveBeenCalled();
+});
+
+it("never lowers a complete lifetime total when its end date is stale", async () => {
+  tx.rawActivityData.findFirst.mockResolvedValue({ id: "existing-1", rawRowData: { lifetimeSponsorships: 9, sibling: true } });
+  const stale = completeLifetimeHtml().replace(/<td>To:<\/td><td>[^<]+<\/td>/, '<td>To:</td><td>01/01/2001</td>');
+  expect(await (await submit(stale)).json()).toMatchObject({ lifetimeConflicts: ["Person0001 Example"] });
+  expect(tx.rawActivityData.updateMany.mock.calls.some(([args]) => args.data.rawRowData)).toBe(false);
+});
+
+it("reports the ambiguity even when conflicting groups leave no safe sponsors to import", async () => {
+  const content = html("Fake Ambiguous").replace('</table>', '<tr id="__TOC_2"><td>Fake Ambiguous</td><td>2</td></tr></table>');
+  const body = await (await submit(content)).json();
+  expect(body).toMatchObject({ success: false, membersUpdated: 0 });
+  expect(body.warnings).toContain("Ambiguous sponsor total: Fake Ambiguous");
+  expect(tx.rawActivityData.updateMany).not.toHaveBeenCalled();
+});

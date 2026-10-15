@@ -580,9 +580,6 @@ export function parseHtmlSponsorReport(htmlContent: string): SponsorHtmlParseRes
     const metadata = extractSponsorMetadata(htmlContent);
 
     // Parse the sponsor data from the bookmark table
-    const records: SponsorReportRow[] = [];
-    const aggregated: SponsorAggregated[] = [];
-
     // Find the data table (id="__bookmark_1")
     const bookmarkTableMatch = htmlContent.match(/<table[^>]*id="__bookmark_1"[^>]*>([\s\S]*?)<\/table>/i);
 
@@ -662,6 +659,7 @@ function parseSponsorTable(
 ): SponsorHtmlParseResult {
   const records: SponsorReportRow[] = [];
   const aggregatedMap = new Map<string, number>();
+  const ambiguousSponsors = new Set<string>();
 
   // Extract all rows
   const rowRegex = /<tr[^>]*>([\s\S]*?)<\/tr>/gi;
@@ -732,17 +730,19 @@ function parseSponsorTable(
         currentSponsorName = row.cells[1].trim();
       }
 
-      // Get total members sponsored (usually in 3rd position after colspan)
-      currentTotalSponsored = 0;
-      for (let j = 0; j < row.cells.length; j++) {
-        const num = parseInt(row.cells[j], 10);
-        if (!isNaN(num) && num > 0 && num < 100) {
-          currentTotalSponsored = num;
-          break;
-        }
+      // Read the displayed total after the name's colspan. Never coerce an
+      // absent, negative or fractional value to a plausible zero.
+      const displayedTotal = row.cells.slice(1).find((cell) => cell.trim() !== "") ?? "";
+      currentTotalSponsored = Number(displayedTotal);
+      if (!/^\d+$/.test(displayedTotal) || !Number.isSafeInteger(currentTotalSponsored)) {
+        return { success: false, error: "Invalid displayed sponsor total", warnings };
       }
 
       if (currentSponsorName) {
+        const previous = aggregatedMap.get(currentSponsorName);
+        if (previous !== undefined && previous !== currentTotalSponsored) {
+          ambiguousSponsors.add(currentSponsorName);
+        }
         aggregatedMap.set(currentSponsorName, currentTotalSponsored);
       }
     } else if (currentSponsorName) {
@@ -764,6 +764,11 @@ function parseSponsorTable(
         });
       }
     }
+  }
+
+  for (const name of ambiguousSponsors) {
+    aggregatedMap.delete(name);
+    warnings.push(`Ambiguous sponsor total: ${name}`);
   }
 
   // Convert aggregated map to array

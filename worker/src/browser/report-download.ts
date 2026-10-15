@@ -203,24 +203,28 @@ async function gotoChapterReportsTab(page: Page): Promise<void> {
 }
 
 /**
- * Find a report row/link in the Chapter Reports list using several label patterns.
+ * Match complete visible report titles, never a grid containing several reports.
  */
+function chapterReportTitleCandidates(page: Page, patterns: RegExp[]) {
+  const exactPatterns = patterns.map((pattern) => new RegExp(`^(?:Chapter\\s+)?(?:${pattern.source})$`, pattern.flags));
+  // getByText selects the title leaf even when the clickable card is a plain DIV.
+  // The extra guard also rejects an ancestor matched by Chapter.*Sponsor Report.
+  const candidates = exactPatterns.map((name) => page.getByText(name)
+    .or(page.getByRole("link", { name })).or(page.getByRole("button", { name }))
+    .or(page.getByRole("menuitem", { name })))
+    .reduce((combined, candidate) => combined.or(candidate))
+    .filter({ visible: true })
+    .filter({ hasText: /^(?!(?:[\s\S]*\breport\b){2})[\s\S]*$/i });
+  // A link/card and its nested title are one action. Keep its matching leaf;
+  // independent accessible-only actions still count toward ambiguity.
+  return candidates.filter({ hasNot: page.locator(":scope *").and(candidates) });
+}
+
 async function findChapterReportListItem(page: Page, patterns: RegExp[]) {
-  for (const pattern of patterns) {
-    const link = page.getByRole("link", { name: pattern }).first();
-    if (await link.isVisible({ timeout: 800 }).catch(() => false)) {
-      return link;
-    }
-    const rowLink = page.locator('a, [role="button"], [role="menuitem"]').filter({ hasText: pattern }).first();
-    if (await rowLink.isVisible({ timeout: 800 }).catch(() => false)) {
-      return rowLink;
-    }
-    const text = page.getByText(pattern).first();
-    if (await text.isVisible({ timeout: 800 }).catch(() => false)) {
-      return text;
-    }
-  }
-  return null;
+  const candidates = chapterReportTitleCandidates(page, patterns);
+  const count = await candidates.count();
+  if (count > 1) throw new Error("Ambiguous report selection in Chapter Reports list");
+  return count === 1 ? candidates : null;
 }
 
 /**
@@ -255,17 +259,10 @@ async function searchAndOpenChapterReport(
   }
 
   if (!reportItem) {
-    // Last resort: wait for any pattern to appear (BNI list can be slow)
-    for (const pattern of reportNamePatterns) {
-      const candidate = page.getByText(pattern).first();
-      try {
-        await candidate.waitFor({ state: "visible", timeout: 8000 });
-        reportItem = candidate;
-        break;
-      } catch {
-        // try next pattern
-      }
-    }
+    // Slow lists use the same safe title matching as the initial/search paths.
+    await chapterReportTitleCandidates(page, reportNamePatterns).first()
+      .waitFor({ state: "visible", timeout: 8000 }).catch(() => {});
+    reportItem = await findChapterReportListItem(page, reportNamePatterns);
   }
 
   if (!reportItem) {
@@ -463,10 +460,9 @@ async function setDateRange(page: Page, reportMonth: string): Promise<void> {
 }
 
 /**
- * Set the Sponsor report date range to lifetime: 01/01/2010 → today.
+ * Set the Sponsor report date range to lifetime: 01/01/2000 → today.
  */
-async function setSponsorLifetimeDateRange(page: Page): Promise<void> {
-  const startDateStr = "01/01/2010";
+export async function setSponsorLifetimeDateRange(page: Page, startDateStr = "01/01/2000"): Promise<void> {
   const now = new Date();
   const dd = String(now.getDate()).padStart(2, "0");
   const mm = String(now.getMonth() + 1).padStart(2, "0");
@@ -477,6 +473,14 @@ async function setSponsorLifetimeDateRange(page: Page): Promise<void> {
 
   await fillDateInput(page, 'input[name="endDate"], input#endDate', endDateStr);
   await fillDateInput(page, 'input[name="startDate"], input#startDate', startDateStr);
+
+  if (startDateStr === "01/01/2000") {
+    const actualStart = await page.locator('input[name="startDate"], input#startDate').first().inputValue().catch(() => "");
+    const actualEnd = await page.locator('input[name="endDate"], input#endDate').first().inputValue().catch(() => "");
+    if (actualStart !== startDateStr || actualEnd !== endDateStr) {
+      throw new Error("Sponsor lifetime date range could not be verified");
+    }
+  }
 
   logger.debug("Sponsor lifetime date range set", { start: startDateStr, end: endDateStr });
 }
@@ -756,6 +760,35 @@ export async function downloadSlipsAuditReport(
 /**
  * Get Sponsor report from BNI Connect Global via "View on screen"
  */
+// Serialized by Playwright: keep every DOM dependency inside this function.
+function readSponsorReportDocument(dialogSelector?: string): string {
+  const root = dialogSelector ? document.querySelector(dialogSelector) : document;
+  if (!root) return "";
+  const table = Array.from(root.querySelectorAll("table")).find((candidate) => {
+    const labels = Array.from(candidate.querySelectorAll("tr:first-child td, tr:first-child th"))
+      .map((cell) => (cell.textContent || "").replace(/\s+/g, " ").trim());
+    return labels.includes("Sponsor Name") && labels.includes("Total Members Sponsored") &&
+      Boolean(candidate.querySelector('tr[id^="__TOC_"]'));
+  });
+  if (!table) return "";
+  const params = root.querySelector("#parameter_table");
+  return ["<!-- SPONSOR REPORT -->", params?.outerHTML || "", table.outerHTML].join("\n\n");
+}
+
+export async function extractSponsorReportHtml(page: Page): Promise<string> {
+  // A prior report iframe may remain mounted. A table or our own comment does
+  // not identify its report type; inspect BNI's actual column headings.
+  for (const iframe of await page.locator("iframe").all()) {
+    const handle = await iframe.elementHandle().catch(() => null);
+    const frame = handle ? await handle.contentFrame().catch(() => null) : null;
+    if (!frame) continue;
+    await frame.waitForSelector("table", { timeout: 4000 }).catch(() => null);
+    const html = await frame.evaluate(readSponsorReportDocument, undefined).catch(() => "");
+    if (html) return html;
+  }
+  return page.evaluate(readSponsorReportDocument, '[role="dialog"], .MuiDialog-root').catch(() => "");
+}
+
 export async function downloadSponsorReport(
   page: Page,
   reportMonth?: string | null,
@@ -786,93 +819,7 @@ export async function downloadSponsorReport(
     await shortDelay();
 
     logger.debug("Extracting report data");
-    let reportHtml = "";
-    let parameterInfo = "";
-
-    let frame: Frame | null = null;
-    const allIframes = await page.locator("iframe").all();
-    for (const ifr of allIframes) {
-      const handle = await ifr.elementHandle().catch(() => null);
-      if (handle) {
-        const f = await handle.contentFrame().catch(() => null);
-        if (f) {
-          const hasTable = await f.waitForSelector("#parameter_table, #__bookmark_1, table", { timeout: 4000 }).catch(() => null);
-          if (hasTable) {
-            frame = f;
-            break;
-          }
-        }
-      }
-    }
-
-    if (!frame) {
-      const firstHandle = await page.locator("iframe").first().elementHandle().catch(() => null);
-      frame = firstHandle ? await firstHandle.contentFrame().catch(() => null) : null;
-      if (frame) {
-        await frame.waitForSelector("#parameter_table, #__bookmark_1, table", { timeout: 25000 }).catch(() => null);
-      }
-    }
-
-    if (frame) {
-      reportHtml = await frame.evaluate((): string => {
-        const parts: string[] = [];
-        parts.push(`<!-- SPONSOR REPORT -->`);
-        const paramTable = document.querySelector("#parameter_table");
-        if (paramTable) parts.push(`<!-- PARAMETERS -->\n${paramTable.outerHTML}`);
-        const bookmarkContent = document.querySelector("#__bookmark_1");
-        if (bookmarkContent) {
-          parts.push(`<!-- REPORT DATA -->\n${bookmarkContent.outerHTML}`);
-        } else {
-          const tables = document.querySelectorAll("table");
-          if (tables.length > 0) {
-            parts.push(Array.from(tables).map((t: Element) => t.outerHTML).join("\n"));
-          }
-        }
-        return parts.join("\n\n");
-      });
-
-      parameterInfo = await frame.evaluate((): string => {
-        const paramTable = document.querySelector("#parameter_table");
-        return paramTable ? paramTable.textContent || "" : "";
-      });
-    }
-
-    // Modal dialog fallback only if iframe truly has no content
-    if (!reportHtml || reportHtml.length < 100) {
-      logger.debug("Checking modal dialog fallback");
-      const dialog = page.locator('[role="dialog"], .MuiDialog-root');
-      if (await dialog.isVisible({ timeout: 2000 }).catch(() => false)) {
-        reportHtml = await page.evaluate((): string => {
-          const parts: string[] = [];
-          parts.push(`<!-- SPONSOR REPORT -->`);
-          const dialog = document.querySelector('[role="dialog"], .MuiDialog-root');
-          if (!dialog) return "";
-
-          const paramsText = dialog.textContent || "";
-          const chapterMatch = paramsText.match(/Chapter[:\s]*([^\n]+)/i);
-          const fromMatch = paramsText.match(/From[:\s]*(\d{1,2}\/\d{1,2}\/\d{2,4})/i);
-          const toMatch = paramsText.match(/To[:\s]*(\d{1,2}\/\d{1,2}\/\d{2,4})/i);
-
-          if (chapterMatch || fromMatch || toMatch) {
-            parts.push(`<!-- PARAMETERS -->`);
-            parts.push(`<!-- Chapter: ${chapterMatch ? chapterMatch[1].trim() : "Unknown"} -->`);
-            parts.push(`<!-- From: ${fromMatch ? fromMatch[1] : "Unknown"} -->`);
-            parts.push(`<!-- To: ${toMatch ? toMatch[1] : "Unknown"} -->`);
-          }
-
-          const tables = dialog.querySelectorAll("table");
-          if (tables.length > 0) {
-            parts.push(`<!-- REPORT DATA -->`);
-            tables.forEach((table, index) => {
-              parts.push(`<!-- Table ${index + 1} -->\n${table.outerHTML}`);
-            });
-          } else {
-            parts.push(`<!-- DIALOG CONTENT -->\n${dialog.innerHTML}`);
-          }
-          return parts.join("\n\n");
-        });
-      }
-    }
+    const reportHtml = await extractSponsorReportHtml(page);
 
     if (!reportHtml || reportHtml.length < 100) {
       return {
@@ -884,7 +831,6 @@ export async function downloadSponsorReport(
 
     logger.info("Sponsor Report content extracted", {
       htmlLength: reportHtml.length,
-      hasParameterInfo: !!parameterInfo,
     });
 
     const stampedHtml = stampVerifiedChapter(reportHtml, chapterName);
@@ -1351,7 +1297,7 @@ export async function downloadVisitorReport(
     logger.debug("Opening Visitor Report");
     await searchAndOpenChapterReport(page, "visitor", [/Visitor Report/i]);
 
-    await setSponsorLifetimeDateRange(page);
+    await setSponsorLifetimeDateRange(page, "01/01/2010");
     await mediumDelay();
 
     logger.debug("Selecting View on screen format");
