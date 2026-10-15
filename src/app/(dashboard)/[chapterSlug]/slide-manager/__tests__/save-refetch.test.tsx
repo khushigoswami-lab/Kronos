@@ -43,6 +43,7 @@ let hold: ReturnType<typeof deferred<void>> | undefined;
 let sectionHold: ReturnType<typeof deferred<void>> | undefined;
 let failRefetch: boolean;
 let failedPutId: string | undefined;
+let failReorder: boolean;
 let reads: number;
 let reorders: string[][];
 let client: QueryClient;
@@ -51,6 +52,7 @@ beforeEach(() => {
   window.history.replaceState({}, "", "/kronos/slide-manager");
   rows = [slide("c1", "Closing", 1), slide("o1", "Opening", 2), slide("o2", "Opening", 3), slide("o3", "Opening", 4), slide("o4", "Opening", 5)];
   reads = 0; reorders = []; hold = undefined; sectionHold = undefined; failRefetch = false; failedPutId = undefined;
+  failReorder = false;
   feedback.error.mockClear(); feedback.success.mockClear();
   client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity }, mutations: { retry: false } } });
   vi.stubGlobal("fetch", async (input: string | URL | Request, init?: RequestInit) => {
@@ -62,6 +64,7 @@ beforeEach(() => {
       if (failedPutId && url.endsWith(`/${failedPutId}`)) return { ok: false, json: async () => ({ error: "Section PUT failed" }) };
       if (url.endsWith("/reorder")) {
         reorders.push(body.orderedIds);
+        if (failReorder) return { ok: false, status: 409, json: async () => ({ code: "SLIDE_ORDER_CHANGED", error: "The slide list changed. Reload slides and retry the reorder." }) };
         rows = body.orderedIds.map((id: string, i: number) => ({ ...rows.find(s => s.id === id)!, displayOrder: i + 1 }));
       } else {
         rows = rows.map(s => url.endsWith(`/${s.id}`) ? { ...s, ...body } : s);
@@ -93,6 +96,16 @@ function save() { fireEvent.click(screen.getByRole("button", { name: /^Save Chan
 
 // Shared CI runner load can push page rendering and save/refetch flows past Vitest's 5s default.
 describe("02A real page and query hooks", { timeout: 15_000 }, () => {
+  it("retains an unsaved order draft and server positions when reorder rejects a stale list with 409", async () => {
+    await open(); const before = rows.map(s => ({ ...s }));
+    drag("o2", "o1"); failReorder = true; save();
+    await waitFor(() => expect(feedback.error).toHaveBeenCalledWith("Failed to reorder slides"));
+    expect(rows).toEqual(before);
+    expect(order()).toEqual(["c1", "o2", "o1", "o3", "o4"]);
+    expect(screen.getByRole("status", { name: "Unsaved changes" })).toBeVisible();
+    expect(screen.getByRole("button", { name: /^Save Changes/ })).toBeEnabled();
+    expect(feedback.success).not.toHaveBeenCalled();
+  });
   it("keeps a same-section saved order visible until delayed cache refresh completes", async () => {
     rows = rows.map(s => ({ ...s, section: "Opening" }));
     await open();

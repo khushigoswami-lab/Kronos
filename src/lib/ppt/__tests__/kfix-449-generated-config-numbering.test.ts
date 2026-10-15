@@ -6,6 +6,7 @@ const db = vi.hoisted(() => ({
 }));
 vi.mock("@/lib/prisma", () => ({ prisma: {
   chapterDesignation: { findMany: db.designations },
+  roleDefinition: { findMany: vi.fn().mockResolvedValue([]) },
   slideDefinition: { findMany: db.definitions, findUnique: vi.fn().mockResolvedValue(null) },
   roleSlideMapping: { findMany: db.mappings }, member: { findMany: db.members },
   chapter: { findUnique: db.chapter },
@@ -138,7 +139,7 @@ describe("KFIX-449 numbering versus actual designation generation", () => {
   });
 
   it.each(["multi_person", "champions_auto"])("%s 1..8 counts match generated balanced pages", async templateKey => {
-    const chunks = [[1], [2], [3], [2, 2], [5], [6], [4, 3], [4, 4]];
+    const chunks = [[1], [2], [3], templateKey === "champions_auto" ? [2, 2] : [4], [5], [6], [4, 3], [4, 4]];
     for (let count = 1; count <= 8; count++) {
       const definition = setup("fixture_role", templateKey, Array.from({ length: count }, (_, index) => member(`Active-${index}`)));
       const result = await buildChapterGeneratedSlides(chapterId, {});

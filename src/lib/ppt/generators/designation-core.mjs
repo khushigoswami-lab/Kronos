@@ -38,8 +38,8 @@ import {
   MULTI_MEMBER_TEMPLATES,
   SPONSOR_SEQUENCE_TEMPLATES,
   designationRolePageSizes,
+  designationRolePageCapacity,
 } from "../designation-slide-count.mjs";
-import { clampChampionPageCapacity } from "../champion-pages.mjs";
 
 export {
   SINGLE_MEMBER_TEMPLATES,
@@ -120,7 +120,7 @@ export function buildDesignationSlidesCore(slides, groups, deps) {
     }
 
     for (const mapping of role.slideMappings) {
-      if (rawMembers?.length > 0 && roleMembers.length === 0) {
+      if (roleMembers.length === 0) {
         (slides[EMPTY_DESIGNATION_SLIDES] ??= new Set()).add(mapping.slideId);
         continue;
       }
@@ -186,9 +186,7 @@ export function buildDesignationSlidesCore(slides, groups, deps) {
         // page becomes 2+2. Smaller capacities already used two-person grids.
         // Serialized per-page metadata keeps this separate from PALMS/custom
         // champions and requires no placeholder/blank member cards.
-        const capacity = templateKey === "champions_auto"
-          ? clampChampionPageCapacity(role.maxPerSlide)
-          : Math.max(1, Math.floor(role.maxPerSlide || 8));
+        const capacity = designationRolePageCapacity(templateKey, role.maxPerSlide);
         const layoutContract = chunkSizes.length > 1
           ? { _designation_layout_count: roleMembers.length === 4 && capacity >= 4
             ? 4 : Math.max(...chunkSizes) }

@@ -29,7 +29,13 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       // Serialize restore with archive/copy creation; validate the entire set
       // under the lock before changing any row.
       await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "Chapter" WHERE "id" = ${chapterId} FOR UPDATE`);
-      const definitions = await tx.slideDefinition.findMany({ where: { chapterId } });
+      // Recovery validation and copy metadata need identity/order, not every
+      // chapter config and saved layout inside the interactive transaction.
+      const definitions = await tx.slideDefinition.findMany({ where: { chapterId }, select: {
+        id: true, chapterId: true, slideKey: true, label: true, section: true,
+        displayOrder: true, copyOfSlideId: true, isArchived: true,
+        archiveBatchId: true, archivedAt: true,
+      } });
       const requested = new Set(requestedIds);
       const slides = definitions.filter(slide => requested.has(slide.id));
       if (slides.length !== requestedIds.length) {
@@ -58,10 +64,25 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       if (projected.some(slide => requested.has(slide.id) && slide.copyOfSlideId && !index.rootFor(slide))) {
         return NextResponse.json({ code: 'COPY_INTEGRITY_ERROR', error: 'Restore the available original with its copies.' }, { status: 409 });
       }
+      // Reorder/copy insertion may have reused an archived position. Keep all
+      // unique saved positions and the live relative order; at a collision the
+      // recovered row takes its saved position and following rows move forward.
+      const liveOrder = projected.filter(slide => !slide.isArchived).sort((a, b) =>
+        a.displayOrder - b.displayOrder || Number(requested.has(b.id)) - Number(requested.has(a.id)) || a.id.localeCompare(b.id));
+      let previousOrder = -Infinity;
+      for (const slide of liveOrder) {
+        const displayOrder = Math.max(slide.displayOrder, previousOrder + 1);
+        previousOrder = displayOrder;
+        if (displayOrder !== slide.displayOrder) {
+          await tx.slideDefinition.update({ where: { id: slide.id, chapterId },
+            data: { displayOrder, updatedBy: authorization.actor.userId } });
+          slide.displayOrder = displayOrder;
+        }
+      }
       await tx.slideDefinition.updateMany({
         where: { id: { in: requestedIds }, chapterId, isArchived: true },
         // Historical enable flags overwritten by older code cannot be inferred.
-        // Keep the stored value, and preserve all order/settings/mappings/assets.
+        // Keep the stored value and all settings/mappings/assets.
         data: { isArchived: false, archiveBatchId: null, archivedAt: null, updatedBy: authorization.actor.userId },
       });
       const restored = await tx.slideDefinition.findMany({ where: { id: { in: requestedIds }, chapterId } });

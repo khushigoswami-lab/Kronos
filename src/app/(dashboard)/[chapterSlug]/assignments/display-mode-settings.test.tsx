@@ -1,7 +1,7 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { beforeAll, describe, expect, it, vi } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import Page from "./page";
 import { DESIGNATION_DISPLAY_MODE_OPTIONS } from "@/lib/ppt/designation-template-registry";
 
@@ -13,7 +13,8 @@ vi.mock("@/hooks/useRoleDefinitions", () => ({ useRoleDefinitions: () => ({ data
 vi.mock("@/hooks/useDesignations", () => ({ useDesignations: () => ({ data: { data: [] }, isLoading: false }), useSaveDesignations: () => ({ mutateAsync: vi.fn() }) }));
 vi.mock("@/hooks/useMembers", () => ({ useMembers: () => ({ data: { data: [] }, isLoading: false }) }));
 vi.mock("@/hooks/useSlideHealth", () => ({ useSlideHealth: () => ({ data: { rows: [] } }) }));
-vi.mock("@/hooks/useSlideDefinitions", () => ({ useSlideDefinitions: () => ({ data: { data: [] } }) }));
+const archives = vi.hoisted(() => ({ definitions: [] as Array<{ slideKey: string; isArchived: boolean }> }));
+vi.mock("@/hooks/useSlideDefinitions", () => ({ useSlideDefinitions: () => ({ data: { data: archives.definitions } }) }));
 vi.mock("@/hooks/useRoleSlideLinks", () => ({ useRoleSlideLinks: () => ({ preview: {}, review: { mutateAsync: vi.fn() }, apply: {}, undo: {} }) }));
 
 beforeAll(() => {
@@ -24,6 +25,22 @@ beforeAll(() => {
 });
 
 describe("role settings subtitle mode", () => {
+  beforeEach(() => { archives.definitions = []; });
+  it('hides archived slide links and counts without deleting the stored role association', async () => {
+    archives.definitions = [{ slideKey: 'slide_67_vp_announcement', isArchived: true }];
+    const view = render(<QueryClientProvider client={new QueryClient()}><Page /></QueryClientProvider>);
+    await userEvent.click(screen.getByRole('button', { name: 'Settings for Vice President' }));
+    expect(screen.queryByText(/Linked to 1 slide/)).not.toBeInTheDocument();
+    expect(screen.queryByTitle('slide_67_vp_announcement')).not.toBeInTheDocument();
+    expect(role.slideMappings).toHaveLength(1);
+    view.unmount();
+    archives.definitions = [{ slideKey: 'slide_67_vp_announcement', isArchived: false }];
+    render(<QueryClientProvider client={new QueryClient()}><Page /></QueryClientProvider>);
+    await userEvent.click(screen.getByRole('button', { name: 'Settings for Vice President' }));
+    expect(await screen.findByText(/Linked to 1 slide/)).toBeInTheDocument();
+    expect(screen.getByTitle('slide_67_vp_announcement')).toBeInTheDocument();
+  });
+
   it("offers all five modes with the shared labels", async () => {
     render(<QueryClientProvider client={new QueryClient()}><Page /></QueryClientProvider>);
     await userEvent.click(screen.getByRole("button", { name: "Settings for Vice President" }));

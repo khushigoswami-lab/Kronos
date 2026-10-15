@@ -1008,10 +1008,17 @@ def build_multi_person_slide(prs, data=None):
     max_per_slide = 8 if photo_rect_mode() else 10
     count = len(people)
     layout_count = data.get('_designation_layout_count')
+    # Older queued designation payloads can carry a ten-card reference grid.
+    # Validate the contract against the largest actual page, then clamp its
+    # geometry to this theme's physical capacity. Pagination retains everyone.
+    page_count = max(1, math.ceil(count / max_per_slide))
+    largest_page = max(1, math.ceil(count / page_count))
     if layout_count is not None and (
             isinstance(layout_count, bool) or not isinstance(layout_count, int)
-            or not max(1, count) <= layout_count <= max_per_slide):
+            or not largest_page <= layout_count <= 10):
         raise ValueError('multi_person layout_count must hold the page and be within renderer capacity')
+    if layout_count is not None:
+        layout_count = min(layout_count, max_per_slide)
 
     if count == 0:
         return _build_multi_person_rows(prs, title, [], title_color=title_color)

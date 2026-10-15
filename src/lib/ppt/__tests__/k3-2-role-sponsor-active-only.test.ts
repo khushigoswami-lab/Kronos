@@ -4,6 +4,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 vi.mock("@/lib/prisma", () => ({
   prisma: {
     chapterDesignation: { findMany: vi.fn() },
+    roleDefinition: { findMany: vi.fn().mockResolvedValue([]) },
     slideDefinition: { findMany: vi.fn(), findUnique: vi.fn() },
     roleSlideMapping: { findMany: vi.fn() },
     seatingOrder: { findFirst: vi.fn() },

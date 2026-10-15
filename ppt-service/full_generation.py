@@ -62,13 +62,21 @@ def generation_warnings(result: GenerationResult, report_cutoff: str | None = No
         origin = diagnostic.get('origin_id')
         base = OVERFLOW_KEY_RE.sub(r'\g<base>', origin) if isinstance(origin, str) else ''
         key = base if re.fullmatch(r'[A-Za-z0-9_-]+', base) else 'unknown_slide'
-        identity = (key, reason)
+        member_name = _plain_slide_label(diagnostic.get('member_name'), '')
+        slide_index = diagnostic.get('slide_index')
+        # One warning per affected physical member card; repeated diagnostics
+        # on that card still collapse. A base Weekly/R&T key covers many people.
+        identity = (key, reason, origin if isinstance(origin, str) else None,
+                    slide_index if isinstance(slide_index, int) else None, member_name)
         if identity in seen:
             continue
         seen.add(identity)
+        label = _plain_slide_label(diagnostic.get('label'), key)
+        if member_name:
+            label = f'{label}: {member_name}'
         warnings.append({
             'code': 'MEMBERSHIP_TENURE_BLOCKED', 'slideKey': key,
-            'label': _plain_slide_label(diagnostic.get('label'), key), 'reason': reason,
+            'label': label, 'reason': reason,
         })
     return warnings
 
@@ -341,6 +349,9 @@ def generate_full_deck(payload: Mapping[str, Any], output_path: str) -> Generati
         for key in list(getattr(presentation, '_origin_keys', []))
     ]
     labels_by_origin = {config.get('_origin_id'): config.get('label') for config in slides_config}
-    diagnostics = [{**diagnostic, 'label': labels_by_origin.get(diagnostic.get('origin_id'))}
+    member_names_by_origin = {config.get('_origin_id'): config.get('data', {}).get('name')
+                              for config in slides_config}
+    diagnostics = [{**diagnostic, 'label': labels_by_origin.get(diagnostic.get('origin_id')),
+                    'member_name': member_names_by_origin.get(diagnostic.get('origin_id'))}
                    for diagnostic in getattr(presentation, '_generation_diagnostics', [])]
     return GenerationResult(len(presentation.slides), slide_keys, omitted, diagnostics)
