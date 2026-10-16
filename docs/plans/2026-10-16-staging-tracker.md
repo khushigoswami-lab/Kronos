@@ -2,8 +2,8 @@
 
 > Living tracker. Codex/coordinator update rows here and push to branch docs/plans-20261013 (never to main/next).
 
-**Last updated:** Fri 16 Oct 2026, 18:20 IST, by Codex, from current receipts and owner 14:45 steer.
-**Staging:** `503d49f1` (next), healthy. **Production (owner release):** `64dea749` (main), pipeline2528, deployed17:41; includes first-profile fix. Codex performs no production action.
+**Last updated:** Fri 16 Oct 2026, 18:25 IST, by Codex, from current receipts and owner 14:45 steer.
+**Staging:** `740df5cf` (next), healthy. **Production (owner release):** `64dea749` (main), pipeline2528, deployed17:41; includes first-profile fix. Codex performs no production action.
 **Plans:** `docs/plans/2026-10-14-pathway-K-khushi-antigravity.md`, `docs/plans/2026-10-14-pathway-S-sasha-codex.md`, `docs/plans/2026-10-14-shared-rules-wed-fri.md`. **Status authority:** this git tracker. Local evidence files remain receipts; local status copies are no longer updated.
 
 **How to update:** change a row's status and note when it changes. Bump "Last updated". Keep the totals in step.
@@ -40,17 +40,17 @@ A generic whole-deck proof does not make a task ✅. A task is fully DONE only w
 | ✅ | K2.7 | Skipped-slide warning shows the real cutoff | !453 | pending | Note 3460 |
 | ✅ | K3.1 | Departed holder doesn't block Assignments | !454 | pending | Evidence !454 note3487: inactive-holder badge; ordinary assignment save200; owned inactive holder remove200. Kestrel ACTIVE restored and original IDs/fields exact. Manual recording pending. |
 | ✅ | K3.2 | Active members only on role and sponsor slides | !454 | pending | Evidence !454 note3487: Kestrel absent entire146-slide deck; role/sponsor numbering stale=false and exact. Native16/20 checked; same f15bde61. Manual pending. |
-| 🟡 | K3.3 | Club slides: active, A→Z, names only | !463 | pending | Proven on real data (33 cards); QA clubs empty |
+| 🔄 | K3.3 | Club slides: active, A→Z, names only | !463 | pending | Final740df5cf: starting one synthetic club group. Eight-member sponsor fixture plus prior-month GREEN scores; Dune temporarily inactive for deck, then exact status restoration. Qualifying data retained for handover. |
 | ✅ | K3.4 | Champions 2+2 / 4+3 / 4+4 | !454 | pending | Evidence !454 note3487: actual2+2/4+3/4+4,19equal-size photos, six native PNGs. Temporary holder/role/slide fixtures restored or archived; original assignment IDs/fields exact. Manual pending. |
 | ✅ | K3.5 | Tenure look, R&T, under-1-year case | !454 | pending | !423 kept; !420/!422 closed |
 | 🚀 | K3.6 | Showrunner manages assignments | !467, hotfix 67f3b924 | owner check | On production 16 Oct 12:51. Neeraj and Bhagyesh already have Assignments |
 | ✅ | K4.1 | R&T page PIN checked on the server | !464, !471 | pending | 9bf62baf live browser/API PASS: !471 note3505/!464 note3506; wrong6th429, real601s wait then200, Secure/HttpOnly/Lax12h cookie,57 absent/tampered/removed denials; CA PIN preview masked. No-PIN legacy200, R&T401. Lease released valid. |
 | ✅ | K4.2 | R&T number swap engine | !464, !468 | pending | Deployed engine PASS on9bf62baf: !468 note3501, HTTP200 real145-slide QA deck20 swaps/318 otherparts exact; duplicate+miss variant17 swaps/321 otherparts exact. Native102/104/105 inspected; F5 manual pending. |
-| 🟡 | K4.3 | R&T public page: upload, download, log | !464 | pending | Owner17:45 existing-tool gate: live21ae app OCI revision label is null; approved private-v2 adapter requires observed full deployed SHA. No lock/fixture/scheduling change applied; upload-results-log-download unproven. Final18:00 image metadata recheck pending; K4.4 remains Khushi. |
+| 🟡 | K4.3 | R&T public page: upload, download, log | !464 | pending | Final740df5cf app OCI revision label also null; approved private-v2 lock adapter requires observed full SHA. Existing-tool gate blocked; no fixture/lock applied, upload-results-log-download unproven (!464 note3543). K4.4 stays Khushi. |
 | ⛔ | K4.4 | R&T end-to-end (synthetic QA lock) | — | pending | Existing-tool feasibility time-box closed: reviewed controller lacks implemented live-state observer, initialized run and two fresh READY deck bindings. No lock applied; full two-deck public flow unproven. |
 | 🟡 | K5.1 | Loader on all four screens | !458, !470 | pending | [!458 note3525](https://gitlab.letsdoitsmartly.com/tds/kronos/-/merge_requests/458#note_3525), !470 note3527: 21ae30b2 failure light/dark, reconnect, Header/PPT Builder running/Ready, strict resume, ETA/ZIP wording PASS. Full state/theme matrix unproven; Showrunner reused READY; active dark capture too late. All jobs terminal, lease released valid17:33. |
 | ⛔ | K6.1 | Central Global/India stats | ? | pending | No central store/edit API, override precedence or legacy-value migration implemented; cross-chapter proof unavailable. |
-| 🔄 | K6.2 | Showrunner presentation parity | !467, !474 | pending | !474 merged18:08 as740df5cf; Argon high OK note3539/CI2536 green. Main-back !473 already deployed healthy503d49f1 (2537/deploy10780). Final740 next pipeline2540 awaits PPT tests/deploy before live navigation and denial matrix. |
+| 🔄 | K6.2 | Showrunner presentation parity | !467, !474 | pending | !474 deployed healthy740df5cf via2540/deploy10788; Argon high OK note3539/CI2536 green. Starting QA Showrunner navigation and denial matrix after serialized club proof. |
 | 🚫 | !466 | Khushi's visitor-cell fitting MR | !466 | — | Owner: never merge. Actual title is visitor-cell fitting; targets main from old batch branch. Khushi owns closure. |
 
 ## S: backend (waits until the UI work is proven)
@@ -109,7 +109,7 @@ A generic whole-deck proof does not make a task ✅. A task is fully DONE only w
 
 ## Totals
 
-✅ 20 · 🟡 7 · 🔄 1 · ⛔ 7 · 🚀 2 · 🚫 1 · ⏸️ 22 · ⬜ 4
+✅ 20 · 🟡 6 · 🔄 2 · ⛔ 7 · 🚀 2 · 🚫 1 · ⏸️ 22 · ⬜ 4
 
 ## Next actions (in order)
 
