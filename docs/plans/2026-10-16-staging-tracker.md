@@ -113,9 +113,9 @@ A generic whole-deck proof does not make a task ✅. A task is fully DONE only w
 ## Next actions (in order)
 
 1. **Codex:** K1-Final closed; evidence3466 posted. Finish time-boxed remaining photo/role proofs on f15bde61.
-2. **Codex:** open the K4 swap fix MR now, merge in the 16:00 or 17:00 window, then K4.4 and the K4.1 cookie/rate-limit/tamper proofs.
-3. **Codex:** K2.3, K2.4, K3.1, K3.2, K3.4 live proofs. Then the coordinator turns QA OTP back on.
-4. **Codex:** K1.3 ("No role linked") and K5.1 (spec wording plus the time line) fix MR.
+2. **Codex:** merge green/reviewed !468, !470 and !471 in the 16:00 window (max3), then confirm staging SHA before K4 and UI re-proofs.
+3. **Codex:** K3.1/K3.2/K3.4 automatic proofs passed and fixtures restored. Diagnose Indigo first-profile500 with coordinator-controlled OTP-off, then restore OTP and email. K2.3/K2.4 CA field writes returned400.
+4. **Codex:** re-prove K1.3 and K5.1 after !470 deploys.
 5. **Codex:** merge `main` back into `next` (4 conflicts) so the next release can fast-forward.
 6. **Coordinator:** S5.5 Super Admin landing check on staging.
 
@@ -138,9 +138,11 @@ By20:00 each active K row must be ✅ or 🟡/⛔ with one-line reason. Maximum4
 
 ## Risks
 
-- **main ancestry still needs merge-back:** !469 resolves the four conflicts; CI 2480 green, Argon review pending. Target 17:00 window.
+- **Staging OTP emails not delivered:** DISABLE_EMAILS is a deliberate safeguard; no provider attempt or readable OTP exists. Keep email disabled. Owner directs an OTP-off first-profile diagnostic; no OTP-on live result is claimed.
+
+- **main ancestry still needs merge-back:** !469 resolves the four conflicts; CI 2480 green, Argon R2 PASS. Target 17:00 window.
 - **K4.1 release blocker:** owner reports production Kronos has no PIN; current staging behavior returns 401 for legacy public pages without one. Separate fix must keep no-PIN legacy pages open while R&T always requires a configured PIN; Astra review and staging proof required.
 - **K4 proof depends on deployment:** swap fix !468 has Astra PASS and CI green; K4.4 still needs deployed fixes, a short synthetic QA lock and two decks.
 - **No manual proof yet** on any row. Labels lag: only !467 is `status::proven`.
-- **QA OTP is restored on**, PIN preserved; eight synthetic photo fixtures retained. Staging Kronos has a coordinator-managed temporary PIN/email for the one authorized Viral diagnostic; coordinator must restore them afterward.
+- **QA OTP is restored on**, PIN preserved; eight synthetic photo fixtures retained. Coordinator confirmed staging Kronos temporary PIN removed and Viral original email restored; OTP remains false. Indigo temporary email remains for the authorized first-profile diagnostic.
 - **One shared review blocker (P1)** holds S1.2, S2.1 and S3.1. Stale MRs !440–!442, !373 and !404 are still open.
