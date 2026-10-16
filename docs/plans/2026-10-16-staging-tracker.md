@@ -2,7 +2,7 @@
 
 > Living tracker. Codex/coordinator update rows here and push to branch docs/plans-20261013 (never to main/next).
 
-**Last updated:** Fri 16 Oct 2026, 17:47 IST, by Codex, from current receipts and owner 14:45 steer.
+**Last updated:** Fri 16 Oct 2026, 17:49 IST, by Codex, from current receipts and owner 14:45 steer.
 **Staging:** `21ae30b2` (next), healthy. **Production:** `67f3b924` (main), healthy. Production carries the K3.6 Showrunner fix and the 524 fix.
 **Plans:** `docs/plans/2026-10-14-pathway-K-khushi-antigravity.md`, `docs/plans/2026-10-14-pathway-S-sasha-codex.md`, `docs/plans/2026-10-14-shared-rules-wed-fri.md`. **Status authority:** this git tracker. Local evidence files remain receipts; local status copies are no longer updated.
 
@@ -65,7 +65,7 @@ A generic whole-deck proof does not make a task ✅. A task is fully DONE only w
 | ⛔ | S2.1 | Sponsor import works again | !465 | 3 review findings; depends on S3.1. Arpit Shah identity parked |
 | ⛔ | S2.2 | Admin-removed members stay removed | !457 | Owner decision: 5 PALMS differences |
 | ⛔ | S3.1 | Retry after a rejected submit | !461 | Review finding: import time can masquerade as download time across the cutoff |
-| 🟡 | S4.1 | Database port closed to the network | !459 | Code merged; not switched on on staging |
+| 🟡 | S4.1 | Database port closed to the network | !459 | Owner17:45 conditional check: latest Astra3297 has4 findings; revised local bundle lacks accepted closure/current seal and concrete reviewed rollback session. Prerequisite not established; no activation or DB recreation; runtime/LAN5433 proof unexecuted. |
 | 🟡 | S4.3 | Block SVG uploads | !464 | Not exercised live |
 | ✅ | S4.4 | LT page paths normalised | !455 | SC2 pass |
 | ⛔ | S5.1 | Add Member with exact-name auto-link | !457 | Same as S2.2 |
