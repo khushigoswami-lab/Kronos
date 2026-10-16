@@ -2,7 +2,7 @@
 
 > Living tracker. Codex/coordinator update rows here and push to branch docs/plans-20261013 (never to main/next).
 
-**Last updated:** Fri 16 Oct 2026, 17:33 IST, by Codex, from current receipts and owner 14:45 steer.
+**Last updated:** Fri16Oct2026, 17:35 IST, by Codex, final K dispositions and manual handoff.
 **Staging:** `21ae30b2` (next), healthy. **Production:** `67f3b924` (main), healthy. Production carries the K3.6 Showrunner fix and the 524 fix.
 **Plans:** `docs/plans/2026-10-14-pathway-K-khushi-antigravity.md`, `docs/plans/2026-10-14-pathway-S-sasha-codex.md`, `docs/plans/2026-10-14-shared-rules-wed-fri.md`. **Status authority:** this git tracker. Local evidence files remain receipts; local status copies are no longer updated.
 
@@ -48,7 +48,7 @@ A generic whole-deck proof does not make a task ✅. A task is fully DONE only w
 | ✅ | K4.2 | R&T number swap engine | !464, !468 | pending | Deployed engine PASS on9bf62baf: !468 note3501, HTTP200 real145-slide QA deck20 swaps/318 otherparts exact; duplicate+miss variant17 swaps/321 otherparts exact. Native102/104/105 inspected; F5 manual pending. |
 | 🟡 | K4.3 | R&T public page: upload, download, log | !464 | pending | SC1 live PASS9bf62baf: opening time shown and actual PPTX upload409 before lock (!464 note3506). Post-lock upload/results/log/download still unproven; approved fixture observer/run bindings unavailable. |
 | ⛔ | K4.4 | R&T end-to-end (synthetic QA lock) | — | pending | Existing-tool feasibility time-box closed: reviewed controller lacks implemented live-state observer, initialized run and two fresh READY deck bindings. No lock applied; full two-deck public flow unproven. |
-| 🟡 | K5.1 | Loader on all four screens | !458, !470 | pending | 21ae30b2: failure light/dark, reconnect, Header and PPT Builder running/Ready, strict leave/return resume, ETA and ZIP wording PASS. Full state/theme matrix unproven; Showrunner reused READY; active dark theme finished too early. All jobs terminal, lease released valid17:33; bounded sweep closed. |
+| 🟡 | K5.1 | Loader on all four screens | !458, !470 | pending | [!458 note3525](https://gitlab.letsdoitsmartly.com/tds/kronos/-/merge_requests/458#note_3525), !470 note3527: 21ae30b2 failure light/dark, reconnect, Header/PPT Builder running/Ready, strict resume, ETA/ZIP wording PASS. Full state/theme matrix unproven; Showrunner reused READY; active dark capture too late. All jobs terminal, lease released valid17:33. |
 | ⛔ | K6.1 | Central Global/India stats | ? | pending | No central store/edit API, override precedence or legacy-value migration implemented; cross-chapter proof unavailable. |
 | 🟡 | K6.2 | Showrunner presentation parity | !467 | pending | K3.6 proves assignments; full presentation parity and Settings/Users/Billing/BNI denial matrix unproven; Settings link still exposed. |
 | 🚫 | !466 | Khushi's visitor-cell fitting MR | !466 | — | Owner: never merge. Actual title is visitor-cell fitting; targets main from old batch branch. Khushi owns closure. |
@@ -113,11 +113,9 @@ A generic whole-deck proof does not make a task ✅. A task is fully DONE only w
 
 ## Next actions (in order)
 
-1. **Codex:** verify final17:00 pipeline2517/deploy10756 and healthy21ae30b2. !469 and !472 merged within the window; no active proof lease.
-2. **Codex/coordinator:** after deployment, request qa-test OTP off for one Indigo first-profile submit/reject proof, then restore OTP on. Keep original email and PIN unchanged.
-3. **Codex:** K5.1 four-surface failure/reconnect/resume/theme group on final SHA; stop unresolved criteria at30minutes.
-4. **Codex:** deliver final K dispositions and one manual F5 checklist. K4.1/K4.2/K1.3 automatic proofs posted; K4.4 explicit blocked disposition retained.
-5. **Owner:** main-based first-profile hotfix64dea749 has green build-only CI2512 and all3 image tags; owner decides production release. Backend stays paused.
+1. **Khushi/owner:** run the single manual checklist at `artifacts/pathways-20261016/MANUAL-POWERPOINT-CHECKLIST.md`. It contains exact deck paths/hashes/slides for F5 playback, full-screen readability and real member/photo identity only. All active K rows now have an automatic result or explicit yellow/blocked disposition; no proof lease is active.
+2. **Owner:** decide production release of first-profile hotfix `64dea7496b33769cd866708be09b71401ca9931a`. [CI2512](https://gitlab.letsdoitsmartly.com/tds/kronos/-/pipelines/2512), build-hotfix and all three image tags are green/verified; Argon OK. !472 is proven on21ae30b2; qa-test OTP=true, PIN/original email preserved. Codex does not push main or deploy production.
+3. **Codex:** owner checkpoint reports at18:30 and20:00 remain scheduled. No additional code/fixture work is running. Backend remains paused; !466 must not merge.
 
 ## Owner decisions and actions
 
@@ -140,11 +138,11 @@ By20:00 each active K row must be ✅ or 🟡/⛔ with one-line reason. Maximum4
 
 - **First-profile fix proven:** !472 on21ae30b2, note3520; first submit200/rejected/pending0/canonical names persisted and photo not approved. Coordinator confirms OTP=true, PIN and original email preserved. Main hotfix64dea749 has Argon OK, green CI2512/build-hotfix and all3 verified image tags. Production remains owner-only.
 
-- **Staging OTP emails not delivered:** DISABLE_EMAILS is a deliberate safeguard; no provider attempt or readable OTP exists. Keep email disabled. Owner directs an OTP-off first-profile diagnostic; no OTP-on live result is claimed.
+- **Staging OTP emails not delivered:** DISABLE_EMAILS is a deliberate safeguard; no provider attempt or readable OTP exists. Keep email disabled. The authorized OTP-off first-profile diagnostic and fixed-path proof are complete; no OTP-on live result is claimed.
 
 - **Main ancestry reconciled:** !469 merged17:00:12 as a57ca7f5, exact-head CI2502 green and Argon R2 PASS; !472 then merged17:00:30 as final21ae30b2.
 - **K4.1 staging release-blocker proof passed:** !471 note3505/!464 note3506: no-PIN legacy APIs200, R&T401; QA PIN/cookie/rate-limit/tamper/removal checks passed on9bf62baf.
 - **K4 public-flow proof gap:** K4 proof SHA9bf62baf pipeline2500/deploy10712 succeeded. Engine proof passes; full K4.4 lacks implemented live observer and two bound fresh decks. Existing-tool feasibility time-box closed; no fixture/lock applied.
-- **No manual proof yet** on any row. Labels lag: only !467 is `status::proven`.
+- **Manual acceptance remains pending.** The single Friday F5 checklist is ready with hash-verified retained decks. !472 is labelled `status::proven`; task rows and linked receipts are the authority for partial multi-task MRs.
 - **QA OTP is restored on**, PIN preserved; eight synthetic photo fixtures retained. Coordinator confirmed staging Kronos temporary PIN removed and Viral original email restored; OTP remains false. Coordinator confirmed qa-test OTP=true and Indigo original email restored after the diagnostic.
 - **One shared review blocker (P1)** holds S1.2, S2.1 and S3.1. Stale MRs !440–!442, !373 and !404 are still open.
