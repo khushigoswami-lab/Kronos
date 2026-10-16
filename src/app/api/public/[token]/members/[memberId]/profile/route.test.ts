@@ -135,7 +135,7 @@ describe("profile submission preservation adapter", () => {
     const offInput = vi.mocked(submitProfileRevision).mock.calls[0]?.[1];
 
     vi.clearAllMocks();
-    vi.mocked(resolveChapterByToken).mockResolvedValue(withTestPublicPin({ id: "chapter-1", name: "Kronos", status: "ACTIVE", settings: {} } as never));
+    vi.mocked(resolveChapterByToken).mockResolvedValue({ id: "chapter-1", name: "Kronos", status: "ACTIVE", settings: {} } as never);
     vi.mocked(prisma.member.findFirst).mockResolvedValue({
       id: "member-1", chapterId: "chapter-1", firstName: "Sasha", lastName: "Patel", email: "sasha@example.com", status: "ACTIVE",
     } as never);
