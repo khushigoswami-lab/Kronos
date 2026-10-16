@@ -2,8 +2,8 @@
 
 > Living tracker. Codex/coordinator update rows here and push to branch docs/plans-20261013 (never to main/next).
 
-**Last updated:** Fri 16 Oct 2026, 18:11 IST, by Codex, from current receipts and owner 14:45 steer.
-**Staging:** `21ae30b2` (next), healthy. **Production (owner release):** `64dea749` (main), pipeline2528, deployed17:41; includes first-profile fix. Codex performs no production action.
+**Last updated:** Fri 16 Oct 2026, 18:20 IST, by Codex, from current receipts and owner 14:45 steer.
+**Staging:** `503d49f1` (next), healthy. **Production (owner release):** `64dea749` (main), pipeline2528, deployed17:41; includes first-profile fix. Codex performs no production action.
 **Plans:** `docs/plans/2026-10-14-pathway-K-khushi-antigravity.md`, `docs/plans/2026-10-14-pathway-S-sasha-codex.md`, `docs/plans/2026-10-14-shared-rules-wed-fri.md`. **Status authority:** this git tracker. Local evidence files remain receipts; local status copies are no longer updated.
 
 **How to update:** change a row's status and note when it changes. Bump "Last updated". Keep the totals in step.
@@ -50,7 +50,7 @@ A generic whole-deck proof does not make a task ✅. A task is fully DONE only w
 | ⛔ | K4.4 | R&T end-to-end (synthetic QA lock) | — | pending | Existing-tool feasibility time-box closed: reviewed controller lacks implemented live-state observer, initialized run and two fresh READY deck bindings. No lock applied; full two-deck public flow unproven. |
 | 🟡 | K5.1 | Loader on all four screens | !458, !470 | pending | [!458 note3525](https://gitlab.letsdoitsmartly.com/tds/kronos/-/merge_requests/458#note_3525), !470 note3527: 21ae30b2 failure light/dark, reconnect, Header/PPT Builder running/Ready, strict resume, ETA/ZIP wording PASS. Full state/theme matrix unproven; Showrunner reused READY; active dark capture too late. All jobs terminal, lease released valid17:33. |
 | ⛔ | K6.1 | Central Global/India stats | ? | pending | No central store/edit API, override precedence or legacy-value migration implemented; cross-chapter proof unavailable. |
-| 🔄 | K6.2 | Showrunner presentation parity | !467, !474 | pending | !474 merged18:08 as740df5cf; Argon high OK note3539 and exact-head CI2536 green. Settings/Profile links hidden for sole Showrunner; awaiting deployed-SHA live navigation and exact denial matrix. |
+| 🔄 | K6.2 | Showrunner presentation parity | !467, !474 | pending | !474 merged18:08 as740df5cf; Argon high OK note3539/CI2536 green. Main-back !473 already deployed healthy503d49f1 (2537/deploy10780). Final740 next pipeline2540 awaits PPT tests/deploy before live navigation and denial matrix. |
 | 🚫 | !466 | Khushi's visitor-cell fitting MR | !466 | — | Owner: never merge. Actual title is visitor-cell fitting; targets main from old batch branch. Khushi owns closure. |
 
 ## S: backend (waits until the UI work is proven)
