@@ -2,7 +2,7 @@
 
 > Living tracker. Codex/coordinator update rows here and push to branch docs/plans-20261013 (never to main/next).
 
-**Last updated:** Fri 16 Oct 2026, 15:49 IST, by Codex, from current receipts and owner 14:45 steer.
+**Last updated:** Fri 16 Oct 2026, 15:55 IST, by Codex, from current receipts and owner 14:45 steer.
 **Staging:** `f15bde61` (next), healthy. **Production:** `67f3b924` (main), healthy. Production carries the K3.6 Showrunner fix and the 524 fix.
 **Plans:** `docs/plans/2026-10-14-pathway-K-khushi-antigravity.md`, `docs/plans/2026-10-14-pathway-S-sasha-codex.md`, `docs/plans/2026-10-14-shared-rules-wed-fri.md`. **Status authority:** this git tracker. Local evidence files remain receipts; local status copies are no longer updated.
 
@@ -29,25 +29,25 @@ A generic whole-deck proof does not make a task ✅. A task is fully DONE only w
 |---|---|---|---|---|---|
 | 🟡 | K1.1 | Deck follows Slide Manager order; numbers update | !463 | pending | [Evidence note3466](https://gitlab.letsdoitsmartly.com/tds/kronos/-/merge_requests/463#note_3466): emitted current/saved order exact;23 enabled zero outputs unresolved; time-box closed; effective sections restored, explicit list retained. |
 | ✅ | K1.2 | Download PPT button matches the server rule | !463 | pending | SC1–SC3 pass |
-| 🔄 | K1.3 | Linked role shown on custom slides | !463, !470 | pending | !470 head3541f788: Argon R2 ACCEPT; stale test expectations corrected without app changes; exact-head CI2489 running. |
+| 🔄 | K1.3 | Linked role shown on custom slides | !463, !470 | pending | !470 head3541f788: Argon R2 ACCEPT, exact-head CI2489 SUCCESS; ready for16:00 window and staging re-proof. |
 | ✅ | K1.4 | Delete copies, Undo, 30-day restore | !452 | pending | SC1–SC4 pass on f15bde61; screen recording pending |
 | ✅ | K2.1 | Text never cut (Speaker Rotation, stats) | !456 | pending | SC1–SC4 pass |
 | ✅ | K2.2 | Embedded PowerPoint launches; no fake .pptx | !456 | pending | F5 click on the embed slide is a manual check |
-| 🟡 | K2.3 | Birthday photo crop | !456 | pending | CA crop/DOB-only PUT400: At least one profile field is required. First-profile500 missing required names; coordinator OTP-off Indigo reproduction requested after lease release. Staging email deliberately disabled. |
+| 🟡 | K2.3 | Birthday photo crop | !456, !472 | pending | CA crop/DOB-only PUT400. Indigo first-profile OTP-off reproduced P2011 missing displayFirstName15:52; no profile/pending row created. Fix !472 Argon OK, CI pending. Coordinator restoration requested. |
 | 🟡 | K2.4 | Photo-video background uses the slide colour | !453 | pending | CA productPhotos-only PUT400: At least one profile field is required; profiles unchanged. Portrait save200 alone cannot prove product-video background; historical render benchmark retained. |
 | ✅ | K2.5 | Media guard tests | !453 | n/a | Test-only task |
 | ✅ | K2.7 | Skipped-slide warning shows the real cutoff | !453 | pending | Note 3460 |
-| ✅ | K3.1 | Departed holder doesn't block Assignments | !454 | pending | f15bde61: inactive-holder badge visible; changed ordinary assignment save200 and owned inactive holder remove200. Kestrel ACTIVE restored; original assignment IDs/fields exact. Evidence posting to !454. |
-| ✅ | K3.2 | Active members only on role and sponsor slides | !454 | pending | f15bde61 actual146-slide deck: inactive Kestrel absent throughout; affected role/sponsor pagination matches live numbering stale=false. Native slides16/20 checked; member restored ACTIVE. |
+| ✅ | K3.1 | Departed holder doesn't block Assignments | !454 | pending | Evidence !454 note3487: inactive-holder badge; ordinary assignment save200; owned inactive holder remove200. Kestrel ACTIVE restored and original IDs/fields exact. Manual recording pending. |
+| ✅ | K3.2 | Active members only on role and sponsor slides | !454 | pending | Evidence !454 note3487: Kestrel absent entire146-slide deck; role/sponsor numbering stale=false and exact. Native16/20 checked; same f15bde61. Manual pending. |
 | 🟡 | K3.3 | Club slides: active, A→Z, names only | !463 | pending | Proven on real data (33 cards); QA clubs empty |
-| ✅ | K3.4 | Champions 2+2 / 4+3 / 4+4 | !454 | pending | f15bde61 actual deck physical141-146: 2+2/4+3/4+4, all19photos same2453563EMU; six native PNGs inspected.19temporaryholders removed,3roles deactivated,3slides archived; original assignment IDs/fields exact. |
+| ✅ | K3.4 | Champions 2+2 / 4+3 / 4+4 | !454 | pending | Evidence !454 note3487: actual2+2/4+3/4+4,19equal-size photos, six native PNGs. Temporary holder/role/slide fixtures restored or archived; original assignment IDs/fields exact. Manual pending. |
 | ✅ | K3.5 | Tenure look, R&T, under-1-year case | !454 | pending | !423 kept; !420/!422 closed |
 | 🚀 | K3.6 | Showrunner manages assignments | !467, hotfix 67f3b924 | owner check | On production 16 Oct 12:51. Neeraj and Bhagyesh already have Assignments |
-| 🔄 | K4.1 | R&T page PIN checked on the server | !464, !471 | pending | !471 head6e248750: Astra R2 PASS; stale-cookie media-scope P1 fixed. Exact-head CI2490 running; no-PIN legacy compatibility and strict R&T await staging proof. |
+| 🔄 | K4.1 | R&T page PIN checked on the server | !464, !471 | pending | !471 head6e248750: Astra R2 PASS, exact-head CI2490 SUCCESS; ready for16:00 window. No-PIN legacy compatibility and strict R&T await staging proof. |
 | 🔄 | K4.2 | R&T number swap engine | !464, !468 | pending | !468 head 9b262d1c: Astra R1 PASS, exact-head CI 2478 green; queued for 16:00 window and staging re-proof. |
 | ⛔ | K4.3 | R&T public page: upload, download, log | !464 | pending | Waits for K4.2 |
 | ⛔ | K4.4 | R&T end-to-end (synthetic QA lock) | — | pending | Waits for K4.2; tooling reviewed |
-| 🔄 | K5.1 | Loader on all four screens | !458, !470 | pending | !470 head3541f788: Argon R2 ACCEPT; test-only label correction pushed, CI2489 running. Four-surface staging re-proof pending. |
+| 🔄 | K5.1 | Loader on all four screens | !458, !470 | pending | !470 head3541f788: Argon R2 ACCEPT, exact-head CI2489 SUCCESS; four-surface staging re-proof after deploy. |
 | 🚫 | !466 | Khushi's visitor-cell fitting MR | !466 | — | Owner: never merge. Actual title is visitor-cell fitting; targets main from old batch branch. Khushi owns closure. |
 
 ## S: backend (waits until the UI work is proven)
