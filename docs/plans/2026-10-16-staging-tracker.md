@@ -2,7 +2,7 @@
 
 > Living tracker. Codex/coordinator update rows here and push to branch docs/plans-20261013 (never to main/next).
 
-**Last updated:** Fri 16 Oct 2026, 17:01 IST, by Codex, from current receipts and owner 14:45 steer.
+**Last updated:** Fri16Oct2026, 17:03 IST, by Codex, current receipts and owner14:45 steer.
 **Staging:** `9bf62baf` (next), healthy. **Production:** `67f3b924` (main), healthy. Production carries the K3.6 Showrunner fix and the 524 fix.
 **Plans:** `docs/plans/2026-10-14-pathway-K-khushi-antigravity.md`, `docs/plans/2026-10-14-pathway-S-sasha-codex.md`, `docs/plans/2026-10-14-shared-rules-wed-fri.md`. **Status authority:** this git tracker. Local evidence files remain receipts; local status copies are no longer updated.
 
@@ -112,12 +112,11 @@ A generic whole-deck proof does not make a task ✅. A task is fully DONE only w
 
 ## Next actions (in order)
 
-1. **Codex:** finish K4.1 real cooldown/cookie proof on healthy9bf62baf; K4.2 deployed engine passed, !468 note3501.
-2. **Codex:** K4.4 time-box disposition: no initialized reviewed live observer/run or two fresh deck bindings; no lock applied. Keep full public flow unproven.
-3. **Codex:** K1.3 badge/link re-proof, then K5.1 four-surface failure/reconnect/resume/theme group.
-4. **Codex:** 17:00 window: exact-head green/reviewed !469 main merge-back and !472 first-profile schema/default-name fix. Confirm final deployment.
-5. **Codex/coordinator:** after !472 deploys, short QA first-profile submit/reject proof with coordinator OTP off/on. Build-only main hotfix CI correction remains in progress.
-6. **Codex:** final K dispositions and one manual PowerPoint F5 checklist; backend remains paused.
+1. **Codex:** verify final17:00 pipeline2517/deploy10756 and healthy21ae30b2. !469 and !472 merged within the window; no active proof lease.
+2. **Codex/coordinator:** after deployment, request qa-test OTP off for one Indigo first-profile submit/reject proof, then restore OTP on. Keep original email and PIN unchanged.
+3. **Codex:** K5.1 four-surface failure/reconnect/resume/theme group on final SHA; stop unresolved criteria at30minutes.
+4. **Codex:** deliver final K dispositions and one manual F5 checklist. K4.1/K4.2/K1.3 automatic proofs posted; K4.4 explicit blocked disposition retained.
+5. **Owner:** main-based first-profile hotfix64dea749 has green build-only CI2512 and all3 image tags; owner decides production release. Backend stays paused.
 
 ## Owner decisions and actions
 
@@ -138,13 +137,13 @@ By20:00 each active K row must be ✅ or 🟡/⛔ with one-line reason. Maximum4
 
 ## Risks
 
-- **First-profile submission defect:** Indigo reproduced P2011; coordinator reports the same NOT NULL name columns on production. !472 e9851779 aligns schema without data changes and defaults canonical names: Argon OK, CI2505 green. Main-based hotfix88897223 CI2506 failed unit/type checks; correction in progress. No production action by Codex.
+- **First-profile submission defect:** Indigo reproduced P2011; coordinator reports the same NOT NULL mismatch on production. !472 merged as21ae30b2 with Argon OK and green exact-head CI; final staging deploy/live proof pending. Main-based hotfix64dea749 CI2512/build-hotfix green and all3 image tags verified; owner release only.
 
 - **Staging OTP emails not delivered:** DISABLE_EMAILS is a deliberate safeguard; no provider attempt or readable OTP exists. Keep email disabled. Owner directs an OTP-off first-profile diagnostic; no OTP-on live result is claimed.
 
-- **main ancestry still needs merge-back:** !469 head7a7b11d4, Argon R2 PASS, exact-head CI2502 green; ready for17:00.
-- **K4.1 release blocker:** !471 deployed on9bf62baf; live no-PIN Kronos legacy members/profile GET200, R&T status/upload/download401. Configured-PIN QA routes reject absent cookies; real cooldown and cookie checks in progress.
-- **K4 public-flow proof gap:** final next9bf62baf pipeline2500/deploy10712 succeeded. Engine proof passes; full K4.4 lacks implemented live observer and two bound fresh decks. Existing-tool feasibility time-box closed; no fixture/lock applied.
+- **Main ancestry reconciled:** !469 merged17:00:12 as a57ca7f5, exact-head CI2502 green and Argon R2 PASS; !472 then merged17:00:30 as final21ae30b2.
+- **K4.1 staging release-blocker proof passed:** !471 note3505/!464 note3506: no-PIN legacy APIs200, R&T401; QA PIN/cookie/rate-limit/tamper/removal checks passed on9bf62baf.
+- **K4 public-flow proof gap:** K4 proof SHA9bf62baf pipeline2500/deploy10712 succeeded. Engine proof passes; full K4.4 lacks implemented live observer and two bound fresh decks. Existing-tool feasibility time-box closed; no fixture/lock applied.
 - **No manual proof yet** on any row. Labels lag: only !467 is `status::proven`.
 - **QA OTP is restored on**, PIN preserved; eight synthetic photo fixtures retained. Coordinator confirmed staging Kronos temporary PIN removed and Viral original email restored; OTP remains false. Coordinator confirmed qa-test OTP=true and Indigo original email restored after the diagnostic.
 - **One shared review blocker (P1)** holds S1.2, S2.1 and S3.1. Stale MRs !440–!442, !373 and !404 are still open.
