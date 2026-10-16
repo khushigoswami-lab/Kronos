@@ -2,8 +2,8 @@
 
 > Living tracker. Codex/coordinator update rows here and push to branch docs/plans-20261013 (never to main/next).
 
-**Last updated:** Fri 16 Oct 2026, 16:20 IST, by Codex, from current receipts and owner 14:45 steer.
-**Staging:** `f15bde61` (next), healthy. **Production:** `67f3b924` (main), healthy. Production carries the K3.6 Showrunner fix and the 524 fix.
+**Last updated:** Fri 16 Oct 2026, 16:29 IST, by Codex, from current receipts and owner 14:45 steer.
+**Staging:** `9bf62baf` (next), healthy. **Production:** `67f3b924` (main), healthy. Production carries the K3.6 Showrunner fix and the 524 fix.
 **Plans:** `docs/plans/2026-10-14-pathway-K-khushi-antigravity.md`, `docs/plans/2026-10-14-pathway-S-sasha-codex.md`, `docs/plans/2026-10-14-shared-rules-wed-fri.md`. **Status authority:** this git tracker. Local evidence files remain receipts; local status copies are no longer updated.
 
 **How to update:** change a row's status and note when it changes. Bump "Last updated". Keep the totals in step.
@@ -29,7 +29,7 @@ A generic whole-deck proof does not make a task ✅. A task is fully DONE only w
 |---|---|---|---|---|---|
 | 🟡 | K1.1 | Deck follows Slide Manager order; numbers update | !463 | pending | [Evidence note3466](https://gitlab.letsdoitsmartly.com/tds/kronos/-/merge_requests/463#note_3466): emitted current/saved order exact;23 enabled zero outputs unresolved; time-box closed; effective sections restored, explicit list retained. |
 | ✅ | K1.2 | Download PPT button matches the server rule | !463 | pending | SC1–SC3 pass |
-| 🔄 | K1.3 | Linked role shown on custom slides | !463, !470 | pending | !470 merged16:01 as9bf62baf after Argon R2 ACCEPT and CI2489 green. Final window deployment pending; No role linked re-proof follows. |
+| 🔄 | K1.3 | Linked role shown on custom slides | !463, !470 | pending | !470 on healthy9bf62baf, deploy10712 successful. Two disabled synthetic candidate rows prepared for badge/link re-proof after K4 lease. |
 | ✅ | K1.4 | Delete copies, Undo, 30-day restore | !452 | pending | SC1–SC4 pass on f15bde61; screen recording pending |
 | ✅ | K2.1 | Text never cut (Speaker Rotation, stats) | !456 | pending | SC1–SC4 pass |
 | ✅ | K2.2 | Embedded PowerPoint launches; no fake .pptx | !456 | pending | F5 click on the embed slide is a manual check |
@@ -43,11 +43,11 @@ A generic whole-deck proof does not make a task ✅. A task is fully DONE only w
 | ✅ | K3.4 | Champions 2+2 / 4+3 / 4+4 | !454 | pending | Evidence !454 note3487: actual2+2/4+3/4+4,19equal-size photos, six native PNGs. Temporary holder/role/slide fixtures restored or archived; original assignment IDs/fields exact. Manual pending. |
 | ✅ | K3.5 | Tenure look, R&T, under-1-year case | !454 | pending | !423 kept; !420/!422 closed |
 | 🚀 | K3.6 | Showrunner manages assignments | !467, hotfix 67f3b924 | owner check | On production 16 Oct 12:51. Neeraj and Bhagyesh already have Assignments |
-| 🔄 | K4.1 | R&T page PIN checked on the server | !464, !471 | pending | !471 merged16:00 as97564c66 after Astra R2 PASS and CI2490 green. Waiting for final next deploy, then no-PIN legacy open/QA gated/R&T no-PIN refused proof. |
-| 🔄 | K4.2 | R&T number swap engine | !464, !468 | pending | !468 merged16:00 as a7adf7cf after Astra PASS and CI2478 green. Waiting for final window next deployment and real-deck re-proof. |
+| 🔄 | K4.1 | R&T page PIN checked on the server | !464, !471 | pending | !471 on healthy9bf62baf, final deploy10712 successful. Live browser/API PIN-cookie and no-PIN compatibility proof started with short K4 lease. |
+| 🔄 | K4.2 | R&T number swap engine | !464, !468 | pending | !468 on healthy9bf62baf. Real QA deck regression against deployed internal swap service is next in current K4 proof group. |
 | ⛔ | K4.3 | R&T public page: upload, download, log | !464 | pending | Waits for K4.2 |
 | ⛔ | K4.4 | R&T end-to-end (synthetic QA lock) | — | pending | Waits for K4.2; tooling reviewed |
-| 🔄 | K5.1 | Loader on all four screens | !458, !470 | pending | !470 merged16:01 as9bf62baf. Four-screen wording/ETA/download-label re-proof waits for final window deployment. |
+| 🔄 | K5.1 | Loader on all four screens | !458, !470 | pending | !470 on healthy9bf62baf, deploy10712 successful. Four-surface re-proof queued after K4; static ETA and ready-link text included. |
 | ⛔ | K6.1 | Central Global/India stats | ? | pending | No central store/edit API, override precedence or legacy-value migration implemented; cross-chapter proof unavailable. |
 | 🟡 | K6.2 | Showrunner presentation parity | !467 | pending | K3.6 proves assignments; full presentation parity and Settings/Users/Billing/BNI denial matrix unproven; Settings link still exposed. |
 | 🚫 | !466 | Khushi's visitor-cell fitting MR | !466 | — | Owner: never merge. Actual title is visitor-cell fitting; targets main from old batch branch. Khushi owns closure. |
