@@ -44,9 +44,9 @@ A generic whole-deck proof does not make a task ✅. A task is fully DONE only w
 | ✅ | K3.5 | Tenure look, R&T, under-1-year case | !454 | pending | !423 kept; !420/!422 closed |
 | 🚀 | K3.6 | Showrunner manages assignments | !467, hotfix 67f3b924 | owner check | On production 16 Oct 12:51. Neeraj and Bhagyesh already have Assignments |
 | 🔄 | K4.1 | R&T page PIN checked on the server | !464, !471 | pending | !471 on healthy9bf62baf, final deploy10712 successful. Live browser/API PIN-cookie and no-PIN compatibility proof started with short K4 lease. |
-| 🔄 | K4.2 | R&T number swap engine | !464, !468 | pending | !468 on healthy9bf62baf. Real QA deck regression against deployed internal swap service is next in current K4 proof group. |
-| ⛔ | K4.3 | R&T public page: upload, download, log | !464 | pending | Waits for K4.2 |
-| ⛔ | K4.4 | R&T end-to-end (synthetic QA lock) | — | pending | Waits for K4.2; tooling reviewed |
+| ✅ | K4.2 | R&T number swap engine | !464, !468 | pending | Deployed engine PASS on9bf62baf: !468 note3501, HTTP200 real145-slide QA deck20 swaps/318 otherparts exact; duplicate+miss variant17 swaps/321 otherparts exact. Native102/104/105 inspected; F5 manual pending. |
+| ⛔ | K4.3 | R&T public page: upload, download, log | !464 | pending | Engine proven. Public post-lock flow still lacks initialized approved live fixture observer/run bindings; pre-lock page check pending current PIN proof. |
+| ⛔ | K4.4 | R&T end-to-end (synthetic QA lock) | — | pending | Engine proven; reviewed lock controller has no live baseline/job observer or initialized run bindings, and two fresh post-deploy READY decks are missing. Bounded feasibility check active; no lock applied. |
 | 🔄 | K5.1 | Loader on all four screens | !458, !470 | pending | !470 on healthy9bf62baf, deploy10712 successful. Four-surface re-proof queued after K4; static ETA and ready-link text included. |
 | ⛔ | K6.1 | Central Global/India stats | ? | pending | No central store/edit API, override precedence or legacy-value migration implemented; cross-chapter proof unavailable. |
 | 🟡 | K6.2 | Showrunner presentation parity | !467 | pending | K3.6 proves assignments; full presentation parity and Settings/Users/Billing/BNI denial matrix unproven; Settings link still exposed. |
@@ -109,7 +109,7 @@ A generic whole-deck proof does not make a task ✅. A task is fully DONE only w
 
 ## Totals
 
-✅ 15 · 🟡 8 · 🔄 4 · ⛔ 8 · 🚀 1 · 🚫 1 · ⏸️ 22 · ⬜ 5
+✅ 16 · 🟡 8 · 🔄 3 · ⛔ 8 · 🚀 1 · 🚫 1 · ⏸️ 22 · ⬜ 5
 
 ## Next actions (in order)
 
