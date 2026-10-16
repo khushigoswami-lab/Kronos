@@ -2,8 +2,8 @@
 
 > Living tracker. Codex/coordinator update rows here and push to branch docs/plans-20261013 (never to main/next).
 
-**Last updated:** Fri 16 Oct 2026, 17:49 IST, by Codex, from current receipts and owner 14:45 steer.
-**Staging:** `21ae30b2` (next), healthy. **Production:** `67f3b924` (main), healthy. Production carries the K3.6 Showrunner fix and the 524 fix.
+**Last updated:** 2026-10-16T17:54:31.224385+05:30 by Codex, owner17:45 scope.
+**Staging:** `21ae30b2` (next), healthy. **Production (owner release):** `64dea749` (main), pipeline2528, deployed17:41; includes first-profile fix. Codex performs no production action.
 **Plans:** `docs/plans/2026-10-14-pathway-K-khushi-antigravity.md`, `docs/plans/2026-10-14-pathway-S-sasha-codex.md`, `docs/plans/2026-10-14-shared-rules-wed-fri.md`. **Status authority:** this git tracker. Local evidence files remain receipts; local status copies are no longer updated.
 
 **How to update:** change a row's status and note when it changes. Bump "Last updated". Keep the totals in step.
@@ -113,9 +113,13 @@ A generic whole-deck proof does not make a task ✅. A task is fully DONE only w
 
 ## Next actions (in order)
 
-1. **Khushi/owner:** run the single manual checklist at `artifacts/pathways-20261016/MANUAL-POWERPOINT-CHECKLIST.md`. It contains exact deck paths/hashes/slides for F5 playback, full-screen readability and real member/photo identity only. All active K rows now have an automatic result or explicit yellow/blocked disposition; no proof lease is active.
-2. **Owner:** decide production release of first-profile hotfix `64dea7496b33769cd866708be09b71401ca9931a`. [CI2512](https://gitlab.letsdoitsmartly.com/tds/kronos/-/pipelines/2512), build-hotfix and all three image tags are green/verified; Argon OK. !472 is proven on21ae30b2; qa-test OTP=true, PIN/original email preserved. Codex does not push main or deploy production.
-3. **Codex:** owner checkpoint reports at18:30 and20:00 remain scheduled. No additional code/fixture work is running. Backend remains paused; !466 must not merge.
+Owner17:45: finish only these merged partial items, 30?60minutes each, then final status, release leases, inventory retained synthetic data and stop. Blocked/deferred/unstarted work belongs to Khushi under `docs/plans/2026-10-17-khushi-handover.md`; do not start it.
+
+1. K5.1 group closed partial with !458 note3525/!470 note3527; no jobs remain running. K1.1 diagnosis, K2.3/K2.4 authorized synthetic member submissions/approval, K3.3 qualifying synthetic members, K4.3 one approved synthetic-lock flow, K6.2 Settings-link fix and denial matrix, S4.3 upload MIME proof are the remaining bounded lane.
+2. S4.1 conditional gate checked: no accepted closure/current sealed activation bundle and concrete reviewed rollback; stays yellow, no activation.
+3. !473 main?next merge-back is open at3bfbb863; entire tree equals next21ae30b2. Argon high OK; CI2532 pending. K6.2 small MR follows. Merge only green/reviewed heads in windows, max3; confirm staging SHA between windows.
+4. qa-test OTP=false now under coordinator17:45 authorization; PIN/emails preserved, email delivery disabled. Restore OTP through coordinator after crop/product-photo submissions/proof.
+5. S5.5 coordinator proof is green. First-profile fix is owner-released on production64dea749. Backend implementation stays paused; never merge !466.
 
 ## Owner decisions and actions
 
