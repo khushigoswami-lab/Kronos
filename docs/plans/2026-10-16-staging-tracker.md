@@ -2,7 +2,7 @@
 
 > Living tracker. Codex/coordinator update rows here and push to branch docs/plans-20261013 (never to main/next).
 
-**Last updated:** Fri 16 Oct 2026, 18:43 IST, by Codex, from current receipts and owner 14:45 steer.
+**Last updated:** Fri16Oct2026, 18:47 IST, by Codex, final owner17:45 bounded close-out.
 **Staging:** `740df5cf` (next), healthy. **Production (owner release):** `64dea749` (main), pipeline2528, deployed17:41; includes first-profile fix. Codex performs no production action.
 **Plans:** `docs/plans/2026-10-14-pathway-K-khushi-antigravity.md`, `docs/plans/2026-10-14-pathway-S-sasha-codex.md`, `docs/plans/2026-10-14-shared-rules-wed-fri.md`. **Status authority:** this git tracker. Local evidence files remain receipts; local status copies are no longer updated.
 
@@ -27,7 +27,7 @@ A generic whole-deck proof does not make a task ✅. A task is fully DONE only w
 
 | | Task | What | MR | Manual | Note / blocker |
 |---|---|---|---|---|---|
-| 🟡 | K1.1 | Deck follows Slide Manager order; numbers update | !463 | pending | Owner17:45 diagnosis complete: all23 omitted definitions explained by historical inputs (8 empty roles/9 missing media/2 interleave-only/4 conditional). All3 actual decks emitted requested order; no small bug. Literal definition-to-physical-run comparison remains false; manual acceptance pending. !463 reconciliation evidence attached. |
+| 🟡 | K1.1 | Deck follows Slide Manager order; numbers update | !463 | pending | Owner17:45 diagnosis complete: all23 omitted definitions explained by historical inputs (8 empty roles/9 missing media/2 interleave-only/4 conditional). All3 actual decks emitted requested order; no small bug. Literal definition-to-physical-run comparison remains false; manual acceptance pending. !463 note3541; all23 omissions reconciled. |
 | ✅ | K1.2 | Download PPT button matches the server rule | !463 | pending | SC1–SC3 pass |
 | ✅ | K1.3 | Linked role shown on custom slides | !463, !470 | pending | 9bf62baf !470 note3508: populated linked badge+slide-health role exact, unlinked No role linked, correct Assignments links. Existing empty-role warning priority retained. UI-only/source-test SC3; no new deck. Fixtures restored/archived, lease valid; manual pending. |
 | ✅ | K1.4 | Delete copies, Undo, 30-day restore | !452 | pending | SC1–SC4 pass on f15bde61; screen recording pending |
@@ -40,7 +40,7 @@ A generic whole-deck proof does not make a task ✅. A task is fully DONE only w
 | ✅ | K2.7 | Skipped-slide warning shows the real cutoff | !453 | pending | Note 3460 |
 | ✅ | K3.1 | Departed holder doesn't block Assignments | !454 | pending | Evidence !454 note3487: inactive-holder badge; ordinary assignment save200; owned inactive holder remove200. Kestrel ACTIVE restored and original IDs/fields exact. Manual recording pending. |
 | ✅ | K3.2 | Active members only on role and sponsor slides | !454 | pending | Evidence !454 note3487: Kestrel absent entire146-slide deck; role/sponsor numbering stale=false and exact. Native16/20 checked; same f15bde61. Manual pending. |
-| ✅ | K3.3 | Club slides: active, A→Z, names only | !463 | pending | Live740df5cf: all6 club slides26-31 populated; A-Z/names-only/photos PASS, qualified inactive Dune excluded; native PNGs inspected. Dune restored ACTIVE/exact fields; lease released. 20 synthetic activity rows/import batch/scores retained; manual F5 remains checklist. !454 evidence attached. |
+| ✅ | K3.3 | Club slides: active, A→Z, names only | !463 | pending | Live740df5cf: all6 club slides26-31 populated; A-Z/names-only/photos PASS, qualified inactive Dune excluded; native PNGs inspected. Dune restored ACTIVE/exact fields; lease released. 20 synthetic activity rows/import batch/scores retained; manual F5 remains checklist. !463 note3547 (also !454 note3544). |
 | ✅ | K3.4 | Champions 2+2 / 4+3 / 4+4 | !454 | pending | Evidence !454 note3487: actual2+2/4+3/4+4,19equal-size photos, six native PNGs. Temporary holder/role/slide fixtures restored or archived; original assignment IDs/fields exact. Manual pending. |
 | ✅ | K3.5 | Tenure look, R&T, under-1-year case | !454 | pending | !423 kept; !420/!422 closed |
 | 🚀 | K3.6 | Showrunner manages assignments | !467, hotfix 67f3b924 | owner check | On production 16 Oct 12:51. Neeraj and Bhagyesh already have Assignments |
@@ -50,7 +50,7 @@ A generic whole-deck proof does not make a task ✅. A task is fully DONE only w
 | ⛔ | K4.4 | R&T end-to-end (synthetic QA lock) | — | pending | Existing-tool feasibility time-box closed: reviewed controller lacks implemented live-state observer, initialized run and two fresh READY deck bindings. No lock applied; full two-deck public flow unproven. |
 | 🟡 | K5.1 | Loader on all four screens | !458, !470 | pending | [!458 note3525](https://gitlab.letsdoitsmartly.com/tds/kronos/-/merge_requests/458#note_3525), !470 note3527: 21ae30b2 failure light/dark, reconnect, Header/PPT Builder running/Ready, strict resume, ETA/ZIP wording PASS. Full state/theme matrix unproven; Showrunner reused READY; active dark capture too late. All jobs terminal, lease released valid17:33. |
 | ⛔ | K6.1 | Central Global/India stats | ? | pending | No central store/edit API, override precedence or legacy-value migration implemented; cross-chapter proof unavailable. |
-| 🟡 | K6.2 | Showrunner presentation parity | !467, !474 | pending | Live740df5cf !474: sole-SR Settings/Profile menu hidden, privileged APIs403 and presentation APIs200. Original mixed SR+extended-lt still shows menu; Connect Now targets/settings; page matrix302/307 and limited grants. Role/assignments/grants restored; lease released; evidence attached. |
+| 🟡 | K6.2 | Showrunner presentation parity | !467, !474 | pending | Live740df5cf !474: sole-SR Settings/Profile menu hidden, privileged APIs403 and presentation APIs200. Original mixed SR+extended-lt still shows menu; Connect Now targets/settings; page matrix302/307 and limited grants. Role/assignments/grants restored; lease released; !474 note3546. |
 | 🚫 | !466 | Khushi's visitor-cell fitting MR | !466 | — | Owner: never merge. Actual title is visitor-cell fitting; targets main from old batch branch. Khushi owns closure. |
 
 ## S: backend (waits until the UI work is proven)
@@ -111,15 +111,24 @@ A generic whole-deck proof does not make a task ✅. A task is fully DONE only w
 
 ✅ 21 · 🟡 7 · 🔄 0 · ⛔ 7 · 🚀 2 · 🚫 1 · ⏸️ 22 · ⬜ 4
 
-## Next actions (in order)
+## Final owner17:45 close-out
 
-Owner17:45: finish only these merged partial items, 30?60minutes each, then final status, release leases, inventory retained synthetic data and stop. Blocked/deferred/unstarted work belongs to Khushi under `docs/plans/2026-10-17-khushi-handover.md`; do not start it.
+All eight items are complete or explicitly partial. Codex stops here; no new blocked/deferred/not-started task was opened. Remaining work belongs to Khushi under [the handover](2026-10-17-khushi-handover.md).
 
-1. K5.1 group closed partial with !458 note3525/!470 note3527; no jobs remain running. K1.1 diagnosis, K2.3/K2.4 authorized synthetic member submissions/approval, K3.3 qualifying synthetic members, K4.3 one approved synthetic-lock flow, K6.2 Settings-link fix and denial matrix, S4.3 upload MIME proof are the remaining bounded lane.
-2. S4.1 conditional gate checked: no accepted closure/current sealed activation bundle and concrete reviewed rollback; stays yellow, no activation.
-3. !473 main-to-next merged18:01 as503d49f1 (Argon OK/CI2532 green); !474 Settings navigation merged18:08 as740df5cf (Argon OK/CI2536 green). Final next deployment pending; confirm health before fresh proofs. Two merges in18:00 window.
-4. Coordinator restored qa-test OTP=true after the synthetic submissions/proofs; PIN preserved and all member emails unchanged. Email delivery remains disabled.
-5. S5.5 coordinator proof is green. First-profile fix is owner-released on production64dea749. Backend implementation stays paused; never merge !466.
+| Owner item | Final disposition |
+|---|---|
+| K5.1 | Partial: running group finished on21ae30b2; full four-screen/state/theme matrix remains unproven. !458 note3525 / !470 note3527. |
+| K1.1 | All23 omissions explained as expected; no small bug found. Emitted order passes; literal physical-definition comparison/manual acceptance remain partial. !463 note3541. |
+| K2.3 + K2.4 | Approved synthetic submission path completed on21ae30b2. Weekly crop fails; nonblack video padding/render-time criteria remain unproven. !456 note3536 / !453 note3537. |
+| K3.3 | Automatic PASS on740df5cf; all6 populated club slides26?31, active-only/A?Z/names-only/photos. !463 note3547. |
+| K4.3 | Existing-tool gate blocked: actual app image revision label null; approved adapter requires full SHA. No synthetic lock applied. !464 note3543. |
+| K6.2 | !474 merged/deployed; sole-SR menu hide and API denials pass. Mixed designation, Connect Now link and page-grant/redirect gaps remain. !474 note3546. |
+| S4.3 | Live PASS on21ae30b2: SVG/disguised SVG400, PNG/JPG200. !464 note3538. |
+| S4.1 | Prerequisite gate failed: no accepted four-finding closure/current sealed activation plus reviewed rollback. No activation/LAN-port claim. !459 note3533. |
+
+!473 merged18:01 (Argon OK/CI2532) and !474 merged18:08 (Argon OK/CI2536): two merges in18:00 window. Final next740df5cf pipeline2540/deploy10788 succeeded and health matches. Manual seed/cleanup jobs remain untouched. No production action or !466 merge. Owner18:30 status was posted. All leases released; no new generation remains active.
+
+**One manual F5 checklist:** [Windows PowerPoint checks automation cannot establish](2026-10-16-manual-powerpoint-checklist.md). Do not use manual playback to override recorded API/data failures.
 
 ## Owner decisions and actions
 
@@ -143,7 +152,11 @@ By20:00 each active K row must be ✅ or 🟡/⛔ with one-line reason. Maximum4
 - Aster Fixture01 (`ea10a820-303e-4336-abf0-49c49c3a9b1e`): approved submission `b35734f9-2b0a-4408-8f2c-6147d6b885ba`; synthetic portrait, crop x=0.35/y=0.6/zoom=1.4, DOB1990-10-24, one synthetic product photo, product video field null. These are intentionally retained for Khushi. No pending submission remains; email unchanged.
 - Actual upload objects (portrait PNG, product PNG, unapproved JPEG) and submission/profile audit history remain. Full media paths and hashes are in `artifacts/pathways-20261016/k23/owner1745-live-21ae30b2/approved-fixture.json`; no cleanup job ran.
 - Temporary layout probe was restored to CUSTOM. Coordinator confirms qa-test OTP=true, PIN preserved, member emails unchanged, and email delivery disabled. Lease443a267b31b24eec814e9f7f4663edda released valid on21ae30b2.
-- Earlier synthetic fixtures and final club-proof additions will be reconciled below before stopping; no deletion is implied by this inventory.
+- Final readback on740df5cf: all20 synthetic members ACTIVE; Aster retains bniTotalMonths=6 from K3.5. There are9 canonical profile rows:8 approved synthetic portraits (Aster?Harbor) and Indigo?s first-profile row without approved photo. Pending submissions=0.
+- K3.3 retains20 synthetic RawActivityData rows:8 October lifetime totals (Aster/Birch/Cedar/Dune4, Elm6, Fern8, Grove12, Harbor24) plus12 July?September activity rows for Aster/Birch/Cedar/Dune. Import batch `4d2bd4fb-726f-4da1-9912-8effb73a7145` and associated audit persist. Final readback has52 monthly-score rows:20 each October/November and4 each July/August/September; this is the retained inventory, not a claim that all52 were created by the club import.
+- Dune?s ACTIVE status, droppedAt=null and original member fields are restored. K6.2 temporarily deactivated QA-only extended-lt for the sole-Showrunner test, then restored its business fields; all assignment IDs/fields and page grants are exact. Role revision/audit events persist, and the original QA SR has showrunner+extended-lt again.
+- Seven synthetic proof roles remain inactive and25 synthetic proof slides remain archived. Three non-default synthetic saved sequences remain: `a2c38f4b-d098-42d4-86e5-adcbdbf6b5bd` (K11K13 saved order), `ae339a65-1be5-4261-93cb-9e502345cb50` (K5 real failure), `6e07bf28-802f-46ab-969b-418cd042e10b` (K11 saved). Existing proof jobs/decks/media and audit history remain; no seed or cleanup job ran.
+- Full IDs, media fields and row inventory: `artifacts/pathways-20261016/qa-retained-inventory-final.json`. K33 lease13ca9985b4b445ea9e1053508be24056 and K62 leased8ff64c095264a55bffffc14c8b62180 both released valid on740df5cf. Central lease status is empty.
 
 ## Risks
 
@@ -151,9 +164,9 @@ By20:00 each active K row must be ✅ or 🟡/⛔ with one-line reason. Maximum4
 
 - **Staging OTP emails not delivered:** DISABLE_EMAILS is a deliberate safeguard; no provider attempt or readable OTP exists. Keep email disabled. The authorized OTP-off first-profile diagnostic and fixed-path proof are complete; no OTP-on live result is claimed.
 
-- **Main ancestry reconciled:** !469 merged17:00:12 as a57ca7f5, exact-head CI2502 green and Argon R2 PASS; !472 then merged17:00:30 as final21ae30b2.
+- **Main ancestry reconciled:** !473 brought owner main64dea749 into next with no net product-tree change; final next740df5cf includes !474. Required CI/deploy succeeded; source/production actions remain distinct.
 - **K4.1 staging release-blocker proof passed:** !471 note3505/!464 note3506: no-PIN legacy APIs200, R&T401; QA PIN/cookie/rate-limit/tamper/removal checks passed on9bf62baf.
-- **K4 public-flow proof gap:** K4 proof SHA9bf62baf pipeline2500/deploy10712 succeeded. Engine proof passes; full K4.4 lacks implemented live observer and two bound fresh decks. Existing-tool feasibility time-box closed; no fixture/lock applied.
+- **K4 public-flow proof gap:** engine proof passes on9bf62baf. Final K4.3 existing-tool attempt on740df5cf is blocked by the actual null app revision label; no fixture/lock applied. K4.4 still lacks its full live observer/two-deck acceptance and belongs to Khushi.
 - **Manual acceptance remains pending.** The single Friday F5 checklist is ready with hash-verified retained decks. !472 is labelled `status::proven`; task rows and linked receipts are the authority for partial multi-task MRs.
 - **QA OTP is restored on**, PIN preserved; eight synthetic photo fixtures retained. Coordinator confirmed staging Kronos temporary PIN removed and Viral original email restored; OTP remains false. Coordinator confirmed qa-test OTP=true and Indigo original email restored after the diagnostic.
 - **One shared review blocker (P1)** holds S1.2, S2.1 and S3.1. Stale MRs !440–!442, !373 and !404 are still open.
