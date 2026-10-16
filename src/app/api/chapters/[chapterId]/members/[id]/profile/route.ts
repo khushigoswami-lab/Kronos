@@ -29,7 +29,7 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
 
     const member = await prisma.member.findFirst({
       where: { id: memberId, chapterId },
-      select: { id: true },
+      select: { id: true, firstName: true, lastName: true },
     });
     if (!member) {
       return NextResponse.json({ error: "Member not found" }, { status: 404 });
@@ -62,7 +62,12 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
 
     const profile = await prisma.memberProfile.upsert({
       where: { memberId },
-      create: { memberId, ...profileFields },
+      create: {
+        memberId,
+        displayFirstName: profileFields.displayFirstName ?? member.firstName,
+        displayLastName: profileFields.displayLastName ?? member.lastName,
+        ...profileFields,
+      },
       update: profileFields,
     });
 
