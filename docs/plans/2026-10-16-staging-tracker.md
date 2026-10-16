@@ -48,6 +48,8 @@ A generic whole-deck proof does not make a task ✅. A task is fully DONE only w
 | ⛔ | K4.3 | R&T public page: upload, download, log | !464 | pending | Waits for K4.2 |
 | ⛔ | K4.4 | R&T end-to-end (synthetic QA lock) | — | pending | Waits for K4.2; tooling reviewed |
 | 🔄 | K5.1 | Loader on all four screens | !458, !470 | pending | !470 merged16:01 as9bf62baf. Four-screen wording/ETA/download-label re-proof waits for final window deployment. |
+| ⛔ | K6.1 | Central Global/India stats | ? | pending | No central store/edit API, override precedence or legacy-value migration implemented; cross-chapter proof unavailable. |
+| 🟡 | K6.2 | Showrunner presentation parity | !467 | pending | K3.6 proves assignments; full presentation parity and Settings/Users/Billing/BNI denial matrix unproven; Settings link still exposed. |
 | 🚫 | !466 | Khushi's visitor-cell fitting MR | !466 | — | Owner: never merge. Actual title is visitor-cell fitting; targets main from old batch branch. Khushi owns closure. |
 
 ## S: backend (waits until the UI work is proven)
@@ -100,7 +102,6 @@ A generic whole-deck proof does not make a task ✅. A task is fully DONE only w
 | Task | What | Waiting on |
 |---|---|---|
 | K6.1 | Central Global/India stats | — |
-| K6.2 | Showrunner = Chapter Admin for presentation work | K3.6 covers assignments only |
 | S7.1 | Hide inactive, archive after 30 days | — |
 | S7.2 | Audit log | — |
 | S7.3 | Chapter TLR module | Owner's list of reports |
@@ -138,11 +139,13 @@ By20:00 each active K row must be ✅ or 🟡/⛔ with one-line reason. Maximum4
 
 ## Risks
 
+- **First-profile submission defect:** Indigo repeated P2011 on staging; coordinator confirms production name columns are also NOT NULL while Prisma marks them optional. !472 is being expanded to align schema without data changes; build-only hotfix from main67f3b924 requested. No production action by Codex.
+
 - **Staging OTP emails not delivered:** DISABLE_EMAILS is a deliberate safeguard; no provider attempt or readable OTP exists. Keep email disabled. Owner directs an OTP-off first-profile diagnostic; no OTP-on live result is claimed.
 
-- **main ancestry still needs merge-back:** !469 resolves the four conflicts; CI 2480 green, Argon R2 PASS. Target 17:00 window.
+- **main ancestry still needs merge-back:** !469 resolves the four conflicts; Argon R2 PASS; refreshed head7a7b11d4 against final16:00 next, unchanged comment/newline-only net diff; fresh CI pending for17:00.
 - **K4.1 release blocker:** owner reports production Kronos has no PIN; current staging behavior returns 401 for legacy public pages without one. Separate fix must keep no-PIN legacy pages open while R&T always requires a configured PIN; Astra review and staging proof required.
-- **K4 proof depends on deployment:** swap fix !468 has Astra PASS and CI green; K4.4 still needs deployed fixes, a short synthetic QA lock and two decks.
+- **K4 proof depends on deployment:** !468, !471 and !470 merged in16:00 window; final next9bf62baf pipeline2500 must deploy before proofs; K4.4 still needs deployed fixes, a short synthetic QA lock and two decks.
 - **No manual proof yet** on any row. Labels lag: only !467 is `status::proven`.
-- **QA OTP is restored on**, PIN preserved; eight synthetic photo fixtures retained. Coordinator confirmed staging Kronos temporary PIN removed and Viral original email restored; OTP remains false. Indigo temporary email remains for the authorized first-profile diagnostic.
+- **QA OTP is restored on**, PIN preserved; eight synthetic photo fixtures retained. Coordinator confirmed staging Kronos temporary PIN removed and Viral original email restored; OTP remains false. Coordinator confirmed qa-test OTP=true and Indigo original email restored after the diagnostic.
 - **One shared review blocker (P1)** holds S1.2, S2.1 and S3.1. Stale MRs !440–!442, !373 and !404 are still open.
