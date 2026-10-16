@@ -132,6 +132,34 @@ describe("profile submission preservation adapter", () => {
     expect(submitProfileRevision).toHaveBeenCalledOnce();
   });
 
+  it("routes valid OTP-off and OTP-on submits through the same canonical submission service", async () => {
+    const offResponse = await POST(request(payload), params);
+    expect(offResponse.status).toBe(200);
+    const offInput = vi.mocked(submitProfileRevision).mock.calls[0]?.[1];
+
+    vi.clearAllMocks();
+    vi.mocked(resolveChapterByToken).mockResolvedValue(withTestPublicPin({ id: "chapter-1", name: "Kronos", status: "ACTIVE", settings: {} } as never));
+    vi.mocked(prisma.member.findFirst).mockResolvedValue({
+      id: "member-1", chapterId: "chapter-1", firstName: "Sasha", lastName: "Patel", email: "sasha@example.com", status: "ACTIVE",
+    } as never);
+    vi.mocked(requireProfileAccess).mockResolvedValue({
+      ok: true, required: true, grant: { id: "grant-1" }, nonce: "nonce-1",
+    } as never);
+    vi.mocked(resolvePublicProfileAliasForScopedMember).mockResolvedValue({ kind: "RETAIN_SOURCE" });
+    vi.mocked(submitProfileRevision).mockResolvedValue(write);
+    vi.mocked(prisma.$transaction).mockImplementation(async (callback: any) => callback({}));
+    vi.mocked(consumeProfileAccessGrantForSubmission).mockImplementation(async (_tx, input: any) => ({
+      ok: true,
+      write: await input.submit(),
+    }) as never);
+
+    const onResponse = await POST(request(payload), params);
+    expect(onResponse.status).toBe(200);
+    const onInput = vi.mocked(submitProfileRevision).mock.calls[0]?.[1];
+
+    expect(onInput).toEqual(offInput);
+  });
+
   it("routes an old browser payload through the archived compatibility request", async () => {
     const { requestId: _requestId, draftId: _draftId, expectedDraftRevision: _expected, ...legacy } = payload;
     const response = await POST(request(legacy), params);
