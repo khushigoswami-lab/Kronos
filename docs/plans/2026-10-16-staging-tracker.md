@@ -2,7 +2,7 @@
 
 > Living tracker. Codex/coordinator update rows here and push to branch docs/plans-20261013 (never to main/next).
 
-**Last updated:** Fri 16 Oct 2026, 15:27 IST, by Codex, from current receipts and owner 14:45 steer.
+**Last updated:** Fri 16 Oct 2026, 15:36 IST, by Codex, from current receipts and owner 14:45 steer.
 **Staging:** `f15bde61` (next), healthy. **Production:** `67f3b924` (main), healthy. Production carries the K3.6 Showrunner fix and the 524 fix.
 **Plans:** `docs/plans/2026-10-14-pathway-K-khushi-antigravity.md`, `docs/plans/2026-10-14-pathway-S-sasha-codex.md`, `docs/plans/2026-10-14-shared-rules-wed-fri.md`. **Status authority:** this git tracker. Local evidence files remain receipts; local status copies are no longer updated.
 
@@ -29,7 +29,7 @@ A generic whole-deck proof does not make a task ✅. A task is fully DONE only w
 |---|---|---|---|---|---|
 | 🟡 | K1.1 | Deck follows Slide Manager order; numbers update | !463 | pending | [Evidence note3466](https://gitlab.letsdoitsmartly.com/tds/kronos/-/merge_requests/463#note_3466): emitted current/saved order exact;23 enabled zero outputs unresolved; time-box closed; effective sections restored, explicit list retained. |
 | ✅ | K1.2 | Download PPT button matches the server rule | !463 | pending | SC1–SC3 pass |
-| 🔄 | K1.3 | Linked role shown on custom slides | !463, !470 | pending | !470 head 34554962 fixes No role linked; Argon R1 and CI pending, staging re-proof after window. |
+| 🔄 | K1.3 | Linked role shown on custom slides | !463, !470 | pending | !470 Argon R2 ACCEPT; CI failed stale Download/ETA test expectations, test-only correction underway. App bytes unchanged. |
 | ✅ | K1.4 | Delete copies, Undo, 30-day restore | !452 | pending | SC1–SC4 pass on f15bde61; screen recording pending |
 | ✅ | K2.1 | Text never cut (Speaker Rotation, stats) | !456 | pending | SC1–SC4 pass |
 | ✅ | K2.2 | Embedded PowerPoint launches; no fake .pptx | !456 | pending | F5 click on the embed slide is a manual check |
@@ -37,17 +37,17 @@ A generic whole-deck proof does not make a task ✅. A task is fully DONE only w
 | 🟡 | K2.4 | Photo-video background uses the slide colour | !453 | pending | CA productPhotos-only PUT400: At least one profile field is required; profiles unchanged. Portrait save200 alone cannot prove product-video background; historical render benchmark retained. |
 | ✅ | K2.5 | Media guard tests | !453 | n/a | Test-only task |
 | ✅ | K2.7 | Skipped-slide warning shows the real cutoff | !453 | pending | Note 3460 |
-| 🔄 | K3.1 | Departed holder doesn't block Assignments | !454 | pending | Time-boxed live group next; unfinished proof-host expansion stopped under owner steer. |
-| 🔄 | K3.2 | Active members only on role and sponsor slides | !454 | pending | Batch inactive sponsor/empty-role deck evidence with K3.1 where possible. |
+| 🔄 | K3.1 | Departed holder doesn't block Assignments | !454 | pending | Live API: while Kestrel INACTIVE, another ordinary assignment saved200 and owned inactive holder removed200; original assignments restored. Browser/deck proof in current shared group. |
+| 🔄 | K3.2 | Active members only on role and sponsor slides | !454 | pending | Kestrel INACTIVE for bound actual deck; original sponsor/role holders retained to verify exclusion. Restore ACTIVE after capture. |
 | 🟡 | K3.3 | Club slides: active, A→Z, names only | !463 | pending | Proven on real data (33 cards); QA clubs empty |
-| 🔄 | K3.4 | Champions 2+2 / 4+3 / 4+4 | !454 | pending | All8 CA photos saved. First layout setup stopped on Indigo email/updatedAt drift; 3 owned rows removed/deactivated/archived, original assignments exact. Fresh proof waits for coordinator OTP setup to settle. |
+| 🔄 | K3.4 | Champions 2+2 / 4+3 / 4+4 | !454 | pending | Fresh ordinary API fixture created3slides/3roles/19holders; original assignment IDs/fields preserved. One shared deck with K3.1/K3.2 now running. |
 | ✅ | K3.5 | Tenure look, R&T, under-1-year case | !454 | pending | !423 kept; !420/!422 closed |
 | 🚀 | K3.6 | Showrunner manages assignments | !467, hotfix 67f3b924 | owner check | On production 16 Oct 12:51. Neeraj and Bhagyesh already have Assignments |
-| ⛔ | K4.1 | R&T page PIN checked on the server | !464 | pending | Release blocker: chapters without publicPin now get 401 on legacy public pages; owner reports production Kronos has no PIN. New bounded fix: legacy no-PIN pages open, R&T always requires PIN; Astra review and staging proof required. |
+| ⛔ | K4.1 | R&T page PIN checked on the server | !464, !471 | pending | !471 dfd2b63b restores no-PIN legacy pages with strict R&T; Astra R1 found stale-cookie media-scope P1, correction pending. OTP email delivery also not reaching owner inbox. |
 | 🔄 | K4.2 | R&T number swap engine | !464, !468 | pending | !468 head 9b262d1c: Astra R1 PASS, exact-head CI 2478 green; queued for 16:00 window and staging re-proof. |
 | ⛔ | K4.3 | R&T public page: upload, download, log | !464 | pending | Waits for K4.2 |
 | ⛔ | K4.4 | R&T end-to-end (synthetic QA lock) | — | pending | Waits for K4.2; tooling reviewed |
-| 🔄 | K5.1 | Loader on all four screens | !458, !470 | pending | !470 adds approved ETA, failure reason/action/reference and Download Deck (ZIP); Argon R1 and CI pending; four-surface staging re-proof remains. |
+| 🔄 | K5.1 | Loader on all four screens | !458, !470 | pending | !470 Argon R2 ACCEPT; CI failed stale Download/ETA expectations, test-only correction underway. Staging four-surface re-proof pending. |
 | 🚫 | !466 | Khushi's visitor-cell fitting MR | !466 | — | Owner: never merge. Actual title is visitor-cell fitting; targets main from old batch branch. Khushi owns closure. |
 
 ## S: backend (waits until the UI work is proven)
