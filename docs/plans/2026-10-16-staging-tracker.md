@@ -2,7 +2,7 @@
 
 > Living tracker. Codex/coordinator update rows here and push to branch docs/plans-20261013 (never to main/next).
 
-**Last updated:** Fri 16 Oct 2026, 16:01 IST, by Codex, from current receipts and owner 14:45 steer.
+**Last updated:** Fri 16 Oct 2026, 16:03 IST, by Codex, from current receipts and owner 14:45 steer.
 **Staging:** `f15bde61` (next), healthy. **Production:** `67f3b924` (main), healthy. Production carries the K3.6 Showrunner fix and the 524 fix.
 **Plans:** `docs/plans/2026-10-14-pathway-K-khushi-antigravity.md`, `docs/plans/2026-10-14-pathway-S-sasha-codex.md`, `docs/plans/2026-10-14-shared-rules-wed-fri.md`. **Status authority:** this git tracker. Local evidence files remain receipts; local status copies are no longer updated.
 
@@ -109,7 +109,7 @@ A generic whole-deck proof does not make a task ✅. A task is fully DONE only w
 
 ## Totals
 
-✅ 15 · 🟡 7 · 🔄 4 · ⛔ 7 · 🚀 1 · 🚫 1 · ⏸️ 22 · ⬜ 6
+✅ 15 · 🟡 8 · 🔄 4 · ⛔ 8 · 🚀 1 · 🚫 1 · ⏸️ 22 · ⬜ 5
 
 ## Next actions (in order)
 
