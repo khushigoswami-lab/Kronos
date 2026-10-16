@@ -2,7 +2,7 @@
 
 > Living tracker. Codex/coordinator update rows here and push to branch docs/plans-20261013 (never to main/next).
 
-**Last updated:** Fri 16 Oct 2026, 15:16 IST, by Codex, from current receipts and owner 14:45 steer.
+**Last updated:** Fri 16 Oct 2026, 15:19 IST, by Codex, from current receipts and owner steer.
 **Staging:** `f15bde61` (next), healthy. **Production:** `67f3b924` (main), healthy. Production carries the K3.6 Showrunner fix and the 524 fix.
 **Plans:** `docs/plans/2026-10-14-pathway-K-khushi-antigravity.md`, `docs/plans/2026-10-14-pathway-S-sasha-codex.md`, `docs/plans/2026-10-14-shared-rules-wed-fri.md`. **Status authority:** this git tracker. Local evidence files remain receipts; local status copies are no longer updated.
 
@@ -138,8 +138,9 @@ By20:00 each active K row must be ✅ or 🟡/⛔ with one-line reason. Maximum4
 
 ## Risks
 
-- **main has diverged from next** after the hotfix (4 conflicting files). This must be merged back before the next production release.
-- **K4 may not finish today:** the swap defect has no fix MR yet, and K4.4 needs the fix, the PIN, a lock and two decks.
+- **main ancestry still needs merge-back:** !469 resolves the four conflicts; CI 2480 green, Argon review pending. Target 17:00 window.
+- **K4.1 release blocker:** owner reports production Kronos has no PIN; current staging behavior returns 401 for legacy public pages without one. Separate fix must keep no-PIN legacy pages open while R&T always requires a configured PIN; Astra review and staging proof required.
+- **K4 proof depends on deployment:** swap fix !468 has Astra PASS and CI green; K4.4 still needs deployed fixes, a short synthetic QA lock and two decks.
 - **No manual proof yet** on any row. Labels lag: only !467 is `status::proven`.
-- **QA OTP is off** and synthetic fixtures are retained. Restore OTP after the photo proofs.
+- **QA OTP is restored on**, PIN preserved; eight synthetic photo fixtures retained. Staging Kronos has a coordinator-managed temporary PIN/email for the one authorized Viral diagnostic; coordinator must restore them afterward.
 - **One shared review blocker (P1)** holds S1.2, S2.1 and S3.1. Stale MRs !440–!442, !373 and !404 are still open.
