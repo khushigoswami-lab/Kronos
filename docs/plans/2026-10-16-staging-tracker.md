@@ -2,7 +2,7 @@
 
 > Living tracker. Codex/coordinator update rows here and push to branch docs/plans-20261013 (never to main/next).
 
-**Last updated:** Fri 16 Oct 2026, 18:04 IST, by Codex, from current receipts and owner 14:45 steer.
+**Last updated:** Fri 16 Oct 2026, 18:08 IST, by Codex, from current receipts and owner 14:45 steer.
 **Staging:** `21ae30b2` (next), healthy. **Production (owner release):** `64dea749` (main), pipeline2528, deployed17:41; includes first-profile fix. Codex performs no production action.
 **Plans:** `docs/plans/2026-10-14-pathway-K-khushi-antigravity.md`, `docs/plans/2026-10-14-pathway-S-sasha-codex.md`, `docs/plans/2026-10-14-shared-rules-wed-fri.md`. **Status authority:** this git tracker. Local evidence files remain receipts; local status copies are no longer updated.
 
@@ -33,8 +33,8 @@ A generic whole-deck proof does not make a task ✅. A task is fully DONE only w
 | ✅ | K1.4 | Delete copies, Undo, 30-day restore | !452 | pending | SC1–SC4 pass on f15bde61; screen recording pending |
 | ✅ | K2.1 | Text never cut (Speaker Rotation, stats) | !456 | pending | SC1–SC4 pass |
 | ✅ | K2.2 | Embedded PowerPoint launches; no fake .pptx | !456 | pending | F5 click on the embed slide is a manual check |
-| 🟡 | K2.3 | Birthday photo crop | !456, !472 | pending | 21ae30b2 actual approved synthetic Aster/deck: Birthday crop matches .35/.6/1.4; Weekly stays uncropped in CUSTOM and CHAPTER_SUMMARY, so SC1 fails. Native57/132 retained. Layout restoredCUSTOM; lease released; coordinator OTP=true/PIN/emails preserved. |
-| 🟡 | K2.4 | Photo-video background uses the slide colour | !453 | pending | Approved Aster product-photo movie exists (separate from timer); frame padding black matches actual black panel. Nonblack-theme case and render-time delta remain unproven; bounded group closed. Synthetic media retained; layout restoredCUSTOM; OTP=true confirmed. |
+| 🟡 | K2.3 | Birthday photo crop | !456, !472 | pending | Live21ae30b2 !456 note3536: approved synthetic Aster submission200; Birthday132 uses saved crop, Weekly57 emits zero crop (SC1 FAIL). OTP restored true/PIN/emails preserved; portrait/crop/DOB/product photo retained for handover. |
+| 🟡 | K2.4 | Photo-video background uses the slide colour | !453 | pending | Live21ae30b2 !453 note3537: product photo movie verified alongside timer; black padding matches actual black panel, so nonblack theme case and render-time SC2 remain unproven. Aster approved synthetic media retained; layout restored CUSTOM; OTP on. |
 | 🚀 | !472 | First-profile canonical names and schema alignment | !472; hotfix64dea749 | n/a | Owner released production64dea749, pipeline2528, deployed17:41. Staging first-profile proof PASS21ae30b2 note3520; canonical names persisted, submission rejected, pending0, photo not approved. qa-test OTP restored before owner17:45 steer. |
 | ✅ | K2.5 | Media guard tests | !453 | n/a | Test-only task |
 | ✅ | K2.7 | Skipped-slide warning shows the real cutoff | !453 | pending | Note 3460 |
@@ -50,7 +50,7 @@ A generic whole-deck proof does not make a task ✅. A task is fully DONE only w
 | ⛔ | K4.4 | R&T end-to-end (synthetic QA lock) | — | pending | Existing-tool feasibility time-box closed: reviewed controller lacks implemented live-state observer, initialized run and two fresh READY deck bindings. No lock applied; full two-deck public flow unproven. |
 | 🟡 | K5.1 | Loader on all four screens | !458, !470 | pending | [!458 note3525](https://gitlab.letsdoitsmartly.com/tds/kronos/-/merge_requests/458#note_3525), !470 note3527: 21ae30b2 failure light/dark, reconnect, Header/PPT Builder running/Ready, strict resume, ETA/ZIP wording PASS. Full state/theme matrix unproven; Showrunner reused READY; active dark capture too late. All jobs terminal, lease released valid17:33. |
 | ⛔ | K6.1 | Central Global/India stats | ? | pending | No central store/edit API, override precedence or legacy-value migration implemented; cross-chapter proof unavailable. |
-| 🔄 | K6.2 | Showrunner presentation parity | !467, !474 | pending | !474 c3994c10: Sol6.1high build, Argon high OK,28focused tests/TypeScript pass. CI2536 running; merge in window then QA Showrunner navigation/denial matrix. Direct server redirects are not403 and will remain explicit. |
+| 🔄 | K6.2 | Showrunner presentation parity | !467, !474 | pending | !474 merged18:08 as740df5cf; Argon high OK note3539 and exact-head CI2536 green. Settings/Profile links hidden for sole Showrunner; awaiting deployed-SHA live navigation and exact denial matrix. |
 | 🚫 | !466 | Khushi's visitor-cell fitting MR | !466 | — | Owner: never merge. Actual title is visitor-cell fitting; targets main from old batch branch. Khushi owns closure. |
 
 ## S: backend (waits until the UI work is proven)
