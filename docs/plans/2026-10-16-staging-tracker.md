@@ -2,7 +2,7 @@
 
 > Living tracker. Codex/coordinator update rows here and push to branch docs/plans-20261013 (never to main/next).
 
-**Last updated:** Fri 16 Oct 2026, 17:00 IST, by Codex, from current receipts and owner 14:45 steer.
+**Last updated:** Fri 16 Oct 2026, 17:01 IST, by Codex, from current receipts and owner 14:45 steer.
 **Staging:** `9bf62baf` (next), healthy. **Production:** `67f3b924` (main), healthy. Production carries the K3.6 Showrunner fix and the 524 fix.
 **Plans:** `docs/plans/2026-10-14-pathway-K-khushi-antigravity.md`, `docs/plans/2026-10-14-pathway-S-sasha-codex.md`, `docs/plans/2026-10-14-shared-rules-wed-fri.md`. **Status authority:** this git tracker. Local evidence files remain receipts; local status copies are no longer updated.
 
@@ -33,7 +33,7 @@ A generic whole-deck proof does not make a task ✅. A task is fully DONE only w
 | ✅ | K1.4 | Delete copies, Undo, 30-day restore | !452 | pending | SC1–SC4 pass on f15bde61; screen recording pending |
 | ✅ | K2.1 | Text never cut (Speaker Rotation, stats) | !456 | pending | SC1–SC4 pass |
 | ✅ | K2.2 | Embedded PowerPoint launches; no fake .pptx | !456 | pending | F5 click on the embed slide is a manual check |
-| 🟡 | K2.3 | Birthday photo crop | !456, !472 | pending | CA crop/DOB-only PUT400 remains separate. First-profile fix !472 merged17:00:30 as21ae30b2 after Argon OK/CI2505 green; final next deploy pending. Build-only main hotfix64dea749 CI2512 validation green, build-hotfix running. QA OTP/email restored; one first-profile proof after deploy. |
+| 🟡 | K2.3 | Birthday photo crop | !456, !472 | pending | CA crop/DOB-only PUT400 remains separate. First-profile !472 merged17:00 as21ae30b2; final next2517 deployment pending. Main-based hotfix64dea749 Argon OK, CI2512/build-hotfix green, all3 SHA image tags verified; owner release only. QA OTP/email restored; live first-profile proof follows deploy. |
 | 🟡 | K2.4 | Photo-video background uses the slide colour | !453 | pending | CA productPhotos-only PUT400: At least one profile field is required; profiles unchanged. Portrait save200 alone cannot prove product-video background; historical render benchmark retained. |
 | ✅ | K2.5 | Media guard tests | !453 | n/a | Test-only task |
 | ✅ | K2.7 | Skipped-slide warning shows the real cutoff | !453 | pending | Note 3460 |
