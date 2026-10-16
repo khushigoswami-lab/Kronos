@@ -26,8 +26,8 @@ describe("K4 fail-closed PIN boundary", () => {
     const value = "enc:gcm:fake";
     expect(pin.decryptPin(pin.encryptPin(value))).toBe(value);
   });
-  it("requires authorization even without a configured PIN", async () => {
-    expect((await pin.requirePublicPin(new NextRequest("http://localhost"), { id: "synthetic", settings: {} }))?.status).toBe(401);
+  it("R&T policy refuses access even without a configured PIN", async () => {
+    expect((await pin.requirePublicPin(new NextRequest("http://localhost"), { id: "synthetic", settings: {} }, { requireConfiguredPin: true }))?.status).toBe(401);
   });
   it("blocks the sixth request including a correct PIN, normalizes case, expires at ten minutes", () => {
     vi.useFakeTimers(); vi.setSystemTime(new Date("2026-10-13T16:00:00Z"));
