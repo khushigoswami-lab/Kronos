@@ -2,7 +2,7 @@
 
 > Living tracker. Codex/coordinator update rows here and push to branch docs/plans-20261013 (never to main/next).
 
-**Last updated:** Fri16Oct2026, 18:47 IST, by Codex, final owner17:45 bounded close-out.
+**Last updated:** Fri16Oct2026, 18:49 IST, by Codex, final owner17:45 bounded close-out.
 **Staging:** `740df5cf` (next), healthy. **Production (owner release):** `64dea749` (main), pipeline2528, deployed17:41; includes first-profile fix. Codex performs no production action.
 **Plans:** `docs/plans/2026-10-14-pathway-K-khushi-antigravity.md`, `docs/plans/2026-10-14-pathway-S-sasha-codex.md`, `docs/plans/2026-10-14-shared-rules-wed-fri.md`. **Status authority:** this git tracker. Local evidence files remain receipts; local status copies are no longer updated.
 
@@ -120,7 +120,7 @@ All eight items are complete or explicitly partial. Codex stops here; no new blo
 | K5.1 | Partial: running group finished on21ae30b2; full four-screen/state/theme matrix remains unproven. !458 note3525 / !470 note3527. |
 | K1.1 | All23 omissions explained as expected; no small bug found. Emitted order passes; literal physical-definition comparison/manual acceptance remain partial. !463 note3541. |
 | K2.3 + K2.4 | Approved synthetic submission path completed on21ae30b2. Weekly crop fails; nonblack video padding/render-time criteria remain unproven. !456 note3536 / !453 note3537. |
-| K3.3 | Automatic PASS on740df5cf; all6 populated club slides26?31, active-only/A?Z/names-only/photos. !463 note3547. |
+| K3.3 | Automatic PASS on740df5cf; all6 populated club slides26-31, active-only/A-Z/names-only/photos. !463 note3547. |
 | K4.3 | Existing-tool gate blocked: actual app image revision label null; approved adapter requires full SHA. No synthetic lock applied. !464 note3543. |
 | K6.2 | !474 merged/deployed; sole-SR menu hide and API denials pass. Mixed designation, Connect Now link and page-grant/redirect gaps remain. !474 note3546. |
 | S4.3 | Live PASS on21ae30b2: SVG/disguised SVG400, PNG/JPG200. !464 note3538. |
@@ -139,9 +139,9 @@ All eight items are complete or explicitly partial. Codex stops here; no new blo
 | ⛔ | PALMS 5 differences (!457) | Reject; fix the name normalisation first |
 | ⏸️ | Arpit Shah sponsor identity | Parked until the rest passes |
 | ⬜ | Khushi closes !466 | — |
-| ⬜ | Manual F5 checks (`MANUAL-POWERPOINT-CHECKLIST.md`) | Khushi or owner |
+| ⬜ | Manual F5 checks | Khushi or owner: [single checklist](2026-10-16-manual-powerpoint-checklist.md) |
 | ⬜ | K3.6 production check with Neeraj or Bhagyesh | Save one assignment |
-| ⬜ | Remove "Settings" from the two Showrunners | Optional; they can see the page but cannot save |
+| 🟡 | Showrunner Settings navigation | !474 sole-designation case proven; mixed showrunner+extended-lt and Connect Now remain, see K6.2 |
 
 ## Owner 14:45 execution rules
 
@@ -152,9 +152,9 @@ By20:00 each active K row must be ✅ or 🟡/⛔ with one-line reason. Maximum4
 - Aster Fixture01 (`ea10a820-303e-4336-abf0-49c49c3a9b1e`): approved submission `b35734f9-2b0a-4408-8f2c-6147d6b885ba`; synthetic portrait, crop x=0.35/y=0.6/zoom=1.4, DOB1990-10-24, one synthetic product photo, product video field null. These are intentionally retained for Khushi. No pending submission remains; email unchanged.
 - Actual upload objects (portrait PNG, product PNG, unapproved JPEG) and submission/profile audit history remain. Full media paths and hashes are in `artifacts/pathways-20261016/k23/owner1745-live-21ae30b2/approved-fixture.json`; no cleanup job ran.
 - Temporary layout probe was restored to CUSTOM. Coordinator confirms qa-test OTP=true, PIN preserved, member emails unchanged, and email delivery disabled. Lease443a267b31b24eec814e9f7f4663edda released valid on21ae30b2.
-- Final readback on740df5cf: all20 synthetic members ACTIVE; Aster retains bniTotalMonths=6 from K3.5. There are9 canonical profile rows:8 approved synthetic portraits (Aster?Harbor) and Indigo?s first-profile row without approved photo. Pending submissions=0.
-- K3.3 retains20 synthetic RawActivityData rows:8 October lifetime totals (Aster/Birch/Cedar/Dune4, Elm6, Fern8, Grove12, Harbor24) plus12 July?September activity rows for Aster/Birch/Cedar/Dune. Import batch `4d2bd4fb-726f-4da1-9912-8effb73a7145` and associated audit persist. Final readback has52 monthly-score rows:20 each October/November and4 each July/August/September; this is the retained inventory, not a claim that all52 were created by the club import.
-- Dune?s ACTIVE status, droppedAt=null and original member fields are restored. K6.2 temporarily deactivated QA-only extended-lt for the sole-Showrunner test, then restored its business fields; all assignment IDs/fields and page grants are exact. Role revision/audit events persist, and the original QA SR has showrunner+extended-lt again.
+- Final readback on740df5cf: all20 synthetic members ACTIVE; Aster retains bniTotalMonths=6 from K3.5. There are9 canonical profile rows:8 approved synthetic portraits (Aster through Harbor) and Indigo's first-profile row without approved photo. Pending submissions=0.
+- K3.3 retains20 synthetic RawActivityData rows:8 October lifetime totals (Aster/Birch/Cedar/Dune4, Elm6, Fern8, Grove12, Harbor24) plus12 July-September activity rows for Aster/Birch/Cedar/Dune. Import batch `4d2bd4fb-726f-4da1-9912-8effb73a7145` and associated audit persist. Final readback has52 monthly-score rows:20 each October/November and4 each July/August/September; this is the retained inventory, not a claim that all52 were created by the club import.
+- Dune's ACTIVE status, droppedAt=null and original member fields are restored. K6.2 temporarily deactivated QA-only extended-lt for the sole-Showrunner test, then restored its business fields; all assignment IDs/fields and page grants are exact. Role revision/audit events persist, and the original QA SR has showrunner+extended-lt again.
 - Seven synthetic proof roles remain inactive and25 synthetic proof slides remain archived. Three non-default synthetic saved sequences remain: `a2c38f4b-d098-42d4-86e5-adcbdbf6b5bd` (K11K13 saved order), `ae339a65-1be5-4261-93cb-9e502345cb50` (K5 real failure), `6e07bf28-802f-46ab-969b-418cd042e10b` (K11 saved). Existing proof jobs/decks/media and audit history remain; no seed or cleanup job ran.
 - Full IDs, media fields and row inventory: `artifacts/pathways-20261016/qa-retained-inventory-final.json`. K33 lease13ca9985b4b445ea9e1053508be24056 and K62 leased8ff64c095264a55bffffc14c8b62180 both released valid on740df5cf. Central lease status is empty.
 

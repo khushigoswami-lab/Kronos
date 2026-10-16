@@ -27,7 +27,7 @@ From Saturday you run the Kronos work: building, and the first level of verifica
 |---|---|
 | K5.1 | Friday group finished partial: failure light/dark, reconnect, Header/PPT Builder running/Ready and strict resume passed on21ae30b2. Complete four-screen state/theme matrix remains; !458 note3525 / !470 note3527. |
 | K1.1 | All23 omissions explained as expected; no small bug found. Emitted order passed; literal definition-to-output equality is false and manual acceptance remains. !463 note3541. |
-| K3.3 | Automatic PASS on740df5cf: populated slides26?31, active-only/A?Z/names-only/photos. Retained fixtures are ready; only manual F5/real-photo identity remains. !463 note3547. |
+| K3.3 | Automatic PASS on740df5cf: populated slides26-31, active-only/A-Z/names-only/photos. Retained fixtures are ready; only manual F5/real-photo identity remains. !463 note3547. |
 | K2.3 | Member submit/approve works after !472. Actual mismatch: Birthday132 applies Aster crop; Weekly57 ignores it. Fix/re-prove that difference; !456 note3536. |
 | K2.4 | Actual product-photo MP4 exists. Black padding on an actual black panel is nondiscriminating; nonblack panel case and render-time SC2 remain. !453 note3537. |
 | K4.3 | Actual740df5cf app image OCI revision label is null; approved private-v2 lock tooling requires observed full SHA. No lock applied. See !464 note3543 and local K43-OWNER1745-PREP.md. |
