@@ -149,7 +149,7 @@ describe("resumed completion lifecycle", () => {
     expect(mocks.error.mock.calls[0][0]).toMatch(/numbering.*refresh/i);
     expect(mocks.error.mock.calls[0][0]).not.toMatch(/private|token=/);
     expect(mocks.success).not.toHaveBeenCalled();
-    expect(screen.getByRole("link", { name: "Download" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Download Deck (ZIP)" })).toBeInTheDocument();
   });
 
   it.each(["chapter", "date", "unmount"])("ignores a late resumed READY after %s cleanup", async change => {
@@ -198,13 +198,13 @@ it("retains a ready job when the unlocked date is transiently cleared", async ()
   vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify(readyAdmission()), { status: 202 }));
   render(<GenerateDeckPanel />);
   fireEvent.click(screen.getByRole("button", { name: "Auto Generate PPT" }));
-  await screen.findByRole("link", { name: "Download" });
+  await screen.findByRole("link", { name: "Download Deck (ZIP)" });
   const key = Object.keys(localStorage).find((key) => key.startsWith("ppt-generation:"))!;
   const stored = localStorage.getItem(key);
   const dateLine = screen.getByTestId("deck-meeting-date-line");
   const dateArea = dateLine.parentElement!;
   fireEvent.click(dateArea.querySelector('span[role="button"]')!);
-  await waitFor(() => expect(screen.queryByRole("link", { name: "Download" })).toBeNull());
+  await waitFor(() => expect(screen.queryByRole("link", { name: "Download Deck (ZIP)" })).toBeNull());
   expect(localStorage.getItem(key)).toBe(stored);
 });
 
@@ -248,17 +248,17 @@ it("retains and resumes a ready pointer after deselecting and reselecting the ch
   });
   const { rerender } = render(<GenerateDeckPanel meetingDate="2026-08-26" />);
   fireEvent.click(screen.getByRole("button", { name: "Auto Generate PPT" }));
-  await screen.findByRole("link", { name: "Download" });
+  await screen.findByRole("link", { name: "Download Deck (ZIP)" });
   const key = "ppt-generation:chapter-7:2026-08-26";
   const stored = localStorage.getItem(key);
   expect(stored).not.toBeNull();
   mocks.chapterId = null;
   rerender(<GenerateDeckPanel meetingDate="2026-08-26" />);
-  await waitFor(() => expect(screen.queryByRole("link", { name: "Download" })).toBeNull());
+  await waitFor(() => expect(screen.queryByRole("link", { name: "Download Deck (ZIP)" })).toBeNull());
   expect(localStorage.getItem(key)).toBe(stored);
   mocks.chapterId = "chapter-7";
   rerender(<GenerateDeckPanel meetingDate="2026-08-26" />);
-  await screen.findByRole("link", { name: "Download" });
+  await screen.findByRole("link", { name: "Download Deck (ZIP)" });
   expect(localStorage.getItem(key)).toBe(stored);
 });
 
@@ -294,7 +294,7 @@ describe("GenerateDeckPanel", () => {
     const warning = await screen.findByRole("alert");
     expect(warning).toHaveTextContent("Test Broken Slide");
     expect(warning).toHaveTextContent(`Report cutoff: ${cutoffDate}`);
-    expect(screen.getByRole("link", { name: "Download" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Download Deck (ZIP)" })).toBeInTheDocument();
   });
 
   it("does not label the selected meeting date as cutoff for legacy warnings", async () => {
@@ -314,7 +314,7 @@ describe("GenerateDeckPanel", () => {
     }), { status: 202, headers: { "Content-Type": "application/json" } }));
     render(<GenerateDeckPanel />);
     fireEvent.click(screen.getByRole("button", { name: /auto generate ppt/i }));
-    expect(await screen.findByRole("link", { name: "Download" })).toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: "Download Deck (ZIP)" })).toBeInTheDocument();
     expect(screen.getByRole("alert")).toHaveTextContent("The membership tenure could not be shown because its area is occupied.");
     expect(screen.getByRole("alert")).not.toHaveTextContent("Private shape text");
     expect(screen.getByRole("alert")).not.toHaveTextContent("/private/");
@@ -329,7 +329,7 @@ describe("GenerateDeckPanel", () => {
     }), { status: 202, headers: { "Content-Type": "application/json" } }));
     render(<GenerateDeckPanel />);
     fireEvent.click(screen.getByRole("button", { name: /auto generate ppt/i }));
-    expect(await screen.findByRole("link", { name: "Download" })).toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: "Download Deck (ZIP)" })).toBeInTheDocument();
     expect(screen.getByRole("alert")).toHaveTextContent(reason);
     expect(screen.getByRole("alert")).toHaveTextContent("Weekly Presentation");
     expect(screen.queryByText(/left out/i)).not.toBeInTheDocument();
@@ -346,7 +346,8 @@ describe("GenerateDeckPanel", () => {
     expect(within(dialog).getByRole("status")).toHaveTextContent("Collecting Your Meeting Data");
     expect(dialog).toHaveTextContent("Elapsed 0:00");
     expect(dialog.querySelector('[style*="%"]')).toBeNull();
-    expect(dialog.textContent).not.toMatch(/\d+\s*%|time (?:left|remaining)|about \d/i);
+    expect(dialog).toHaveTextContent("Usually takes about 3 to 4 minutes.");
+    expect(dialog.textContent).not.toMatch(/\d+\s*%|time (?:left|remaining)|estimated (?:time|completion)|\bETA\b/i);
     expect(within(dialog).queryByRole("progressbar")).not.toBeInTheDocument();
   });
 
@@ -365,7 +366,7 @@ describe("GenerateDeckPanel", () => {
     expect(alert).toHaveTextContent("Unable to reach the PPT service");
     expect(alert).not.toHaveTextContent("private backend detail");
     fireEvent.click(within(dialog).getByRole("button", { name: "Try Again" }));
-    expect(await screen.findByRole("link", { name: "Download" })).toHaveAttribute("download", "meeting.zip");
+    expect(await screen.findByRole("link", { name: "Download Deck (ZIP)" })).toHaveAttribute("download", "meeting.zip");
     expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument();
     expect(document.querySelectorAll("a[download]")).toHaveLength(1);
     fireEvent.click(within(dialog).getAllByRole("button", { name: "Close" }).at(-1)!);
@@ -403,8 +404,8 @@ describe("GenerateDeckPanel", () => {
 
     await waitFor(() => expect(screen.getByTestId("generate-status-line")).toHaveTextContent("Ready"));
     expect(HTMLAnchorElement.prototype.click).not.toHaveBeenCalled();
-    const link = screen.getByRole("link", { name: "Download" });
-    expect(screen.getAllByRole("link", { name: "Download" })).toHaveLength(1);
+    const link = screen.getByRole("link", { name: "Download Deck (ZIP)" });
+    expect(screen.getAllByRole("link", { name: "Download Deck (ZIP)" })).toHaveLength(1);
     expect(document.querySelectorAll("a[download]")).toHaveLength(1);
     expect(link.tagName).toBe("A");
     expect(link).toHaveAttribute("href", `/api/ppt/jobs/${JOB_ID}/download?chapterId=chapter-7`);
@@ -418,7 +419,7 @@ describe("GenerateDeckPanel", () => {
     fireEvent.click(link);
     expect(appPreventedDownload).toBe(false);
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "Download PPT (ZIP)" })).not.toBeInTheDocument();
+    expect(screen.getAllByRole("link", { name: "Download Deck (ZIP)" })).toHaveLength(1);
     expect(fetchSpy).toHaveBeenCalledTimes(1);
     expect(screen.getByTestId("generate-status-line")).toHaveTextContent("Ready");
     expect(screen.queryByText(/MB|ETA|left|received/i)).not.toBeInTheDocument();
@@ -451,7 +452,7 @@ describe("GenerateDeckPanel", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Champion recognition will include all 3 required pages; the chapter advisory limit is 1.",
     );
-    expect(screen.getByRole("link", { name: "Download" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Download Deck (ZIP)" })).toBeInTheDocument();
   });
 
   it("retains Slips Audit information while generating and does not reopen the status dialog at READY", async () => {
@@ -482,7 +483,7 @@ describe("GenerateDeckPanel", () => {
     await waitFor(() => expect(screen.getByTestId("generate-status-line")).toHaveTextContent("Ready"));
     expect(HTMLAnchorElement.prototype.click).not.toHaveBeenCalled();
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    expect(screen.getAllByRole("link", { name: "Download" })).toHaveLength(1);
+    expect(screen.getAllByRole("link", { name: "Download Deck (ZIP)" })).toHaveLength(1);
   });
 
   describe("saved deck picker", () => {
@@ -506,7 +507,7 @@ describe("GenerateDeckPanel", () => {
       expect(screen.queryByText("Saved deck")).not.toBeInTheDocument();
 
       fireEvent.click(screen.getByRole("button", { name: /auto generate ppt/i }));
-      await screen.findByRole("link", { name: "Download" });
+      await screen.findByRole("link", { name: "Download Deck (ZIP)" });
       expect(JSON.parse(String(fetchSpy.mock.calls[0][1]?.body))).not.toHaveProperty("sequenceId");
     });
 
@@ -521,7 +522,7 @@ describe("GenerateDeckPanel", () => {
       expect(screen.getByRole("option", { name: /Weekly deck/ })).toBeInTheDocument();
 
       fireEvent.click(screen.getByRole("button", { name: /auto generate ppt/i }));
-      await screen.findByRole("link", { name: "Download" });
+      await screen.findByRole("link", { name: "Download Deck (ZIP)" });
       expect(JSON.parse(String(fetchSpy.mock.calls[0][1]?.body)).sequenceId).toBeNull();
     });
 
@@ -532,7 +533,7 @@ describe("GenerateDeckPanel", () => {
 
       fireEvent.click(screen.getByRole("option", { name: /Weekly deck/ }));
       fireEvent.click(screen.getByRole("button", { name: /auto generate ppt/i }));
-      await screen.findByRole("link", { name: "Download" });
+      await screen.findByRole("link", { name: "Download Deck (ZIP)" });
       expect(JSON.parse(String(fetchSpy.mock.calls[0][1]?.body)).sequenceId).toBe("deck-weekly");
     });
 
@@ -543,7 +544,7 @@ describe("GenerateDeckPanel", () => {
 
       fireEvent.click(screen.getByRole("option", { name: /Short deck/ }));
       fireEvent.click(screen.getByRole("button", { name: /auto generate ppt/i }));
-      await screen.findByRole("link", { name: "Download" });
+      await screen.findByRole("link", { name: "Download Deck (ZIP)" });
       expect(JSON.parse(String(fetchSpy.mock.calls[0][1]?.body)).sequenceId).toBe("deck-short");
     });
 
@@ -554,7 +555,7 @@ describe("GenerateDeckPanel", () => {
 
       fireEvent.click(screen.getByRole("option", { name: "Current slide order" }));
       fireEvent.click(screen.getByRole("button", { name: /auto generate ppt/i }));
-      await screen.findByRole("link", { name: "Download" });
+      await screen.findByRole("link", { name: "Download Deck (ZIP)" });
       expect(JSON.parse(String(fetchSpy.mock.calls[0][1]?.body)).sequenceId).toBeNull();
     });
 
@@ -606,7 +607,7 @@ describe("GenerateDeckPanel", () => {
 
       expect(screen.queryByText("Theme")).not.toBeInTheDocument();
       fireEvent.click(screen.getByRole("button", { name: /auto generate ppt/i }));
-      await screen.findByRole("link", { name: "Download" });
+      await screen.findByRole("link", { name: "Download Deck (ZIP)" });
       expect(JSON.parse(String(fetchSpy.mock.calls[0][1]?.body))).not.toHaveProperty("themePresetId");
     });
 
@@ -623,7 +624,7 @@ describe("GenerateDeckPanel", () => {
       ).toBeInTheDocument();
 
       fireEvent.click(screen.getByRole("button", { name: /auto generate ppt/i }));
-      await screen.findByRole("link", { name: "Download" });
+      await screen.findByRole("link", { name: "Download Deck (ZIP)" });
       expect(JSON.parse(String(fetchSpy.mock.calls[0][1]?.body))).not.toHaveProperty("themePresetId");
     });
 
@@ -634,7 +635,7 @@ describe("GenerateDeckPanel", () => {
 
       fireEvent.click(within(themeSelect()).getByRole("option", { name: /LT20/ }));
       fireEvent.click(screen.getByRole("button", { name: /auto generate ppt/i }));
-      await screen.findByRole("link", { name: "Download" });
+      await screen.findByRole("link", { name: "Download Deck (ZIP)" });
       expect(JSON.parse(String(fetchSpy.mock.calls[0][1]?.body)).themePresetId).toBe("theme-lt20");
     });
 
@@ -649,7 +650,7 @@ describe("GenerateDeckPanel", () => {
       expect(themeSelect()).toHaveAttribute("data-value", "active");
 
       fireEvent.click(screen.getByRole("button", { name: /auto generate ppt/i }));
-      await screen.findByRole("link", { name: "Download" });
+      await screen.findByRole("link", { name: "Download Deck (ZIP)" });
       expect(JSON.parse(String(fetchSpy.mock.calls[0][1]?.body))).not.toHaveProperty("themePresetId");
     });
 
@@ -672,7 +673,7 @@ describe("GenerateDeckPanel", () => {
       fireEvent.click(within(themeSelect()).getByRole("option", { name: /LT20/ }));
       fireEvent.click(screen.getByRole("option", { name: /Weekly deck/ }));
       fireEvent.click(screen.getByRole("button", { name: /auto generate ppt/i }));
-      await screen.findByRole("link", { name: "Download" });
+      await screen.findByRole("link", { name: "Download Deck (ZIP)" });
       expect(JSON.parse(String(fetchSpy.mock.calls[0][1]?.body))).toMatchObject({
         sequenceId: "deck-weekly",
         themePresetId: "theme-lt20",

@@ -286,7 +286,6 @@ export function PptDownloadHeaderButton() {
             <PptGenerationProgress
               progress={visibleError && progress.phase !== "done" ? { ...progress, phase: "error", error: visibleError } : progress}
               onRetry={progress.phase === "done" ? undefined : handleDownload}
-              downloadLabel="Download ZIP"
             />
           )}
           {downloadError && progress.phase === "done" && <p role="alert" className="text-sm text-destructive">{downloadError}</p>}

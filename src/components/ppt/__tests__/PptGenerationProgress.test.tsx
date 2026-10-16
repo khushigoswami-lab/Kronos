@@ -49,6 +49,30 @@ describe.each(["default", "compact"] as const)("shared loader %s", (variant) => 
     expect(document.body.textContent).not.toMatch(/\d+\s*%|minutes? left|seconds? left/);
   });
 
+  it("keeps the accepted timing guidance visible without inventing a completion estimate", () => {
+    render(<PptGenerationProgress variant={variant} progress={{ ...base, phase: "rendering" }} />);
+    expect(screen.getByText("Usually takes about 3 to 4 minutes.")).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/minutes? left|seconds? left|\d+\s*%/i);
+  });
+
+  it("turns a server failure into a safe reason, action, and short reference", () => {
+    render(<PptGenerationProgress
+      variant={variant}
+      progress={{
+        ...base,
+        phase: "error",
+        error: "private backend detail /srv/render secret=do-not-show",
+        errorCode: "RENDER_FAILED",
+        diagnosticId: "22222222-2222-4222-8222-222222222222",
+      }}
+    />);
+    const alert = screen.getByRole("alert");
+    expect(alert).toHaveTextContent("A slide could not be built.");
+    expect(alert).toHaveTextContent("Try Again. If it fails again, send the reference to support.");
+    expect(alert).toHaveTextContent("Reference: 22222222. Quote this if you ask for help.");
+    expect(alert).not.toHaveTextContent("private backend detail");
+  });
+
   it("uses server elapsed time on resume, freezes at completion, and resets for a new job", () => {
     const startedAt = new Date(Date.now() - 65_100).toISOString();
     const { rerender } = render(<PptGenerationProgress variant={variant} progress={{ ...base, phase: "rendering", startedAt }} />);

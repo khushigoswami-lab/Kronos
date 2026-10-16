@@ -62,10 +62,10 @@ function assertWarning(visible: boolean) {
 
 describe.each([false, true])("finished deck surfaces, warnings=%s", (visible) => {
   beforeEach(() => { mocks.warnings = visible ? [omission] : []; });
-  it("Generate panel displays warnings and retains Download", () => {
+  it("Generate panel displays warnings and retains the ZIP download", () => {
     render(<GenerateDeckPanel />);
     assertWarning(visible);
-    expect(screen.getByRole("link", { name: "Download" })).toHaveAttribute("href", progress().downloadUrl);
+    expect(screen.getByRole("link", { name: "Download Deck (ZIP)" })).toHaveAttribute("href", progress().downloadUrl);
   });
   it.each(["CHAPTER_ADMIN", "LT_MEMBER"] as const)("%s header dialog stays open after generation with warnings and a download link", async (role) => {
     mocks.role = role;
@@ -75,19 +75,19 @@ describe.each([false, true])("finished deck surfaces, warnings=%s", (visible) =>
     await waitFor(() => expect(mocks.generate).toHaveBeenCalled());
     expect(screen.getByRole("dialog")).toBeInTheDocument();
     assertWarning(visible);
-    expect(screen.getByRole("link", { name: /Download ZIP/i })).toHaveAttribute("href", progress().downloadUrl);
+    expect(screen.getByRole("link", { name: /Download Deck \(ZIP\)/i })).toHaveAttribute("href", progress().downloadUrl);
   });
-  it("Showrunner Review deck includes the warnings", () => {
+  it("Showrunner Download Deck link includes the warnings", () => {
     render(<MeetingBuildPanel chapterId="fixture" />);
     assertWarning(visible);
-    expect(screen.getByRole("link", { name: /Review deck/i })).toHaveAttribute("href", progress().downloadUrl);
+    expect(screen.getByRole("link", { name: /Download Deck \(ZIP\)/i })).toHaveAttribute("href", progress().downloadUrl);
   });
-  it("manual Builder Download ZIP includes the warnings", async () => {
+  it("manual Builder Download Deck link includes the warnings", async () => {
     render(<BuilderPage />);
     await screen.findByRole("button", { name: /Manual Builder/i });
     fireEvent.click(screen.getByRole("button", { name: /Manual Builder/i }));
     await screen.findByRole("button", { name: /Save & Generate PPT/i });
     assertWarning(visible);
-    expect(screen.getAllByRole("link", { name: /Download ZIP/i }).every((link) => link.getAttribute("href") === progress().downloadUrl)).toBe(true);
+    expect(screen.getAllByRole("link", { name: /Download Deck \(ZIP\)/i }).every((link) => link.getAttribute("href") === progress().downloadUrl)).toBe(true);
   });
 });

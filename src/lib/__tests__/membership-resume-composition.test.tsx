@@ -186,7 +186,7 @@ describe("R1 actual JWT/session -> Providers -> Showrunner -> panel -> both gene
     expect(pendingSignal.aborted).toBe(true);
     await act(async () => { held!.resolve(); held = null; });
     if (mode === "resume") await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent(/access/i));
-    expect(screen.queryByRole("link", { name: "Download" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Download Deck (ZIP)" })).not.toBeInTheDocument();
     expect(patches).toEqual([]);
     expect(h.success).not.toHaveBeenCalled();
     expect(localStorage.getItem(KEY)).toBe(pointer);
@@ -203,7 +203,7 @@ describe("R1 actual JWT/session -> Providers -> Showrunner -> panel -> both gene
     expect(canGeneratePpt(h.session!.user)).toBe(true);
     expect(h.session!.user.permissionRevision).not.toBe(revision);
     expect(clients.at(-1)).not.toBe(denied);
-    await screen.findByRole("link", { name: "Download" });
+    await screen.findByRole("link", { name: "Download Deck (ZIP)" });
     expect(posts).toEqual([]); expect(patches).toEqual([]);
     expect(localStorage.getItem(KEY)).toBe(pointer);
   });
@@ -220,7 +220,7 @@ describe("R1 actual JWT/session -> Providers -> Showrunner -> panel -> both gene
     expect(h.session!.user.permissionRevision).not.toBe(revision);
     expect(clients.at(-1)).not.toBe(first); expect(pendingSignal.aborted).toBe(true);
     await act(async () => { held!.resolve(); held = null; });
-    await screen.findByRole("link", { name: "Download" });
+    await screen.findByRole("link", { name: "Download Deck (ZIP)" });
     expect(h.success).toHaveBeenCalledTimes(1);
     expect(posts).toEqual([]); expect(patches).toEqual([]);
   });
@@ -234,7 +234,7 @@ describe("R1 actual JWT/session -> Providers -> Showrunner -> panel -> both gene
     expect(h.session!.user.permissionRevision).toBe(revision);
     expect(clients.at(-1)).toBe(first); expect(pendingSignal.aborted).toBe(false);
     await act(async () => { held!.resolve(); held = null; });
-    await screen.findByRole("link", { name: "Download" });
+    await screen.findByRole("link", { name: "Download Deck (ZIP)" });
     expect(patches).toEqual([]); expect(h.success).toHaveBeenCalledTimes(1);
   });
 });
@@ -245,7 +245,7 @@ describe("R2 real Showrunner business callback with panel and both generation ho
     await waitFor(() => expect(screen.getByTestId("build-state")).toHaveTextContent("BUILDING"));
     await act(async () => { held!.resolve(); held = null; });
     await waitFor(() => expect(h.success).toHaveBeenCalledTimes(1));
-    expect(screen.getByRole("link", { name: "Download" })).toHaveAttribute("href", ready().downloadUrl);
+    expect(screen.getByRole("link", { name: "Download Deck (ZIP)" })).toHaveAttribute("href", ready().downloadUrl);
     expect(posts).toEqual([]); expect(patches).toEqual([]);
     expect(localStorage.getItem(KEY)).toBe(pointer);
   });
@@ -261,7 +261,7 @@ describe("R2 real Showrunner business callback with panel and both generation ho
     expect(posts).toHaveLength(1);
     expect(JSON.parse(posts[0])).toMatchObject({ chapterId: "chapter", meetingDate: "15 October 2026" });
     expect(patches).toEqual([{ url: "/api/chapters/chapter/meeting-builds/new-11am-build", body: { status: "READY" } }]);
-    expect(screen.getByRole("link", { name: "Download" })).toHaveAttribute("href", ready(NEW_JOB).downloadUrl);
+    expect(screen.getByRole("link", { name: "Download Deck (ZIP)" })).toHaveAttribute("href", ready(NEW_JOB).downloadUrl);
   });
 });
 
@@ -295,7 +295,7 @@ describe("K443 header through actual membership revision and scoped Providers", 
     await act(async () => { held!.resolve(); held = null; });
     expect(invalidate).not.toHaveBeenCalled();
     expect(screen.queryByTitle("Download Chapter Meeting PPT")).not.toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "Download ZIP" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Download Deck (ZIP)" })).not.toBeInTheDocument();
     expect(h.success).not.toHaveBeenCalled();
     expect(patches).toEqual([]); expect(posts).toHaveLength(mode === "submit" ? 1 : 0);
     expect(h.chapterWrite).not.toHaveBeenCalled(); expect(h.userWrite).not.toHaveBeenCalled();

@@ -55,7 +55,7 @@ it.each(["explicit", "resume"])("MeetingBuildPanel %s awaits chapter reads befor
     await waitFor(() => expect(screen.getByLabelText("numbering")).toHaveTextContent("stale"));
     fireEvent.click(await screen.findByRole("button", { name: "Generate deck" }));
   }
-  await screen.findByRole("link", { name: "Review deck" });
+  await screen.findByRole("link", { name: "Download Deck (ZIP)" });
   await waitFor(() => expect(reads).toBe(2));
   expect(toast.success).not.toHaveBeenCalled();
   expect(patches).toBe(0);
@@ -69,14 +69,14 @@ it.each(["explicit", "resume"])("MeetingBuildPanel %s retains READY on sanitized
   if (flow === "resume") pointer();
   render(page());
   if (flow === "explicit") fireEvent.click(await screen.findByRole("button", { name: "Generate deck" }));
-  await screen.findByRole("link", { name: "Review deck" });
+  await screen.findByRole("link", { name: "Download Deck (ZIP)" });
   await waitFor(() => expect(reads).toBe(2));
   await act(async () => release());
   if (flow === "resume") {
     await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("PPT is ready, but slide numbering could not be refreshed."));
     expect(screen.getByRole("alert")).not.toHaveTextContent(/private|secret/);
   } else await waitFor(() => expect(toast.error).toHaveBeenCalledWith("PPT is ready, but slide numbering could not be refreshed. Reload Slide Manager to try again."));
-  expect(screen.getByRole("link", { name: "Review deck" })).toHaveAttribute("href", downloadUrl);
+  expect(screen.getByRole("link", { name: "Download Deck (ZIP)" })).toHaveAttribute("href", downloadUrl);
   expect(toast.success).not.toHaveBeenCalled();
   expect(posts).toBe(flow === "explicit" ? 1 : 0);
 });
@@ -96,7 +96,7 @@ it.each(["explicit", "resume"])("actual Providers MeetingBuildPanel %s awaits re
     await waitFor(() => expect(screen.getByLabelText("numbering")).toHaveTextContent("stale"));
     fireEvent.click(await screen.findByRole("button", { name: "Generate deck" }));
   }
-  await screen.findByRole("link", { name: "Review deck" });
+  await screen.findByRole("link", { name: "Download Deck (ZIP)" });
   await waitFor(() => expect(reads).toBe(2));
   expect(toast.success).not.toHaveBeenCalled();
   await act(async () => release());

@@ -218,7 +218,7 @@ describe("K1.1 actual Slide Manager generation callback", { timeout: 15_000 }, (
     // states truthfully display the existing long-running warning.
     await screen.findByText("Taking Longer Than Usual");
     expect(screen.getByRole("button", { name: "Auto Generate PPT" })).toBeDisabled();
-    expect(screen.queryByRole("link", { name: "Download" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Download Deck (ZIP)" })).not.toBeInTheDocument();
     expect(invalidate).not.toHaveBeenCalled();
     await waitFor(() => expect(invalidate).toHaveBeenCalledTimes(1), { timeout: 5000 });
     expect(invalidate.mock.calls[0]).toEqual([{ queryKey: ["slide-definitions", "chapter"], refetchType: "none" }, { throwOnError: true }]);
@@ -229,7 +229,7 @@ describe("K1.1 actual Slide Manager generation callback", { timeout: 15_000 }, (
     await waitFor(() => expect(feedback.success).toHaveBeenCalledTimes(1));
     expect(screen.queryByTitle(/Out of date, generate to refresh/)).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Preview b" }).parentElement?.parentElement).toHaveTextContent("Slide 1");
-    expect(screen.getByRole("link", { name: "Download" })).toHaveAttribute("href", job(true).downloadUrl);
+    expect(screen.getByRole("link", { name: "Download Deck (ZIP)" })).toHaveAttribute("href", job(true).downloadUrl);
     expect(localStorage.getItem(key)).toBe(pointer);
     expect(submissions).toBe(1);
     expect(invalidate).toHaveBeenCalledTimes(1);
@@ -249,7 +249,7 @@ describe("K1.1 actual Slide Manager generation callback", { timeout: 15_000 }, (
     await waitFor(() => expect(feedback.error).toHaveBeenCalled());
     expect(feedback.success).not.toHaveBeenCalled();
     expect(screen.getAllByTitle(/Out of date, generate to refresh/)).toHaveLength(2);
-    expect(screen.getByRole("link", { name: "Download" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Download Deck (ZIP)" })).toBeInTheDocument();
     expect(Object.keys(localStorage).filter(key => key.startsWith("ppt-generation:"))).toHaveLength(1);
     expect(submissions).toBe(1);
   });
@@ -287,7 +287,7 @@ describe("K1.1 actual Slide Manager generation callback", { timeout: 15_000 }, (
     await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent(/permission|access/i));
     expect(invalidate).not.toHaveBeenCalled();
     expect(feedback.success).not.toHaveBeenCalled();
-    expect(screen.queryByRole("link", { name: "Download" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Download Deck (ZIP)" })).not.toBeInTheDocument();
     expect(submissions).toBe(1);
   });
 });
@@ -330,14 +330,14 @@ describe("K443 header full-page completion", { timeout: 15_000 }, () => {
     } else {
       openHeader(); fireEvent.click(screen.getByRole("button", { name: "Download Deck (ZIP)" }));
     }
-    await screen.findByRole("link", { name: "Download ZIP" });
+    await screen.findByRole("link", { name: "Download Deck (ZIP)" });
     await waitFor(() => expect(reads).toBe(3));
     if (!resumed) fireEvent.click(screen.getByRole("button", { name: "Download Deck (ZIP)" }));
     expect(screen.getAllByTitle(/Out of date, generate to refresh/)).toHaveLength(2);
     expect(client.getQueryState(["slide-definitions", "other", false, false])?.isInvalidated).toBe(false);
     await act(async () => { hold.resolve(); });
     await waitFor(() => expect(screen.queryByTitle(/Out of date, generate to refresh/)).not.toBeInTheDocument());
-    const nativeLink = screen.getByRole("link", { name: "Download ZIP" });
+    const nativeLink = screen.getByRole("link", { name: "Download Deck (ZIP)" });
     expect(nativeLink).toHaveAttribute("href", job(true).downloadUrl);
     fireEvent.click(within(screen.getByRole("dialog")).getAllByRole("button", { name: "Close" }).at(-1)!);
     expect(screen.getByRole("button", { name: "Preview b" }).parentElement?.parentElement).toHaveTextContent("Slide 1");
@@ -353,13 +353,13 @@ describe("K443 header full-page completion", { timeout: 15_000 }, () => {
     if (resumed) {
       view.rerender(fullPage(false)); storedHeaderJob(); view.rerender(fullPage()); openHeader();
     } else { openHeader(); fireEvent.click(screen.getByRole("button", { name: "Download Deck (ZIP)" })); }
-    await screen.findByRole("link", { name: "Download ZIP" });
+    await screen.findByRole("link", { name: "Download Deck (ZIP)" });
     await waitFor(() => expect(reads).toBe(3));
     await act(async () => { hold.resolve(); });
     const dialog = screen.getByRole("dialog");
     await waitFor(() => expect(within(dialog).getByRole("alert")).toHaveTextContent("PPT is ready, but slide numbering could not be refreshed. Reload Slide Manager to try again."));
     expect(dialog).not.toHaveTextContent(/503|private|secret|Unable to generate/);
-    expect(within(dialog).getByRole("link", { name: "Download ZIP" })).toHaveAttribute("download", "fixture.zip");
+    expect(within(dialog).getByRole("link", { name: "Download Deck (ZIP)" })).toHaveAttribute("download", "fixture.zip");
     expect(within(dialog).getByRole("status")).toHaveTextContent("Your Deck Is Ready");
     expect(within(dialog).queryByRole("button", { name: "Try Again" })).not.toBeInTheDocument();
     expect(screen.getAllByTitle(/Out of date, generate to refresh/)).toHaveLength(2);
@@ -382,7 +382,7 @@ describe("K443 header full-page completion", { timeout: 15_000 }, () => {
     expect(polls[0].aborted).toBe(true);
     await act(async () => { pollHold!.resolve(); pollHold = null; });
     expect(invalidate).not.toHaveBeenCalled();
-    expect(screen.queryByRole("link", { name: "Download ZIP" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Download Deck (ZIP)" })).not.toBeInTheDocument();
     expect(feedback.success).not.toHaveBeenCalled();
     expect(submissions).toBe(resumed ? 0 : 1);
     view.unmount();
@@ -432,7 +432,7 @@ describe("K443 header full-page completion", { timeout: 15_000 }, () => {
     if (resumed) storedHeaderJob();
     view.rerender(fullPage()); openHeader();
     if (!resumed) fireEvent.click(screen.getByRole("button", { name: "Download Deck (ZIP)" }));
-    await screen.findByRole("link", { name: "Download ZIP" });
+    await screen.findByRole("link", { name: "Download Deck (ZIP)" });
     await waitFor(() => expect(reads).toBe(2));
     expect(readSignals[0].aborted).toBe(true);
     await act(async () => { initial.resolve(); });
@@ -455,11 +455,11 @@ describe("K443 header full-page completion", { timeout: 15_000 }, () => {
     if (resumed) { view.rerender(fullPage(false)); storedHeaderJob(); view.rerender(fullPage()); }
     openHeader();
     if (!resumed) fireEvent.click(screen.getByRole("button", { name: "Download Deck (ZIP)" }));
-    await screen.findByRole("link", { name: "Download ZIP" });
+    await screen.findByRole("link", { name: "Download Deck (ZIP)" });
     await waitFor(() => expect(within(screen.getByRole("dialog")).getByRole("alert")).toHaveTextContent("PPT is ready, but slide numbering could not be refreshed."));
     expect(reads).toBe(2);
     expect(screen.getAllByTitle(/Out of date, generate to refresh/)).toHaveLength(2);
-    expect(screen.getByRole("link", { name: "Download ZIP" })).toHaveAttribute("href", job(true).downloadUrl);
+    expect(screen.getByRole("link", { name: "Download Deck (ZIP)" })).toHaveAttribute("href", job(true).downloadUrl);
     expect(screen.queryByRole("button", { name: "Try Again" })).not.toBeInTheDocument();
     act(() => onlineManager.setOnline(true));
     await waitFor(() => expect(reads).toBe(3));
@@ -580,7 +580,7 @@ it.each(["old first", "old last"])("same-job reselection reads A after explicit 
   expect(screen.queryByTitle(/Out of date, generate to refresh/)).not.toBeInTheDocument();
   await act(async () => openHeader());
   expect(within(screen.getByRole("dialog")).queryByRole("alert")).not.toBeInTheDocument();
-  expect(screen.getByRole("link", { name: "Download ZIP" })).toHaveAttribute("href", job(true).downloadUrl);
+  expect(screen.getByRole("link", { name: "Download Deck (ZIP)" })).toHaveAttribute("href", job(true).downloadUrl);
   expect(feedback.error).not.toHaveBeenCalled(); expect(submissions).toBe(1); expect(statusReads).toBe(1);
   expect(JSON.parse(localStorage.getItem(pointerKey)!)).toEqual(JSON.parse(pointer!));
   view.unmount();
@@ -630,7 +630,7 @@ describe("K443 concurrent header and page under actual Providers", () => {
     if (leaving !== "header") {
       openHeader();
       expect(within(screen.getByRole("dialog")).queryByRole("alert")).not.toBeInTheDocument();
-      expect(screen.getByRole("link", { name: "Download ZIP" })).toHaveAttribute("href", job(true).downloadUrl);
+      expect(screen.getByRole("link", { name: "Download Deck (ZIP)" })).toHaveAttribute("href", job(true).downloadUrl);
     }
     expect(submissions).toBe(0);
   });
@@ -643,7 +643,7 @@ describe("K443 concurrent header and page under actual Providers", () => {
     cleanup();
     // New actor cache, still offline; both actual consumers resume the durable job.
     render(<Providers><ProductionCache><SlideManagerPage /><PptDownloadHeaderButton /></ProductionCache></Providers>);
-    await screen.findByRole("link", { name: "Download" }); openHeader();
+    await screen.findByRole("link", { name: "Download Deck (ZIP)" }); openHeader();
     await waitFor(() => expect(within(screen.getByRole("dialog")).getByRole("alert")).toHaveTextContent("PPT is ready, but slide numbering could not be refreshed."));
     expect(reads).toBe(0);
     expect(client.getQueryState(["slide-definitions", "chapter", false, false])?.isInvalidated).toBe(true);
@@ -652,6 +652,6 @@ describe("K443 concurrent header and page under actual Providers", () => {
     await act(async () => { hold.resolve(); });
     await waitFor(() => expect(client.getQueryData(["slide-definitions", "chapter", false, false])).toMatchObject({ numberingStale: false }));
     expect(submissions).toBe(0);
-    expect(screen.getByRole("link", { name: "Download ZIP" })).toHaveAttribute("href", job(true).downloadUrl);
+    expect(screen.getByRole("link", { name: "Download Deck (ZIP)" })).toHaveAttribute("href", job(true).downloadUrl);
   });
 });

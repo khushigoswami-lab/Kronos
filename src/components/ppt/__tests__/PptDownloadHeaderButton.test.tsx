@@ -90,8 +90,9 @@ describe("PptDownloadHeaderButton", () => {
     const dialog = screen.getByRole("dialog");
     const status = within(dialog).getByRole("status");
     expect(status).toHaveTextContent(headline);
+    expect(dialog).toHaveTextContent("Usually takes about 3 to 4 minutes.");
     expect(dialog.querySelector('[style*="%"]')).toBeNull();
-    expect(dialog.textContent).not.toMatch(/\d+\s*%|time (?:left|remaining)|about \d/i);
+    expect(dialog.textContent).not.toMatch(/\d+\s*%|time (?:left|remaining)/i);
     expect(within(dialog).queryByRole("progressbar")).not.toBeInTheDocument();
   });
 
@@ -128,10 +129,14 @@ describe("PptDownloadHeaderButton", () => {
     fireEvent.click(screen.getByRole("button", { name: /Download Deck \(ZIP\)/i }));
     const dialog = screen.getByRole("dialog");
     const alert = await within(dialog).findByRole("alert");
-    expect(alert).toHaveTextContent(failure === "queue" ? "Try again in 7 seconds" : failure === "network" ? "Unable to reach" : "Presentation assets are unavailable");
+    expect(alert).toHaveTextContent(failure === "queue" ? "Try again in 7 seconds" : failure === "network" ? "Unable to reach" : "Some photos or files for this deck are missing or unreadable.");
+    if (failure === "terminal") {
+      expect(alert).toHaveTextContent("Check the warnings on the slides that use photos or videos, then Try Again.");
+      expect(alert).toHaveTextContent("Reference: 22222222. Quote this if you ask for help.");
+    }
     expect(alert).not.toHaveTextContent(/private backend|\/srv\/|secret=/);
     fireEvent.click(within(dialog).getByRole("button", { name: "Try Again" }));
-    expect(await within(dialog).findByRole("link", { name: "Download ZIP" })).toHaveAttribute("download", "meeting.zip");
+    expect(await within(dialog).findByRole("link", { name: "Download Deck (ZIP)" })).toHaveAttribute("download", "meeting.zip");
     expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument();
     expect(dialog.querySelectorAll("a[download]")).toHaveLength(1);
     fireEvent.click(within(dialog).getAllByRole("button", { name: "Close" }).at(-1)!);
@@ -210,7 +215,7 @@ describe("PptDownloadHeaderButton", () => {
     expect(JSON.parse(String(post?.[1]?.body))).toMatchObject({ chapterId: "chapter-1", deckType: "INTRO" });
   });
 
-  it("keeps the completed dialog open with warnings and one explicit native Download ZIP link", async () => {
+  it("keeps the completed dialog open with warnings and one explicit native Download Deck ZIP link", async () => {
     const actual = await vi.importActual<typeof import("@/hooks/usePptAutoGenerate")>("@/hooks/usePptAutoGenerate");
     mockUsePptAutoGenerate.mockImplementation(actual.usePptAutoGenerate);
     mockUseSession.mockReturnValue({ data: { user: {
@@ -244,9 +249,9 @@ describe("PptDownloadHeaderButton", () => {
     fireEvent.click(screen.getByRole("button", { name: /Download Deck \(ZIP\)/i }));
 
     const dialog = screen.getByRole("dialog");
-    const link = await within(dialog).findByRole("link", { name: "Download ZIP" });
+    const link = await within(dialog).findByRole("link", { name: "Download Deck (ZIP)" });
     expect(autoClick).not.toHaveBeenCalled();
-    expect(within(dialog).getAllByRole("link", { name: "Download ZIP" })).toHaveLength(1);
+    expect(within(dialog).getAllByRole("link", { name: "Download Deck (ZIP)" })).toHaveLength(1);
     expect(dialog.querySelectorAll("a[download]")).toHaveLength(1);
     expect(link).toHaveAttribute("href", downloadUrl);
     expect(link).toHaveAttribute("download", "meeting.zip");
