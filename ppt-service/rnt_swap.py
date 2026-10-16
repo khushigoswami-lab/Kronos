@@ -13,6 +13,7 @@ from xml.parsers import expat
 
 from lxml import etree
 from pptx import Presentation
+from pptx.oxml import parse_xml
 from pptx.util import Inches
 from rnt_package import validate_pptx_bytes
 
@@ -178,10 +179,18 @@ def _patch_text_xml(original, modified):
     parser.Parse(original, True)
     if len(spans) != len(old):
         raise ValueError("Ambiguous text serialization")
+    # python-pptx removes blank-only nodes while loading. Build its expectation
+    # from the ORIGINAL bytes, before edits; never normalize the modified tree.
+    semantic_expected = parse_xml(original)
+    semantic_text = list(semantic_expected.iter(A_TEXT))
+    if len(semantic_text) != len(old):
+        raise ValueError("Text structure changed")
     out, start = [], 0
-    for span, a, b in zip(spans, old, new):
-        if len(a) or len(b):
+    for span, a, b, semantic in zip(spans, old, new, semantic_text):
+        if len(a) or len(b) or len(semantic):
             raise ValueError("Unsupported nested XML text structure")
+        if a.text != semantic.text:
+            raise ValueError("Text differs between parser baselines")
         if a.text != b.text:
             opening, content, closing, empty = span
             text = escape(b.text or "", quote=False).encode("utf-8")
@@ -194,11 +203,15 @@ def _patch_text_xml(original, modified):
             else:
                 out.extend([original[start:content], text])
                 start = closing
+            a.text = semantic.text = b.text
     out.append(original[start:])
     patched = b"".join(out)
-    # This checks the WHOLE intended tree (names, labels, attributes, comments,
-    # namespaces, tails and ordering), not only the replacement/count list.
-    if etree.tostring(parse(patched), method="c14n") != etree.tostring(modified, method="c14n"):
+    # Both WHOLE trees must match: only selected text changes may differ from
+    # python-pptx's baseline; output must also retain the raw XML's whitespace,
+    # comments, namespaces, tails, attributes and ordering exactly.
+    if etree.tostring(semantic_expected, method="c14n") != etree.tostring(modified, method="c14n"):
+        raise ValueError("Modified XML differs from intended text-only tree")
+    if etree.tostring(parse(patched), method="c14n") != etree.tostring(before, method="c14n"):
         raise ValueError("Patched XML differs from intended tree")
     return patched
 
