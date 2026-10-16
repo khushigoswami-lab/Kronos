@@ -1,7 +1,7 @@
 import { beforeEach, afterEach, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 vi.mock("@/lib/auth", () => ({ auth: vi.fn(async () => null) }));
-vi.mock("@/lib/prisma", () => ({ prisma: { chapter: { findUnique: vi.fn() }, member: { findFirst: vi.fn() }, memberProfile: { findFirst: vi.fn() } } }));
+vi.mock("@/lib/prisma", () => ({ prisma: { chapter: { findUnique: vi.fn(), findMany: vi.fn() }, member: { findFirst: vi.fn() }, memberProfile: { findFirst: vi.fn() } } }));
 vi.mock("@/lib/authorization/chapter-action", () => ({ authorizeChapterAction: vi.fn(async () => ({ ok: false })), authorizePlatformAction: vi.fn(async () => ({ ok: false })) }));
 import { prisma } from "../prisma";
 import { mayReadUploadedMedia } from "../public-upload-access";
@@ -10,6 +10,9 @@ beforeEach(() => {
   vi.clearAllMocks();
   vi.stubEnv("APP_SECRET", "synthetic-k4-only-0123456789abcdef0123456789");
   vi.mocked(prisma.chapter.findUnique).mockResolvedValue({ id: "synthetic-a", settings: { publicPin: "1234" } } as never);
+  vi.mocked(prisma.chapter.findMany).mockResolvedValue([]);
+  vi.mocked(prisma.member.findFirst).mockResolvedValue(null);
+  vi.mocked(prisma.memberProfile.findFirst).mockResolvedValue(null);
 });
 afterEach(() => vi.unstubAllEnvs());
 const request = (id?: string) => new NextRequest("http://localhost/uploads/member.jpg", { headers: id ? { cookie: `${getPublicPinCookieName(id)}=${createSignedPublicPinCookie(id)}` } : {} });
@@ -27,4 +30,74 @@ it("legacy media lookup is scoped to authorized chapters and exact URLs", async 
   vi.mocked(prisma.memberProfile.findFirst).mockResolvedValue(null);
   expect(await mayReadUploadedMedia(request("synthetic-a"), ["members", "foreign.jpg"])).toBe(false);
   expect(prisma.memberProfile.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ member: { chapterId: { in: ["synthetic-a"] } }, OR: expect.arrayContaining([{ memberPhotoUrl: "/uploads/members/foreign.jpg" }]) }) }));
+});
+
+const chapterA = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", chapterB = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+it("no-PIN canonical photos require the exact published URL and path chapter/member", async () => {
+  vi.mocked(prisma.chapter.findUnique).mockResolvedValue({ id: chapterA, status: "ACTIVE", settings: {} } as never);
+  vi.mocked(prisma.memberProfile.findFirst).mockResolvedValue({ id: "synthetic-profile" } as never);
+  expect(await mayReadUploadedMedia(request(), [chapterA, "synthetic-member", "photo-v1.png"])).toBe(true);
+  expect(prisma.memberProfile.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { memberId: "synthetic-member", member: { chapterId: chapterA }, OR: expect.arrayContaining([{ memberPhotoUrl: `/uploads/${chapterA}/synthetic-member/photo-v1.png` }]) } }));
+  expect(prisma.chapter.findMany).not.toHaveBeenCalled();
+});
+it("a foreign no-PIN profile reference cannot unlock a PIN-protected canonical path", async () => {
+  vi.mocked(prisma.chapter.findUnique).mockResolvedValue({ id: chapterA, status: "ACTIVE", settings: { publicPin: "1234" } } as never);
+  vi.mocked(prisma.chapter.findMany).mockResolvedValue([{ id: chapterB, status: "ACTIVE", settings: {} }] as never);
+  expect(await mayReadUploadedMedia(request(), [chapterA, "synthetic-member", "photo-v1.png"])).toBe(false);
+  expect(prisma.chapter.findMany).not.toHaveBeenCalled();
+  expect(prisma.memberProfile.findFirst).not.toHaveBeenCalled();
+});
+it("unowned canonical-looking paths cannot be opened through a legacy URL reference", async () => {
+  vi.mocked(prisma.chapter.findUnique).mockResolvedValue(null);
+  vi.mocked(prisma.chapter.findMany).mockResolvedValue([{ id: chapterB, status: "ACTIVE", settings: {} }] as never);
+  expect(await mayReadUploadedMedia(request(), [chapterA, "synthetic-member", "photo-v1.png"])).toBe(false);
+  expect(prisma.chapter.findMany).not.toHaveBeenCalled();
+});
+it("legacy anonymous photos require exact published URLs in accessible active chapters", async () => {
+  vi.mocked(prisma.chapter.findMany).mockResolvedValue([{ id: chapterA, status: "ACTIVE", settings: {} }] as never);
+  expect(await mayReadUploadedMedia(request(), ["members", "synthetic.jpg"])).toBe(true);
+  expect(prisma.chapter.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { members: { some: { profile: { is: { OR: expect.arrayContaining([{ memberPhotoUrl: "/uploads/members/synthetic.jpg" }]) } } } } } }));
+});
+it.each([{ publicPin: "1234" }, { publicPin: "enc:gcm:bad:bad:bad" }, []])("mixed protected/malformed legacy references do not become public (%#)", async settings => {
+  vi.mocked(prisma.chapter.findMany).mockResolvedValue([{ id: chapterA, status: "ACTIVE", settings: {} }, { id: chapterB, status: "ACTIVE", settings }] as never);
+  expect(await mayReadUploadedMedia(request(), ["members", "shared.jpg"])).toBe(false);
+});
+it("inactive canonical and legacy chapters do not become anonymously readable", async () => {
+  const chapter = { id: chapterA, status: "INACTIVE", settings: {} };
+  vi.mocked(prisma.chapter.findUnique).mockResolvedValue(chapter as never);
+  vi.mocked(prisma.chapter.findMany).mockResolvedValue([chapter] as never);
+  expect(await mayReadUploadedMedia(request(), [chapterA, "synthetic-member", "photo.jpg"])).toBe(false);
+  expect(await mayReadUploadedMedia(request(), ["members", "photo.jpg"])).toBe(false);
+});
+it("unpublished canonical filenames and private upload roots never use the no-PIN path", async () => {
+  vi.mocked(prisma.chapter.findUnique).mockResolvedValue({ id: chapterA, status: "ACTIVE", settings: {} } as never);
+  expect(await mayReadUploadedMedia(request(), [chapterA, "synthetic-member", "unpublished.png"])).toBe(false);
+  vi.clearAllMocks();
+  for (const prefix of ["rnt-swap", "layouts"]) expect(await mayReadUploadedMedia(request(), [prefix, "private.pptx"])).toBe(false);
+  expect(prisma.chapter.findUnique).not.toHaveBeenCalled();
+  expect(prisma.chapter.findMany).not.toHaveBeenCalled();
+});
+it.each(["slide-content", "imports", "private"])("a copied profile URL cannot make non-legacy upload roots anonymous: %s", async prefix => {
+  vi.mocked(prisma.chapter.findMany).mockResolvedValue([{ id: chapterA, status: "ACTIVE", settings: {} }] as never);
+  expect(await mayReadUploadedMedia(request(), [prefix, "foreign-private.mp4"])).toBe(false);
+  expect(prisma.chapter.findMany).not.toHaveBeenCalled();
+});
+it.each(["imports", "private", "slide-content"])("an old signed cookie after PIN removal cannot grant private scope: %s", async prefix => {
+  vi.mocked(prisma.chapter.findUnique).mockResolvedValue({ id: chapterA, status: "ACTIVE", settings: {} } as never);
+  vi.mocked(prisma.memberProfile.findFirst).mockResolvedValue({ id: "referenced-profile" } as never);
+  expect(await mayReadUploadedMedia(request(chapterA), [prefix, "private.png"])).toBe(false);
+  expect(prisma.memberProfile.findFirst).not.toHaveBeenCalled();
+});
+it("an old signed cookie after PIN removal cannot expose unpublished canonical files", async () => {
+  vi.mocked(prisma.chapter.findUnique).mockResolvedValue({ id: chapterA, status: "ACTIVE", settings: {} } as never);
+  vi.mocked(prisma.member.findFirst).mockResolvedValue({ id: "synthetic-member" } as never);
+  expect(await mayReadUploadedMedia(request(chapterA), [chapterA, "synthetic-member", "unpublished.png"])).toBe(false);
+  expect(prisma.member.findFirst).not.toHaveBeenCalled();
+});
+it("an old signed cookie cannot bypass all-owner checks on a shared flat legacy URL", async () => {
+  vi.mocked(prisma.chapter.findUnique).mockResolvedValue({ id: chapterA, status: "ACTIVE", settings: {} } as never);
+  vi.mocked(prisma.memberProfile.findFirst).mockResolvedValue({ id: "copied-reference" } as never);
+  vi.mocked(prisma.chapter.findMany).mockResolvedValue([{ id: chapterA, status: "ACTIVE", settings: {} }, { id: chapterB, status: "ACTIVE", settings: { publicPin: "1234" } }] as never);
+  expect(await mayReadUploadedMedia(request(chapterA), ["members", "shared.png"])).toBe(false);
+  expect(prisma.memberProfile.findFirst).not.toHaveBeenCalled();
 });

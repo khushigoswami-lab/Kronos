@@ -4,15 +4,25 @@ import { prisma } from "@/lib/prisma";
 import { authorizeChapterAction, authorizePlatformAction } from "@/lib/authorization/chapter-action";
 import { canAccessPublicChapter, verifyPublicPinCookie } from "@/lib/public-pin";
 
-/** Serve media only within a chapter whose signed PIN or live account authority is proven. */
+/** Keep legacy no-PIN profile media usable without opening private upload roots. */
 export async function mayReadUploadedMedia(request: NextRequest, segments: string[]): Promise<boolean> {
+  if (["layouts", "rnt-swap"].includes(segments[0]?.toLowerCase())) return false;
+  const urls = [...new Set([`/uploads/${segments.join("/")}`, `/uploads/${segments.map(encodeURIComponent).join("/")}`])];
+  const references = urls.flatMap(url => [{ memberPhotoUrl: url }, { companyLogoUrl: url }, { productServiceVideo: url }, { productPhotos: { array_contains: [url] } }]);
+  const canonical = segments.length >= 3 && /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(segments[0]);
+  if (canonical) {
+    const chapter = await prisma.chapter.findUnique({ where: { id: segments[0] }, select: { id: true, status: true, settings: true } });
+    if (chapter?.status === "ACTIVE" && canAccessPublicChapter(request, chapter) && await prisma.memberProfile.findFirst({
+      where: { memberId: segments[1], member: { chapterId: chapter.id }, OR: references }, select: { id: true },
+    })) return true;
+  }
   const scopes = new Set<string>();
   for (const cookie of request.cookies.getAll()) {
     if (!cookie.name.startsWith("public_pin_auth_")) continue;
     const id = cookie.name.slice("public_pin_auth_".length);
     if (!/^[a-zA-Z0-9_-]{1,80}$/.test(id) || !verifyPublicPinCookie(cookie.value, id)) continue;
     const chapter = await prisma.chapter.findUnique({ where: { id }, select: { id: true, settings: true } });
-    if (chapter && canAccessPublicChapter(request, chapter)) scopes.add(id);
+    if (chapter && canAccessPublicChapter(request, chapter, { requireConfiguredPin: true })) scopes.add(id);
     if (scopes.size > 20) return false;
   }
   if (!scopes.size || request.cookies.getAll().some(c => c.name.includes("authjs.session-token"))) {
@@ -25,16 +35,27 @@ export async function mayReadUploadedMedia(request: NextRequest, segments: strin
       if (id && (await authorizeChapterAction(session, id, "member.read")).ok) scopes.add(id);
     }
   }
-  if (!scopes.size) return false;
   if (segments.length >= 3 && scopes.has(segments[0])) {
     return Boolean(await prisma.member.findFirst({ where: { id: segments[1], chapterId: segments[0] }, select: { id: true } }));
   }
-  const urls = [...new Set([`/uploads/${segments.join("/")}`, `/uploads/${segments.map(encodeURIComponent).join("/")}`])];
-  return Boolean(await prisma.memberProfile.findFirst({
+  // Never infer canonical ownership from another chapter's profile reference.
+  if (canonical) return false;
+  if (scopes.size && await prisma.memberProfile.findFirst({
     where: {
       member: { chapterId: { in: [...scopes] } },
-      OR: urls.flatMap(url => [{ memberPhotoUrl: url }, { companyLogoUrl: url }, { productServiceVideo: url }, { productPhotos: { array_contains: [url] } }]),
+      OR: references,
     },
     select: { id: true },
-  }));
+  })) return true;
+  // Only the retained flat member/product media roots lack canonical owners.
+  // Never apply this compatibility path to slide-content/import/private files.
+  if (segments.length !== 2 || !["members", "products"].includes(segments[0])) return false;
+  // Flat legacy filenames have no chapter in their path. Require an exact
+  // published profile URL and access to EVERY chapter referencing those bytes;
+  // copying a protected URL into an open chapter must not unlock it.
+  const chapters = await prisma.chapter.findMany({
+    where: { members: { some: { profile: { is: { OR: references } } } } },
+    select: { id: true, status: true, settings: true }, take: 21,
+  });
+  return chapters.length > 0 && chapters.length <= 20 && chapters.every(chapter => chapter.status === "ACTIVE" && canAccessPublicChapter(request, chapter));
 }
