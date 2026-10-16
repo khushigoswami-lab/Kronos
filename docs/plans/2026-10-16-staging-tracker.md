@@ -2,7 +2,7 @@
 
 > Living tracker. Codex/coordinator update rows here and push to branch docs/plans-20261013 (never to main/next).
 
-**Last updated:** Fri 16 Oct 2026, 16:55 IST, by Codex, from current receipts and owner 14:45 steer.
+**Last updated:** Fri 16 Oct 2026, 17:00 IST, by Codex, from current receipts and owner 14:45 steer.
 **Staging:** `9bf62baf` (next), healthy. **Production:** `67f3b924` (main), healthy. Production carries the K3.6 Showrunner fix and the 524 fix.
 **Plans:** `docs/plans/2026-10-14-pathway-K-khushi-antigravity.md`, `docs/plans/2026-10-14-pathway-S-sasha-codex.md`, `docs/plans/2026-10-14-shared-rules-wed-fri.md`. **Status authority:** this git tracker. Local evidence files remain receipts; local status copies are no longer updated.
 
@@ -33,7 +33,7 @@ A generic whole-deck proof does not make a task ✅. A task is fully DONE only w
 | ✅ | K1.4 | Delete copies, Undo, 30-day restore | !452 | pending | SC1–SC4 pass on f15bde61; screen recording pending |
 | ✅ | K2.1 | Text never cut (Speaker Rotation, stats) | !456 | pending | SC1–SC4 pass |
 | ✅ | K2.2 | Embedded PowerPoint launches; no fake .pptx | !456 | pending | F5 click on the embed slide is a manual check |
-| 🟡 | K2.3 | Birthday photo crop | !456, !472 | pending | CA crop/DOB-only PUT400. First-profile fix !472 e9851779: schema required names/defaults, Argon OK, CI2505 green; ready17:00. Main hotfix64dea749 pushed after one-line main-only test repair (11 tests+tsc pass); build-only CI2512 running. QA OTP/email restored; first-profile live proof follows deploy. |
+| 🟡 | K2.3 | Birthday photo crop | !456, !472 | pending | CA crop/DOB-only PUT400 remains separate. First-profile fix !472 merged17:00:30 as21ae30b2 after Argon OK/CI2505 green; final next deploy pending. Build-only main hotfix64dea749 CI2512 validation green, build-hotfix running. QA OTP/email restored; one first-profile proof after deploy. |
 | 🟡 | K2.4 | Photo-video background uses the slide colour | !453 | pending | CA productPhotos-only PUT400: At least one profile field is required; profiles unchanged. Portrait save200 alone cannot prove product-video background; historical render benchmark retained. |
 | ✅ | K2.5 | Media guard tests | !453 | n/a | Test-only task |
 | ✅ | K2.7 | Skipped-slide warning shows the real cutoff | !453 | pending | Note 3460 |
@@ -47,7 +47,7 @@ A generic whole-deck proof does not make a task ✅. A task is fully DONE only w
 | ✅ | K4.2 | R&T number swap engine | !464, !468 | pending | Deployed engine PASS on9bf62baf: !468 note3501, HTTP200 real145-slide QA deck20 swaps/318 otherparts exact; duplicate+miss variant17 swaps/321 otherparts exact. Native102/104/105 inspected; F5 manual pending. |
 | 🟡 | K4.3 | R&T public page: upload, download, log | !464 | pending | SC1 live PASS9bf62baf: opening time shown and actual PPTX upload409 before lock (!464 note3506). Post-lock upload/results/log/download still unproven; approved fixture observer/run bindings unavailable. |
 | ⛔ | K4.4 | R&T end-to-end (synthetic QA lock) | — | pending | Existing-tool feasibility time-box closed: reviewed controller lacks implemented live-state observer, initialized run and two fresh READY deck bindings. No lock applied; full two-deck public flow unproven. |
-| 🔄 | K5.1 | Loader on all four screens | !458, !470 | pending | !470 on healthy9bf62baf, deploy10712 successful. Four-surface re-proof queued after K4; static ETA and ready-link text included. |
+| 🔄 | K5.1 | Loader on all four screens | !458, !470 | pending | !470 loader/ETA wording already on9bf62baf. Four-surface failure/reconnect/resume/theme re-proof queued on final17:00 SHA21ae30b2 after deployment; no active proof lease. |
 | ⛔ | K6.1 | Central Global/India stats | ? | pending | No central store/edit API, override precedence or legacy-value migration implemented; cross-chapter proof unavailable. |
 | 🟡 | K6.2 | Showrunner presentation parity | !467 | pending | K3.6 proves assignments; full presentation parity and Settings/Users/Billing/BNI denial matrix unproven; Settings link still exposed. |
 | 🚫 | !466 | Khushi's visitor-cell fitting MR | !466 | — | Owner: never merge. Actual title is visitor-cell fitting; targets main from old batch branch. Khushi owns closure. |
