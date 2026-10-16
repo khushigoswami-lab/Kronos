@@ -2,7 +2,7 @@
 
 > Living tracker. Codex/coordinator update rows here and push to branch docs/plans-20261013 (never to main/next).
 
-**Last updated:** Fri 16 Oct 2026, 14:45 IST, by Codex, from current staging receipts and owner 14:45 steer.
+**Last updated:** Fri 16 Oct 2026, 14:53 IST, by Codex, from current receipts and owner 14:45 steer.
 **Staging:** `f15bde61` (next), healthy. **Production:** `67f3b924` (main), healthy. Production carries the K3.6 Showrunner fix and the 524 fix.
 **Plans:** `docs/plans/2026-10-14-pathway-K-khushi-antigravity.md`, `docs/plans/2026-10-14-pathway-S-sasha-codex.md`, `docs/plans/2026-10-14-shared-rules-wed-fri.md`. **Status authority:** this git tracker. Local evidence files remain receipts; local status copies are no longer updated.
 
@@ -33,18 +33,18 @@ A generic whole-deck proof does not make a task ✅. A task is fully DONE only w
 | ✅ | K1.4 | Delete copies, Undo, 30-day restore | !452 | pending | SC1–SC4 pass on f15bde61; screen recording pending |
 | ✅ | K2.1 | Text never cut (Speaker Rotation, stats) | !456 | pending | SC1–SC4 pass |
 | ✅ | K2.2 | Embedded PowerPoint launches; no fake .pptx | !456 | pending | F5 click on the embed slide is a manual check |
-| 🔄 | K2.3 | Birthday photo crop | !456 | pending | Portrait upload200; harness path-check HOLD before submit/approval. Bounded reuse-only recovery; group deadline15:04. |
-| 🔄 | K2.4 | Photo-video background uses the slide colour | !453 | pending | Staged known-background proof queued behind K2.3; local render-time measurement already posted3420. |
+| 🟡 | K2.3 | Birthday photo crop | !456 | pending | Real profile submit returned500; GETs show no profile/pending row. Upload retained, no replay. Crop deck not proven; time-box closed. |
+| 🟡 | K2.4 | Photo-video background uses the slide colour | !453 | pending | Known-background deck blocked by profile-submit500; local18-call render-time benchmark remains valid (note3420). |
 | ✅ | K2.5 | Media guard tests | !453 | n/a | Test-only task |
 | ✅ | K2.7 | Skipped-slide warning shows the real cutoff | !453 | pending | Note 3460 |
 | 🔄 | K3.1 | Departed holder doesn't block Assignments | !454 | pending | Time-boxed live group next; unfinished proof-host expansion stopped under owner steer. |
 | 🔄 | K3.2 | Active members only on role and sponsor slides | !454 | pending | Batch inactive sponsor/empty-role deck evidence with K3.1 where possible. |
 | 🟡 | K3.3 | Club slides: active, A→Z, names only | !463 | pending | Proven on real data (33 cards); QA clubs empty |
-| 🔄 | K3.4 | Champions 2+2 / 4+3 / 4+4 | !454 | pending | Eight approved synthetic photos still missing; no new tooling expansion; time-box before16:00. |
+| 🟡 | K3.4 | Champions 2+2 / 4+3 / 4+4 | !454 | pending | Approved eight-photo prerequisite unavailable after profile-submit500; live4/7/8-holder deck not proven; existing offline tests retained. |
 | ✅ | K3.5 | Tenure look, R&T, under-1-year case | !454 | pending | !423 kept; !420/!422 closed |
 | 🚀 | K3.6 | Showrunner manages assignments | !467, hotfix 67f3b924 | owner check | On production 16 Oct 12:51. Neeraj and Bhagyesh already have Assignments |
 | 🟡 | K4.1 | R&T page PIN checked on the server | !464 | pending | QA PIN set; cookie, rate-limit and tamper checks not run |
-| 🔄 | K4.2 | R&T number swap engine | !464 | pending | Sol6.1 high building narrow real-deck XML fix now; Astra security review, target16:00/17:00. |
+| 🔄 | K4.2 | R&T number swap engine | !464, !468 | pending | Fix!468 head9b262d1c: Astra round1 PASS,100tests+12adversarial checks; pipeline2478 running; target16:00. |
 | ⛔ | K4.3 | R&T public page: upload, download, log | !464 | pending | Waits for K4.2 |
 | ⛔ | K4.4 | R&T end-to-end (synthetic QA lock) | — | pending | Waits for K4.2; tooling reviewed |
 | 🔄 | K5.1 | Loader on all four screens | !458 | pending | Separate K1.3+K5.1 fix building: failure/Ready wording and exact 3-to-4-minute line; Argon high review. |
@@ -108,7 +108,7 @@ A generic whole-deck proof does not make a task ✅. A task is fully DONE only w
 
 ## Totals
 
-✅ 12 · 🟡 6 · 🔄 8 · ⛔ 7 · 🚀 1 · 🚫 1 · ⏸️ 22 · ⬜ 6
+✅ 12 · 🟡 9 · 🔄 5 · ⛔ 7 · 🚀 1 · 🚫 1 · ⏸️ 22 · ⬜ 6
 
 ## Next actions (in order)
 
