@@ -2,7 +2,7 @@
 
 > Living tracker. Codex/coordinator update rows here and push to branch docs/plans-20261013 (never to main/next).
 
-**Last updated:** Fri 16 Oct 2026, 15:19 IST, by Codex, from current receipts and owner 14:45 steer.
+**Last updated:** Fri 16 Oct 2026, 15:27 IST, by Codex, from current receipts and owner 14:45 steer.
 **Staging:** `f15bde61` (next), healthy. **Production:** `67f3b924` (main), healthy. Production carries the K3.6 Showrunner fix and the 524 fix.
 **Plans:** `docs/plans/2026-10-14-pathway-K-khushi-antigravity.md`, `docs/plans/2026-10-14-pathway-S-sasha-codex.md`, `docs/plans/2026-10-14-shared-rules-wed-fri.md`. **Status authority:** this git tracker. Local evidence files remain receipts; local status copies are no longer updated.
 
@@ -33,14 +33,14 @@ A generic whole-deck proof does not make a task ✅. A task is fully DONE only w
 | ✅ | K1.4 | Delete copies, Undo, 30-day restore | !452 | pending | SC1–SC4 pass on f15bde61; screen recording pending |
 | ✅ | K2.1 | Text never cut (Speaker Rotation, stats) | !456 | pending | SC1–SC4 pass |
 | ✅ | K2.2 | Embedded PowerPoint launches; no fake .pptx | !456 | pending | F5 click on the embed slide is a manual check |
-| 🟡 | K2.3 | Birthday photo crop | !456 | pending | CA photo200; crop/DOB fields unsupported by CA route. QA first-profile500=P2011 missing display names. Viral existing-profile OTP-off200, owned submission9828be07 rejected, approved profile unchanged; OTP-on first-profile comparison requested. |
-| 🟡 | K2.4 | Photo-video background uses the slide colour | !453 | pending | CA member edit saves portrait but exposes no product-photo/crop fields; product fixture path remains blocked. Historical render benchmark retained. |
+| 🟡 | K2.3 | Birthday photo crop | !456 | pending | CA crop/DOB-only PUT400: At least one profile field is required; profiles unchanged. First-profile500=P2011 missing names; Viral existing-profile submit200 rejected. OTP-on first-profile comparison requested. |
+| 🟡 | K2.4 | Photo-video background uses the slide colour | !453 | pending | CA productPhotos-only PUT400: At least one profile field is required; profiles unchanged. Portrait save200 alone cannot prove product-video background; historical render benchmark retained. |
 | ✅ | K2.5 | Media guard tests | !453 | n/a | Test-only task |
 | ✅ | K2.7 | Skipped-slide warning shows the real cutoff | !453 | pending | Note 3460 |
 | 🔄 | K3.1 | Departed holder doesn't block Assignments | !454 | pending | Time-boxed live group next; unfinished proof-host expansion stopped under owner steer. |
 | 🔄 | K3.2 | Active members only on role and sponsor slides | !454 | pending | Batch inactive sponsor/empty-role deck evidence with K3.1 where possible. |
 | 🟡 | K3.3 | Club slides: active, A→Z, names only | !463 | pending | Proven on real data (33 cards); QA clubs empty |
-| 🔄 | K3.4 | Champions 2+2 / 4+3 / 4+4 | !454 | pending | All eight synthetic QA photos saved via Chapter Admin (200 + readback); shared photo fixture prepared for live 4/7/8-holder layout proof. |
+| 🔄 | K3.4 | Champions 2+2 / 4+3 / 4+4 | !454 | pending | All8 CA photos saved. First layout setup stopped on Indigo email/updatedAt drift; 3 owned rows removed/deactivated/archived, original assignments exact. Fresh proof waits for coordinator OTP setup to settle. |
 | ✅ | K3.5 | Tenure look, R&T, under-1-year case | !454 | pending | !423 kept; !420/!422 closed |
 | 🚀 | K3.6 | Showrunner manages assignments | !467, hotfix 67f3b924 | owner check | On production 16 Oct 12:51. Neeraj and Bhagyesh already have Assignments |
 | ⛔ | K4.1 | R&T page PIN checked on the server | !464 | pending | Release blocker: chapters without publicPin now get 401 on legacy public pages; owner reports production Kronos has no PIN. New bounded fix: legacy no-PIN pages open, R&T always requires PIN; Astra review and staging proof required. |
