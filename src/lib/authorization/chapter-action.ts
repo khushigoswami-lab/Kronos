@@ -29,6 +29,7 @@ export const CHAPTER_ACTIONS = [
   "settings.manage",
   "chapter.manage",
   "roles.manage",
+  "assignments.manage",
   "credentials.read",
 ] as const;
 
@@ -93,6 +94,7 @@ const SUPER_ADMIN_PLATFORM_ACTIONS: readonly PlatformAction[] = [
 ];
 
 const SHOWRUNNER_CAPABILITIES: ChapterAction[] = [
+  "assignments.manage",
   "ppt.read",
   "ppt.edit",
   "ppt.generate",

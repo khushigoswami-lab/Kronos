@@ -57,10 +57,11 @@ describe("five choices plus explicit legacy reset", () => {
     expect(screen.queryByLabelText("Role Name")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Save Role" })).not.toBeInTheDocument();
   });
-  it("the existing role dialog gives Showrunner only the caption editor", () => {
+  it("the existing role dialog retains the caption-only view for ordinary LT", () => {
+    mocks.user.designations = [];
     mount(<RoleDefinitionDialog chapterId="chapter-a" role={role as unknown as RoleDefinition} onClose={vi.fn()} />);
     expect(screen.getByRole("dialog")).toHaveTextContent("Team Guide");
-    expect(screen.getByRole("combobox", { name: "Fields under photos" })).toBeEnabled();
+    expect(screen.getByRole("combobox", { name: "Fields under photos" })).toBeDisabled();
     for (const label of ["Role Name", "Frequency", "Role display mode", "Members per slide"]) expect(screen.queryByLabelText(label)).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Save Role" })).not.toBeInTheDocument();
   });

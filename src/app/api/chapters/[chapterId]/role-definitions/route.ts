@@ -17,7 +17,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
 }
 export async function POST(request: NextRequest, { params }: RouteParams) {
   try {
-    const { chapterId } = await params; const session = await auth(); const access = await authorizeChapterAction(session, chapterId, "roles.manage"); if (!access.ok) return access.response;
+    const { chapterId } = await params; const session = await auth(); const access = await authorizeChapterAction(session, chapterId, "assignments.manage"); if (!access.ok) return access.response;
     let body: unknown; try { body = await request.json(); } catch { return NextResponse.json({ error: "Invalid JSON request" }, { status: 400, headers }); }
     const parsed = createRoleDefinitionSchema.safeParse(body); if (!parsed.success) return NextResponse.json({ error: "Invalid role request", details: parsed.error.issues }, { status: 400, headers });
     let actor = access.actor; if (parsed.data.mappings !== undefined) { const ppt = await authorizeChapterAction(session, chapterId, "ppt.edit"); if (!ppt.ok) return ppt.response; actor = ppt.actor; }

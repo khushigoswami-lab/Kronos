@@ -7,7 +7,7 @@ import type { ChapterActionActor } from "../authorization/chapter-action";
 /** Shared transport for the three bulk endpoints; all authorization remains in the central live guard. */
 export async function handleRoleSlideLinks<T>(request: NextRequest, chapterId: string, schema: z.ZodType<T>, action: (actor: ChapterActionActor, input: T) => Promise<unknown>) {
   const session = await auth();
-  const roles = await authorizeChapterAction(session, chapterId, "roles.manage"); if (!roles.ok) return roles.response;
+  const roles = await authorizeChapterAction(session, chapterId, "assignments.manage"); if (!roles.ok) return roles.response;
   const ppt = await authorizeChapterAction(session, chapterId, "ppt.edit"); if (!ppt.ok) return ppt.response;
   let body: unknown; try { body = await request.json(); } catch { return NextResponse.json({ error: "Invalid JSON request" }, { status: 400 }); }
   const parsed = schema.safeParse(body); if (!parsed.success) return NextResponse.json({ error: "Invalid role slide-link request", details: parsed.error.issues }, { status: 400 });

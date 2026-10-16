@@ -9,6 +9,8 @@ import { lockOwnedRoles, validateOperations, replaceValidatedMappings } from "..
 import { RoleSlideLinkError } from "../ppt/role-slide-link-preview";
 import type { MappingOperation } from "../ppt/role-slide-link-contract";
 import { isMemberFields } from "../ppt/member-fields.mjs";
+import { isProtectedAssignmentRole } from "./protected-assignment-roles";
+import { lockLiveAssignmentAuthority } from "./live-assignment-authority";
 const fieldsUnderPhoto = z.object({ role: z.boolean().optional(), category: z.boolean().optional(), company: z.boolean().optional() }).strict().refine(isMemberFields, "Choose Name only, Role, Category, Company, or Category and Company.").nullable();
 export const updateRoleFieldsUnderPhotoSchema = z.object({ fieldsUnderPhoto }).strict();
 const mode = z.enum(DESIGNATION_DISPLAY_MODES);
@@ -26,18 +28,17 @@ export const reorderRoleDefinitionsSchema = z.object({ orderedIds: z.array(z.str
 type Tx = Prisma.TransactionClient;
 type OwnedRole = Awaited<ReturnType<typeof lockOwnedRoles>>[number];
 const bad = (message: string, status = 409, details?: unknown) => new RoleSlideLinkError(message, status, details);
+const roleNameSlug = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
 function parse<T>(schema: z.ZodType<T>, input: unknown): T { const result = schema.safeParse(input); if (!result.success) throw bad("Invalid role request", 400, result.error.issues); return result.data; }
 function actorScope(chapterId: string, actor: ChapterActionActor, maps = false) {
   if (!chapterId) throw bad("Select a chapter", 400);
-  if (actor.chapterId !== chapterId || !actor.capabilities.includes("roles.manage") || (maps && !actor.capabilities.includes("ppt.edit"))) throw bad("Forbidden", 403);
+  if (actor.chapterId !== chapterId || !(actor.capabilities.includes("assignments.manage") || actor.capabilities.includes("roles.manage")) || (maps && !actor.capabilities.includes("ppt.edit"))) throw bad("Forbidden", 403);
 }
-async function transaction<T>(db: PrismaClient, chapterId: string, actor: ChapterActionActor, action: (tx: Tx) => Promise<T>): Promise<T> {
+async function transaction<T>(db: PrismaClient, chapterId: string, actor: ChapterActionActor, action: (tx: Tx, canManageProtectedRoles: boolean) => Promise<T>): Promise<T> {
   for (let attempt = 0; attempt < 3; attempt++) {
     try { return await db.$transaction(async (tx) => {
-      const chapters = await tx.$queryRaw<{ id: string }[]>`SELECT "id" FROM "Chapter" WHERE "id" = ${chapterId} FOR UPDATE`;
-      if (chapters.length !== 1) throw bad("Chapter not found", 404);
-      const user = await tx.user.findUnique({ where: { id: actor.userId }, select: { status: true } }); if (user?.status !== "ACTIVE") throw bad("Forbidden", 403);
-      return action(tx);
+      const canManageProtectedRoles = await lockLiveAssignmentAuthority(tx, chapterId, actor.userId);
+      return action(tx, canManageProtectedRoles);
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 20_000 }); }
     catch (error) {
       const retry = error instanceof Prisma.PrismaClientKnownRequestError && (error.code === "P2034" || (error.code === "P2010" && ["40001", "40P01"].includes(String(error.meta?.code))));
@@ -75,8 +76,9 @@ async function saveMaps(tx: Tx, chapterId: string, role: OwnedRole, actor: Chapt
 function revision(role: OwnedRole, expected?: number) { if (expected !== undefined && expected !== role.mappingRevision) throw bad("Role changed since it was loaded. Refresh and retry."); }
 export async function createRoleDefinition(chapterId: string, actor: ChapterActionActor, input: unknown, db: PrismaClient = prisma) {
   const parsed = parse(createRoleDefinitionSchema, input); actorScope(chapterId, actor, parsed.mappings !== undefined);
-  const slug = parsed.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, ""); if (!slug) throw bad("Role name must contain letters or numbers.", 400);
-  return transaction(db, chapterId, actor, async (tx) => {
+  const slug = roleNameSlug(parsed.name); if (!slug) throw bad("Role name must contain letters or numbers.", 400);
+  return transaction(db, chapterId, actor, async (tx, canManageProtectedRoles) => {
+    if (!canManageProtectedRoles && isProtectedAssignmentRole(slug)) throw bad("Only a Chapter Admin may create protected roles.", 403);
     const { mappings: rows, ...data } = parsed;
     const chapter = await tx.chapter.findUniqueOrThrow({ where: { id: chapterId }, select: { settings: true } }); const configured = (chapter.settings as Record<string, unknown> | null)?.maxPerSlide;
     const maxPerSlide = parsed.maxPerSlide ?? (typeof configured === "number" && Number.isInteger(configured) && configured >= 1 && configured <= 50 ? configured : undefined);
@@ -88,8 +90,15 @@ export async function createRoleDefinition(chapterId: string, actor: ChapterActi
 }
 export async function updateRoleDefinition(chapterId: string, roleId: string, actor: ChapterActionActor, input: unknown, db: PrismaClient = prisma) {
   const parsed = parse(updateRoleDefinitionSchema, input); actorScope(chapterId, actor, parsed.mappings !== undefined);
-  return transaction(db, chapterId, actor, async (tx) => {
+  return transaction(db, chapterId, actor, async (tx, canManageProtectedRoles) => {
     const role = (await lockOwnedRoles(tx, chapterId, [roleId]))[0]; revision(role, parsed.expectedMappingRevision);
+    if (!canManageProtectedRoles) {
+      const renaming = parsed.name !== undefined && parsed.name !== role.name;
+      if ((isProtectedAssignmentRole(role.slug) && (renaming || (parsed.isActive !== undefined && parsed.isActive !== role.isActive)))
+        || (renaming && isProtectedAssignmentRole(roleNameSlug(parsed.name!)))) {
+        throw bad("Only a Chapter Admin may rename or deactivate protected roles.", 403);
+      }
+    }
     const { mappings: rows, fieldsUnderPhoto: fields, ...data } = parsed; delete data.expectedMappingRevision;
     const transition = parsed.isActive !== undefined && parsed.isActive !== role.isActive;
     if (transition && parsed.isActive === false) await seatingReferences(tx, chapterId, roleId);
@@ -119,7 +128,9 @@ export async function updateRoleFieldsUnderPhoto(chapterId: string, roleId: stri
 }
 export async function deleteRoleDefinition(chapterId: string, roleId: string, actor: ChapterActionActor, db: PrismaClient = prisma) {
   actorScope(chapterId, actor);
-  return transaction(db, chapterId, actor, async (tx) => {
+  if (!actor.capabilities.includes("roles.manage")) throw bad("Forbidden", 403);
+  return transaction(db, chapterId, actor, async (tx, canManageProtectedRoles) => {
+    if (!canManageProtectedRoles) throw bad("Forbidden", 403);
     const role = (await lockOwnedRoles(tx, chapterId, [roleId]))[0]; if (role.isActive) throw bad("Deactivate the role before deleting it.");
     const count = await tx.chapterDesignation.count({ where: { roleDefinitionId: roleId } }); if (count) throw bad("Remove the current assignments explicitly before deleting this role.", 409, { assigneeCount: count });
     await seatingReferences(tx, chapterId, roleId); await history(tx, chapterId, actor, "DELETE_ROLE", role, role, null);
