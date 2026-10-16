@@ -2,7 +2,7 @@
 
 > Living tracker. Codex/coordinator update rows here and push to branch docs/plans-20261013 (never to main/next).
 
-**Last updated:** Fri 16 Oct 2026, 16:45 IST, by Codex, from current receipts and owner 14:45 steer.
+**Last updated:** Fri 16 Oct 2026, 16:50 IST, by Codex, from current receipts and owner 14:45 steer.
 **Staging:** `9bf62baf` (next), healthy. **Production:** `67f3b924` (main), healthy. Production carries the K3.6 Showrunner fix and the 524 fix.
 **Plans:** `docs/plans/2026-10-14-pathway-K-khushi-antigravity.md`, `docs/plans/2026-10-14-pathway-S-sasha-codex.md`, `docs/plans/2026-10-14-shared-rules-wed-fri.md`. **Status authority:** this git tracker. Local evidence files remain receipts; local status copies are no longer updated.
 
@@ -43,10 +43,10 @@ A generic whole-deck proof does not make a task ✅. A task is fully DONE only w
 | ✅ | K3.4 | Champions 2+2 / 4+3 / 4+4 | !454 | pending | Evidence !454 note3487: actual2+2/4+3/4+4,19equal-size photos, six native PNGs. Temporary holder/role/slide fixtures restored or archived; original assignment IDs/fields exact. Manual pending. |
 | ✅ | K3.5 | Tenure look, R&T, under-1-year case | !454 | pending | !423 kept; !420/!422 closed |
 | 🚀 | K3.6 | Showrunner manages assignments | !467, hotfix 67f3b924 | owner check | On production 16 Oct 12:51. Neeraj and Bhagyesh already have Assignments |
-| 🔄 | K4.1 | R&T page PIN checked on the server | !464, !471 | pending | !471 on healthy9bf62baf, final deploy10712 successful. Live browser/API PIN-cookie and no-PIN compatibility proof started with short K4 lease. |
+| ✅ | K4.1 | R&T page PIN checked on the server | !464, !471 | pending | 9bf62baf live browser/API PASS: !471 note3505/!464 note3506; wrong6th429, real601s wait then200, Secure/HttpOnly/Lax12h cookie,57 absent/tampered/removed denials; CA PIN preview masked. No-PIN legacy200, R&T401. Lease released valid. |
 | ✅ | K4.2 | R&T number swap engine | !464, !468 | pending | Deployed engine PASS on9bf62baf: !468 note3501, HTTP200 real145-slide QA deck20 swaps/318 otherparts exact; duplicate+miss variant17 swaps/321 otherparts exact. Native102/104/105 inspected; F5 manual pending. |
-| ⛔ | K4.3 | R&T public page: upload, download, log | !464 | pending | Engine proven. Public post-lock flow still lacks initialized approved live fixture observer/run bindings; pre-lock page check pending current PIN proof. |
-| ⛔ | K4.4 | R&T end-to-end (synthetic QA lock) | — | pending | Engine proven; reviewed lock controller has no live baseline/job observer or initialized run bindings, and two fresh post-deploy READY decks are missing. Bounded feasibility check active; no lock applied. |
+| 🟡 | K4.3 | R&T public page: upload, download, log | !464 | pending | SC1 live PASS9bf62baf: opening time shown and actual PPTX upload409 before lock (!464 note3506). Post-lock upload/results/log/download still unproven; approved fixture observer/run bindings unavailable. |
+| ⛔ | K4.4 | R&T end-to-end (synthetic QA lock) | — | pending | Existing-tool feasibility time-box closed: reviewed controller lacks implemented live-state observer, initialized run and two fresh READY deck bindings. No lock applied; full two-deck public flow unproven. |
 | 🔄 | K5.1 | Loader on all four screens | !458, !470 | pending | !470 on healthy9bf62baf, deploy10712 successful. Four-surface re-proof queued after K4; static ETA and ready-link text included. |
 | ⛔ | K6.1 | Central Global/India stats | ? | pending | No central store/edit API, override precedence or legacy-value migration implemented; cross-chapter proof unavailable. |
 | 🟡 | K6.2 | Showrunner presentation parity | !467 | pending | K3.6 proves assignments; full presentation parity and Settings/Users/Billing/BNI denial matrix unproven; Settings link still exposed. |
@@ -108,7 +108,7 @@ A generic whole-deck proof does not make a task ✅. A task is fully DONE only w
 
 ## Totals
 
-✅ 16 · 🟡 8 · 🔄 3 · ⛔ 8 · 🚀 1 · 🚫 1 · ⏸️ 22 · ⬜ 4
+✅ 17 · 🟡 9 · 🔄 2 · ⛔ 7 · 🚀 1 · 🚫 1 · ⏸️ 22 · ⬜ 4
 
 ## Next actions (in order)
 
