@@ -21,6 +21,57 @@ export function generationElapsed(view: GenerationView, now: number, observedAt:
   return Math.max(0, end - start);
 }
 
+const FAILURE_COPY: Readonly<Record<string, { reason: string; action: string }>> = {
+  RENDER_FAILED: {
+    reason: "A slide could not be built.",
+    action: "Try Again. If it fails again, send the reference to support.",
+  },
+  ASSET_VALIDATION_FAILED: {
+    reason: "Some photos or files for this deck are missing or unreadable.",
+    action: "Check the warnings on the slides that use photos or videos, then Try Again.",
+  },
+  ARTIFACT_TOO_LARGE: {
+    reason: "The finished deck is larger than the 5 GB limit.",
+    action: "Remove large videos from slides, then Try Again.",
+  },
+  STORAGE_PRESSURE: {
+    reason: "The server is short of storage space.",
+    action: "Try again in a few minutes.",
+  },
+  PACKAGE_FAILED: {
+    reason: "The deck was built but the download file could not be created.",
+    action: "Try Again.",
+  },
+  BUNDLE_VALIDATION_FAILED: {
+    reason: "The deck was built but the download file could not be created.",
+    action: "Try Again.",
+  },
+  ARTIFACT_INVALID: {
+    reason: "The deck was built but the download file could not be created.",
+    action: "Try Again.",
+  },
+  WORKER_DISPATCH_FAILED: {
+    reason: "The deck could not be started.",
+    action: "Try Again.",
+  },
+  INTERRUPTED_TWICE: {
+    reason: "The server restarted twice while building your deck.",
+    action: "Try Again.",
+  },
+};
+
+function failureDetail(view: GenerationView): string {
+  if (!view.errorCode) return view.error || "Something went wrong while building your deck. Try Again.";
+  const copy = FAILURE_COPY[view.errorCode] ?? {
+    reason: "Something went wrong while building your deck.",
+    action: "Try Again.",
+  };
+  const reference = /^[0-9a-f]{8}/i.test(view.diagnosticId ?? "")
+    ? ` Reference: ${view.diagnosticId!.slice(0, 8)}. Quote this if you ask for help.`
+    : "";
+  return `${copy.reason} ${copy.action}${reference}`;
+}
+
 export function describeGeneration(view: GenerationView, elapsedMs: number) {
   if (view.phase === "error") {
     if (view.errorCode === "EXPIRED") return {
@@ -29,7 +80,7 @@ export function describeGeneration(view: GenerationView, elapsedMs: number) {
         ? `Decks are kept until ${new Date(view.expiresAt).toLocaleString()}. Build it again to get a new file.`
         : "Build it again to get a new file.",
     };
-    return { headline: "We Couldn't Finish Your Deck", detail: view.error || "Something went wrong while building your deck. Try Again." };
+    return { headline: "We Couldn't Finish Your Deck", detail: failureDetail(view) };
   }
   if (view.phase === "done") return { headline: "Your Deck Is Ready", detail: "" };
   if (/reconnect/i.test(view.phaseLabel)) return {

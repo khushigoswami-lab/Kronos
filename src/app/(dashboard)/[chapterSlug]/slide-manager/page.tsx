@@ -179,7 +179,7 @@ function SortableSlide({ slide, onToggle, onDelete, onClone, onEditContent, onPr
   // override the type-specific chip so red flags always win the slot.
   const infoChip = (() => {
     if (slide.copyOfSlideId) return <span className="text-xs text-muted-foreground">Follows Original</span>;
-    if (slide.isCustom && slide.slideType === "STATIC" && !linkedRole &&
+    if (slide.isCustom && (slide.slideType === "STATIC" || slide.slideType === "DESIGNATION") && !linkedRole &&
       (!health || health.status === "OK" || health.status === "UNMAPPED")) {
       return <Link href="/assignments" className="text-[10px] text-muted-foreground underline underline-offset-2 rounded-md focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2">No role linked</Link>;
     }

@@ -38,10 +38,30 @@ it.each([undefined, "OK", "UNMAPPED"] as const)("unlinked custom STATIC card sho
   expect(screen.getByRole("button", { name: "Preview Committee" })).toBeEnabled();
 });
 
+it("replaces Unmapped with No role linked for an unlinked custom DESIGNATION", () => {
+  state.slides = [{ ...state.slides[0], slideType: "DESIGNATION" }];
+  state.health = [{
+    slideId: "custom", label: "Committee", type: "DESIGNATION", section: "Opening",
+    status: "UNMAPPED", issue: "No role linked. Link a role in the Assignments page.",
+  }];
+  render(<SlideManagerPage />);
+  expect(screen.getByRole("link", { name: "No role linked" })).toHaveAttribute("href", "/assignments");
+  expect(screen.queryByText("Unmapped")).not.toBeInTheDocument();
+});
+
 it("linked custom STATIC card keeps the actual role badge", () => {
   state.health = [{ slideId: "custom", label: "Committee", type: "STATIC", section: "Opening", status: "OK",
     linkedRole: { id: "role-1", name: "Sponsor Committee", memberCount: 3 } }];
   render(<SlideManagerPage />);
   expect(screen.getByRole("link", { name: "Go to role Sponsor Committee in Assignments" })).toHaveAttribute("href", "/assignments?highlight=role-1");
+  expect(screen.queryByText("No role linked")).not.toBeInTheDocument();
+});
+
+it("linked custom DESIGNATION card keeps the actual mapped role badge", () => {
+  state.slides = [{ ...state.slides[0], slideType: "DESIGNATION" }];
+  state.health = [{ slideId: "custom", label: "Committee", type: "DESIGNATION", section: "Opening", status: "OK",
+    linkedRole: { id: "role-2", name: "Chapter President", memberCount: 1 } }];
+  render(<SlideManagerPage />);
+  expect(screen.getByRole("link", { name: "Go to role Chapter President in Assignments" })).toHaveAttribute("href", "/assignments?highlight=role-2");
   expect(screen.queryByText("No role linked")).not.toBeInTheDocument();
 });

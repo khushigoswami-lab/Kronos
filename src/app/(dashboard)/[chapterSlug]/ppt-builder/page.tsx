@@ -665,7 +665,7 @@ export default function PPTBuilderPage() {
                     {generating ? "Generating..." : "Auto Generate PPT"}
                   </Button>
                   {pptJob.progress.phase !== "idle" && (
-                    <PptGenerationProgress progress={pptJob.progress} variant="compact" onRetry={handleAutoGenerate} downloadLabel="Download ZIP" />
+                    <PptGenerationProgress progress={pptJob.progress} variant="compact" onRetry={handleAutoGenerate} />
                   )}
                 </div>
               </div>
@@ -1199,7 +1199,7 @@ export default function PPTBuilderPage() {
             {generating ? "Generating..." : "Save & Generate PPT"}
           </Button>
           {mode === "manual" && pptJob.progress.phase !== "idle" && (
-            <PptGenerationProgress progress={pptJob.progress} variant="compact" onRetry={generatePPT} downloadLabel="Download ZIP" />
+            <PptGenerationProgress progress={pptJob.progress} variant="compact" onRetry={generatePPT} />
           )}
         </div>
       </div>
