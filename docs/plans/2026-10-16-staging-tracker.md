@@ -2,7 +2,7 @@
 
 > Living tracker. Codex/coordinator update rows here and push to branch docs/plans-20261013 (never to main/next).
 
-**Last updated:** Fri 16 Oct 2026, 18:08 IST, by Codex, from current receipts and owner 14:45 steer.
+**Last updated:** Fri16Oct2026, 18:09 IST, by Codex, owner17:45 scope.
 **Staging:** `21ae30b2` (next), healthy. **Production (owner release):** `64dea749` (main), pipeline2528, deployed17:41; includes first-profile fix. Codex performs no production action.
 **Plans:** `docs/plans/2026-10-14-pathway-K-khushi-antigravity.md`, `docs/plans/2026-10-14-pathway-S-sasha-codex.md`, `docs/plans/2026-10-14-shared-rules-wed-fri.md`. **Status authority:** this git tracker. Local evidence files remain receipts; local status copies are no longer updated.
 
@@ -117,8 +117,8 @@ Owner17:45: finish only these merged partial items, 30?60minutes each, then fina
 
 1. K5.1 group closed partial with !458 note3525/!470 note3527; no jobs remain running. K1.1 diagnosis, K2.3/K2.4 authorized synthetic member submissions/approval, K3.3 qualifying synthetic members, K4.3 one approved synthetic-lock flow, K6.2 Settings-link fix and denial matrix, S4.3 upload MIME proof are the remaining bounded lane.
 2. S4.1 conditional gate checked: no accepted closure/current sealed activation bundle and concrete reviewed rollback; stays yellow, no activation.
-3. !473 main?next merge-back is open at3bfbb863; entire tree equals next21ae30b2. Argon high OK; CI2532 pending. K6.2 small MR follows. Merge only green/reviewed heads in windows, max3; confirm staging SHA between windows.
-4. qa-test OTP=false now under coordinator17:45 authorization; PIN/emails preserved, email delivery disabled. Restore OTP through coordinator after crop/product-photo submissions/proof.
+3. !473 main-to-next merged18:01 as503d49f1 (Argon OK/CI2532 green); !474 Settings navigation merged18:08 as740df5cf (Argon OK/CI2536 green). Final next deployment pending; confirm health before fresh proofs. Two merges in18:00 window.
+4. Coordinator restored qa-test OTP=true after the synthetic submissions/proofs; PIN preserved and all member emails unchanged. Email delivery remains disabled.
 5. S5.5 coordinator proof is green. First-profile fix is owner-released on production64dea749. Backend implementation stays paused; never merge !466.
 
 ## Owner decisions and actions
@@ -137,6 +137,13 @@ Owner17:45: finish only these merged partial items, 30?60minutes each, then fina
 ## Owner 14:45 execution rules
 
 By20:00 each active K row must be ✅ or 🟡/⛔ with one-line reason. Maximum4 workers;30minutes per unresolved criterion; simplest actual evidence; no further proof-tool expansion. Argon high reviews except Astra for K4, maximum2 rounds/MR. Merge up to3 per16:00/17:00 window; confirm served SHA after deployment. No production, seed/cleanup jobs, or !466 merge. Backend remains paused. Owner status at16:10,17:10,18:30,20:00.
+
+## Retained synthetic QA data (owner handover)
+
+- Aster Fixture01 (`ea10a820-303e-4336-abf0-49c49c3a9b1e`): approved submission `b35734f9-2b0a-4408-8f2c-6147d6b885ba`; synthetic portrait, crop x=0.35/y=0.6/zoom=1.4, DOB1990-10-24, one synthetic product photo, product video field null. These are intentionally retained for Khushi. No pending submission remains; email unchanged.
+- Actual upload objects (portrait PNG, product PNG, unapproved JPEG) and submission/profile audit history remain. Full media paths and hashes are in `artifacts/pathways-20261016/k23/owner1745-live-21ae30b2/approved-fixture.json`; no cleanup job ran.
+- Temporary layout probe was restored to CUSTOM. Coordinator confirms qa-test OTP=true, PIN preserved, member emails unchanged, and email delivery disabled. Lease443a267b31b24eec814e9f7f4663edda released valid on21ae30b2.
+- Earlier synthetic fixtures and final club-proof additions will be reconciled below before stopping; no deletion is implied by this inventory.
 
 ## Risks
 
