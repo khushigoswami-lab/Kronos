@@ -15,6 +15,16 @@ beforeEach(() => {
   vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, json: async () => ({ data: state.response }) })));
 });
 describe("live module sidebar", () => {
+  it.each([[], ["/showrunner", "/slide-manager"], ["/showrunner", "/settings"]])("hides Settings for a Showrunner-only member with pages %j", async (...allowedPages) => {
+    state.user.role = "LT_MEMBER";
+    state.user.designations = ["showrunner"];
+    state.user.allowedPages = allowedPages;
+    state.response = { planKeys: ["ppt"], modules: [] };
+    render(<Sidebar />);
+    expect(await screen.findByRole("link", { name: "Showrunner" })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Settings" })).not.toBeInTheDocument();
+  });
+
   it("treats a fetched empty entitlement list as authoritative rather than restoring stale JWT keys", async () => {
     render(<Sidebar />);
     await waitFor(() => expect(screen.queryByRole("link", { name: "Slide Manager" })).not.toBeInTheDocument());
