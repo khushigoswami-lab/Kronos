@@ -2,7 +2,7 @@
 
 > Living tracker. Codex/coordinator update rows here and push to branch docs/plans-20261013 (never to main/next).
 
-**Last updated:** Fri 16 Oct 2026, 16:50 IST, by Codex, from current receipts and owner 14:45 steer.
+**Last updated:** Fri 16 Oct 2026, 16:55 IST, by Codex, from current receipts and owner 14:45 steer.
 **Staging:** `9bf62baf` (next), healthy. **Production:** `67f3b924` (main), healthy. Production carries the K3.6 Showrunner fix and the 524 fix.
 **Plans:** `docs/plans/2026-10-14-pathway-K-khushi-antigravity.md`, `docs/plans/2026-10-14-pathway-S-sasha-codex.md`, `docs/plans/2026-10-14-shared-rules-wed-fri.md`. **Status authority:** this git tracker. Local evidence files remain receipts; local status copies are no longer updated.
 
@@ -29,7 +29,7 @@ A generic whole-deck proof does not make a task ✅. A task is fully DONE only w
 |---|---|---|---|---|---|
 | 🟡 | K1.1 | Deck follows Slide Manager order; numbers update | !463 | pending | [Evidence note3466](https://gitlab.letsdoitsmartly.com/tds/kronos/-/merge_requests/463#note_3466): emitted current/saved order exact;23 enabled zero outputs unresolved; time-box closed; effective sections restored, explicit list retained. |
 | ✅ | K1.2 | Download PPT button matches the server rule | !463 | pending | SC1–SC3 pass |
-| 🔄 | K1.3 | Linked role shown on custom slides | !463, !470 | pending | !470 on healthy9bf62baf, deploy10712 successful. Two disabled synthetic candidate rows prepared for badge/link re-proof after K4 lease. |
+| ✅ | K1.3 | Linked role shown on custom slides | !463, !470 | pending | 9bf62baf !470 note3508: populated linked badge+slide-health role exact, unlinked No role linked, correct Assignments links. Existing empty-role warning priority retained. UI-only/source-test SC3; no new deck. Fixtures restored/archived, lease valid; manual pending. |
 | ✅ | K1.4 | Delete copies, Undo, 30-day restore | !452 | pending | SC1–SC4 pass on f15bde61; screen recording pending |
 | ✅ | K2.1 | Text never cut (Speaker Rotation, stats) | !456 | pending | SC1–SC4 pass |
 | ✅ | K2.2 | Embedded PowerPoint launches; no fake .pptx | !456 | pending | F5 click on the embed slide is a manual check |
@@ -108,7 +108,7 @@ A generic whole-deck proof does not make a task ✅. A task is fully DONE only w
 
 ## Totals
 
-✅ 17 · 🟡 9 · 🔄 2 · ⛔ 7 · 🚀 1 · 🚫 1 · ⏸️ 22 · ⬜ 4
+✅ 18 · 🟡 9 · 🔄 1 · ⛔ 7 · 🚀 1 · 🚫 1 · ⏸️ 22 · ⬜ 4
 
 ## Next actions (in order)
 
