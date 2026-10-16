@@ -2,7 +2,7 @@
 
 > Living tracker. Codex/coordinator update rows here and push to branch docs/plans-20261013 (never to main/next).
 
-**Last updated:** Fri 16 Oct 2026, 17:45 IST, by Codex, from current receipts and owner 14:45 steer.
+**Last updated:** Fri 16 Oct 2026, 17:47 IST, by Codex, from current receipts and owner 14:45 steer.
 **Staging:** `21ae30b2` (next), healthy. **Production:** `67f3b924` (main), healthy. Production carries the K3.6 Showrunner fix and the 524 fix.
 **Plans:** `docs/plans/2026-10-14-pathway-K-khushi-antigravity.md`, `docs/plans/2026-10-14-pathway-S-sasha-codex.md`, `docs/plans/2026-10-14-shared-rules-wed-fri.md`. **Status authority:** this git tracker. Local evidence files remain receipts; local status copies are no longer updated.
 
@@ -27,14 +27,14 @@ A generic whole-deck proof does not make a task ✅. A task is fully DONE only w
 
 | | Task | What | MR | Manual | Note / blocker |
 |---|---|---|---|---|---|
-| 🟡 | K1.1 | Deck follows Slide Manager order; numbers update | !463 | pending | [Evidence note3466](https://gitlab.letsdoitsmartly.com/tds/kronos/-/merge_requests/463#note_3466): emitted current/saved order exact;23 enabled zero outputs unresolved; time-box closed; effective sections restored, explicit list retained. |
+| 🔄 | K1.1 | Deck follows Slide Manager order; numbers update | !463 | pending | Owner17:45 reopened diagnosis: classify23 enabled zero-output slides as expected skips or small bug from actual receipts/source; time-box30min. |
 | ✅ | K1.2 | Download PPT button matches the server rule | !463 | pending | SC1–SC3 pass |
 | ✅ | K1.3 | Linked role shown on custom slides | !463, !470 | pending | 9bf62baf !470 note3508: populated linked badge+slide-health role exact, unlinked No role linked, correct Assignments links. Existing empty-role warning priority retained. UI-only/source-test SC3; no new deck. Fixtures restored/archived, lease valid; manual pending. |
 | ✅ | K1.4 | Delete copies, Undo, 30-day restore | !452 | pending | SC1–SC4 pass on f15bde61; screen recording pending |
 | ✅ | K2.1 | Text never cut (Speaker Rotation, stats) | !456 | pending | SC1–SC4 pass |
 | ✅ | K2.2 | Embedded PowerPoint launches; no fake .pptx | !456 | pending | F5 click on the embed slide is a manual check |
-| 🟡 | K2.3 | Birthday photo crop | !456, !472 | pending | CA crop/DOB editor absent; member-submission path excluded for crop proof. Separate first-profile !472 PASS21ae30b2 note3520: submit200/rejected/pending0/canonical names/photo not approved. OTP=true/PIN set/original email readback confirmed. Main hotfix64dea749 CI2512+3 images ready; owner release only. |
-| 🟡 | K2.4 | Photo-video background uses the slide colour | !453 | pending | No direct CA editor/API supports productPhotos; productPhotos-only PUT400 after unsupported fields are stripped. CA portrait save200 is supported, but cannot establish product-video background; member submission path excluded by owner. |
+| 🔄 | K2.3 | Birthday photo crop | !456, !472 | pending | Owner17:45 authorizes synthetic member submissions and CA approval. Coordinator OTP=false/PIN preserved/emails unchanged on21ae30b2; crop proof starts under a short QA lease. |
+| 🔄 | K2.4 | Photo-video background uses the slide colour | !453 | pending | Owner17:45 authorizes synthetic product-photo member submissions and CA approval; OTP off confirmed. Existing proof path preparation underway; no real members. |
 | 🚀 | !472 | First-profile canonical names and schema alignment | !472; hotfix64dea749 | n/a | Owner released production64dea749, pipeline2528, deployed17:41. Staging first-profile proof PASS21ae30b2 note3520; canonical names persisted, submission rejected, pending0, photo not approved. qa-test OTP restored before owner17:45 steer. |
 | ✅ | K2.5 | Media guard tests | !453 | n/a | Test-only task |
 | ✅ | K2.7 | Skipped-slide warning shows the real cutoff | !453 | pending | Note 3460 |
@@ -50,7 +50,7 @@ A generic whole-deck proof does not make a task ✅. A task is fully DONE only w
 | ⛔ | K4.4 | R&T end-to-end (synthetic QA lock) | — | pending | Existing-tool feasibility time-box closed: reviewed controller lacks implemented live-state observer, initialized run and two fresh READY deck bindings. No lock applied; full two-deck public flow unproven. |
 | 🟡 | K5.1 | Loader on all four screens | !458, !470 | pending | [!458 note3525](https://gitlab.letsdoitsmartly.com/tds/kronos/-/merge_requests/458#note_3525), !470 note3527: 21ae30b2 failure light/dark, reconnect, Header/PPT Builder running/Ready, strict resume, ETA/ZIP wording PASS. Full state/theme matrix unproven; Showrunner reused READY; active dark capture too late. All jobs terminal, lease released valid17:33. |
 | ⛔ | K6.1 | Central Global/India stats | ? | pending | No central store/edit API, override precedence or legacy-value migration implemented; cross-chapter proof unavailable. |
-| 🟡 | K6.2 | Showrunner presentation parity | !467 | pending | K3.6 proves assignments; full presentation parity and Settings/Users/Billing/BNI denial matrix unproven; Settings link still exposed. |
+| 🔄 | K6.2 | Showrunner presentation parity | !467 | pending | Owner17:45 authorized small Showrunner-only Settings-link fix; isolated Sol6.1high build, Argon review and exact denial/presentation matrix planned. |
 | 🚫 | !466 | Khushi's visitor-cell fitting MR | !466 | — | Owner: never merge. Actual title is visitor-cell fitting; targets main from old batch branch. Khushi owns closure. |
 
 ## S: backend (waits until the UI work is proven)
@@ -109,7 +109,7 @@ A generic whole-deck proof does not make a task ✅. A task is fully DONE only w
 
 ## Totals
 
-✅ 19 · 🟡 9 · 🔄 0 · ⛔ 7 · 🚀 2 · 🚫 1 · ⏸️ 22 · ⬜ 4
+✅ 19 · 🟡 5 · 🔄 4 · ⛔ 7 · 🚀 2 · 🚫 1 · ⏸️ 22 · ⬜ 4
 
 ## Next actions (in order)
 
