@@ -2,7 +2,7 @@
 
 > Living tracker. Codex/coordinator update rows here and push to branch docs/plans-20261013 (never to main/next).
 
-**Last updated:** Fri 16 Oct 2026, 17:18 IST, by Codex, from current receipts and owner 14:45 steer.
+**Last updated:** Fri 16 Oct 2026, 17:22 IST, by Codex, from current receipts and owner 14:45 steer.
 **Staging:** `21ae30b2` (next), healthy. **Production:** `67f3b924` (main), healthy. Production carries the K3.6 Showrunner fix and the 524 fix.
 **Plans:** `docs/plans/2026-10-14-pathway-K-khushi-antigravity.md`, `docs/plans/2026-10-14-pathway-S-sasha-codex.md`, `docs/plans/2026-10-14-shared-rules-wed-fri.md`. **Status authority:** this git tracker. Local evidence files remain receipts; local status copies are no longer updated.
 
@@ -33,7 +33,7 @@ A generic whole-deck proof does not make a task ✅. A task is fully DONE only w
 | ✅ | K1.4 | Delete copies, Undo, 30-day restore | !452 | pending | SC1–SC4 pass on f15bde61; screen recording pending |
 | ✅ | K2.1 | Text never cut (Speaker Rotation, stats) | !456 | pending | SC1–SC4 pass |
 | ✅ | K2.2 | Embedded PowerPoint launches; no fake .pptx | !456 | pending | F5 click on the embed slide is a manual check |
-| 🟡 | K2.3 | Birthday photo crop | !456, !472 | pending | No direct CA crop/DOB editor (member-submission path excluded). Separate first-profile !472 now deployed healthy21ae30b2,2517/deploy10756 passed; awaiting coordinator OTP-off for one submit/reject proof. Main hotfix64dea749 CI2512/build-hotfix+3 images verified; owner release only. |
+| 🟡 | K2.3 | Birthday photo crop | !456, !472 | pending | CA crop/DOB editor absent; member-submission path excluded for crop proof. Separate first-profile !472 PASS21ae30b2, note3520: submit200/rejected/pending0/canonical names/photo not approved. Coordinator OTP restoration requested. Main hotfix64dea749 CI2512+3 images ready; owner release only. |
 | 🟡 | K2.4 | Photo-video background uses the slide colour | !453 | pending | No direct CA editor/API supports productPhotos; productPhotos-only PUT400 after unsupported fields are stripped. CA portrait save200 is supported, but cannot establish product-video background; member submission path excluded by owner. |
 | ✅ | K2.5 | Media guard tests | !453 | n/a | Test-only task |
 | ✅ | K2.7 | Skipped-slide warning shows the real cutoff | !453 | pending | Note 3460 |
