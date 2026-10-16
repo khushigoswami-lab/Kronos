@@ -11,6 +11,7 @@ import { ChapterSelector } from "./ChapterSelector";
 import { ThemeToggle } from "./ThemeToggle";
 import { UserMenu } from "./UserMenu";
 import { getVendorUrl } from "@/lib/branding";
+import { maySeeSettingsNavigation } from "@/lib/roles/settings-navigation";
 
 interface SidebarProps {
   onClose?: () => void;
@@ -144,6 +145,7 @@ export function Sidebar({ onClose }: SidebarProps) {
         </div>
 
         {DASHBOARD_NAV.filter((item) => {
+          if (item.href === "/settings" && !maySeeSettingsNavigation(session?.user)) return false;
           // PPT Builder etc. — never shown to non-super-admins
           if (item.superAdminOnly && !isSuperAdmin) return false;
           if (item.operatorOnly && !isOperator) return false;

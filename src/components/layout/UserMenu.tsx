@@ -15,6 +15,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { getInitials, cn } from "@/lib/utils";
+import { maySeeSettingsNavigation } from "@/lib/roles/settings-navigation";
 
 interface UserMenuProps {
   variant?: "header" | "sidebar";
@@ -33,6 +34,7 @@ export function UserMenu({ variant = "header" }: UserMenuProps) {
     session.user.firstName,
     session.user.lastName
   );
+  const showSettings = maySeeSettingsNavigation(session.user);
 
   const buttonClassName = variant === "sidebar"
     ? "flex items-center gap-3 p-3 rounded-md w-full justify-start hover:bg-accent transition-colors"
@@ -86,19 +88,23 @@ export function UserMenu({ variant = "header" }: UserMenuProps) {
             </p>
           </div>
         </DropdownMenuLabel>
-        <DropdownMenuSeparator />
-        <DropdownMenuItem asChild>
-          <Link href={slug ? `/${slug}/settings?tab=account` : "/settings?tab=account"} className="flex items-center cursor-pointer">
-            <User className="mr-2 h-4 w-4" />
-            Profile
-          </Link>
-        </DropdownMenuItem>
-        <DropdownMenuItem asChild>
-          <Link href={slug ? `/${slug}/settings?tab=chapter` : "/settings?tab=chapter"} className="flex items-center cursor-pointer">
-            <Settings className="mr-2 h-4 w-4" />
-            Settings
-          </Link>
-        </DropdownMenuItem>
+        {showSettings && (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem asChild>
+              <Link href={slug ? `/${slug}/settings?tab=account` : "/settings?tab=account"} className="flex items-center cursor-pointer">
+                <User className="mr-2 h-4 w-4" />
+                Profile
+              </Link>
+            </DropdownMenuItem>
+            <DropdownMenuItem asChild>
+              <Link href={slug ? `/${slug}/settings?tab=chapter` : "/settings?tab=chapter"} className="flex items-center cursor-pointer">
+                <Settings className="mr-2 h-4 w-4" />
+                Settings
+              </Link>
+            </DropdownMenuItem>
+          </>
+        )}
         <DropdownMenuSeparator />
         <DropdownMenuItem
           className="text-destructive focus:text-destructive cursor-pointer"
