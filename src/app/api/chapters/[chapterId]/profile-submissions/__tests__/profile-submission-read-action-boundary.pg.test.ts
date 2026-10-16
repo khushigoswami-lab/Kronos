@@ -83,8 +83,16 @@ describeWithOwnedFixture("profile submission GET handlers with live PostgreSQL a
       } }),
     ]);
     const [profileA, profileB] = await Promise.all([
-      prisma.memberProfile.create({ data: { memberId: memberA.id } }),
-      prisma.memberProfile.create({ data: { memberId: memberB.id } }),
+      prisma.memberProfile.create({ data: {
+        memberId: memberA.id,
+        displayFirstName: memberA.firstName,
+        displayLastName: memberA.lastName,
+      } }),
+      prisma.memberProfile.create({ data: {
+        memberId: memberB.id,
+        displayFirstName: memberB.firstName,
+        displayLastName: memberB.lastName,
+      } }),
     ]);
     const [submissionA, submissionB] = await Promise.all([
       prisma.profileSubmission.create({ data: { memberProfileId: profileA.id, memberId: memberA.id, submittedData: { chapter: "A" } } }),
