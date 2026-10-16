@@ -107,7 +107,7 @@ describe("POST /api/ppt/preview-slide/[slideKey]", () => {
     mocks.findChapter.mockResolvedValueOnce({ isReferenceChapter: false, name: "Chapter A", tagline: "Grow", meetingDay: "WEDNESDAY", pptLayoutOption: "CUSTOM", activeLayoutSnapshot: document });
     const render = vi.fn<(url: RequestInfo | URL, init?: RequestInit) => Promise<Response>>().mockResolvedValue(new Response(new ArrayBuffer(3), { status: 200 })); vi.stubGlobal("fetch", render);
     const response = await POST(request({ chapterId: "chapter-a", slideId: "slide-owned", previewMode: "draft", proposedNewRole: { metadata: { name: "New sponsor", allowMultiple: true, frequency: "WEEKLY" }, mappings: [{ slideId: "welcome", templateKey: "sponsor_card", displayOrder: 0, displayMode: "COMPANY_INFO" }], slideKey: "welcome", templateKey: "sponsor_card" } }), { params: Promise.resolve({ slideKey: "welcome" }) });
-    expect(response.status).toBe(200); expect(mocks.authorizeChapterAction).toHaveBeenCalledWith(expect.anything(), "chapter-a", "roles.manage");
+    expect(response.status).toBe(200); expect(mocks.authorizeChapterAction).toHaveBeenCalledWith(expect.anything(), "chapter-a", "assignments.manage");
     expect(mocks.buildChapterGeneratedSlides).not.toHaveBeenCalled(); expect(mocks.buildReviewedDraftRoleMappingSlides).not.toHaveBeenCalled();
     const payload = JSON.parse(render.mock.calls[0][1]!.body as string); expect(payload.data).toEqual({}); expect(payload.customSlideDef.template).toBe("sponsor_card"); expect(payload.resolved_layouts.welcome.templateKey).toBe("sponsor_card");
     expect(response.headers.get("X-Ppt-Preview-Content")).toBe("unassigned-template");
@@ -147,7 +147,7 @@ describe("POST /api/ppt/preview-slide/[slideKey]", () => {
       role: "SUPER_ADMIN",
       chapterId: "chapter-a",
       memberId: null,
-      capabilities: ["ppt.edit", "roles.manage"],
+      capabilities: ["ppt.edit", "assignments.manage"],
       permissionRevision: "live-revision",
     };
     mocks.authorizePptChapterAction.mockResolvedValue({ ok: true, chapterId: "chapter-a", actor });
@@ -284,7 +284,7 @@ describe("POST /api/ppt/preview-slide/[slideKey]", () => {
     expect(render).not.toHaveBeenCalled();
   });
 
-  it("requires the live roles.manage guard before a reviewed role-mapping preview lookup", async () => {
+  it("requires the live assignments.manage guard before a reviewed role-mapping preview lookup", async () => {
     mocks.authorizeChapterAction.mockResolvedValueOnce({
       ok: false,
       response: NextResponse.json({ error: "Forbidden" }, { status: 403 }),
@@ -314,7 +314,7 @@ describe("POST /api/ppt/preview-slide/[slideKey]", () => {
     expect(mocks.authorizeChapterAction).toHaveBeenCalledWith(
       expect.objectContaining({ user: expect.objectContaining({ id: "user-a" }) }),
       "chapter-a",
-      "roles.manage",
+      "assignments.manage",
     );
     expect(mocks.findSlide).not.toHaveBeenCalled();
     expect(mocks.buildReviewedDraftRoleMappingSlides).not.toHaveBeenCalled();
@@ -356,7 +356,7 @@ describe("POST /api/ppt/preview-slide/[slideKey]", () => {
     expect(mocks.authorizeChapterAction).toHaveBeenCalledWith(
       expect.anything(),
       "chapter-a",
-      "roles.manage",
+      "assignments.manage",
     );
     expect(mocks.buildReviewedDraftRoleMappingSlides).toHaveBeenCalledWith(
       expect.objectContaining({

@@ -17,6 +17,7 @@ import type { Session } from "next-auth";
 
 vi.mock("@/lib/prisma", () => ({
   prisma: {
+    user: { findUnique: vi.fn() },
     slideDefinition: {
       findFirst: vi.fn(),
       update: vi.fn(),
@@ -214,6 +215,7 @@ describe("R11 M34 — role-slide-mapping PUT writes updatedBy", () => {
 
 describe("R11 M34 — designation single POST writes updatedBy", () => {
   it("stamps updatedBy on a fresh chapterDesignation create", async () => {
+    vi.mocked(prisma.user.findUnique).mockResolvedValue({ role: "CHAPTER_ADMIN", status: "ACTIVE", chapterId: CHAPTER_ID, activationPending: false } as never);
     vi.mocked(getSessionUser).mockResolvedValue({ id: ACTOR_ID, name: "Sasha" });
     vi.mocked(prisma.chapterDesignation.findFirst).mockResolvedValue(null);
     const memberId = "ddddd111-1111-4111-8111-dddddddddddd";
@@ -224,7 +226,7 @@ describe("R11 M34 — designation single POST writes updatedBy", () => {
     vi.mocked(prisma.$queryRaw).mockImplementation((query) => {
       const sql = Array.isArray(query) ? query.join("") : (query as { strings: string[] }).strings.join("");
       if (sql.includes('FROM "ChapterDesignation"')) return Promise.resolve([]) as never;
-      if (sql.includes('FROM "Chapter"')) return Promise.resolve([{ id: CHAPTER_ID }]) as never;
+      if (sql.includes('FROM "Chapter"')) return Promise.resolve([{ id: CHAPTER_ID, status: "ACTIVE" }]) as never;
       if (sql.includes('FROM "User"')) return Promise.resolve([{ id: ACTOR_ID }]) as never;
       if (sql.includes('FROM "Member"')) return Promise.resolve([{ id: memberId }]) as never;
       if (sql.includes('FROM "RoleDefinition"')) return Promise.resolve([{ id: ROLE_ID, chapterId: CHAPTER_ID, name: "President", slug: "president", isActive: true }]) as never;

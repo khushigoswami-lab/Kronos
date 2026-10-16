@@ -174,6 +174,12 @@ function DesignationsPageInner() {
   const saveMutation = useSaveDesignations(selectedChapterId);
 
   const { data: session } = useSession();
+  const canManageProtectedRoles = session?.user?.role === "SUPER_ADMIN" || session?.user?.role === "CHAPTER_ADMIN";
+  // Session values control presentation; every write independently resolves the
+  // current chapter assignment capability and protected-role policy on server.
+  const canManageRoles = canManageProtectedRoles || (session?.user?.role === "LT_MEMBER" && (
+    session.user.designations?.includes("showrunner") || session.user.allowedPages?.includes("/showrunner")
+  ));
   const [bulkOpen, setBulkOpen] = useState(false);
   const [assignments, setAssignments] = useState<RoleAssignment[]>([]);
   // Snapshot of the last-known-saved state. Used to compute the unsaved-change
@@ -336,7 +342,7 @@ function DesignationsPageInner() {
   // every keystroke in the form would tear down + reattach the global
   // listener (narrow race where Ctrl/Cmd+S could briefly be no-op).
   const handleSave = useCallback(async () => {
-    if (!selectedChapterId || assignmentLock.current !== "idle") return;
+    if (!canManageRoles || !selectedChapterId || assignmentLock.current !== "idle") return;
     if (hasDuplicates) {
       toast.error("Some members are assigned twice with the same sub-role. Type a distinct sub-role for each highlighted row.");
       return;
@@ -360,7 +366,7 @@ function DesignationsPageInner() {
       if (assignmentLock.current === "saving") assignmentLock.current = "idle";
       setSavingAssignments(false);
     }
-  }, [selectedChapterId, hasDuplicates, saveMutation, assignments, baselineAssignments, roleDefinitions, identityRefreshRequired]);
+  }, [canManageRoles, selectedChapterId, hasDuplicates, saveMutation, assignments, baselineAssignments, roleDefinitions, identityRefreshRequired]);
 
   // Derived change count for the sticky save bar label. Runs over a small
   // list (tens of rows at most) so memoization is fine; uses the pure diff
@@ -418,7 +424,7 @@ function DesignationsPageInner() {
         hasChanges={hasChanges}
         changeCount={changeCount}
         isSaving={saveMutation.isPending || savingAssignments}
-        canSave={!hasDuplicates && !identityRefreshRequired}
+        canSave={Boolean(canManageRoles) && !hasDuplicates && !identityRefreshRequired}
         disabledReason={identityRefreshRequired ? "Assignments were saved. Reload this page before editing again." : hasDuplicates ? "Resolve duplicate sub-roles before saving" : undefined}
         onSave={handleSave}
       />
@@ -464,7 +470,7 @@ function DesignationsPageInner() {
           identical to the previous stacked layout (preserved for users
           relying on muscle memory); the per-frequency tabs hide everything
           else; the "Manage" tab takes over from the bottom Collapsible. */}
-      <fieldset disabled={savingAssignments || identityRefreshRequired} inert={savingAssignments || identityRefreshRequired} className="min-w-0">
+      <fieldset disabled={!canManageRoles || savingAssignments || identityRefreshRequired} inert={!canManageRoles || savingAssignments || identityRefreshRequired} className="min-w-0">
       <Tabs
         value={activeTab}
         onValueChange={(v) => setActiveTab(v as FrequencyTabValue)}
@@ -615,7 +621,7 @@ function DesignationsPageInner() {
                       size="sm"
                       onClick={() => setDeletingRole(role)}
                       className="h-7 w-7 p-0 text-muted-foreground hover:text-destructive"
-                      disabled={role.assigneeCount > 0}
+                      disabled={!canManageProtectedRoles || role.assigneeCount > 0}
                       aria-label={`Delete role ${role.name}`}
                       title="Delete permanently"
                     >
@@ -650,7 +656,7 @@ function DesignationsPageInner() {
       </Tabs>
       </fieldset>
 
-      <Button variant="outline" onClick={() => setBulkOpen(true)}>Link roles to slides</Button>
+      <Button variant="outline" disabled={!canManageRoles} onClick={() => setBulkOpen(true)}>Link roles to slides</Button>
       <BulkSlideLinkDialog chapterId={selectedChapterId} actorUserId={session?.user?.id ?? null} permissionRevision={session?.user?.permissionRevision} chapterName={selectedChapter?.name ?? `Selected chapter (${selectedChapterId})`} open={bulkOpen} onOpenChange={setBulkOpen} />
       {/* Edit Role Dialog */}
       {editingRole && (

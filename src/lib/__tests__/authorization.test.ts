@@ -269,3 +269,13 @@ describe("resolveChapterUserPermissions", () => {
     expect(permissions.canReviewProfiles).toBe(false);
   });
 });
+
+describe("Showrunner canManageRoles contract", () => {
+  it("allows a live Showrunner to manage assignments while keeping LT users restricted", async () => {
+    vi.mocked(userCanAccessChapter).mockResolvedValue(true);
+    mockPrisma.chapterDesignation.count.mockImplementation(async ({ where }) => where.roleDefinition.slug.in.includes("showrunner") ? 1 : 0);
+    const result = await resolveChapterUserPermissions({ id: "u-lt", role: "LT_MEMBER", memberId: "m1", chapterId: CHAPTER_ID }, CHAPTER_ID);
+    expect(result.canManageRoles).toBe(true);
+    expect(result.canManageLtUsers).toBe(false);
+  });
+});

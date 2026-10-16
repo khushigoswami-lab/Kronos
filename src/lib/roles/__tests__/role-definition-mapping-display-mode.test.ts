@@ -17,10 +17,12 @@ const chapterId = "chapter-a";
 const actor = { userId: "actor", role: "SUPER_ADMIN", memberId: null, chapterId, capabilities: ["roles.manage", "ppt.edit"], permissionRevision: "r" } as unknown as ChapterActionActor;
 const link = { slideId: "slide_67_vp_announcement", displayOrder: 0, templateKey: "single_person" };
 
-function fakeDb(role: Record<string, unknown>) {
+function fakeDb(role: Record<string, unknown>, liveActor: ChapterActionActor = actor) {
   const tx = {
-    $queryRaw: vi.fn().mockResolvedValue([{ id: chapterId }]),
-    user: { findUnique: vi.fn().mockResolvedValue({ status: "ACTIVE" }) },
+    $queryRaw: vi.fn().mockResolvedValue([{ id: chapterId, status: "ACTIVE" }]),
+    user: { findUnique: vi.fn().mockResolvedValue({ ...liveActor, status: "ACTIVE", activationPending: false, memberId: "member-a", allowedPages: [] }) },
+    member: { findFirst: vi.fn().mockResolvedValue({ id: "member-a" }) },
+    chapterDesignation: { count: vi.fn().mockResolvedValue(1) },
     chapter: { findUniqueOrThrow: vi.fn().mockResolvedValue({ settings: {} }) },
     roleDefinition: {
       aggregate: vi.fn().mockResolvedValue({ _max: { displayOrder: 0 } }),
@@ -72,5 +74,73 @@ describe("new role links default to the role's subtitle mode", () => {
     const { db } = fakeDb(stored);
     await replaceRoleSlideMappings(chapterId, "role-1", actor, { mappings: [link] }, db);
     expect(mappedModes()).toEqual(["MEMBER_NAME"]);
+  });
+});
+
+describe("Showrunner protected role boundary", () => {
+  const showrunner = { ...actor, role: "LT_MEMBER", capabilities: ["assignments.manage", "ppt.edit"] } as ChapterActionActor;
+  const ordinary = { id: "role-1", chapterId, name: "Presenter", slug: "presenter", displayMode: "MEMBER_NAME", mappingRevision: 0, isActive: true, slideMappings: [] };
+  it("creates an ordinary role using assignment capability", async () => {
+    const { db, tx } = fakeDb(ordinary, showrunner);
+    await createRoleDefinition(chapterId, showrunner, { name: "Presenter", frequency: "WEEKLY", allowMultiple: false }, db);
+    expect(tx.roleDefinition.create).toHaveBeenCalledTimes(1);
+  });
+  it.each(["Showrunner", "President", "VP", "Vice President"])("denies creation of reserved role %s", async name => {
+    const { db, tx } = fakeDb(ordinary, showrunner);
+    await expect(createRoleDefinition(chapterId, showrunner, { name, frequency: "TENURE", allowMultiple: false }, db)).rejects.toMatchObject({ status: 403 });
+    expect(tx.roleDefinition.create).not.toHaveBeenCalled();
+  });
+  it.each(["showrunner", "president", "vp", "vice-president"])("denies rename and deactivation based on stored %s slug", async slug => {
+    const stored = { ...ordinary, slug };
+    mocks.lock.mockResolvedValue([stored]);
+    for (const input of [{ name: "Changed Role" }, { isActive: false }]) {
+      const { db, tx } = fakeDb(stored, showrunner);
+      await expect(updateRoleDefinition(chapterId, stored.id, showrunner, input, db)).rejects.toMatchObject({ status: 403 });
+      expect(tx.roleDefinition.update).not.toHaveBeenCalled();
+    }
+  });
+  it.each(["Showrunner", "President", "VP", "Vice-President"])("denies renaming an ordinary role to %s", async name => {
+    mocks.lock.mockResolvedValue([ordinary]);
+    const { db, tx } = fakeDb(ordinary, showrunner);
+    await expect(updateRoleDefinition(chapterId, ordinary.id, showrunner, { name }, db)).rejects.toMatchObject({ status: 403 });
+    expect(tx.roleDefinition.update).not.toHaveBeenCalled();
+  });
+  it("lets Showrunner edit ordinary roles and link slides", async () => {
+    mocks.lock.mockResolvedValue([ordinary]);
+    const { db, tx } = fakeDb(ordinary, showrunner);
+    await updateRoleDefinition(chapterId, ordinary.id, showrunner, { name: "Weekly Presenter" }, db);
+    expect(tx.roleDefinition.update).toHaveBeenCalledTimes(1);
+    await replaceRoleSlideMappings(chapterId, ordinary.id, showrunner, { mappings: [link] }, db);
+    expect(mappedModes()).toEqual(["MEMBER_NAME"]);
+  });
+  it("preserves admin protected role rename", async () => {
+    const stored = { ...ordinary, slug: "president" }; mocks.lock.mockResolvedValue([stored]);
+    const { db, tx } = fakeDb(stored);
+    await updateRoleDefinition(chapterId, stored.id, { ...actor, role: "CHAPTER_ADMIN" }, { name: "Chapter President" }, db);
+    expect(tx.roleDefinition.update).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("locked assignment actor authority", () => {
+  const ordinary = { id: "role-1", chapterId, name: "Presenter", slug: "presenter", displayMode: "MEMBER_NAME", mappingRevision: 0, isActive: true, slideMappings: [] };
+  it("rejects an old admin proof after demotion to ordinary LT", async () => {
+    const { db, tx } = fakeDb(ordinary, { ...actor, role: "LT_MEMBER" });
+    tx.chapterDesignation.count.mockResolvedValue(0);
+    await expect(createRoleDefinition(chapterId, actor, { name: "President", frequency: "TENURE", allowMultiple: false }, db)).rejects.toMatchObject({ status: 403 });
+    expect(tx.roleDefinition.create).not.toHaveBeenCalled();
+  });
+  it("rejects a revoked Showrunner proof before an ordinary role write", async () => {
+    const showrunner = { ...actor, role: "LT_MEMBER", capabilities: ["assignments.manage", "ppt.edit"] } as ChapterActionActor;
+    const { db, tx } = fakeDb(ordinary, showrunner);
+    tx.chapterDesignation.count.mockResolvedValue(0);
+    await expect(createRoleDefinition(chapterId, showrunner, { name: "Presenter", frequency: "WEEKLY", allowMultiple: false }, db)).rejects.toMatchObject({ status: 403 });
+    expect(tx.roleDefinition.create).not.toHaveBeenCalled();
+  });
+  it("does not let Showrunner reactivate protected authority", async () => {
+    const showrunner = { ...actor, role: "LT_MEMBER", capabilities: ["assignments.manage", "ppt.edit"] } as ChapterActionActor;
+    const stored = { ...ordinary, slug: "president", isActive: false }; mocks.lock.mockResolvedValue([stored]);
+    const { db, tx } = fakeDb(stored, showrunner);
+    await expect(updateRoleDefinition(chapterId, stored.id, showrunner, { isActive: true }, db)).rejects.toMatchObject({ status: 403 });
+    expect(tx.roleDefinition.update).not.toHaveBeenCalled();
   });
 });

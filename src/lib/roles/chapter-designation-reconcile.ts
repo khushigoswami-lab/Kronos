@@ -1,3 +1,6 @@
+import { isProtectedAssignmentRole } from "./protected-assignment-roles";
+import { lockLiveAssignmentAuthority } from "./live-assignment-authority";
+
 export type DesignationScope =
   | Readonly<{ kind: "CHAPTER"; chapterId: string }>
   | Readonly<{ kind: "MEMBER"; chapterId: string; memberId: string }>;
@@ -58,7 +61,7 @@ export type ChapterDesignationReconcilePlan = Readonly<{
 }>;
 
 export class ChapterDesignationReconcileError extends Error {
-  constructor(message: string) {
+  constructor(message: string, public status = 409) {
     super(message);
     this.name = "ChapterDesignationReconcileError";
   }
@@ -485,10 +488,14 @@ export async function applyChapterDesignationReconciliation(
     desired: readonly DesiredChapterDesignation[];
     actorUserId: string;
     requestId: string | null;
+    /** Set from the live roles.manage proof, never from request data. */
+    canManageProtectedRoles?: boolean;
   }>,
 ): Promise<ChapterDesignationReconcilePlan> {
   await lockChapter(tx, input.scope.chapterId);
-  await requireActiveActor(tx, input.actorUserId);
+  if (input.canManageProtectedRoles === undefined) await requireActiveActor(tx, input.actorUserId);
+  const canManageProtectedRoles = input.canManageProtectedRoles === undefined
+    ? true : await lockLiveAssignmentAuthority(tx, input.scope.chapterId, input.actorUserId);
   const existing = await lockScopedDesignations(tx, input.scope);
   const roleIds = [...new Set([...existing.map((row) => row.roleDefinitionId), ...input.desired.map((row) => row.roleDefinitionId)])];
   const memberIds = [...new Set(input.desired.map((row) => row.memberId))];
@@ -496,6 +503,27 @@ export async function applyChapterDesignationReconciliation(
     lockRoles(tx, input.scope.chapterId, roleIds),
     lockActiveOwnedMemberIds(tx, input.scope.chapterId, memberIds),
   ]);
+  if (!canManageProtectedRoles) {
+    // Compare the locked desired snapshot before planning writes. In particular,
+    // an omitted holder in a full replacement is a removal, and an existing ID
+    // cannot be reused to move a protected holder to a different member or role.
+    const protectedIds = new Set(roles.filter(role => isProtectedAssignmentRole(role.slug)).map(role => role.id));
+    const retained = new Set<string>();
+    for (const desired of input.desired) {
+      const byId = desired.id ? existing.find(row => row.id === desired.id) : undefined;
+      if (!protectedIds.has(desired.roleDefinitionId) && !(byId && protectedIds.has(byId.roleDefinitionId))) continue;
+      const matches = desired.id
+        ? existing.filter(row => row.id === desired.id && row.memberId === desired.memberId && row.roleDefinitionId === desired.roleDefinitionId)
+        : existing.filter(row => row.memberId === desired.memberId && row.roleDefinitionId === desired.roleDefinitionId && normalizedTitle(row.title) === normalizedTitle(desired.title));
+      if (matches.length !== 1 || retained.has(matches[0].id)) {
+        throw new ChapterDesignationReconcileError("Only a Chapter Admin may change protected role holders.", 403);
+      }
+      retained.add(matches[0].id);
+    }
+    if (existing.some(row => protectedIds.has(row.roleDefinitionId) && !retained.has(row.id))) {
+      throw new ChapterDesignationReconcileError("Only a Chapter Admin may change protected role holders.", 403);
+    }
+  }
   const plan = reconcileChapterDesignations({ scope: input.scope, existing, desired: input.desired, ownedMemberIds, roles });
   await applyChapterDesignationPlan(tx, plan, { actorUserId: input.actorUserId, requestId: input.requestId });
   return plan;
