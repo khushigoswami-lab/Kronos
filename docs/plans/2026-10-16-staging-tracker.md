@@ -2,7 +2,7 @@
 
 > Living tracker. Codex/coordinator update rows here and push to branch docs/plans-20261013 (never to main/next).
 
-**Last updated:** 2026-10-16T17:54:31.224385+05:30 by Codex, owner17:45 scope.
+**Last updated:** Fri 16 Oct 2026, 18:02 IST, by Codex, from current receipts and owner 14:45 steer.
 **Staging:** `21ae30b2` (next), healthy. **Production (owner release):** `64dea749` (main), pipeline2528, deployed17:41; includes first-profile fix. Codex performs no production action.
 **Plans:** `docs/plans/2026-10-14-pathway-K-khushi-antigravity.md`, `docs/plans/2026-10-14-pathway-S-sasha-codex.md`, `docs/plans/2026-10-14-shared-rules-wed-fri.md`. **Status authority:** this git tracker. Local evidence files remain receipts; local status copies are no longer updated.
 
@@ -33,8 +33,8 @@ A generic whole-deck proof does not make a task ✅. A task is fully DONE only w
 | ✅ | K1.4 | Delete copies, Undo, 30-day restore | !452 | pending | SC1–SC4 pass on f15bde61; screen recording pending |
 | ✅ | K2.1 | Text never cut (Speaker Rotation, stats) | !456 | pending | SC1–SC4 pass |
 | ✅ | K2.2 | Embedded PowerPoint launches; no fake .pptx | !456 | pending | F5 click on the embed slide is a manual check |
-| 🔄 | K2.3 | Birthday photo crop | !456, !472 | pending | Owner17:45 authorizes synthetic member submissions and CA approval. Coordinator OTP=false/PIN preserved/emails unchanged on21ae30b2; crop proof starts under a short QA lease. |
-| 🔄 | K2.4 | Photo-video background uses the slide colour | !453 | pending | Owner17:45 authorizes synthetic product-photo member submissions and CA approval; OTP off confirmed. Existing proof path preparation underway; no real members. |
+| 🟡 | K2.3 | Birthday photo crop | !456, !472 | pending | 21ae30b2 actual approved synthetic Aster/deck: Birthday crop matches .35/.6/1.4; Weekly stays uncropped in CUSTOM and CHAPTER_SUMMARY, so SC1 fails. Native57/132 retained. Layout restoredCUSTOM; lease released; coordinator OTP=true/PIN/emails preserved. |
+| 🟡 | K2.4 | Photo-video background uses the slide colour | !453 | pending | Approved Aster product-photo movie exists (separate from timer); frame padding black matches actual black panel. Nonblack-theme case and render-time delta remain unproven; bounded group closed. Synthetic media retained; layout restoredCUSTOM; OTP=true confirmed. |
 | 🚀 | !472 | First-profile canonical names and schema alignment | !472; hotfix64dea749 | n/a | Owner released production64dea749, pipeline2528, deployed17:41. Staging first-profile proof PASS21ae30b2 note3520; canonical names persisted, submission rejected, pending0, photo not approved. qa-test OTP restored before owner17:45 steer. |
 | ✅ | K2.5 | Media guard tests | !453 | n/a | Test-only task |
 | ✅ | K2.7 | Skipped-slide warning shows the real cutoff | !453 | pending | Note 3460 |
@@ -66,7 +66,7 @@ A generic whole-deck proof does not make a task ✅. A task is fully DONE only w
 | ⛔ | S2.2 | Admin-removed members stay removed | !457 | Owner decision: 5 PALMS differences |
 | ⛔ | S3.1 | Retry after a rejected submit | !461 | Review finding: import time can masquerade as download time across the cutoff |
 | 🟡 | S4.1 | Database port closed to the network | !459 | Owner17:45 conditional check: latest Astra3297 has4 findings; revised local bundle lacks accepted closure/current seal and concrete reviewed rollback session. Prerequisite not established; no activation or DB recreation; runtime/LAN5433 proof unexecuted. |
-| 🟡 | S4.3 | Block SVG uploads | !464 | Not exercised live |
+| ✅ | S4.3 | Block SVG uploads | !464 | Live21ae30b2 qa-test public upload: SVG400, SVG disguised as JPEG400, real JPEG200 and PNG200; all synthetic, actual responses retained. Lease released valid, OTP restored. MR evidence posting follows. |
 | ✅ | S4.4 | LT page paths normalised | !455 | SC2 pass |
 | ⛔ | S5.1 | Add Member with exact-name auto-link | !457 | Same as S2.2 |
 | ✅ | S5.5 | Super Admin lands on a live chapter | !455 | Coordinator Super Admin proof: !455 note3523, SC1-SC5 PASS on staging21ae30b2. |
@@ -109,7 +109,7 @@ A generic whole-deck proof does not make a task ✅. A task is fully DONE only w
 
 ## Totals
 
-✅ 19 · 🟡 5 · 🔄 4 · ⛔ 7 · 🚀 2 · 🚫 1 · ⏸️ 22 · ⬜ 4
+✅ 20 · 🟡 6 · 🔄 2 · ⛔ 7 · 🚀 2 · 🚫 1 · ⏸️ 22 · ⬜ 4
 
 ## Next actions (in order)
 
