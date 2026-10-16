@@ -2,7 +2,7 @@
 
 > Living tracker. Codex/coordinator update rows here and push to branch docs/plans-20261013 (never to main/next).
 
-**Last updated:** Fri16Oct2026, 18:09 IST, by Codex, owner17:45 scope.
+**Last updated:** Fri 16 Oct 2026, 18:10 IST, by Codex, from current receipts and owner 14:45 steer.
 **Staging:** `21ae30b2` (next), healthy. **Production (owner release):** `64dea749` (main), pipeline2528, deployed17:41; includes first-profile fix. Codex performs no production action.
 **Plans:** `docs/plans/2026-10-14-pathway-K-khushi-antigravity.md`, `docs/plans/2026-10-14-pathway-S-sasha-codex.md`, `docs/plans/2026-10-14-shared-rules-wed-fri.md`. **Status authority:** this git tracker. Local evidence files remain receipts; local status copies are no longer updated.
 
@@ -27,7 +27,7 @@ A generic whole-deck proof does not make a task ✅. A task is fully DONE only w
 
 | | Task | What | MR | Manual | Note / blocker |
 |---|---|---|---|---|---|
-| 🔄 | K1.1 | Deck follows Slide Manager order; numbers update | !463 | pending | Owner17:45 reopened diagnosis: classify23 enabled zero-output slides as expected skips or small bug from actual receipts/source; time-box30min. |
+| 🟡 | K1.1 | Deck follows Slide Manager order; numbers update | !463 | pending | Owner17:45 diagnosis complete: all23 omitted definitions explained by historical inputs (8 empty roles/9 missing media/2 interleave-only/4 conditional). All3 actual decks emitted requested order; no small bug. Literal definition-to-physical-run comparison remains false; manual acceptance pending. !463 reconciliation evidence attached. |
 | ✅ | K1.2 | Download PPT button matches the server rule | !463 | pending | SC1–SC3 pass |
 | ✅ | K1.3 | Linked role shown on custom slides | !463, !470 | pending | 9bf62baf !470 note3508: populated linked badge+slide-health role exact, unlinked No role linked, correct Assignments links. Existing empty-role warning priority retained. UI-only/source-test SC3; no new deck. Fixtures restored/archived, lease valid; manual pending. |
 | ✅ | K1.4 | Delete copies, Undo, 30-day restore | !452 | pending | SC1–SC4 pass on f15bde61; screen recording pending |
@@ -109,7 +109,7 @@ A generic whole-deck proof does not make a task ✅. A task is fully DONE only w
 
 ## Totals
 
-✅ 20 · 🟡 6 · 🔄 2 · ⛔ 7 · 🚀 2 · 🚫 1 · ⏸️ 22 · ⬜ 4
+✅ 20 · 🟡 7 · 🔄 1 · ⛔ 7 · 🚀 2 · 🚫 1 · ⏸️ 22 · ⬜ 4
 
 ## Next actions (in order)
 
