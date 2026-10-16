@@ -27,28 +27,28 @@ A generic whole-deck proof does not make a task ✅. A task is fully DONE only w
 
 | | Task | What | MR | Manual | Note / blocker |
 |---|---|---|---|---|---|
-| ?? | K1.1 | Deck follows Slide Manager order; numbers update | !463 | pending | [Evidence note3466](https://gitlab.letsdoitsmartly.com/tds/kronos/-/merge_requests/463#note_3466): emitted current/saved order exact;23 enabled zero outputs unresolved; time-box closed; effective sections restored, explicit list retained. |
+| 🟡 | K1.1 | Deck follows Slide Manager order; numbers update | !463 | pending | [Evidence note3466](https://gitlab.letsdoitsmartly.com/tds/kronos/-/merge_requests/463#note_3466): emitted current/saved order exact;23 enabled zero outputs unresolved; time-box closed; effective sections restored, explicit list retained. |
 | ✅ | K1.2 | Download PPT button matches the server rule | !463 | pending | SC1–SC3 pass |
-| ?? | K1.3 | Linked role shown on custom slides | !463 | pending | Actual Unmapped label failure posted3466; separate K1.3+K5.1 fix building on f15bde61. |
+| 🔄 | K1.3 | Linked role shown on custom slides | !463 | pending | Actual Unmapped label failure posted3466; separate K1.3+K5.1 fix building on f15bde61. |
 | ✅ | K1.4 | Delete copies, Undo, 30-day restore | !452 | pending | SC1–SC4 pass on f15bde61; screen recording pending |
 | ✅ | K2.1 | Text never cut (Speaker Rotation, stats) | !456 | pending | SC1–SC4 pass |
 | ✅ | K2.2 | Embedded PowerPoint launches; no fake .pptx | !456 | pending | F5 click on the embed slide is a manual check |
-| ?? | K2.3 | Birthday photo crop | !456 | pending | Portrait upload200; harness path-check HOLD before submit/approval. Bounded reuse-only recovery; group deadline15:04. |
-| ?? | K2.4 | Photo-video background uses the slide colour | !453 | pending | Staged known-background proof queued behind K2.3; local render-time measurement already posted3420. |
+| 🔄 | K2.3 | Birthday photo crop | !456 | pending | Portrait upload200; harness path-check HOLD before submit/approval. Bounded reuse-only recovery; group deadline15:04. |
+| 🔄 | K2.4 | Photo-video background uses the slide colour | !453 | pending | Staged known-background proof queued behind K2.3; local render-time measurement already posted3420. |
 | ✅ | K2.5 | Media guard tests | !453 | n/a | Test-only task |
 | ✅ | K2.7 | Skipped-slide warning shows the real cutoff | !453 | pending | Note 3460 |
-| ?? | K3.1 | Departed holder doesn't block Assignments | !454 | pending | Time-boxed live group next; unfinished proof-host expansion stopped under owner steer. |
-| ?? | K3.2 | Active members only on role and sponsor slides | !454 | pending | Batch inactive sponsor/empty-role deck evidence with K3.1 where possible. |
+| 🔄 | K3.1 | Departed holder doesn't block Assignments | !454 | pending | Time-boxed live group next; unfinished proof-host expansion stopped under owner steer. |
+| 🔄 | K3.2 | Active members only on role and sponsor slides | !454 | pending | Batch inactive sponsor/empty-role deck evidence with K3.1 where possible. |
 | 🟡 | K3.3 | Club slides: active, A→Z, names only | !463 | pending | Proven on real data (33 cards); QA clubs empty |
-| ?? | K3.4 | Champions 2+2 / 4+3 / 4+4 | !454 | pending | Eight approved synthetic photos still missing; no new tooling expansion; time-box before16:00. |
+| 🔄 | K3.4 | Champions 2+2 / 4+3 / 4+4 | !454 | pending | Eight approved synthetic photos still missing; no new tooling expansion; time-box before16:00. |
 | ✅ | K3.5 | Tenure look, R&T, under-1-year case | !454 | pending | !423 kept; !420/!422 closed |
 | 🚀 | K3.6 | Showrunner manages assignments | !467, hotfix 67f3b924 | owner check | On production 16 Oct 12:51. Neeraj and Bhagyesh already have Assignments |
 | 🟡 | K4.1 | R&T page PIN checked on the server | !464 | pending | QA PIN set; cookie, rate-limit and tamper checks not run |
-| ?? | K4.2 | R&T number swap engine | !464 | pending | Sol6.1 high building narrow real-deck XML fix now; Astra security review, target16:00/17:00. |
+| 🔄 | K4.2 | R&T number swap engine | !464 | pending | Sol6.1 high building narrow real-deck XML fix now; Astra security review, target16:00/17:00. |
 | ⛔ | K4.3 | R&T public page: upload, download, log | !464 | pending | Waits for K4.2 |
 | ⛔ | K4.4 | R&T end-to-end (synthetic QA lock) | — | pending | Waits for K4.2; tooling reviewed |
-| ?? | K5.1 | Loader on all four screens | !458 | pending | Separate K1.3+K5.1 fix building: failure/Ready wording and exact 3-to-4-minute line; Argon high review. |
-| ?? | !466 | Khushi's visitor-cell fitting MR | !466 | — | Owner: never merge. Actual title is visitor-cell fitting; targets main from old batch branch. Khushi owns closure. |
+| 🔄 | K5.1 | Loader on all four screens | !458 | pending | Separate K1.3+K5.1 fix building: failure/Ready wording and exact 3-to-4-minute line; Argon high review. |
+| 🚫 | !466 | Khushi's visitor-cell fitting MR | !466 | — | Owner: never merge. Actual title is visitor-cell fitting; targets main from old batch branch. Khushi owns closure. |
 
 ## S: backend (waits until the UI work is proven)
 
@@ -108,7 +108,7 @@ A generic whole-deck proof does not make a task ✅. A task is fully DONE only w
 
 ## Totals
 
-? 0 ? ?? 10 ? ?? 10 ? ? 0 ? ?? 10 ? ?? 10 ? ?? 22 ? ? 6
+✅ 12 · 🟡 6 · 🔄 8 · ⛔ 7 · 🚀 1 · 🚫 1 · ⏸️ 22 · ⬜ 6
 
 ## Next actions (in order)
 
@@ -123,8 +123,8 @@ A generic whole-deck proof does not make a task ✅. A task is fully DONE only w
 
 | | Item | Recommendation |
 |---|---|---|
-| ⬜ | K1.3 label | "No role linked" |
-| ⬜ | K5.1 wording fix plus time line | Approve |
+| ✅ | K1.3 label | Approved14:45: "No role linked" |
+| ✅ | K5.1 wording fix plus time line | Approved14:45 |
 | ⛔ | PALMS 5 differences (!457) | Reject; fix the name normalisation first |
 | ⏸️ | Arpit Shah sponsor identity | Parked until the rest passes |
 | ⬜ | Khushi closes !466 | — |
@@ -134,7 +134,7 @@ A generic whole-deck proof does not make a task ✅. A task is fully DONE only w
 
 ## Owner 14:45 execution rules
 
-By20:00 each active K row must be ? or ??/? with one-line reason. Maximum4 workers;30minutes per unresolved criterion; simplest actual evidence; no further proof-tool expansion. Argon high reviews except Astra for K4, maximum2 rounds/MR. Merge up to3 per16:00/17:00 window; confirm served SHA after deployment. No production, seed/cleanup jobs, or !466 merge. Backend remains paused. Owner status at16:10,17:10,18:30,20:00.
+By20:00 each active K row must be ✅ or 🟡/⛔ with one-line reason. Maximum4 workers;30minutes per unresolved criterion; simplest actual evidence; no further proof-tool expansion. Argon high reviews except Astra for K4, maximum2 rounds/MR. Merge up to3 per16:00/17:00 window; confirm served SHA after deployment. No production, seed/cleanup jobs, or !466 merge. Backend remains paused. Owner status at16:10,17:10,18:30,20:00.
 
 ## Risks
 
