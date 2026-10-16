@@ -6,6 +6,7 @@ import { prisma } from "@/lib/prisma";
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { applyChapterDesignationReconciliation, ChapterDesignationReconcileError, lockAndReadChapterDesignationScope, type DesiredChapterDesignation } from "@/lib/roles/chapter-designation-reconcile";
+import { RoleSlideLinkError } from "@/lib/ppt/role-slide-link-preview";
 
 interface RouteParams {
   params: Promise<{ chapterId: string }>;
@@ -89,7 +90,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     const session = await auth();
     const { chapterId } = await params;
 
-    const access = await authorizeChapterAction(session, chapterId, "roles.manage");
+    const access = await authorizeChapterAction(session, chapterId, "assignments.manage");
     if (!access.ok) return access.response;
 
     const body: unknown = await request.json();
@@ -109,6 +110,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
           order: assignment.order ?? index,
         })),
         actorUserId: access.actor.userId,
+        canManageProtectedRoles: access.actor.capabilities.includes("roles.manage"),
         requestId: request.headers.get("x-request-id"),
       }));
       const rows = await prisma.chapterDesignation.findMany({
@@ -173,6 +175,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
         scope,
         desired,
         actorUserId: access.actor.userId,
+        canManageProtectedRoles: access.actor.capabilities.includes("roles.manage"),
         requestId: request.headers.get("x-request-id"),
       });
 
@@ -202,8 +205,8 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     if (error instanceof z.ZodError) {
       return NextResponse.json({ error: "Validation error", details: error.flatten() }, { status: 400 });
     }
-    if (error instanceof ChapterDesignationReconcileError) {
-      return NextResponse.json({ error: error.message }, { status: 409 });
+    if (error instanceof ChapterDesignationReconcileError || error instanceof RoleSlideLinkError) {
+      return NextResponse.json({ error: error.message }, { status: error.status });
     }
     // P2002 = unique constraint violation. In practice this only fires when two
     // assignments for the same (chapter, role, member) share a normalized title.
@@ -227,7 +230,7 @@ export async function DELETE(request: NextRequest, { params }: RouteParams) {
     const session = await auth();
     const { chapterId } = await params;
 
-    const access = await authorizeChapterAction(session, chapterId, "roles.manage");
+    const access = await authorizeChapterAction(session, chapterId, "assignments.manage");
     if (!access.ok) return access.response;
 
     const body = await request.json();
@@ -257,6 +260,7 @@ export async function DELETE(request: NextRequest, { params }: RouteParams) {
             order: designation.order,
           })),
         actorUserId: access.actor.userId,
+        canManageProtectedRoles: access.actor.capabilities.includes("roles.manage"),
         requestId: request.headers.get("x-request-id"),
       });
       if (await tx.chapterDesignation.findUnique({ where: { id: designationId }, select: { id: true } })) {
@@ -267,7 +271,7 @@ export async function DELETE(request: NextRequest, { params }: RouteParams) {
     return NextResponse.json({ success: true });
   } catch (error) {
     if (error instanceof z.ZodError) return NextResponse.json({ error: "Validation error", details: error.flatten() }, { status: 400 });
-    if (error instanceof ChapterDesignationReconcileError) return NextResponse.json({ error: error.message }, { status: 409 });
+    if (error instanceof ChapterDesignationReconcileError || error instanceof RoleSlideLinkError) return NextResponse.json({ error: error.message }, { status: error.status });
     console.error("Error deleting designation:", error);
     return NextResponse.json({ error: "Internal server error" }, { status: 500 });
   }

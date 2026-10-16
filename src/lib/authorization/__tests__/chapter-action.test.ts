@@ -1798,3 +1798,24 @@ describe("live President meeting completion", () => {
     expect((await authorizeChapterAction(session(), CHAPTER_B, "meeting.complete" as Parameters<typeof authorizeChapterAction>[2])).ok).toBe(false);
   });
 });
+
+describe("Showrunner assignment capability", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockModulePolicy.mockImplementation(async actor => ({ ok: true, actor }));
+    mockPrisma.chapter.findUnique.mockResolvedValue(activeChapter);
+    mockPrisma.user.findUnique.mockResolvedValue({ ...activeAdmin, role: "LT_MEMBER", memberId: "member-a" });
+    mockPrisma.member.findFirst.mockResolvedValue({ id: "member-a", chapterId: CHAPTER_A, status: "ACTIVE" });
+    mockPrisma.chapterDesignation.findMany.mockResolvedValue([{ updatedAt: new Date("2026-10-03"), roleDefinition: { slug: "showrunner", isActive: true, updatedAt: new Date("2026-10-03") } }]);
+  });
+  it("grants assignment management without granting LT-user administration", async () => {
+    expect((await authorizeChapterAction(session("LT_MEMBER"), CHAPTER_A, "assignments.manage" as never)).ok).toBe(true);
+    const denied = await authorizeChapterAction(session("LT_MEMBER"), CHAPTER_A, "roles.manage");
+    expect(denied.ok).toBe(false);
+    if (!denied.ok) expect(denied.response.status).toBe(403);
+  });
+  it("does not grant assignment management to an ordinary LT member", async () => {
+    mockPrisma.chapterDesignation.findMany.mockResolvedValue([]);
+    expect((await authorizeChapterAction(session("LT_MEMBER"), CHAPTER_A, "assignments.manage" as never)).ok).toBe(false);
+  });
+});

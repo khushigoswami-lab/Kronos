@@ -20,7 +20,7 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
     const { chapterId, roleId } = await params; const session = await auth();
     let body: unknown; let invalidJSON = false; try { body = await request.json(); } catch { invalidJSON = true; }
     const fieldsOnly = body !== null && typeof body === "object" && !Array.isArray(body) && Object.keys(body).length === 1 && Object.hasOwn(body, "fieldsUnderPhoto");
-    const access = await authorizeChapterAction(session, chapterId, fieldsOnly ? "ppt.edit" : "roles.manage"); if (!access.ok) return access.response;
+    const access = await authorizeChapterAction(session, chapterId, fieldsOnly ? "ppt.edit" : "assignments.manage"); if (!access.ok) return access.response;
     if (!roleId) throw new RoleSlideLinkError("Role not found", 404);
     if (invalidJSON) return NextResponse.json({ error: "Invalid JSON request" }, { status: 400, headers });
     if (fieldsOnly) {

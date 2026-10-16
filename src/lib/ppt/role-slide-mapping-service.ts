@@ -3,6 +3,7 @@ import { randomUUID, createHash } from "node:crypto";
 import { z } from "zod";
 import { prisma } from "../prisma";
 import type { ChapterActionActor } from "../authorization/chapter-action";
+import { lockLiveAssignmentAuthority } from "../roles/live-assignment-authority";
 import { bulkApplyRequestSchema, slideLinkPreviewRequestSchema, type ApplyRoleSlideLinksInput, type PreviewRoleSlideLinksInput, type MappingOperation } from "./role-slide-link-contract";
 import { suggestRoleSlideLinks, type SuggestedRoleLinks, type SuggestionRole } from "./role-slide-link-suggestions";
 import { getActiveRoleDefaults, getRoleDefaultVersion } from "../roles/role-default-versions";
@@ -15,7 +16,7 @@ type Tx = Prisma.TransactionClient;
 type LockedRole = Prisma.RoleDefinitionGetPayload<{ include: { slideMappings: true } }>;
 const bad = (message: string, status = 409, details?: unknown) => new RoleSlideLinkError(message, status, details);
 function assertActor(chapterId: string, actor: ChapterActionActor) {
-  if (actor.chapterId !== chapterId || !actor.capabilities.includes("roles.manage") || !actor.capabilities.includes("ppt.edit")) throw bad("Forbidden", 403);
+  if (actor.chapterId !== chapterId || !(actor.capabilities.includes("assignments.manage") || actor.capabilities.includes("roles.manage")) || !actor.capabilities.includes("ppt.edit")) throw bad("Forbidden", 403);
 }
 function parse<T>(schema: z.ZodType<T>, input: unknown): T {
   const parsed = schema.safeParse(input); if (!parsed.success) throw bad("Invalid role slide-link request", 400, parsed.error.issues); return parsed.data;
@@ -115,6 +116,7 @@ export async function applyRoleSlideLinks(chapterId: string, actor: ChapterActio
   if (claims.operationHash !== operationsHash(parsed.operations, parsed.confirmedRoleIds)) throw bad("Reviewed mappings changed. Refresh the review.");
   try {
     return await serializable(db, async (tx) => {
+      await lockLiveAssignmentAuthority(tx, chapterId, actor.userId);
       const roles = await lockOwnedRoles(tx, chapterId, parsed.operations.map((entry) => entry.roleId));
       const replay = await tx.roleSlideLinkBatch.findUnique({ where: receiptWhere(chapterId, "APPLY", parsed.idempotencyKey) }); if (replay) return receiptResult(replay, actor, hash);
       for (const role of roles) {
@@ -166,6 +168,7 @@ export async function undoRoleSlideLinks(chapterId: string, actor: ChapterAction
   const revisions = retainedRevisionsSchema.parse(parent.afterRevisions); const beforeMappings = retainedMappingsSchema.parse(parent.beforeMappings);
   try {
     return await serializable(db, async (tx) => {
+      await lockLiveAssignmentAuthority(tx, chapterId, actor.userId);
       let roles: LockedRole[];
       try { roles = await lockOwnedRoles(tx, chapterId, revisions.map((role) => role.roleId)); } catch (error) { if (error instanceof RoleSlideLinkError && error.status === 404) throw bad("Role was deleted after Apply. Undo is unavailable."); throw error; }
       const replay = await tx.roleSlideLinkBatch.findUnique({ where: receiptWhere(chapterId, "UNDO", key) }); if (replay) return receiptResult(replay, actor, hash);
