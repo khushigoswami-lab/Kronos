@@ -2,7 +2,7 @@
 
 > Living tracker. Codex/coordinator update rows here and push to branch docs/plans-20261013 (never to main/next).
 
-**Last updated:** Fri 16 Oct 2026, 17:23 IST, by Codex, from current receipts and owner 14:45 steer.
+**Last updated:** Fri16Oct2026, 17:24 IST, by Codex, live receipts and coordinator confirmation.
 **Staging:** `21ae30b2` (next), healthy. **Production:** `67f3b924` (main), healthy. Production carries the K3.6 Showrunner fix and the 524 fix.
 **Plans:** `docs/plans/2026-10-14-pathway-K-khushi-antigravity.md`, `docs/plans/2026-10-14-pathway-S-sasha-codex.md`, `docs/plans/2026-10-14-shared-rules-wed-fri.md`. **Status authority:** this git tracker. Local evidence files remain receipts; local status copies are no longer updated.
 
@@ -35,6 +35,7 @@ A generic whole-deck proof does not make a task ✅. A task is fully DONE only w
 | ✅ | K2.2 | Embedded PowerPoint launches; no fake .pptx | !456 | pending | F5 click on the embed slide is a manual check |
 | 🟡 | K2.3 | Birthday photo crop | !456, !472 | pending | CA crop/DOB editor absent; member-submission path excluded for crop proof. Separate first-profile !472 PASS21ae30b2 note3520: submit200/rejected/pending0/canonical names/photo not approved. OTP=true/PIN set/original email readback confirmed. Main hotfix64dea749 CI2512+3 images ready; owner release only. |
 | 🟡 | K2.4 | Photo-video background uses the slide colour | !453 | pending | No direct CA editor/API supports productPhotos; productPhotos-only PUT400 after unsupported fields are stripped. CA portrait save200 is supported, but cannot establish product-video background; member submission path excluded by owner. |
+| ✅ | !472 | First-profile canonical names and schema alignment | !472; hotfix64dea749 | n/a | PROVEN21ae30b2, [note3520](https://gitlab.letsdoitsmartly.com/tds/kronos/-/merge_requests/472#note_3520): first submit200, rejected, pending0, canonical names stored, photo not approved; OTP=true/PIN preserved/original email confirmed. Hotfix64dea7496b33769cd866708be09b71401ca9931a, Argon OK, CI2512/build-hotfix green, app/ppt-service/worker tags64dea749 verified; owner production decision only. |
 | ✅ | K2.5 | Media guard tests | !453 | n/a | Test-only task |
 | ✅ | K2.7 | Skipped-slide warning shows the real cutoff | !453 | pending | Note 3460 |
 | ✅ | K3.1 | Departed holder doesn't block Assignments | !454 | pending | Evidence !454 note3487: inactive-holder badge; ordinary assignment save200; owned inactive holder remove200. Kestrel ACTIVE restored and original IDs/fields exact. Manual recording pending. |
@@ -108,7 +109,7 @@ A generic whole-deck proof does not make a task ✅. A task is fully DONE only w
 
 ## Totals
 
-✅ 18 · 🟡 9 · 🔄 1 · ⛔ 7 · 🚀 1 · 🚫 1 · ⏸️ 22 · ⬜ 4
+✅ 19 · 🟡 9 · 🔄 1 · ⛔ 7 · 🚀 1 · 🚫 1 · ⏸️ 22 · ⬜ 4
 
 ## Next actions (in order)
 
@@ -137,7 +138,7 @@ By20:00 each active K row must be ✅ or 🟡/⛔ with one-line reason. Maximum4
 
 ## Risks
 
-- **First-profile submission defect:** Indigo reproduced P2011; coordinator reports the same NOT NULL mismatch on production. !472 merged as21ae30b2 with Argon OK and green exact-head CI; final staging deploy/live proof pending. Main-based hotfix64dea749 CI2512/build-hotfix green and all3 image tags verified; owner release only.
+- **First-profile fix proven:** !472 on21ae30b2, note3520; first submit200/rejected/pending0/canonical names persisted and photo not approved. Coordinator confirms OTP=true, PIN and original email preserved. Main hotfix64dea749 has Argon OK, green CI2512/build-hotfix and all3 verified image tags. Production remains owner-only.
 
 - **Staging OTP emails not delivered:** DISABLE_EMAILS is a deliberate safeguard; no provider attempt or readable OTP exists. Keep email disabled. Owner directs an OTP-off first-profile diagnostic; no OTP-on live result is claimed.
 
