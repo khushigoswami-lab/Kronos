@@ -2,7 +2,7 @@
 
 > Living tracker. Codex/coordinator update rows here and push to branch docs/plans-20261013 (never to main/next).
 
-**Last updated:** Fri 16 Oct 2026, 17:30 IST, by Codex, from current receipts and owner 14:45 steer.
+**Last updated:** Fri 16 Oct 2026, 17:33 IST, by Codex, from current receipts and owner 14:45 steer.
 **Staging:** `21ae30b2` (next), healthy. **Production:** `67f3b924` (main), healthy. Production carries the K3.6 Showrunner fix and the 524 fix.
 **Plans:** `docs/plans/2026-10-14-pathway-K-khushi-antigravity.md`, `docs/plans/2026-10-14-pathway-S-sasha-codex.md`, `docs/plans/2026-10-14-shared-rules-wed-fri.md`. **Status authority:** this git tracker. Local evidence files remain receipts; local status copies are no longer updated.
 
@@ -48,7 +48,7 @@ A generic whole-deck proof does not make a task ✅. A task is fully DONE only w
 | ✅ | K4.2 | R&T number swap engine | !464, !468 | pending | Deployed engine PASS on9bf62baf: !468 note3501, HTTP200 real145-slide QA deck20 swaps/318 otherparts exact; duplicate+miss variant17 swaps/321 otherparts exact. Native102/104/105 inspected; F5 manual pending. |
 | 🟡 | K4.3 | R&T public page: upload, download, log | !464 | pending | SC1 live PASS9bf62baf: opening time shown and actual PPTX upload409 before lock (!464 note3506). Post-lock upload/results/log/download still unproven; approved fixture observer/run bindings unavailable. |
 | ⛔ | K4.4 | R&T end-to-end (synthetic QA lock) | — | pending | Existing-tool feasibility time-box closed: reviewed controller lacks implemented live-state observer, initialized run and two fresh READY deck bindings. No lock applied; full two-deck public flow unproven. |
-| 🔄 | K5.1 | Loader on all four screens | !458, !470 | pending | 21ae30b2: real failure light/dark and reconnect/Ready PASS; ETA and Download Deck (ZIP) observed. Showrunner resume received cached READY job, so running-resume remains unproven; GET200 reconciled terminal. Header/PPT Builder checks continue within the same30min lease. |
+| 🟡 | K5.1 | Loader on all four screens | !458, !470 | pending | 21ae30b2: failure light/dark, reconnect, Header and PPT Builder running/Ready, strict leave/return resume, ETA and ZIP wording PASS. Full state/theme matrix unproven; Showrunner reused READY; active dark theme finished too early. All jobs terminal, lease released valid17:33; bounded sweep closed. |
 | ⛔ | K6.1 | Central Global/India stats | ? | pending | No central store/edit API, override precedence or legacy-value migration implemented; cross-chapter proof unavailable. |
 | 🟡 | K6.2 | Showrunner presentation parity | !467 | pending | K3.6 proves assignments; full presentation parity and Settings/Users/Billing/BNI denial matrix unproven; Settings link still exposed. |
 | 🚫 | !466 | Khushi's visitor-cell fitting MR | !466 | — | Owner: never merge. Actual title is visitor-cell fitting; targets main from old batch branch. Khushi owns closure. |
@@ -109,7 +109,7 @@ A generic whole-deck proof does not make a task ✅. A task is fully DONE only w
 
 ## Totals
 
-✅ 19 · 🟡 9 · 🔄 1 · ⛔ 7 · 🚀 1 · 🚫 1 · ⏸️ 22 · ⬜ 4
+✅ 19 · 🟡 10 · 🔄 0 · ⛔ 7 · 🚀 1 · 🚫 1 · ⏸️ 22 · ⬜ 4
 
 ## Next actions (in order)
 
