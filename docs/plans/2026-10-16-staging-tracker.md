@@ -2,7 +2,7 @@
 
 > Living tracker. Codex/coordinator update rows here and push to branch docs/plans-20261013 (never to main/next).
 
-**Last updated:** Fri 16 Oct 2026, 18:02 IST, by Codex, from current receipts and owner 14:45 steer.
+**Last updated:** Fri 16 Oct 2026, 18:04 IST, by Codex, from current receipts and owner 14:45 steer.
 **Staging:** `21ae30b2` (next), healthy. **Production (owner release):** `64dea749` (main), pipeline2528, deployed17:41; includes first-profile fix. Codex performs no production action.
 **Plans:** `docs/plans/2026-10-14-pathway-K-khushi-antigravity.md`, `docs/plans/2026-10-14-pathway-S-sasha-codex.md`, `docs/plans/2026-10-14-shared-rules-wed-fri.md`. **Status authority:** this git tracker. Local evidence files remain receipts; local status copies are no longer updated.
 
@@ -50,7 +50,7 @@ A generic whole-deck proof does not make a task ✅. A task is fully DONE only w
 | ⛔ | K4.4 | R&T end-to-end (synthetic QA lock) | — | pending | Existing-tool feasibility time-box closed: reviewed controller lacks implemented live-state observer, initialized run and two fresh READY deck bindings. No lock applied; full two-deck public flow unproven. |
 | 🟡 | K5.1 | Loader on all four screens | !458, !470 | pending | [!458 note3525](https://gitlab.letsdoitsmartly.com/tds/kronos/-/merge_requests/458#note_3525), !470 note3527: 21ae30b2 failure light/dark, reconnect, Header/PPT Builder running/Ready, strict resume, ETA/ZIP wording PASS. Full state/theme matrix unproven; Showrunner reused READY; active dark capture too late. All jobs terminal, lease released valid17:33. |
 | ⛔ | K6.1 | Central Global/India stats | ? | pending | No central store/edit API, override precedence or legacy-value migration implemented; cross-chapter proof unavailable. |
-| 🔄 | K6.2 | Showrunner presentation parity | !467 | pending | Owner17:45 authorized small Showrunner-only Settings-link fix; isolated Sol6.1high build, Argon review and exact denial/presentation matrix planned. |
+| 🔄 | K6.2 | Showrunner presentation parity | !467, !474 | pending | !474 c3994c10: Sol6.1high build, Argon high OK,28focused tests/TypeScript pass. CI2536 running; merge in window then QA Showrunner navigation/denial matrix. Direct server redirects are not403 and will remain explicit. |
 | 🚫 | !466 | Khushi's visitor-cell fitting MR | !466 | — | Owner: never merge. Actual title is visitor-cell fitting; targets main from old batch branch. Khushi owns closure. |
 
 ## S: backend (waits until the UI work is proven)
@@ -66,7 +66,7 @@ A generic whole-deck proof does not make a task ✅. A task is fully DONE only w
 | ⛔ | S2.2 | Admin-removed members stay removed | !457 | Owner decision: 5 PALMS differences |
 | ⛔ | S3.1 | Retry after a rejected submit | !461 | Review finding: import time can masquerade as download time across the cutoff |
 | 🟡 | S4.1 | Database port closed to the network | !459 | Owner17:45 conditional check: latest Astra3297 has4 findings; revised local bundle lacks accepted closure/current seal and concrete reviewed rollback session. Prerequisite not established; no activation or DB recreation; runtime/LAN5433 proof unexecuted. |
-| ✅ | S4.3 | Block SVG uploads | !464 | Live21ae30b2 qa-test public upload: SVG400, SVG disguised as JPEG400, real JPEG200 and PNG200; all synthetic, actual responses retained. Lease released valid, OTP restored. MR evidence posting follows. |
+| ✅ | S4.3 | Block SVG uploads | !464 | Live21ae30b2 !464 note3538: SVG400, disguised SVG-as-JPEG400, real JPEG200 and PNG200; actual scoped upload responses. Lease valid/released; OTP restored. Synthetic upload objects retained. |
 | ✅ | S4.4 | LT page paths normalised | !455 | SC2 pass |
 | ⛔ | S5.1 | Add Member with exact-name auto-link | !457 | Same as S2.2 |
 | ✅ | S5.5 | Super Admin lands on a live chapter | !455 | Coordinator Super Admin proof: !455 note3523, SC1-SC5 PASS on staging21ae30b2. |
