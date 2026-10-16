@@ -2,7 +2,7 @@
 
 > Living tracker. Codex/coordinator update rows here and push to branch docs/plans-20261013 (never to main/next).
 
-**Last updated:** Fri 16 Oct 2026, 18:10 IST, by Codex, from current receipts and owner 14:45 steer.
+**Last updated:** Fri 16 Oct 2026, 18:11 IST, by Codex, from current receipts and owner 14:45 steer.
 **Staging:** `21ae30b2` (next), healthy. **Production (owner release):** `64dea749` (main), pipeline2528, deployed17:41; includes first-profile fix. Codex performs no production action.
 **Plans:** `docs/plans/2026-10-14-pathway-K-khushi-antigravity.md`, `docs/plans/2026-10-14-pathway-S-sasha-codex.md`, `docs/plans/2026-10-14-shared-rules-wed-fri.md`. **Status authority:** this git tracker. Local evidence files remain receipts; local status copies are no longer updated.
 
@@ -46,7 +46,7 @@ A generic whole-deck proof does not make a task ✅. A task is fully DONE only w
 | 🚀 | K3.6 | Showrunner manages assignments | !467, hotfix 67f3b924 | owner check | On production 16 Oct 12:51. Neeraj and Bhagyesh already have Assignments |
 | ✅ | K4.1 | R&T page PIN checked on the server | !464, !471 | pending | 9bf62baf live browser/API PASS: !471 note3505/!464 note3506; wrong6th429, real601s wait then200, Secure/HttpOnly/Lax12h cookie,57 absent/tampered/removed denials; CA PIN preview masked. No-PIN legacy200, R&T401. Lease released valid. |
 | ✅ | K4.2 | R&T number swap engine | !464, !468 | pending | Deployed engine PASS on9bf62baf: !468 note3501, HTTP200 real145-slide QA deck20 swaps/318 otherparts exact; duplicate+miss variant17 swaps/321 otherparts exact. Native102/104/105 inspected; F5 manual pending. |
-| 🟡 | K4.3 | R&T public page: upload, download, log | !464 | pending | SC1 live PASS9bf62baf: opening time shown and actual PPTX upload409 before lock (!464 note3506). Post-lock upload/results/log/download still unproven; approved fixture observer/run bindings unavailable. |
+| 🟡 | K4.3 | R&T public page: upload, download, log | !464 | pending | Owner17:45 existing-tool gate: live21ae app OCI revision label is null; approved private-v2 adapter requires observed full deployed SHA. No lock/fixture/scheduling change applied; upload-results-log-download unproven. Final18:00 image metadata recheck pending; K4.4 remains Khushi. |
 | ⛔ | K4.4 | R&T end-to-end (synthetic QA lock) | — | pending | Existing-tool feasibility time-box closed: reviewed controller lacks implemented live-state observer, initialized run and two fresh READY deck bindings. No lock applied; full two-deck public flow unproven. |
 | 🟡 | K5.1 | Loader on all four screens | !458, !470 | pending | [!458 note3525](https://gitlab.letsdoitsmartly.com/tds/kronos/-/merge_requests/458#note_3525), !470 note3527: 21ae30b2 failure light/dark, reconnect, Header/PPT Builder running/Ready, strict resume, ETA/ZIP wording PASS. Full state/theme matrix unproven; Showrunner reused READY; active dark capture too late. All jobs terminal, lease released valid17:33. |
 | ⛔ | K6.1 | Central Global/India stats | ? | pending | No central store/edit API, override precedence or legacy-value migration implemented; cross-chapter proof unavailable. |
