@@ -439,8 +439,8 @@ model MemberProfile {
   photoCropX            Float?
   photoCropY            Float?
   photoCropZoom         Float?
-  displayFirstName      String?
-  displayLastName       String?
+  displayFirstName      String
+  displayLastName       String
   companyName           String?
   phoneNumber           String?
   email                 String?

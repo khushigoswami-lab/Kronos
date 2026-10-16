@@ -224,7 +224,9 @@ test.beforeAll(async () => {
         status: "ACTIVE",
       },
     });
-    const profile = await prisma.memberProfile.create({ data: { memberId: member.id, displayFirstName: firstName } });
+    const profile = await prisma.memberProfile.create({
+      data: { memberId: member.id, displayFirstName: firstName, displayLastName: member.lastName },
+    });
     await prisma.profileSubmission.create({
       data: {
         id: submissionId,

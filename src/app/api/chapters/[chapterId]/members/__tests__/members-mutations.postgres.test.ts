@@ -85,6 +85,8 @@ describePg.sequential("member write routes against an owned PostgreSQL preservat
 
     const profile = await prisma.memberProfile.create({ data: {
       memberId: protectedMember.id,
+      displayFirstName: protectedMember.firstName,
+      displayLastName: protectedMember.lastName,
       memberPhotoUrl: "https://fixture.invalid/member-photo.png",
       companyLogoUrl: "https://fixture.invalid/company-logo.png",
       productServiceVideo: "https://fixture.invalid/profile-video.mp4",
