@@ -166,6 +166,45 @@ describe("saveProfileDraftRevision", () => {
     });
   });
 
+  it("creates a missing profile from canonical member names when submission data omits display names", async () => {
+    const tx = {
+      $executeRaw: vi.fn().mockResolvedValue(1),
+      profileSnapshot: { findFirst: vi.fn().mockResolvedValue(null), create: vi.fn().mockResolvedValue({ id: "snapshot" }) },
+      profileDraft: { findUnique: vi.fn().mockResolvedValue(null), update: vi.fn() },
+      member: {
+        findUnique: vi.fn().mockResolvedValue({ firstName: "Stored", lastName: "Member" }),
+      },
+      memberProfile: {
+        findUnique: vi.fn().mockResolvedValue(null),
+        create: vi.fn().mockResolvedValue({ id: "profile-created" }),
+      },
+      profileSubmission: {
+        findFirst: vi.fn().mockResolvedValue(null),
+        create: vi.fn().mockResolvedValue({ id: "submission-created", revision: 1 }),
+        update: vi.fn(),
+      },
+    };
+
+    await submitProfileRevision(tx as never, {
+      chapterId: CHAPTER_ID,
+      memberId: MEMBER_ID,
+      requestId: "submit-first-profile-without-display-names",
+      profileData: { presentingCategory: "Software" },
+    });
+
+    expect(tx.memberProfile.create).toHaveBeenCalledWith({
+      data: {
+        memberId: MEMBER_ID,
+        displayFirstName: "Stored",
+        displayLastName: "Member",
+      },
+      select: { id: true },
+    });
+    expect(tx.profileSubmission.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ submittedData: { presentingCategory: "Software" } }),
+    }));
+  });
+
   it("replays only the same payload for a request ID and rejects conflicting reuse", async () => {
     const replayEnvelope = buildPreservationEnvelope({
       entityKind: "DRAFT",
