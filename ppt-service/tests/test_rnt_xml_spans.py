@@ -7,6 +7,7 @@ from zipfile import ZipFile
 import pytest
 from lxml import etree
 from pptx import Presentation
+from pptx.oxml import parse_xml
 from pptx.util import Inches
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -40,11 +41,20 @@ def _input(variant):
                     raw = raw.replace(b"xmlns:a=", b"xmlns:drawing=").replace(b"<a:", b"<drawing:").replace(b"</a:", b"</drawing:")
                 elif variant == "utf8-bom":
                     raw = b"\xef\xbb\xbf" + raw
+                elif variant == "indented-timer":
+                    assert b"<p:timing" not in raw
+                    raw = raw.replace(b"</p:sld>", b'''<p:timing>
+  <p:tnLst>
+    <p:par>
+      <p:cTn id="100" dur="15000"/>
+    </p:par>
+  </p:tnLst>
+</p:timing></p:sld>''', 1)
             target.writestr(info, raw)
     return output.getvalue()
 
 
-@pytest.mark.parametrize("variant", ["combined", "benign", "cdata", "attribute", "prefix", "utf8-bom"])
+@pytest.mark.parametrize("variant", ["combined", "benign", "cdata", "attribute", "prefix", "utf8-bom", "indented-timer"])
 def test_actual_deck_preserves_names_labels_media_and_only_patches_metrics(tmp_path, variant):
     raw = _input(variant)
     output = tmp_path / f"synthetic-{variant}.pptx"
@@ -110,3 +120,50 @@ def test_empty_text_can_be_expanded_without_changing_neighbors():
     assert b'<!--<d:t>comment</d:t>-->' in patched
     assert b'<d:t>keep</d:t>' in patched
     assert etree.tostring(etree.fromstring(patched), method="c14n") == etree.tostring(intended, method="c14n")
+
+
+INDENTED_XML = b'''<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><p:cSld><a:t>1</a:t><a:t>keep</a:t></p:cSld><p:timing>
+  <p:tnLst>
+    <p:par><p:cTn id="100" dur="15000"/></p:par>
+  </p:tnLst>
+</p:timing></p:sld>'''
+
+
+def test_patch_keeps_original_timer_indentation_despite_pptx_parser_baseline():
+    intended = parse_xml(INDENTED_XML)
+    assert etree.tostring(etree.fromstring(INDENTED_XML), method="c14n") != etree.tostring(intended, method="c14n")
+    assert _patch_text_xml(INDENTED_XML, intended) == INDENTED_XML
+    list(intended.iter(A_TEXT))[0].text = "10"
+    assert _patch_text_xml(INDENTED_XML, intended) == INDENTED_XML.replace(b"<a:t>1</a:t>", b"<a:t>10</a:t>", 1)
+
+
+@pytest.mark.parametrize("unexpected", ["root-attribute", "text-attribute", "comment", "timer-text", "timer-tail", "blank-tail", "duration", "namespace", "order", "text-count"])
+def test_parser_baseline_still_rejects_every_unexpected_tree_edit(unexpected):
+    intended = parse_xml(INDENTED_XML)
+    text = list(intended.iter(A_TEXT))[0]
+    text.text = "10"
+    timer = intended[-1]
+    if unexpected == "root-attribute":
+        intended.set("unexpected", "edit")
+    elif unexpected == "text-attribute":
+        text.set("unexpected", "edit")
+    elif unexpected == "comment":
+        timer.append(etree.Comment("unexpected"))
+    elif unexpected == "timer-text":
+        timer.text = "unexpected"
+    elif unexpected == "timer-tail":
+        timer.tail = "unexpected"
+    elif unexpected == "blank-tail":
+        # This blank node was added AFTER parsing. A normalized final compare
+        # would conceal the edit; the semantic expectation must reject it.
+        timer[0].tail = "\n  "
+    elif unexpected == "duration":
+        timer[0][0][0].set("dur", "30000")
+    elif unexpected == "namespace":
+        timer[0].tag = "{urn:unexpected}tnLst"
+    elif unexpected == "order":
+        intended.insert(0, timer)
+    elif unexpected == "text-count":
+        text.getparent().remove(text)
+    with pytest.raises(ValueError, match="intended|structure|tree"):
+        _patch_text_xml(INDENTED_XML, intended)

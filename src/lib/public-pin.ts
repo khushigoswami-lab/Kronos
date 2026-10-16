@@ -71,15 +71,16 @@ export function decryptPin(storedText: string): string {
  * Extract and decrypt the public PIN from chapter settings if present.
  */
 export function getChapterPin(settings: unknown): string | null {
-  if (!settings || typeof settings !== "object" || !("publicPin" in settings)) {
-    return null;
-  }
+  if (settings == null) return null;
+  if (typeof settings !== "object" || Array.isArray(settings)) throw new Error("Invalid public PIN settings");
+  if (!("publicPin" in settings)) return null;
   const value = (settings as Record<string, unknown>).publicPin;
   if (value != null && typeof value !== "string") throw new Error("Invalid public PIN setting");
   const raw = (value ?? "").trim();
   if (!raw) return null;
   const pin = decryptPin(raw).trim();
-  return pin || null;
+  if (!pin) throw new Error("Invalid configured public PIN");
+  return pin;
 }
 
 /**
@@ -245,6 +246,8 @@ type CookieGetter = {
   get: (name: string) => { value?: string } | undefined;
 };
 
+type PublicPinPolicy = { requireConfiguredPin?: boolean };
+
 /**
  * Checks if the request or cookies has a valid PIN session for the chapter.
  */
@@ -268,9 +271,10 @@ export function isPublicPinVerified(
  */
 export async function requirePublicPin(
   request: NextRequest,
-  chapter: { id: string; settings?: unknown }
+  chapter: { id: string; settings?: unknown },
+  policy: PublicPinPolicy = {},
 ): Promise<NextResponse | null> {
-  if (!canAccessPublicChapter(request, chapter)) {
+  if (!canAccessPublicChapter(request, chapter, policy)) {
     return NextResponse.json(
       { error: "PIN authentication required" },
       { status: 401 }
@@ -280,13 +284,18 @@ export async function requirePublicPin(
   return null;
 }
 
-/** Shared server-loader/route boundary; invalid encryption/configuration never opens access. */
+/** Legacy public pages remain open without a PIN; R&T explicitly requires one.
+ * Invalid settings/encryption never become an unconfigured, open chapter.
+ */
 export function canAccessPublicChapter(
   cookieStore: CookieGetter | NextRequest,
   chapter: { id: string; settings?: unknown },
+  policy: PublicPinPolicy = {},
 ): boolean {
   try {
-    return Boolean(getChapterPin(chapter.settings)) && isPublicPinVerified(cookieStore, chapter.id);
+    const pin = getChapterPin(chapter.settings);
+    if (!pin) return !policy.requireConfiguredPin;
+    return isPublicPinVerified(cookieStore, chapter.id);
   } catch { return false; }
 }
 

@@ -190,7 +190,7 @@ export function MeetingBuildPanel({ chapterId }: { chapterId: string }) {
       <CardContent className="space-y-4">
         {numberingRefreshError && <p role="alert" className="text-sm text-destructive">{numberingRefreshError}</p>}
         {progress.phase !== "idle" && (
-          <PptGenerationProgress progress={progress} variant="compact" onRetry={canManage ? handleRetry : undefined} showDownload={!reviewBuild} downloadLabel="Review deck" />
+          <PptGenerationProgress progress={progress} variant="compact" onRetry={canManage ? handleRetry : undefined} showDownload={!reviewBuild} />
         )}
         {canManage && (
           <div className="space-y-2 rounded-md border border-border/60 p-3">
@@ -279,7 +279,7 @@ export function MeetingBuildPanel({ chapterId }: { chapterId: string }) {
                           className="inline-flex min-h-11 items-center gap-1.5 rounded-md border border-input bg-background px-3 text-sm font-medium shadow-sm transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                         >
                           <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                          Review deck
+                          Download Deck (ZIP)
                         </a>
                       )}
                     {(build.status === "READY" || build.status === "REVIEWED") &&

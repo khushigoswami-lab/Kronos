@@ -76,7 +76,7 @@ describe.each(["Slide Manager / Showrunner Generate", "Header", "Meeting Build",
     if (surface === "Header") fireEvent.click(screen.getByTitle("Download Chapter Meeting PPT"));
     await waitFor(() => expect(document.querySelectorAll("a[download]")).toHaveLength(1));
     expect(screen.getByTestId("generate-status-line")).toHaveTextContent("Your Deck Is Ready");
-    expect(document.querySelector("a[download]")).toHaveAttribute("download", "meeting.zip");
+    expect(screen.getByRole("link", { name: "Download Deck (ZIP)" })).toHaveAttribute("download", "meeting.zip");
     expect(autoClick).not.toHaveBeenCalled();
     expect(fetchSpy.mock.calls.some(([, init]) => init?.method === "POST")).toBe(false);
   });
@@ -95,7 +95,7 @@ it("retries a failed resumed Meeting Build for its actual meeting date", async (
   expect(await screen.findByRole("alert")).toHaveTextContent("We Couldn't Finish Your Deck");
   expect(screen.getByRole("alert")).not.toHaveTextContent("private backend detail");
   fireEvent.click(screen.getByRole("button", { name: "Try Again" }));
-  expect(await screen.findByRole("link", { name: "Review deck" })).toHaveAttribute("download", "meeting.zip");
+  expect(await screen.findByRole("link", { name: "Download Deck (ZIP)" })).toHaveAttribute("download", "meeting.zip");
   const posts = fetchSpy.mock.calls.filter(([, init]) => init?.method === "POST");
   expect(posts).toHaveLength(1);
   expect(JSON.parse(String(posts[0][1]?.body))).toMatchObject({ chapterId: "chapter-1", meetingDate: "21 October 2026" });

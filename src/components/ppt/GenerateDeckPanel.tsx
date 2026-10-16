@@ -343,7 +343,6 @@ export function GenerateDeckPanel({
                     <PptGenerationProgress
                       progress={{ ...progress, warnings: [] }}
                       onRetry={handleGenerate}
-                      downloadLabel="Download"
                     />
                   )}
                 </>
@@ -437,7 +436,7 @@ export function GenerateDeckPanel({
 
             <GenerationWarnings warnings={progress.warnings} />
             {progress.phase !== "idle" && (
-              <PptGenerationProgress progress={{ ...progress, warnings: [] }} onRetry={handleGenerate} downloadLabel="Download" />
+              <PptGenerationProgress progress={{ ...progress, warnings: [] }} onRetry={handleGenerate} />
             )}
           </div>
 

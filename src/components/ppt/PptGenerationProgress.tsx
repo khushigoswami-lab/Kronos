@@ -96,6 +96,7 @@ export function PptGenerationProgress({
             )}
         </div>
         {progress.phase !== "error" && <p className="text-muted-foreground">{detail}</p>}
+        {isWorking && <p className="text-muted-foreground">Usually takes about 3 to 4 minutes.</p>}
         {isWorking && <p className="text-muted-foreground">{leaveNote}</p>}
         <DeckWarnings warnings={progress.warnings} />
         {progress.phase === "done" && progress.downloadUrl && showDownload && (
@@ -171,6 +172,7 @@ export function PptGenerationProgress({
         <p className={cn("text-sm leading-relaxed", progress.phase === "error" ? "rounded-md border border-status-error-border bg-status-error p-3 text-status-error-text" : "text-muted-foreground")}>
           {detail}
         </p>
+        {isWorking && <p className="text-sm text-muted-foreground">Usually takes about 3 to 4 minutes.</p>}
       </div>
 
       {isWorking && (

@@ -29,7 +29,7 @@ export default async function PublicRntPage({
   const { token } = await params;
   const chapter = await resolveChapterByToken(token);
   if (!chapter) notFound();
-  if (!canAccessPublicChapter(await cookies(), chapter)) return null;
+  if (!canAccessPublicChapter(await cookies(), chapter, { requireConfiguredPin: true })) return null;
 
   const { meetingDate: nextMeetingDate, lock, formatted } = await loadPublicRntLock(chapter);
 

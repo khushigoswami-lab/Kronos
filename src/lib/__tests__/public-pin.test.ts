@@ -137,10 +137,10 @@ describe("public-pin signed cookie sessions (SC2, SC4)", () => {
 describe("requirePublicPin route helper (SC3)", () => {
   const chapterId = "chapter-test-id";
 
-  it("refuses access when chapter does not have a PIN configured", async () => {
+  it("keeps legacy public access open when chapter has no configured PIN", async () => {
     const req = new NextRequest("http://localhost/api/public/test/scores");
     const result = await requirePublicPin(req, { id: chapterId, settings: {} });
-    expect(result?.status).toBe(401);
+    expect(result).toBeNull();
   });
 
   it("blocks access with 401 when chapter has PIN but request has no cookie", async () => {

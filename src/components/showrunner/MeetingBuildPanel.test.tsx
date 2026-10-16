@@ -153,8 +153,8 @@ describe("MeetingBuildPanel deck generation", () => {
     setBuilds([d1, { ...d2, status: "READY" }, d3]);
     rerender(<MeetingBuildPanel chapterId="chapter-1" />);
     expect(resume).toHaveBeenCalledTimes(count);
-    expect(within(screen.getByTestId("meeting-build-row-d2")).getByRole("link", { name: "Review deck" })).toHaveAttribute("href", "blob:d2");
-    expect(screen.getAllByRole("link", { name: "Review deck" })).toHaveLength(1);
+    expect(within(screen.getByTestId("meeting-build-row-d2")).getByRole("link", { name: "Download Deck (ZIP)" })).toHaveAttribute("href", "blob:d2");
+    expect(screen.getAllByRole("link", { name: "Download Deck (ZIP)" })).toHaveLength(1);
     fireEvent.change(screen.getByLabelText("Pick a date"), { target: { value: d3.meetingDate } });
     await waitFor(() => expect(resume).toHaveBeenLastCalledWith({ chapterId: "chapter-1", meetingDate: d3.meetingDate }));
   });
@@ -295,7 +295,7 @@ describe("MeetingBuildPanel deck generation", () => {
     });
   });
 
-  it("shows a review deck link when a ready build has a generated blob", () => {
+  it("shows a ZIP download link when a ready build has a generated blob", () => {
     mockBuilds("READY");
     vi.mocked(usePptAutoGenerate).mockReturnValue({
       progress: {
@@ -318,12 +318,12 @@ describe("MeetingBuildPanel deck generation", () => {
 
     render(<MeetingBuildPanel chapterId="chapter-1" />);
 
-    const reviewLink = screen.getByRole("link", { name: /review deck/i });
+    const reviewLink = screen.getByRole("link", { name: /download deck \(zip\)/i });
     expect(reviewLink).toHaveAttribute("href", "blob:deck");
     expect(reviewLink).toHaveAttribute("download", "meeting.pptx");
   });
 
-  it("shows the review deck link only for the generated meeting date", async () => {
+  it("shows the ZIP download link only for the generated meeting date", async () => {
     vi.mocked(useMeetingBuilds).mockReturnValue({
       data: {
         data: [
@@ -361,13 +361,13 @@ describe("MeetingBuildPanel deck generation", () => {
     fireEvent.click(within(septemberRow).getByRole("button", { name: /generate deck/i }));
 
     await waitFor(() => {
-      expect(within(septemberRow).getByRole("link", { name: /review deck/i }))
+      expect(within(septemberRow).getByRole("link", { name: /download deck \(zip\)/i }))
         .toHaveAttribute("href", "blob:deck");
     });
-    expect(screen.getAllByRole("link", { name: /review deck/i })).toHaveLength(1);
+    expect(screen.getAllByRole("link", { name: /download deck \(zip\)/i })).toHaveLength(1);
     expect(
       within(screen.getByTestId("meeting-build-row-build-aug")).queryByRole("link", {
-        name: /review deck/i,
+        name: /download deck \(zip\)/i,
       }),
     ).toBeNull();
   });
