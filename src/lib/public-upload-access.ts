@@ -22,7 +22,7 @@ export async function mayReadUploadedMedia(request: NextRequest, segments: strin
     const id = cookie.name.slice("public_pin_auth_".length);
     if (!/^[a-zA-Z0-9_-]{1,80}$/.test(id) || !verifyPublicPinCookie(cookie.value, id)) continue;
     const chapter = await prisma.chapter.findUnique({ where: { id }, select: { id: true, settings: true } });
-    if (chapter && canAccessPublicChapter(request, chapter)) scopes.add(id);
+    if (chapter && canAccessPublicChapter(request, chapter, { requireConfiguredPin: true })) scopes.add(id);
     if (scopes.size > 20) return false;
   }
   if (!scopes.size || request.cookies.getAll().some(c => c.name.includes("authjs.session-token"))) {

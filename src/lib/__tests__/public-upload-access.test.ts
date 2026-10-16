@@ -82,3 +82,22 @@ it.each(["slide-content", "imports", "private"])("a copied profile URL cannot ma
   expect(await mayReadUploadedMedia(request(), [prefix, "foreign-private.mp4"])).toBe(false);
   expect(prisma.chapter.findMany).not.toHaveBeenCalled();
 });
+it.each(["imports", "private", "slide-content"])("an old signed cookie after PIN removal cannot grant private scope: %s", async prefix => {
+  vi.mocked(prisma.chapter.findUnique).mockResolvedValue({ id: chapterA, status: "ACTIVE", settings: {} } as never);
+  vi.mocked(prisma.memberProfile.findFirst).mockResolvedValue({ id: "referenced-profile" } as never);
+  expect(await mayReadUploadedMedia(request(chapterA), [prefix, "private.png"])).toBe(false);
+  expect(prisma.memberProfile.findFirst).not.toHaveBeenCalled();
+});
+it("an old signed cookie after PIN removal cannot expose unpublished canonical files", async () => {
+  vi.mocked(prisma.chapter.findUnique).mockResolvedValue({ id: chapterA, status: "ACTIVE", settings: {} } as never);
+  vi.mocked(prisma.member.findFirst).mockResolvedValue({ id: "synthetic-member" } as never);
+  expect(await mayReadUploadedMedia(request(chapterA), [chapterA, "synthetic-member", "unpublished.png"])).toBe(false);
+  expect(prisma.member.findFirst).not.toHaveBeenCalled();
+});
+it("an old signed cookie cannot bypass all-owner checks on a shared flat legacy URL", async () => {
+  vi.mocked(prisma.chapter.findUnique).mockResolvedValue({ id: chapterA, status: "ACTIVE", settings: {} } as never);
+  vi.mocked(prisma.memberProfile.findFirst).mockResolvedValue({ id: "copied-reference" } as never);
+  vi.mocked(prisma.chapter.findMany).mockResolvedValue([{ id: chapterA, status: "ACTIVE", settings: {} }, { id: chapterB, status: "ACTIVE", settings: { publicPin: "1234" } }] as never);
+  expect(await mayReadUploadedMedia(request(chapterA), ["members", "shared.png"])).toBe(false);
+  expect(prisma.memberProfile.findFirst).not.toHaveBeenCalled();
+});
