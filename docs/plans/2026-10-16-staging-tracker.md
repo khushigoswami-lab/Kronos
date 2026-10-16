@@ -2,7 +2,7 @@
 
 > Living tracker. Codex/coordinator update rows here and push to branch docs/plans-20261013 (never to main/next).
 
-**Last updated:** Fri 16 Oct 2026, 16:00 IST, by Codex, from current receipts and owner 14:45 steer.
+**Last updated:** Fri 16 Oct 2026, 16:01 IST, by Codex, from current receipts and owner 14:45 steer.
 **Staging:** `f15bde61` (next), healthy. **Production:** `67f3b924` (main), healthy. Production carries the K3.6 Showrunner fix and the 524 fix.
 **Plans:** `docs/plans/2026-10-14-pathway-K-khushi-antigravity.md`, `docs/plans/2026-10-14-pathway-S-sasha-codex.md`, `docs/plans/2026-10-14-shared-rules-wed-fri.md`. **Status authority:** this git tracker. Local evidence files remain receipts; local status copies are no longer updated.
 
@@ -29,7 +29,7 @@ A generic whole-deck proof does not make a task ✅. A task is fully DONE only w
 |---|---|---|---|---|---|
 | 🟡 | K1.1 | Deck follows Slide Manager order; numbers update | !463 | pending | [Evidence note3466](https://gitlab.letsdoitsmartly.com/tds/kronos/-/merge_requests/463#note_3466): emitted current/saved order exact;23 enabled zero outputs unresolved; time-box closed; effective sections restored, explicit list retained. |
 | ✅ | K1.2 | Download PPT button matches the server rule | !463 | pending | SC1–SC3 pass |
-| 🔄 | K1.3 | Linked role shown on custom slides | !463, !470 | pending | !470 head3541f788: Argon R2 ACCEPT, exact-head CI2489 SUCCESS; ready for16:00 window and staging re-proof. |
+| 🔄 | K1.3 | Linked role shown on custom slides | !463, !470 | pending | !470 merged16:01 as9bf62baf after Argon R2 ACCEPT and CI2489 green. Final window deployment pending; No role linked re-proof follows. |
 | ✅ | K1.4 | Delete copies, Undo, 30-day restore | !452 | pending | SC1–SC4 pass on f15bde61; screen recording pending |
 | ✅ | K2.1 | Text never cut (Speaker Rotation, stats) | !456 | pending | SC1–SC4 pass |
 | ✅ | K2.2 | Embedded PowerPoint launches; no fake .pptx | !456 | pending | F5 click on the embed slide is a manual check |
@@ -47,7 +47,7 @@ A generic whole-deck proof does not make a task ✅. A task is fully DONE only w
 | 🔄 | K4.2 | R&T number swap engine | !464, !468 | pending | !468 merged16:00 as a7adf7cf after Astra PASS and CI2478 green. Waiting for final window next deployment and real-deck re-proof. |
 | ⛔ | K4.3 | R&T public page: upload, download, log | !464 | pending | Waits for K4.2 |
 | ⛔ | K4.4 | R&T end-to-end (synthetic QA lock) | — | pending | Waits for K4.2; tooling reviewed |
-| 🔄 | K5.1 | Loader on all four screens | !458, !470 | pending | !470 head3541f788: Argon R2 ACCEPT, exact-head CI2489 SUCCESS; four-surface staging re-proof after deploy. |
+| 🔄 | K5.1 | Loader on all four screens | !458, !470 | pending | !470 merged16:01 as9bf62baf. Four-screen wording/ETA/download-label re-proof waits for final window deployment. |
 | 🚫 | !466 | Khushi's visitor-cell fitting MR | !466 | — | Owner: never merge. Actual title is visitor-cell fitting; targets main from old batch branch. Khushi owns closure. |
 
 ## S: backend (waits until the UI work is proven)
