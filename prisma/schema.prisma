@@ -182,6 +182,8 @@ model Member {
   connectedByMemberId  String?
   droppedAt            DateTime?
   waitingForBni        Boolean                  @default(false)
+  archivedAt           DateTime?
+  isArchived           Boolean                  @default(false)
   attendanceRecords    AttendanceRecord[]
   designations         ChapterDesignation[]
   meetingRegistrations MeetingRegistration[]
@@ -212,6 +214,7 @@ model Member {
   @@unique([chapterId, email])
   @@index([chapterId])
   @@index([status])
+  @@index([isArchived])
   @@index([connectedByMemberId])
 }
 

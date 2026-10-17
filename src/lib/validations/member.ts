@@ -71,7 +71,9 @@ export const updateMemberSchema = z.object({
 });
 
 export const memberQuerySchema = z.object({
-  status: z.enum(["ACTIVE", "INACTIVE", "ON_LEAVE"]).optional(),
+  status: z
+    .enum(["ACTIVE", "INACTIVE", "ON_LEAVE", "RECENTLY_REMOVED", "ARCHIVED", "ALL"])
+    .optional(),
   search: z.string().optional(),
   page: z.coerce.number().min(1).default(1),
   limit: z.coerce.number().min(1).max(200).default(20),

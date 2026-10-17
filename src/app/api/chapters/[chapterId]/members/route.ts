@@ -3,6 +3,7 @@ import { auth } from "@/lib/auth";
 import { authorizeChapterAction } from "@/lib/authorization/chapter-action";
 import { prisma } from "@/lib/prisma";
 import { createMemberSchema, memberQuerySchema } from "@/lib/validations/member";
+import { getThirtyDaysAgo } from "@/lib/members/archive";
 
 type RouteParams = { params: Promise<{ chapterId: string }> };
 
@@ -32,20 +33,48 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
       limit: searchParams.get("limit") || 20,
     });
 
-    const where: Record<string, unknown> = { chapterId };
+    const now = new Date();
+    const thirtyDaysAgo = getThirtyDaysAgo(now);
+    const conditions: Record<string, unknown>[] = [{ chapterId }];
 
-    if (query.status) {
-      where.status = query.status;
+    if (!query.status || query.status === "ACTIVE") {
+      // SC1: inactive and archived members are hidden from lists by default
+      conditions.push({ status: "ACTIVE", isArchived: false });
+    } else if (query.status === "RECENTLY_REMOVED") {
+      // SC1: "Recently removed" for 30 days
+      conditions.push({
+        status: "INACTIVE",
+        isArchived: false,
+        droppedAt: { gte: thirtyDaysAgo },
+      });
+    } else if (query.status === "ARCHIVED") {
+      // SC2: archived after 30 days (waiting members never archived)
+      conditions.push({
+        OR: [
+          { isArchived: true },
+          { status: "INACTIVE", droppedAt: { lt: thirtyDaysAgo }, waitingForBni: false },
+        ],
+      });
+    } else if (query.status === "INACTIVE") {
+      conditions.push({ status: "INACTIVE", isArchived: false });
+    } else if (query.status === "ON_LEAVE") {
+      conditions.push({ status: "ON_LEAVE", isArchived: false });
+    } else if (query.status === "ALL") {
+      conditions.push({ isArchived: false });
     }
 
     if (query.search) {
-      where.OR = [
-        { firstName: { contains: query.search, mode: "insensitive" } },
-        { lastName: { contains: query.search, mode: "insensitive" } },
-        { email: { contains: query.search, mode: "insensitive" } },
-        { company: { contains: query.search, mode: "insensitive" } },
-      ];
+      conditions.push({
+        OR: [
+          { firstName: { contains: query.search, mode: "insensitive" } },
+          { lastName: { contains: query.search, mode: "insensitive" } },
+          { email: { contains: query.search, mode: "insensitive" } },
+          { company: { contains: query.search, mode: "insensitive" } },
+        ],
+      });
     }
+
+    const where = conditions.length === 1 ? conditions[0] : { AND: conditions };
 
     const [members, total] = await Promise.all([
       prisma.member.findMany({

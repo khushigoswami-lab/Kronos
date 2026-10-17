@@ -59,7 +59,7 @@ interface MembersResponse {
 }
 
 interface MemberQueryParams {
-  status?: "ACTIVE" | "INACTIVE" | "ON_LEAVE";
+  status?: "ACTIVE" | "INACTIVE" | "ON_LEAVE" | "RECENTLY_REMOVED" | "ARCHIVED" | "ALL";
   search?: string;
   page?: number;
   limit?: number;
