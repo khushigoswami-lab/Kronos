@@ -2,8 +2,8 @@
 
 > Living tracker. Codex/coordinator update rows here and push to branch docs/plans-20261013 (never to main/next).
 
-**Last updated:** Sat 17 Oct 2026, 17:50 IST, by Khushi.
-**Staging:** `e67d4712` (next), healthy. **Production (owner release):** `64dea749` (main), pipeline2528, deployed17:41; includes first-profile fix. Codex performs no production action.
+**Last updated:** Sat 17 Oct 2026, 18:15 IST, by Khushi.
+**Staging:** `60feeb11` (next), healthy. **Production (owner release):** `64dea749` (main), pipeline2528, deployed17:41; includes first-profile fix. Codex performs no production action.
 **Plans:** `docs/plans/2026-10-14-pathway-K-khushi-antigravity.md`, `docs/plans/2026-10-14-pathway-S-sasha-codex.md`, `docs/plans/2026-10-14-shared-rules-wed-fri.md`. **Status authority:** this git tracker. Local evidence files remain receipts; local status copies are no longer updated.
 
 **How to update:** change a row's status and note when it changes. Bump "Last updated". Keep the totals in step.
@@ -103,7 +103,7 @@ A generic whole-deck proof does not make a task ✅. A task is fully DONE only w
 | Task | What | Status / Details |
 |---|---|---|
 | ✅ | S7.1 | Hide inactive, archive after 30 days | !479 | pending | Merged into next via MR !479 (commit 1537afdf68abc790dc971abc0fac12ba65895743). Live on staging 1537afdf. Verified via /api/health (status: ok, db: connected). Migration 20261017130000_s7_1_member_archival applied. GET members route defaults to ACTIVE, /archive-stale maintenance route, 11/11 vitest tests PASS, zero tsc/eslint errors. |
-| ✅ | S7.2 | Unified System Audit Log | !480 | pending | Merged into next via MR !480 (commit 60feeb110cc2d560bafa7b8ec2efd30a9a660aa8) during 18:00 merge window. Model AuditLog in schema, migration 20261017140000_s7_2_audit_log with down-SQL. Audit logger service (recordAuditLog, getAuditLogs), Super Admin API route GET /api/admin/audit-logs, UI viewer at /admin/audit-logs linked from /admin dashboard. 7/7 vitests PASS, full tsc/eslint clean (0 errors). Pipeline 2575 staging deployment in progress. |
+| ✅ | S7.2 | Unified System Audit Log | !480 | PASS | Merged into next via MR !480 (commit 60feeb110cc2d560bafa7b8ec2efd30a9a660aa8) during 18:00 merge window. Live on staging 60feeb11 (Pipeline 2575 success, deploy-next 10909). Verified via /api/health (status: ok, db: connected, version: 60feeb11). Migration 20261017140000_s7_2_audit_log applied to staging DB. Super Admin UI at /admin/audit-logs, API route at /api/admin/audit-logs verified live (HTTP 401 unauthorized gate). 7/7 vitests PASS. |
 | S7.3 | Chapter TLR module | ⛔ Owner's list of reports (unresolved external dependency) |
 | S7.4 | History completeness | ⛔ Join-date source (unresolved external dependency) |
 
