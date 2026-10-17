@@ -47,7 +47,10 @@ def _installed_font(family, bold, italic, size):
 def _glyph_width(char, size, family, bold, italic):
     font = _installed_font(family, bool(bold), bool(italic), size)
     if font is not None:
-        return font.getlength(char) / 20 / 72
+        try:
+            return font.getlength(char) / 20 / 72
+        except Exception:
+            pass
     from templates_weekly import _member_width_in
     # Preserve the existing compiled-font fallback when a renderer image does
     # not contain a face. Its 1% reserve covers width-table rounding only.
