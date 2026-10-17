@@ -25,6 +25,27 @@ describe("live module sidebar", () => {
     expect(screen.queryByRole("link", { name: "Settings" })).not.toBeInTheDocument();
   });
 
+  it("hides Settings for a Showrunner who also holds extended-lt", async () => {
+    state.user.role = "LT_MEMBER";
+    state.user.designations = ["showrunner", "extended-lt"];
+    state.user.allowedPages = ["/showrunner"];
+    state.response = { planKeys: ["ppt"], modules: [] };
+    render(<Sidebar />);
+    expect(await screen.findByRole("link", { name: "Showrunner" })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Settings" })).not.toBeInTheDocument();
+  });
+
+  it("shows Assignments and Profile Reviews for Showrunner even with limited allowedPages", async () => {
+    state.user.role = "LT_MEMBER";
+    state.user.designations = ["showrunner"];
+    state.user.allowedPages = ["/showrunner"];
+    state.user.planKeys = ["ppt"];
+    state.response = { planKeys: ["ppt"], modules: [] };
+    render(<Sidebar />);
+    expect(await screen.findByRole("link", { name: "Assignments" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Profile Reviews" })).toBeInTheDocument();
+  });
+
   it("treats a fetched empty entitlement list as authoritative rather than restoring stale JWT keys", async () => {
     render(<Sidebar />);
     await waitFor(() => expect(screen.queryByRole("link", { name: "Slide Manager" })).not.toBeInTheDocument());

@@ -2,6 +2,9 @@ import type { NextAuthConfig } from "next-auth";
 import { NextResponse } from "next/server";
 import Credentials from "next-auth/providers/credentials";
 import { planForPath, isPathOff } from "@/lib/plans";
+import { hasShowrunnerGrant } from "@/lib/authorization/ppt-generate-access";
+
+const SHOWRUNNER_PRESENTATION_PAGES = ["/assignments", "/roles", "/profile-reviews"];
 
 /**
  * Edge-compatible NextAuth configuration.
@@ -365,9 +368,17 @@ export const authConfig: NextAuthConfig = {
         );
 
         if (isChapterPage) {
-          const hasAccess = allowedPages.some(
-            (p) => pagePath === p || pagePath.startsWith(`${p}/`)
-          );
+          const isShowrunner = hasShowrunnerGrant(allowedPages, auth?.user?.designations);
+          const isShowrunnerAllowed =
+            isShowrunner &&
+            SHOWRUNNER_PRESENTATION_PAGES.some(
+              (p) => pagePath === p || pagePath.startsWith(`${p}/`)
+            );
+          const hasAccess =
+            isShowrunnerAllowed ||
+            allowedPages.some(
+              (p) => pagePath === p || pagePath.startsWith(`${p}/`)
+            );
           if (!hasAccess) {
             return availablePageResponse();
           }

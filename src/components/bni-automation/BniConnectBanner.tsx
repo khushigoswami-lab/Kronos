@@ -2,8 +2,10 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { useSession } from "next-auth/react";
 import { AlertCircle, Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { maySeeSettingsNavigation } from "@/lib/roles/settings-navigation";
 
 interface BniConnectBannerProps {
   chapterId: string | null;
@@ -27,7 +29,19 @@ function reportStatusFromFetch(
   return "waiting";
 }
 
+function useSafeSession() {
+  try {
+    // eslint-disable-next-line react-hooks/rules-of-hooks
+    return useSession();
+  } catch {
+    return { data: null };
+  }
+}
+
 export function BniConnectBanner({ chapterId }: BniConnectBannerProps) {
+  const { data: session } = useSafeSession();
+  const canSeeSettings = session?.user ? maySeeSettingsNavigation(session.user) : true;
+
   const [status, setStatus] = useState<Status>("loading");
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [fetchStatusReady, setFetchStatusReady] = useState(false);
@@ -139,6 +153,7 @@ export function BniConnectBanner({ chapterId }: BniConnectBannerProps) {
     reportStatuses.slips === "success";
 
   if (
+    !canSeeSettings ||
     !chapterId ||
     status === "loading" ||
     (status === "connected" && !fetchStatusReady) ||
@@ -161,6 +176,10 @@ export function BniConnectBanner({ chapterId }: BniConnectBannerProps) {
     reportStatuses.sponsor,
     reportStatuses.slips,
   ].some((s) => s === "error");
+
+  const settingsHref = session?.user?.chapterSlug
+    ? `/${session.user.chapterSlug}/settings?tab=automation`
+    : "/settings";
 
   return (
     <div
@@ -199,7 +218,7 @@ export function BniConnectBanner({ chapterId }: BniConnectBannerProps) {
           </p>
         </div>
         <Link
-          href="/settings"
+          href={settingsHref}
           className={cn(
             "shrink-0 self-end rounded-md border px-3 py-1 text-xs font-semibold transition-colors sm:self-auto",
             isError

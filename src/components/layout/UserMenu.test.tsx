@@ -70,4 +70,13 @@ describe.each(["header", "sidebar"] as const)("%s user menu Settings access", (v
     expect(screen.getByRole("menuitem", { name: "Settings" })).toBeInTheDocument();
     expect(screen.getByRole("menuitem", { name: "Profile" })).toBeInTheDocument();
   });
+
+  it("hides Settings and Profile for a Showrunner who also holds extended-lt", async () => {
+    state.user!.designations = ["showrunner", "extended-lt"];
+    await openMenu(variant);
+    expect(screen.queryByRole("menuitem", { name: "Settings" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: "Profile" })).not.toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: "Sign out" })).toBeInTheDocument();
+  });
 });
+
