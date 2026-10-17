@@ -74,7 +74,8 @@ export type PlatformAction =
   | "scoring-rules.manage"
   | "billing-settings.read"
   | "billing-settings.manage"
-  | "modules.manage";
+  | "modules.manage"
+  | "audit-logs.read";
 
 const SUPER_ADMIN_PLATFORM_ACTIONS: readonly PlatformAction[] = [
   "health.diagnostics",
@@ -91,6 +92,7 @@ const SUPER_ADMIN_PLATFORM_ACTIONS: readonly PlatformAction[] = [
   "billing-settings.read",
   "billing-settings.manage",
   "modules.manage",
+  "audit-logs.read",
 ];
 
 const SHOWRUNNER_CAPABILITIES: ChapterAction[] = [
