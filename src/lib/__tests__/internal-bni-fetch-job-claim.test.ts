@@ -25,6 +25,7 @@ import {
 
 const JOB_ID = "11111111-1111-4111-8111-111111111111";
 const CHAPTER_ID = "22222222-2222-4222-8222-222222222222";
+const CLAIMED_AT = new Date();
 
 function claimedJob(overrides: Record<string, unknown> = {}) {
   return {
@@ -32,7 +33,8 @@ function claimedJob(overrides: Record<string, unknown> = {}) {
     chapterId: CHAPTER_ID,
     status: "PROCESSING",
     lockedBy: "worker-one",
-    lockedAt: new Date(),
+    lockedAt: CLAIMED_AT,
+    attempts: 1,
     reportTypes: ["PALMS"],
     resultData: {
       bniAutomationCommandReceipt: { v: 1, preserved: true },
@@ -46,6 +48,7 @@ function input(overrides: Record<string, unknown> = {}) {
   return {
     jobId: JOB_ID,
     workerId: "worker-one",
+    claim: { id: JOB_ID, lockedBy: "worker-one", lockedAtMs: +CLAIMED_AT, attempts: 1 },
     reportType: "PALMS" as const,
     expectedReportTypes: ["PALMS"] as const,
     requestedChapterId: CHAPTER_ID,

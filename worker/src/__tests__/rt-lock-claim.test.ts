@@ -1,3 +1,4 @@
+import { capturedClaim } from "./helpers/fake-job-db";
 // @vitest-environment node
 //
 // R&T lock (T3) — after the lock, nothing may import PALMS or SLIPS_AUDIT for that meeting until
@@ -37,6 +38,7 @@ import { handleJobResult } from "../queue/processor";
 import { applyRtLockToClaimedJob, findEffectiveRtLock, isEffectiveRtLockRow } from "../queue/rt-lock";
 import { fakeDb, KRONOS_CHAPTER, effectiveLockJob, rtLockJob } from "./helpers/fake-job-db";
 
+const LEGACY_LEASE = config.lockTimeoutMs;
 const M = "2026-10-07";
 const at = (iso: string) => new Date(iso);
 const LOCK_DONE = at("2026-10-06T16:11:00Z");
@@ -77,7 +79,7 @@ function addClaimed(overrides: Record<string, unknown> = {}): AddedJob {
     ...overrides,
   };
   fakeDb.state.jobs.push(row);
-  return { claimed: { ...row, chapter: KRONOS_CHAPTER } as unknown as ClaimedJob, row };
+  return { claimed: capturedClaim({ ...row, chapter: KRONOS_CHAPTER }) as unknown as ClaimedJob, row };
 }
 
 function addEffectiveLock(overrides: Record<string, unknown> = {}) {
@@ -88,10 +90,13 @@ function addEffectiveLock(overrides: Record<string, unknown> = {}) {
 
 beforeEach(() => {
   fakeDb.reset();
+  config.lockTimeoutMs = 24 * 60 * 60_000;
   vi.useFakeTimers();
+  vi.setSystemTime(at("2026-10-06T16:20:00Z"));
   for (const fn of [logger.info, logger.warn, logger.error, logger.debug]) vi.mocked(fn).mockClear();
 });
 afterEach(() => {
+  config.lockTimeoutMs = LEGACY_LEASE;
   vi.useRealTimers();
 });
 
@@ -131,13 +136,13 @@ describe("applyRtLockToClaimedJob — an effective lock exists, inside the windo
 
   test("the write is conditional on this worker still owning the claim: a lost claim is not run", async () => {
     addEffectiveLock();
-    const { claimed, row } = addClaimed({ lockedBy: "another-worker" });
+    const { claimed, row } = addClaimed();
+    row.lockedBy = "another-worker";
 
-    const decision = await applyRtLockToClaimedJob(claimed, at("2026-10-06T16:20:30Z"));
+    await expect(applyRtLockToClaimedJob(claimed, at("2026-10-06T16:20:30Z"))).rejects.toMatchObject({name:"LostClaimError"});
+    expect(row.reportTypes).toEqual(ALL4);
+    expect(row.lockedBy).toBe("another-worker");
 
-    expect(decision).toBe("DONE");
-    expect(row.reportTypes).toEqual(ALL4); // untouched
-    expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining("claim"), expect.objectContaining({ jobId: "job-1" }));
   });
 
   test("2. a [SLIPS_AUDIT] job has nothing left: COMPLETED without a login, reportTypes emptied", async () => {
@@ -160,7 +165,8 @@ describe("applyRtLockToClaimedJob — an effective lock exists, inside the windo
 
     expect(await applyRtLockToClaimedJob(claimed, at("2026-10-06T16:20:30Z"))).toBe("RUN");
 
-    expect(JSON.stringify(row)).toBe(before);
+    expect(JSON.stringify({ ...row, updatedAt: JSON.parse(before).updatedAt })).toBe(before);
+    expect(row.updatedAt).toEqual(new Date());
     expect(logger.info).not.toHaveBeenCalledWith("R&T locked: dropped report types from job", expect.anything());
   });
 
@@ -201,7 +207,7 @@ describe("applyRtLockToClaimedJob — an effective lock exists, inside the windo
     const second = rtLockJob({ id: "lock-2", status: "PROCESSING", attempts: 1, seq: 2 });
     Object.assign(second, { lockedAt: at("2026-10-06T16:30:00Z"), lockedBy: config.workerId });
     fakeDb.state.jobs.push(second);
-    const claimed = { ...second, chapter: KRONOS_CHAPTER } as unknown as ClaimedJob;
+    const claimed = capturedClaim({ ...second, chapter: KRONOS_CHAPTER }) as unknown as ClaimedJob;
 
     const decision = await applyRtLockToClaimedJob(claimed, at("2026-10-06T16:30:05Z"));
 
@@ -214,9 +220,10 @@ describe("applyRtLockToClaimedJob — an effective lock exists, inside the windo
 
   test("the effective lock job itself is never filtered", async () => {
     const lock = addEffectiveLock();
-    const claimed = { ...lock, status: "PROCESSING", chapter: KRONOS_CHAPTER } as unknown as ClaimedJob;
-
-    expect(await applyRtLockToClaimedJob(claimed, at("2026-10-06T16:20:30Z"))).toBe("RUN");
+    // A completed effective row has no live claim. A stale worker cannot reopen it.
+    const claimed = capturedClaim({ ...lock, lockedAt: new Date(), lockedBy: config.workerId, attempts: 1, chapter: KRONOS_CHAPTER }) as unknown as ClaimedJob;
+    await expect(applyRtLockToClaimedJob(claimed, at("2026-10-06T16:20:30Z"))).rejects.toMatchObject({name:"LostClaimError"});
+    expect(lock.status).toBe("COMPLETED");
     expect(claimed.reportTypes).toEqual(["PALMS", "SLIPS_AUDIT"]);
   });
 
@@ -267,7 +274,7 @@ describe("applyRtLockToClaimedJob — an RT_LOCK that comes too late", () => {
     const row = rtLockJob({ id: "lock-1", status: "PROCESSING", attempts: 1 }) as any;
     Object.assign(row, { lockedAt: at("2026-10-07T18:31:00Z"), lockedBy: config.workerId });
     fakeDb.state.jobs.push(row);
-    return { row, claimed: { ...row, chapter: KRONOS_CHAPTER } as unknown as ClaimedJob };
+    return { row, claimed: capturedClaim({ ...row, chapter: KRONOS_CHAPTER }) as unknown as ClaimedJob };
   }
 
   test("5. claimed at 2026-10-07T18:31Z for meeting 2026-10-07: FAILED as expired, final, never run", async () => {
@@ -282,7 +289,7 @@ describe("applyRtLockToClaimedJob — an RT_LOCK that comes too late", () => {
     expect(row.attempts).toBe(row.maxAttempts);
     expect(row.lockedBy).toBeNull();
     expect(row.resultData.rtLock.meetingDate).toBe(M); // the marker is preserved
-    expect(logger.warn).toHaveBeenCalledWith(expect.stringMatching(/expired/i), expect.objectContaining({ jobId: "lock-1", meetingDate: M }));
+    expect(row.lastError).toMatch(/expired/i);
   });
 
   test("one millisecond before the end of the meeting day it still runs", async () => {
@@ -328,7 +335,7 @@ describe("applyRtLockToClaimedJob — no effective lock yet: who can still becom
     const row = rtLockJob({ id: "lock-1", status: "PROCESSING", attempts: 1 }) as any;
     Object.assign(row, { lockedAt: at("2026-10-06T16:00:05Z"), lockedBy: config.workerId });
     fakeDb.state.jobs.push(row);
-    const claimed = { ...row, chapter: KRONOS_CHAPTER } as unknown as ClaimedJob;
+    const claimed = capturedClaim({ ...row, chapter: KRONOS_CHAPTER }) as unknown as ClaimedJob;
 
     expect(await applyRtLockToClaimedJob(claimed, at("2026-10-06T16:00:06Z"))).toBe("RUN");
     expect(claimed.rtLockTarget).toBe(M);
@@ -481,7 +488,8 @@ describe("promotion: the first successful run containing SLIPS_AUDIT becomes the
       expect(row.resultData.rtLock?.meetingDate).toBeUndefined(); // no lock marker at all
       expect(isEffectiveRtLockRow(row.resultData, M)).toBe(false);
       expect(await findEffectiveRtLock(fakeDb.prisma, KRONOS_CHAPTER.id, M)).toBeNull();
-      expect(fakeDb.prisma.$transaction).not.toHaveBeenCalled();
+      expect(fakeDb.prisma.$transaction).toHaveBeenCalledTimes(1);
+      expect(fakeDb.prisma.$executeRaw).not.toHaveBeenCalled();
       expect(logger.warn).toHaveBeenCalledWith(
         "R&T lock not promoted: a report was carried over from before the cutoff",
         expect.objectContaining({ jobId: "manual-1", meetingDate: M, reportTypes: ["PALMS"] }),
@@ -586,7 +594,8 @@ describe("promotion: the first successful run containing SLIPS_AUDIT becomes the
 
     expect(row.status).toBe("COMPLETED");
     expect(row.resultData.rtLock).toBeUndefined();
-    expect(fakeDb.prisma.$transaction).not.toHaveBeenCalled();
+    expect(fakeDb.prisma.$transaction).toHaveBeenCalledTimes(1);
+      expect(fakeDb.prisma.$executeRaw).not.toHaveBeenCalled();
   });
 
   // DECISION (owner, 2026-10-06): "If the lock job has not succeeded, the first successful run with
@@ -756,6 +765,6 @@ describe("promotion: the first successful run containing SLIPS_AUDIT becomes the
 
     expect(row.status).toBe("COMPLETED");
     expect(row.resultData.rtLock).toBeUndefined();
-    expect(logger.error).toHaveBeenCalledWith("R&T lock promotion failed; job completed without a lock marker", expect.objectContaining({ jobId: "manual-1", error: "serialization failure" }));
+    expect(logger.error).toHaveBeenCalledWith("R&T lock promotion failed; attempting fenced plain completion", expect.objectContaining({ jobId: "manual-1", error: "serialization failure" }));
   });
 });

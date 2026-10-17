@@ -46,6 +46,7 @@ type FixtureState = {
   chapterName: string;
   memberId: string;
   jobId: string;
+  claim: Readonly<{ id: string; lockedBy: string; lockedAtMs: number; attempts: number }>;
   triggerName: string;
   createdWorker: boolean;
 };
@@ -107,6 +108,7 @@ function request(type: ReportType, htmlContent: string): NextRequest {
       htmlContent,
       reportMonth: "2026-10",
       workerId: WORKER_ID,
+      claim: state.claim,
     }),
   });
 }
@@ -193,14 +195,16 @@ pgDescribe("POST submit — claimed report transaction boundary", () => {
         },
       });
     }
+    const lockedAt = new Date();
     const job = await prisma.bniFetchJob.create({
       data: {
         chapterId: chapter.id,
         reportTypes: ["PALMS", "SPONSOR", "SLIPS_AUDIT"],
         reportMonth: "2026-10",
         status: "PROCESSING",
-        lockedAt: new Date(),
+        lockedAt,
         lockedBy: WORKER_ID,
+        attempts: 1,
         triggeredBy: "BNI_WORKER",
         triggerType: "MANUAL",
         resultData: { existingNamespace: { preserved: true } },
@@ -211,6 +215,7 @@ pgDescribe("POST submit — claimed report transaction boundary", () => {
       chapterName: chapter.name,
       memberId: member.id,
       jobId: job.id,
+      claim: Object.freeze({ id: job.id, lockedBy: WORKER_ID, lockedAtMs: lockedAt.getTime(), attempts: 1 }),
       triggerName: "fail_submit_receipt_" + nonce.replace(/-/g, ""),
       createdWorker: !existingWorker,
     };

@@ -1,3 +1,4 @@
+import { capturedClaim } from "./helpers/fake-job-db";
 // @vitest-environment node
 //
 // R&T lock - review finding: "Promotion can lock PALMS data fetched BEFORE the cutoff, because the
@@ -44,6 +45,7 @@ import { handleJobResult, processJob } from "../queue/processor";
 import { applyRtLockToClaimedJob, findEffectiveRtLock, isEffectiveRtLockRow } from "../queue/rt-lock";
 import { fakeDb, KRONOS_CHAPTER, rtLockJob } from "./helpers/fake-job-db";
 
+const LEGACY_LEASE = config.lockTimeoutMs;
 const M = "2026-10-07";
 const at = (iso: string) => new Date(iso);
 const ALL4: BniReportType[] = ["PALMS", "SPONSOR", "SLIPS_AUDIT", "VISITOR"];
@@ -54,6 +56,8 @@ const palmsAfterCutoff = "<palms read after 21:30 IST/>";
 const hashOf = (reportType: string, html: string) => createHash("sha256").update(`${reportType}:${html}`).digest("hex");
 
 interface HistoryRow {
+  id?: string;
+  chapterId?: string;
   jobId: string;
   reportType: string;
   success: boolean;
@@ -79,9 +83,10 @@ function fakeAppSubmit() {
       return { ok: true, status: 200, json: async () => previous.result };
     }
     const result = { success: true, membersProcessed: 3, membersMatched: 3 };
+    const receiptResult = { success: true, recalculate: body.reportType, response: result, alert: { chapterId: row.chapterId, reportType: body.reportType } };
     row.resultData = {
       ...(row.resultData ?? {}),
-      bniWorkerSubmissionReceipts: { ...receipts, [body.reportType]: { v: 1, payloadHash: hash, result } },
+      bniWorkerSubmissionReceipts: { ...receipts, [body.reportType]: { v: 1, payloadHash: hash, result: receiptResult } },
     };
     submits.push({ reportType: body.reportType, html: body.htmlContent, status: 200 });
     return { ok: true, status: 200, json: async () => result };
@@ -127,7 +132,9 @@ function addJobAfterFirstAttempt() {
     resultData: {
       bniWorkerSubmissionReceipts: {
         PALMS: { v: 1, payloadHash: hashOf("PALMS", palmsAt2100), result: { success: true } },
-        SPONSOR: { v: 1, payloadHash: hashOf("SPONSOR", "<sponsor/>"), result: { success: true } },
+        SPONSOR: { v: 1, payloadHash: hashOf("SPONSOR", "<sponsor/>"), result: { success: true, recalculate: "SPONSOR",
+          response: { success: true, sponsorsProcessed: 1, membersUpdated: 1 },
+          alert: { reportType: "SPONSOR", chapterId: KRONOS_CHAPTER.id } } },
       },
     },
     triggeredBy: "user-1",
@@ -144,13 +151,14 @@ function addJobAfterFirstAttempt() {
 /** What claimNextJob does for a retry, then the main loop's claim filter. */
 async function claim(row: any, nowIso: string): Promise<ClaimedJob> {
   Object.assign(row, { status: "PROCESSING", attempts: row.attempts + 1, lockedAt: at(nowIso), lockedBy: config.workerId });
-  const claimed = { ...row, chapter: KRONOS_CHAPTER } as unknown as ClaimedJob;
+  const claimed = capturedClaim({ ...row, chapter: KRONOS_CHAPTER }) as ClaimedJob;
   expect(await applyRtLockToClaimedJob(claimed, at(nowIso))).toBe("RUN");
   return claimed;
 }
 
 beforeEach(() => {
   fakeDb.reset();
+  config.lockTimeoutMs = 24 * 60 * 60_000;
   history = [];
   submits = [];
   vi.useFakeTimers();
@@ -164,8 +172,19 @@ beforeEach(() => {
     bniFetchHistory: {
       findMany: vi.fn(async ({ where }: { where: { jobId: string } }) => [...history].reverse().filter((h) => h.jobId === where.jobId)),
       create: vi.fn(async ({ data }: { data: any }) => {
-        history.push({ jobId: data.jobId, reportType: data.reportType, success: data.success, startedAt: data.startedAt ?? null });
-        return {};
+        const row = { ...data, id: `scrape-${history.length}`, startedAt: data.startedAt ?? null };
+        history.push(row);
+        return row;
+      }),
+      update: vi.fn(async ({ where, data }: {
+        where: Pick<HistoryRow, "id" | "jobId" | "chapterId" | "reportType">;
+        data: Partial<HistoryRow>;
+      }) => {
+        const row = history.find(row => row.id === where.id && row.jobId === where.jobId
+          && row.chapterId === where.chapterId && row.reportType === where.reportType);
+        if (!row) throw new Error("Unknown scrape history");
+        Object.assign(row, data);
+        return row;
       }),
     },
   });
@@ -178,6 +197,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  config.lockTimeoutMs = LEGACY_LEASE;
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });

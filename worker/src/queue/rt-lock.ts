@@ -32,7 +32,7 @@ import type { DownloadResult, SlipsOutcome } from "../browser/report-download";
 import { prisma } from "../db/prisma";
 import { config } from "../config";
 import { logger } from "../utils/logger";
-import { completeJob, type ClaimedJob } from "./poller";
+import { completeJob, withClaimedJob, LostClaimError, type ClaimedJob, type ResultDataBuilder } from "./poller";
 import {
   getRtLockCycle,
   getRtLockCycleForMeeting,
@@ -597,30 +597,6 @@ export async function applyRtLockToNewJob(
   };
 }
 
-/** A lock job claimed after its meeting day ended is final: FAILED, no attempts left, never run. */
-async function failExpiredLockJob(job: ClaimedJob, meetingDate: string, windowEndAt: Date): Promise<void> {
-  const updated = await prisma.bniFetchJob.updateMany({
-    where: { id: job.id, lockedBy: config.workerId, status: "PROCESSING" },
-    data: {
-      status: "FAILED",
-      // Final: nothing may claim it again (it would be "expired" again, and a FAILED row with
-      // attempts left would keep the claim gate closed).
-      attempts: job.maxAttempts,
-      completedAt: new Date(),
-      lastError: "RT lock expired: claimed after the meeting day ended",
-      lockedAt: null,
-      lockedBy: null,
-    },
-  });
-  logger.warn("RT lock job expired: claimed after the meeting day ended, not run", {
-    jobId: job.id,
-    chapterId: job.chapterId,
-    meetingDate,
-    windowEndAt: windowEndAt.toISOString(),
-    claimUpdated: updated.count,
-  });
-}
-
 /**
  * Claim-time filter, called right after `claimNextJob` and before anything is processed.
  *
@@ -635,69 +611,62 @@ async function failExpiredLockJob(job: ClaimedJob, meetingDate: string, windowEn
  *     (`job.rtLockTarget`) when it is the lock job or fetches Slips Audit, which also makes it a
  *     promotion candidate (the first successful run containing SLIPS_AUDIT becomes the lock).
  *
- * Returns "DONE" when the job was finished here (or its claim was lost) and must not be processed.
+ * Returns "DONE" when finished here. LostClaimError stops the attempt at the loop boundary.
  */
 export async function applyRtLockToClaimedJob(job: ClaimedJob, now: Date = new Date()): Promise<ClaimDecision> {
-  const chapter = job.chapter as RtLockChapter;
-  const isLockJob = job.triggerType === RT_LOCK_TRIGGER;
-  const lockMeeting = isLockJob ? rtLockMeetingDateOf(job.resultData) : null;
+  let decision: ClaimDecision = "RUN";
+  await withClaimedJob(job, async (current, tx) => {
+    const chapter = job.chapter as RtLockChapter;
+    const isLockJob = job.triggerType === RT_LOCK_TRIGGER;
+    const lockMeeting = isLockJob ? rtLockMeetingDateOf(current.resultData) : null;
 
-  const cycle = lockMeeting ? getRtLockCycleForMeeting(lockMeeting, chapter) : getRtLockCycle(now, chapter);
+    const cycle = lockMeeting ? getRtLockCycleForMeeting(lockMeeting, chapter) : getRtLockCycle(now, chapter);
 
-  if (isLockJob && lockMeeting && now.getTime() > cycle.windowEndAt.getTime()) {
-    await failExpiredLockJob(job, lockMeeting, cycle.windowEndAt);
-    return "DONE";
-  }
+    if (isLockJob && lockMeeting && now.getTime() > cycle.windowEndAt.getTime()) {
+      decision = "DONE";
+      return { status: "FAILED", attempts: current.maxAttempts, completedAt: new Date(),
+        lastError: "RT lock expired: claimed after the meeting day ended", lockedAt: null, lockedBy: null };
+    }
 
-  if (!isInRtLockWindow(now, cycle)) return "RUN";
-  const meetingDate = cycle.meetingDate;
+    if (!isInRtLockWindow(now, cycle)) return {};
+    const meetingDate = cycle.meetingDate;
 
-  const lock = await findEffectiveRtLock(prisma, job.chapterId, meetingDate);
-  if (!lock) {
-    if (isLockJob ? lockMeeting !== null : job.reportTypes.includes("SLIPS_AUDIT")) job.rtLockTarget = meetingDate;
-    return "RUN";
-  }
-  if (lock.id === job.id) return "RUN";
+    const lock = await findEffectiveRtLock(tx, job.chapterId, meetingDate);
+    if (!lock) {
+      if (isLockJob ? lockMeeting !== null : job.reportTypes.includes("SLIPS_AUDIT")) job.rtLockTarget = meetingDate;
+      return {};
+    }
+    if (lock.id === job.id) return {};
 
-  const { remaining, dropped } = splitLockedTypes(job.reportTypes);
-  if (dropped.length === 0) return "RUN";
+    const { remaining, dropped } = splitLockedTypes(current.reportTypes);
+    if (dropped.length === 0) return {};
 
-  const persisted = await prisma.bniFetchJob.findUnique({ where: { id: job.id }, select: { resultData: true } });
-  const nextData = {
-    ...asResultRecord(persisted?.resultData ?? job.resultData),
-    rtLockSkipped: skippedMarker("CLAIM", meetingDate, lock, dropped, now),
-  } as unknown as Prisma.InputJsonValue;
+    const nextData = {
+      ...asResultRecord(current.resultData),
+      rtLockSkipped: skippedMarker("CLAIM", meetingDate, lock, dropped, now),
+    } as unknown as Prisma.InputJsonValue;
 
-  const updated = await prisma.bniFetchJob.updateMany({
-    where: { id: job.id, lockedBy: config.workerId, status: "PROCESSING" },
-    data: { reportTypes: remaining, resultData: nextData },
-  });
-  if (updated.count === 0) {
-    logger.warn("RT lock claim filter: the claim on this job was lost, not running it", {
+    job.reportTypes = remaining;
+    job.resultData = nextData as ClaimedJob["resultData"];
+
+    logger.info("R&T locked: dropped report types from job", {
       jobId: job.id,
       chapterId: job.chapterId,
+      triggerType: job.triggerType,
       meetingDate,
+      lockJobId: lock.id,
+      dropped,
+      remaining,
     });
-    return "DONE";
-  }
-  job.reportTypes = remaining;
-  job.resultData = nextData as ClaimedJob["resultData"];
 
-  logger.info("R&T locked: dropped report types from job", {
-    jobId: job.id,
-    chapterId: job.chapterId,
-    triggerType: job.triggerType,
-    meetingDate,
-    lockJobId: lock.id,
-    dropped,
-    remaining,
+    if (remaining.length === 0 && job.triggerType !== "VALIDATION") {
+      decision = "DONE";
+      return { reportTypes: remaining, resultData: nextData, status: "COMPLETED", completedAt: new Date(),
+        lastError: null, lockedAt: null, lockedBy: null };
+    }
+    return { reportTypes: remaining, resultData: nextData };
   });
-
-  if (remaining.length === 0 && job.triggerType !== "VALIDATION") {
-    await completeJob(job.id, true, nextData);
-    return "DONE";
-  }
-  return "RUN";
+  return decision;
 }
 
 // ---------------------------------------------------------------------------
@@ -753,7 +722,7 @@ function promotionCycle(job: ClaimedJob, now: Date): { cycle: RtLockCycle } | { 
   const cycle = getRtLockCycleForMeeting(target, job.chapter as RtLockChapter);
   // The claim time of THIS attempt, not startedAt (COALESCEd at the first claim): an attempt that
   // started before the cutoff read BNI before the cutoff.
-  if (!job.lockedAt || job.lockedAt.getTime() < cycle.cutoffAt.getTime()) {
+  if (!job.claim || job.claim.lockedAtMs < cycle.cutoffAt.getTime()) {
     return { reason: "this attempt was claimed before the cutoff" };
   }
   if (!isInRtLockWindow(now, cycle)) return { reason: "the meeting day ended before the job finished" };
@@ -777,14 +746,15 @@ function promotionCycle(job: ClaimedJob, now: Date): { cycle: RtLockCycle } | { 
  * the `rtLock` marker (role PROMOTED, with the slips stamp) is merged in and the job is completed.
  * Whether it is EFFECTIVE is then decided by the same predicate everything else uses: a missing
  * receipt, say, leaves the marker on a job that is not a lock, and a warning says why.
- * A failure of the promotion transaction never fails the job: it is completed without a marker.
+ * A lost claim propagates without fallback. Other transaction failures may complete without a
+ * marker through a new fenced transaction; fallback still rejects a lost or expired claim.
  *
  * `buildResultData` receives the persisted resultData (or null) and returns what to store; it is the
  * processor's own merge of the per-report outcomes.
  */
 export async function completeJobWithPromotion(
   job: ClaimedJob,
-  buildResultData: (persisted: unknown) => Prisma.InputJsonValue,
+  buildResultData: ResultDataBuilder,
   results: PromotionResults,
   now: Date = new Date(),
 ): Promise<void> {
@@ -820,41 +790,44 @@ export async function completeJobWithPromotion(
     outcome = await prisma.$transaction(async (tx) => {
       // Same key as lock creation (ensureForChapter): creation and promotion cannot interleave.
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`rt-lock:${job.chapterId}:${meetingDate}`}))`;
-      const persisted = await tx.bniFetchJob.findUnique({ where: { id: job.id }, select: { resultData: true } });
-      let data = buildResultData(persisted?.resultData ?? null);
+      let completedOutcome: typeof outcome | undefined;
+      await completeJob(job, true, async (persisted) => {
+        let data = await buildResultData(persisted, tx);
+        const existing = await findEffectiveRtLock(tx, job.chapterId, meetingDate);
+        if (existing) {
+          completedOutcome = { kind: "ALREADY_LOCKED" as const, lockJobId: existing.id };
+          return data;
+        }
 
-      const existing = await findEffectiveRtLock(tx, job.chapterId, meetingDate);
-      if (existing) {
-        await completeJob(job.id, true, data, undefined, tx);
-        return { kind: "ALREADY_LOCKED" as const, lockJobId: existing.id };
-      }
-
-      const base = asResultRecord(data);
-      const prior = isRecord(base.rtLock) ? base.rtLock : {};
-      const stamp = slipsStampFromResults(results);
-      data = {
-        ...base,
-        rtLock: {
-          ...prior,
-          ...(stamp ?? {}),
-          v: 1,
-          meetingDate,
-          cutoffAt: cycle.cutoffAt.toISOString(),
-          timezone: (job.chapter as RtLockChapter).timezone,
-          role: "PROMOTED",
-          // PALMS is part of this lock's proof only if the job itself imported it. The shared
-          // predicate honours `false` on a PROMOTED row only; every other row needs the receipt.
-          palmsRequired: job.reportTypes.includes("PALMS"),
-          promotedFromTriggerType: job.triggerType,
-          attemptClaimedAt: (job.lockedAt as Date).toISOString(),
-        },
-      } as unknown as Prisma.InputJsonValue;
-      await completeJob(job.id, true, data, undefined, tx);
-      const gaps = rtLockGaps(data, meetingDate);
-      return gaps.length === 0 ? { kind: "PROMOTED" as const, gaps } : { kind: "NOT_EFFECTIVE" as const, gaps };
+        const base = asResultRecord(data);
+        const prior = isRecord(base.rtLock) ? base.rtLock : {};
+        const stamp = slipsStampFromResults(results);
+        data = {
+          ...base,
+          rtLock: {
+            ...prior,
+            ...(stamp ?? {}),
+            v: 1,
+            meetingDate,
+            cutoffAt: cycle.cutoffAt.toISOString(),
+            timezone: (job.chapter as RtLockChapter).timezone,
+            role: "PROMOTED",
+            // PALMS is part of this lock's proof only if the job itself imported it. The shared
+            // predicate honours `false` on a PROMOTED row only; every other row needs the receipt.
+            palmsRequired: job.reportTypes.includes("PALMS"),
+            promotedFromTriggerType: job.triggerType,
+            attemptClaimedAt: new Date(job.claim.lockedAtMs).toISOString(),
+          },
+        } as unknown as Prisma.InputJsonValue;
+        const gaps = rtLockGaps(data, meetingDate);
+        completedOutcome = gaps.length === 0 ? { kind: "PROMOTED" as const, gaps } : { kind: "NOT_EFFECTIVE" as const, gaps };
+        return data;
+      }, undefined, tx);
+      return completedOutcome!;
     });
   } catch (error) {
-    logger.error("R&T lock promotion failed; job completed without a lock marker", {
+    if (error instanceof LostClaimError) throw error;
+    logger.error("R&T lock promotion failed; attempting fenced plain completion", {
       jobId: job.id,
       chapterId: job.chapterId,
       meetingDate,
@@ -888,7 +861,6 @@ export async function completeJobWithPromotion(
   }
 }
 
-async function completePlain(job: ClaimedJob, buildResultData: (persisted: unknown) => Prisma.InputJsonValue): Promise<void> {
-  const persisted = await prisma.bniFetchJob.findUnique({ where: { id: job.id }, select: { resultData: true } });
-  await completeJob(job.id, true, buildResultData(persisted?.resultData ?? null));
+async function completePlain(job: ClaimedJob, buildResultData: ResultDataBuilder): Promise<void> {
+  await completeJob(job, true, buildResultData);
 }

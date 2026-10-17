@@ -8,6 +8,17 @@
 // Unsupported operators throw, so a query this fake cannot model fails loudly
 // instead of silently matching everything.
 import { vi } from "vitest";
+import { Prisma } from "@prisma/client";
+import { config } from "../../config";
+import type { ClaimedJob } from "../../queue/poller";
+
+/** Fixtures capture the acquisition tuple once, just as UPDATE RETURNING does. */
+export function capturedClaim<T extends { id: string; lockedBy: string | null; lockedAt: Date | null; attempts: number }>(row: T): T & { claim: ClaimedJob['claim'] } {
+  if (!row.lockedBy || !row.lockedAt || row.attempts < 1) throw new Error('Invalid claimed fixture');
+  return Object.defineProperty(row, 'claim', { enumerable: true, writable: false, configurable: false, value: Object.freeze({
+    id: row.id, lockedBy: row.lockedBy, lockedAtMs: +row.lockedAt, attempts: row.attempts,
+  }) }) as T & { claim: ClaimedJob["claim"] };
+}
 
 const RELATIONS = new Set(["chapter", "bniCredential"]);
 
@@ -206,8 +217,48 @@ function createFakeDb() {
     bniFetchJob,
     bniFetchSchedule,
     $executeRaw: vi.fn(async () => 1),
-    $queryRaw: vi.fn(async () => []),
-    $transaction: vi.fn(async (fn: (tx: any) => Promise<unknown>) => fn(prisma)),
+    $queryRaw: vi.fn(async (...args: any[]) => {
+      const sql = Array.isArray(args[0]) ? Prisma.sql(args[0], ...args.slice(1)) : args[0];
+      const text: string = sql.text, values = sql.values;
+      if (text.includes('"attempts" = "attempts" + 1')) {
+        const row = sortRows(state.jobs.filter(j => ['PENDING','FAILED'].includes(j.status)
+          && +j.scheduledFor <= Date.now() && j.attempts < j.maxAttempts
+          && (!j.lockedAt || +j.lockedAt < Date.now() - values[1])
+          && (!text.includes('"triggerType" = \'RT_LOCK\'') || j.triggerType === 'RT_LOCK')), [{priority:'desc'},{scheduledFor:'asc'}])[0];
+        if (!row) return [];
+        Object.assign(row, {status:'PROCESSING', lockedBy:values[0], lockedAt:new Date(), attempts:row.attempts+1});
+        return [structuredClone(row)];
+      }
+      if (text.includes('FOR UPDATE')) return state.jobs.filter(j => j.id === values[0]).map(j => structuredClone(j));
+      if (text.includes('"attempts" >= 3') || text.includes('"attempts" < 3')) {
+        const terminal = text.includes('"attempts" >= 3');
+        const rows = state.jobs.filter(j => j.status === 'PROCESSING' && j.lockedAt
+          && +j.lockedAt <= Date.now() - values[0] && (terminal ? j.attempts >= 3 : j.attempts < 3));
+        for (const row of rows) Object.assign(row,{status:terminal?'FAILED':'PENDING',lockedAt:null,lockedBy:null});
+        return rows.map(j=>({id:j.id}));
+      }
+      const where = text.includes('WHERE') ? text.split('WHERE')[1] : '';
+      if (!where.includes('clock_timestamp()')) throw new Error('fake-job-db: unmodeled SQL ' + text);
+      const row = state.jobs.find(j => ['id','lockedBy','lockedAt','attempts'].every(field => {
+        const m=where.match(new RegExp('"'+field+'" = \\$(\\d+)'));
+        if (!m) throw new Error('Missing tuple predicate '+field);
+        return toComparable(j[field]) === toComparable(values[Number(m[1])-1]);
+      }) && j.status === 'PROCESSING' && +j.lockedAt > Date.now() - config.lockTimeoutMs);
+      if (!row) return [];
+      if (text.trimStart().startsWith('SELECT')) return [{id:row.id}];
+      if (!text.trimStart().startsWith('UPDATE')) throw new Error('Unmodeled SQL '+text);
+      for (const m of text.split('SET')[1].split('WHERE')[0].matchAll(/"(\w+)" = \$(\d+)(::jsonb)?/g)) {
+        row[m[1]] = m[3] ? JSON.parse(values[Number(m[2])-1]) : structuredClone(values[Number(m[2])-1]);
+      }
+      row.updatedAt = new Date();
+      return [{id:row.id}];
+    }),
+    $transaction: vi.fn(async (fn: (tx: any) => Promise<unknown>) => {
+      const snapshot = structuredClone(state.jobs);
+      try { return await fn(prisma); }
+      catch (error) { for (const saved of snapshot) { const current=state.jobs.find(j=>j.id===saved.id); if(current) Object.assign(current,saved); }
+        state.jobs = state.jobs.filter(j=>snapshot.some(s=>s.id===j.id)); throw error; }
+    }),
   };
 
   function reset(): void {
@@ -238,7 +289,7 @@ export const KRONOS_CHAPTER = {
   id: "chapter-kronos",
   name: "Kronos",
   timezone: "Asia/Kolkata",
-  meetingDay: "WEDNESDAY",
+  meetingDay: "WEDNESDAY" as const,
   slipCutoffDayOffset: -1,
   slipCutoffTimeOfDay: "21:30",
 };
