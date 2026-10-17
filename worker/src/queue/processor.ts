@@ -334,7 +334,7 @@ export async function processJob(
         // Failed extraction uses a separate bounded diagnostic receipt, never
         // an ordinary import receipt or successful retry-eligibility history.
         await submitRejectedSponsorDownload(downloadResult, (html, diagnosticOnly) =>
-          submitToMainApp(job, "SPONSOR", html, job.reportMonth, diagnosticOnly));
+          submitToMainApp(job, "SPONSOR", html, job.reportMonth, diagnosticOnly, new Date(startTime)));
 
         // Bind this attempt to its own row, initially retryable. Publishing scrape
         // success here would let a reclaimed attempt skip an unsubmitted report.
@@ -387,7 +387,9 @@ export async function processJob(
               job,
               reportType,
               downloadResult.htmlContent,
-              job.reportMonth
+              job.reportMonth,
+              undefined,
+              new Date(startTime)
             );
 
             if (!submitResult.success) {
@@ -559,12 +561,32 @@ export async function loadCompletedReports(job: ClaimedJob, cutoffAt?: Date) {
   const historyRows = await prisma.bniFetchHistory.findMany({
     where: { jobId: job.id },
     orderBy: { createdAt: "desc" },
-    select: { reportType: true, success: true, startedAt: true, metadata: true },
+    select: {
+      reportType: true,
+      success: true,
+      startedAt: true,
+      errorMessage: true,
+      metadata: true,
+      fileSize: true,
+      recordsFound: true,
+      importBatchId: true,
+    },
   });
   const latestByType = new Map<string, { success: boolean; startedAt: Date | null }>();
   const successfulReadStartedAt = new Map<string, Date | null>();
   const acceptedProfiles = new Map<string, { success: boolean; startedAt: Date | null }>();
+  const scrapeStartedAt = new Map<string, Date | null>();
+  const importStartedAt = new Map<string, Date | null>();
   for (const row of historyRows) {
+    const metadataObj = row.metadata && typeof row.metadata === "object" && !Array.isArray(row.metadata) ? row.metadata : null;
+    const isScrape = typeof row.fileSize === "number" || (row.recordsFound == null && row.importBatchId == null && (!metadataObj || !("workerId" in metadataObj)));
+    const isAcceptedDownload = row.success || row.errorMessage === "Report downloaded; awaiting processing completion" || row.errorMessage === "Accepted response lost" || Boolean(row.errorMessage?.includes("Accepted response lost"));
+    if (isScrape && isAcceptedDownload && !scrapeStartedAt.has(row.reportType)) {
+      scrapeStartedAt.set(row.reportType, row.startedAt ?? null);
+    }
+    if (!isScrape && row.success && !importStartedAt.has(row.reportType)) {
+      importStartedAt.set(row.reportType, row.startedAt ?? null);
+    }
     if (row.success && !successfulReadStartedAt.has(row.reportType)) {
       successfulReadStartedAt.set(row.reportType, row.startedAt ?? null);
     }
@@ -574,8 +596,8 @@ export async function loadCompletedReports(job: ClaimedJob, cutoffAt?: Date) {
     // Only app-created acceptance histories carry this receipt field. Scrape
     // success and unrelated import history must retain their latest-row rules.
     if (row.success && (row.reportType === "CHAPTER_ROSTER" || row.reportType === "MEMBER_TRAINING")
-      && row.metadata && typeof row.metadata === "object" && !Array.isArray(row.metadata)
-      && Array.isArray(row.metadata.acceptedReportTypes) && row.metadata.acceptedReportTypes.includes(row.reportType)
+      && metadataObj && Array.isArray((metadataObj as Record<string, unknown>).acceptedReportTypes)
+      && ((metadataObj as Record<string, unknown>).acceptedReportTypes as string[]).includes(row.reportType)
       && !acceptedProfiles.has(row.reportType)) {
       acceptedProfiles.set(row.reportType, { success: true, startedAt: row.startedAt ?? null });
     }
@@ -604,9 +626,11 @@ export async function loadCompletedReports(job: ClaimedJob, cutoffAt?: Date) {
         /^\d{4}-\d{2}-\d{2}$/.test(marker.slipsMeetingDate) &&
         (!target || marker.slipsMeetingDate === target);
       if (hasSuccessfulReportImportReceipt(data, job.chapterId, type) || terminalSlips) {
-        // Only a successful read can prove the cutoff; later failure/pending
-        // histories must never redate an older committed import.
-        latestByType.set(type, { success: true, startedAt: successfulReadStartedAt.get(type) ?? null });
+        // Cutoff proof must retain the accepted report's actual download-start
+        // timestamp. Scrape history takes precedence; unknown provenance requires
+        // a fresh read (startedAt: null).
+        const actualDownloadStart = scrapeStartedAt.get(type) ?? importStartedAt.get(type) ?? null;
+        latestByType.set(type, { success: true, startedAt: actualDownloadStart });
       }
     }
   }
@@ -862,7 +886,8 @@ async function submitToMainApp(
   reportType: BniReportType,
   htmlContent: string,
   reportMonth: string | null,
-  diagnosticOnly?: true
+  diagnosticOnly?: true,
+  downloadStartedAt?: Date,
 ): Promise<SubmitResult> {
   if (!job.claim) throw new LostClaimError(job.id);
   if (!config.api.workerApiKey) {
@@ -888,6 +913,7 @@ async function submitToMainApp(
           reportMonth: reportMonth || getCurrentMonth(),
           workerId: job.claim.lockedBy,
           claim: job.claim,
+          ...(downloadStartedAt ? { downloadStartedAt: downloadStartedAt.toISOString() } : {}),
           ...(diagnosticOnly ? { diagnosticOnly: true } : {}),
         }),
       }
