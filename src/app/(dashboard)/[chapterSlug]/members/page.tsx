@@ -29,7 +29,7 @@ import { MemberConnectionsDialog } from "@/components/members/MemberConnectionsD
 export default function MembersPage() {
   const { selectedChapterId: chapterId, isSuperAdmin } = useChapterContext();
   const [search, setSearch] = useState("");
-  const [status, setStatus] = useState<"ACTIVE" | "INACTIVE" | "ON_LEAVE" | "all">("all");
+  const [status, setStatus] = useState<"ACTIVE" | "INACTIVE" | "ON_LEAVE" | "RECENTLY_REMOVED" | "ARCHIVED" | "all">("ACTIVE");
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState(25);
   const [connectionsMember, setConnectionsMember] = useState<{
@@ -44,7 +44,8 @@ export default function MembersPage() {
     limit,
   });
 
-  const getStatusBadgeVariant = (memberStatus: string) => {
+  const getStatusBadgeVariant = (memberStatus: string, isArchived?: boolean) => {
+    if (isArchived) return "destructive";
     switch (memberStatus) {
       case "ACTIVE":
         return "default";
@@ -94,18 +95,20 @@ export default function MembersPage() {
           <Select
             value={status}
             onValueChange={(value) => {
-              setStatus(value as "ACTIVE" | "INACTIVE" | "ON_LEAVE" | "all");
+              setStatus(value as "ACTIVE" | "INACTIVE" | "ON_LEAVE" | "RECENTLY_REMOVED" | "ARCHIVED" | "all");
               setPage(1);
             }}
           >
-            <SelectTrigger className="w-40">
+            <SelectTrigger className="w-56">
               <SelectValue placeholder="Filter by status" />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="all">All Status</SelectItem>
-              <SelectItem value="ACTIVE">Active</SelectItem>
-              <SelectItem value="INACTIVE">Inactive</SelectItem>
+              <SelectItem value="ACTIVE">Active Members</SelectItem>
+              <SelectItem value="RECENTLY_REMOVED">Recently Removed (30d)</SelectItem>
+              <SelectItem value="INACTIVE">Inactive Members</SelectItem>
+              <SelectItem value="ARCHIVED">Archived (&gt;30d)</SelectItem>
               <SelectItem value="ON_LEAVE">On Leave</SelectItem>
+              <SelectItem value="all">All Members</SelectItem>
             </SelectContent>
           </Select>
         </div>
