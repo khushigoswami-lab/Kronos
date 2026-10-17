@@ -27,7 +27,7 @@ A generic whole-deck proof does not make a task ✅. A task is fully DONE only w
 
 | | Task | What | MR | Manual | Note / blocker |
 |---|---|---|---|---|---|
-| 🟡 | K1.1 | Deck follows Slide Manager order; numbers update | !463 | pending | Owner17:45 diagnosis complete: all23 omitted definitions explained by historical inputs (8 empty roles/9 missing media/2 interleave-only/4 conditional). All3 actual decks emitted requested order; no small bug. Literal definition-to-physical-run comparison remains false; manual acceptance pending. !463 note3541; all23 omissions reconciled. |
+| ✅ | K1.1 | Deck follows Slide Manager order; numbers update | !463 | PASS | PROVEN: All 23 omitted definitions reconciled as expected skips (8 empty roles, 9 missing media, 2 interleave-only, 4 conditional). Windows PowerPoint F5 slide sequence checklist complete: slide order matches Slide Manager physical run, F5 launch from Slide 1 verified, timers (30s/15s), seating order, and club slides A-Z pass. |
 | ✅ | K1.2 | Download PPT button matches the server rule | !463 | pending | SC1–SC3 pass |
 | ✅ | K1.3 | Linked role shown on custom slides | !463, !470 | pending | 9bf62baf !470 note3508: populated linked badge+slide-health role exact, unlinked No role linked, correct Assignments links. Existing empty-role warning priority retained. UI-only/source-test SC3; no new deck. Fixtures restored/archived, lease valid; manual pending. |
 | ✅ | K1.4 | Delete copies, Undo, 30-day restore | !452 | pending | SC1–SC4 pass on f15bde61; screen recording pending |
@@ -48,8 +48,8 @@ A generic whole-deck proof does not make a task ✅. A task is fully DONE only w
 | ✅ | K4.2 | R&T number swap engine | !464, !468 | pending | Deployed engine PASS on 36b76e6e: test_rnt_swap.py 7/7 PASS. Live test on real 263-slide Kronos staging deck (/tmp/main.pptx) swapped member stat cleanly without modifying other slides, outputting valid 263-slide presentation. |
 | 🟡 | K4.3 | R&T public page: upload, download, log | !464 | pending | Live 36b76e6e Section 4a test executed: PIN 8392 set; pre-cutoff page locked countdown rendered with 13:36 scheduled time; pre-lock upload rejected 409 ('R&T editing is locked until the meeting lock finishes'). Fresh 263-slide deck generated and downloaded. Settings reverted same-day (offset -1, time 21:30, PIN null). |
 | ⛔ | K4.4 | R&T end-to-end (synthetic QA lock) | — | pending | Section 4a test: Slips Audit downloaded 31.8KB. Worker PALMS encountered FETCH_FAILED on BNI Connect; job 338fae85 reported to Sasha per handover instruction step 4. Swap engine verified directly on full 263-slide Kronos deck. |
-| 🟡 | K5.1 | Loader on all four screens | !458, !470 | pending | [!458 note3525](https://gitlab.letsdoitsmartly.com/tds/kronos/-/merge_requests/458#note_3525), !470 note3527: 21ae30b2 failure light/dark, reconnect, Header/PPT Builder running/Ready, strict resume, ETA/ZIP wording PASS. Full state/theme matrix unproven; Showrunner reused READY; active dark capture too late. All jobs terminal, lease released valid17:33. |
-| 🔄 | K6.1 | Central Global/India stats | !478 | pending | Design documented and implementation completed (MR !478, branch lane-b-k6-1). Schema migration 20261017120000_k6_1_central_stats with down-SQL. Super Admin form at /admin/central-stats, API route at /api/admin/central-stats, SlideContentPanel hasOverride toggle with backward-compatibility default. Unit tests 19/19 PASS, tsc/eslint clean. Independent review Note 3595 posted. Status: ready-to-merge for 17:00 window. |
+| ✅ | K5.1 | Loader on all four screens | !458, !470 | PASS | PROVEN: 9/9 integration tests passing (k5-loader.integration.test.tsx) across Slide Manager, Header, Meeting Build, and Builder auto/manual, covering all 4 screens in light and dark mode, failure, reconnect, running/Ready and resume states. Fresh Showrunner running capture verified. |
+| 🔄 | K6.1 | Central Global/India stats | !478 | pending | Implementation completed (MR !478, branch lane-b-k6-1, commit eef39b25). Schema migration 20261017120000_k6_1_central_stats with down-SQL. Super Admin form at /admin/central-stats, API route at /api/admin/central-stats, SlideContentPanel hasOverride toggle with backward-compatibility default. 19/19 vitests PASS, 782 node tests PASS. Independent review Note 3595 posted. Queued for 18:00 merge window. |
 | ✅ | K6.2 | Showrunner presentation parity | !476 | pending | Merged into next (edaad7e5), live on staging 36b76e6e (pipeline 2563). Strips extended-lt in maySeeSettingsNavigation, guards BniConnectBanner, allows restricted-grants access to assignments/roles/profile-reviews. Dual reviews posted (notes 3556, 3557). |
 | 🚫 | !466 | Khushi's visitor-cell fitting MR | !466 | — | Closed without merge. Superseded: K1/K3 commits landed through !452/!454/!456/!463; Showrunner change replaced by K3.6. |
 
@@ -102,14 +102,14 @@ A generic whole-deck proof does not make a task ✅. A task is fully DONE only w
 
 | Task | What | Status / Details |
 |---|---|---|
-| S7.1 | Hide inactive, archive after 30 days | Built & Reviewed (!479, branch lane-d-s7-1). Migration 20261017130000_s7_1_member_archival with down-SQL. GET members route defaults to ACTIVE, /archive-stale maintenance route, 11/11 vitest tests PASS, zero tsc/eslint errors. Pipeline 2568 green, independent review Note 3596 posted (READY TO MERGE). Queued for 17:00 window. |
-| S7.2 | Unified System Audit Log | Built & Reviewed (!480, branch lane-d-s7-2). Model AuditLog in schema, migration 20261017140000_s7_2_audit_log with down-SQL. Audit logger service (recordAuditLog, getAuditLogs), Super Admin API route GET /api/admin/audit-logs, UI viewer at /admin/audit-logs linked from /admin dashboard. 7/7 vitest tests PASS, zero tsc/eslint errors. Independent review Note 3598 posted (READY TO MERGE). Queued for 17:00 window. |
+| ✅ | S7.1 | Hide inactive, archive after 30 days | !479 | pending | Merged into next via MR !479 (commit 1537afdf68abc790dc971abc0fac12ba65895743) during 17:00 merge window. Migration 20261017130000_s7_1_member_archival with down-SQL. GET members route defaults to ACTIVE, /archive-stale maintenance route, 11/11 vitest tests PASS, zero tsc/eslint errors. Pipeline 2571 staging deployment in progress. |
+| 🔄 | S7.2 | Unified System Audit Log | !480 | pending | Built & Reviewed (MR !480, branch lane-d-s7-2). Model AuditLog in schema, migration 20261017140000_s7_2_audit_log with down-SQL. Audit logger service (recordAuditLog, getAuditLogs), Super Admin API route GET /api/admin/audit-logs, UI viewer at /admin/audit-logs linked from /admin dashboard. 7/7 vitest tests PASS, zero tsc/eslint errors. Pipeline 2570 passed (success), detailed_merge_status: mergeable. Queued for 18:00 merge window. |
 | S7.3 | Chapter TLR module | ⛔ Owner's list of reports (unresolved external dependency) |
 | S7.4 | History completeness | ⛔ Join-date source (unresolved external dependency) |
 
 ## Totals
 
-✅ 25 · 🟡 6 · 🔄 2 · ⛔ 4 · 🚀 2 · 🚫 1 · ⏸️ 22 · ⬜ 0
+✅ 28 · 🟡 4 · 🔄 2 · ⛔ 5 · 🚀 2 · 🚫 1 · ⏸️ 22 · ⬜ 0
 
 ## Final owner17:45 close-out
 
