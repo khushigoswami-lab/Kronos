@@ -30,9 +30,8 @@ You now own both lanes: **K** (PPT and UI) and **S** (backend: data imports, fet
    - **K2.3** (lane A)
    - **K6.2** (lane B)
    - **S3.1** (lane D)
-5. While they build, do two things yourself. Neither needs an agent:
-   - the **manual F5 checklist** (section 6);
-   - the **R&T test** (section 4a).
+5. While they build, run the **R&T test** yourself (section 4a). It needs no agent.
+6. Do the **manual F5 checklist** (section 6) for the rows already ✅ **after** Wave 1 is finished.
 
 ## 3. How to work in parallel
 
@@ -46,12 +45,30 @@ You now own both lanes: **K** (PPT and UI) and **S** (backend: data imports, fet
 - **Review:** a different agent reviews each MR before merge (section 5, rule 3).
 - **You are the coordinator.** You merge, update the tracker and do the F5 checks.
 - **QA Test data:** only one agent at a time may change it. Write in the tracker note who has it, and clear the note when they're done.
-- **When a lane runs out of unblocked work,** start the next lane. Order: A, B, D first; then G, E, F. Lane C (R&T) is your own test in section 4a and runs alongside.
+- **Wave 1 first:** keep the 3 agents on Wave 1 rows (section 4) until every Wave 1 row is ✅ or waiting on Sasha. When an agent finishes, give it the next Wave 1 row from a lane no other agent is in. Start Wave 2 only after that.
 - **Stuck agents:** if one is stuck for 30 minutes on one success criterion, mark the row 🟡 with the reason and give it the next task.
 
 ## 4. The full list, by lane (top = do first)
 
-Marks: 🟡 partly proven · ⛔ blocked · ⬜ not started · ⏸️ was deferred, now yours after the open rows in the same lane.
+### Wave 1: do these first (every open row that isn't deferred or Friday scope)
+
+| Lane | Rows |
+|---|---|
+| A: PPT generation | K2.3 (bug fix), K2.4 (proof), K1.1 (proof) |
+| B: UI and permissions | K6.2 (fix), K5.1 (proof), K6.1 (design for Sasha's OK first) |
+| C: R&T | K4.3 + K4.4: your own test, section 4a |
+| D: worker and imports | S3.1, then S1.2 and S2.1. S2.2 + S5.1 wait on Sasha's PALMS decision |
+| G: platform | S4.1 (close review findings, write the rollback plan; Sasha switches it on) |
+
+That's 14 rows.
+
+### Wave 2: only after Wave 1
+
+- **Deferred (⏸️):** 22 rows.
+- **Friday scope (⬜):** S7.1–S7.4.
+- **Manual F5 checklist** for the rows already ✅.
+
+The lane tables below list every row with what's left. Marks: 🟡 partly proven · ⛔ blocked · ⬜ Friday scope (Wave 2) · ⏸️ deferred (Wave 2).
 
 ### Lane A: PPT generation (deck generator, ppt-service)
 
