@@ -1114,6 +1114,10 @@ model PlatformSettings {
   updatedBy       String?
   activeRoleDefaultVersionId String?
   activeRoleDefaultVersion RoleDefaultVersion? @relation("ActiveRoleDefaults", fields: [activeRoleDefaultVersionId], references: [id], onDelete: Restrict)
+  /// Array of { value: string, label: string, icon?: string }
+  centralGlobalStats Json?
+  /// Array of { value: string, label: string, icon?: string }
+  centralIndiaStats Json?
 }
 
 /// Published snapshots are append-only at both service and database boundaries.

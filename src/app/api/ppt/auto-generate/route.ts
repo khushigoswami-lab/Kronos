@@ -6,6 +6,7 @@ import {
   applyGeneratedSlideDefinitionConfig,
   buildChapterGeneratedSlides,
 } from "@/lib/ppt/build-chapter-generated-slides";
+import { getPlatformCentralStats } from "@/lib/central-stats";
 import { loadPublishedSeatingMembers } from "@/lib/ppt/seating-members";
 import {
   prepareExternalPptxPayload,
@@ -562,7 +563,12 @@ export async function POST(request: NextRequest) {
       .filter(def => def.isEnabled && !def.isArchived && copyDeckAllowed(def, copyIndex, sequenceKeySet ?? deckSlideIds))
       .map(def => copyIndex.rootFor(def)?.slideKey)
       .filter((key): key is string => Boolean(key)));
-    applyGeneratedSlideDefinitionConfig(slides, slideDefsWithContent.filter(def => requiredContentKeys.has(def.slideKey)));
+    const centralStats = await getPlatformCentralStats();
+    applyGeneratedSlideDefinitionConfig(
+      slides,
+      slideDefsWithContent.filter(def => requiredContentKeys.has(def.slideKey)),
+      { centralStats },
+    );
 
     // 4a. Apply per-slide style overrides (data-driven font/layout knobs for
     //     specific slide_ids; future theme builder will replace this static map).
