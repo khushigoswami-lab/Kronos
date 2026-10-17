@@ -381,7 +381,7 @@ export async function POST(
     const roleAuthorization = await authorizeChapterAction(
       session,
       chapterId,
-      "roles.manage",
+      "assignments.manage",
     );
     if (!roleAuthorization.ok) {
       return roleAuthorization.response;

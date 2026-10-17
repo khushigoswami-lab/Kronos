@@ -196,7 +196,7 @@ export async function resolveChapterUserPermissions(
   return {
     canManageChapter: false,
     canManageLtUsers: false,
-    canManageRoles: false,
+    canManageRoles: canManageShowrunner || await hasDesignation(user, chapterId, ROLE_SLUGS.SHOWRUNNER),
     canReviewProfiles,
     canManageAttendance,
     canCompleteMeeting,

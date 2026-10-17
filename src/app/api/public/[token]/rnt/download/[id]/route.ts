@@ -21,7 +21,7 @@ export async function GET(
       return NextResponse.json({ error: "Chapter not found" }, { status: 404 });
     }
 
-    const pinBlock = await requirePublicPin(req, chapter);
+    const pinBlock = await requirePublicPin(req, chapter, { requireConfiguredPin: true });
     if (pinBlock) return pinBlock;
 
     if (!UUID_RE.test(id)) {

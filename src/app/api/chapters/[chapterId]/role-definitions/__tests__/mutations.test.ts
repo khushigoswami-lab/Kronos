@@ -5,9 +5,10 @@ import { POST, GET as collectionGET } from "../route";
 import { PUT, DELETE, GET as roleGET } from "../[roleId]/route";
 import { PUT as mappingPUT, GET as mappingGET } from "../[roleId]/slide-mappings/route";
 import { RoleSlideLinkError } from "@/lib/ppt/role-slide-link-preview";
-const mocks = vi.hoisted(() => ({ auth: vi.fn(), user: vi.fn(), chapter: vi.fn(), grant: vi.fn(), role: vi.fn(), roles: vi.fn(), aggregate: vi.fn(), create: vi.fn(), update: vi.fn(), delete: vi.fn(), slide: vi.fn(), mappingFind: vi.fn(), mappingDelete: vi.fn(), mappingCreate: vi.fn(), transaction: vi.fn(), createService: vi.fn(), updateService: vi.fn(), deleteService: vi.fn(), mappingService: vi.fn() }));
+const mocks = vi.hoisted(() => ({ member: vi.fn(), designation: vi.fn(), auth: vi.fn(), user: vi.fn(), chapter: vi.fn(), grant: vi.fn(), role: vi.fn(), roles: vi.fn(), aggregate: vi.fn(), create: vi.fn(), update: vi.fn(), delete: vi.fn(), slide: vi.fn(), mappingFind: vi.fn(), mappingDelete: vi.fn(), mappingCreate: vi.fn(), transaction: vi.fn(), createService: vi.fn(), updateService: vi.fn(), deleteService: vi.fn(), mappingService: vi.fn() }));
+vi.mock("@/lib/authorization/chapter-module-action", () => ({ enforceChapterModulePolicy: async (actor: unknown) => ({ ok: true, actor }) }));
 vi.mock("@/lib/auth", () => ({ auth: mocks.auth }));
-vi.mock("@/lib/prisma", () => ({ prisma: { user: { findUnique: mocks.user }, chapter: { findUnique: mocks.chapter }, userChapterAccess: { findUnique: mocks.grant }, roleDefinition: { findFirst: mocks.role, findMany: mocks.roles, aggregate: mocks.aggregate, create: mocks.create, update: mocks.update, delete: mocks.delete }, slideDefinition: { findMany: mocks.slide }, roleSlideMapping: { findFirst: mocks.mappingFind, findMany: mocks.mappingFind, deleteMany: mocks.mappingDelete, createMany: mocks.mappingCreate }, $transaction: mocks.transaction } }));
+vi.mock("@/lib/prisma", () => ({ prisma: { member: { findFirst: mocks.member }, chapterDesignation: { findMany: mocks.designation }, user: { findUnique: mocks.user }, chapter: { findUnique: mocks.chapter }, userChapterAccess: { findUnique: mocks.grant }, roleDefinition: { findFirst: mocks.role, findMany: mocks.roles, aggregate: mocks.aggregate, create: mocks.create, update: mocks.update, delete: mocks.delete }, slideDefinition: { findMany: mocks.slide }, roleSlideMapping: { findFirst: mocks.mappingFind, findMany: mocks.mappingFind, deleteMany: mocks.mappingDelete, createMany: mocks.mappingCreate }, $transaction: mocks.transaction } }));
 vi.mock("@/lib/roles/role-definition-mutations", async (original) => ({ ...await original<typeof import("@/lib/roles/role-definition-mutations")>(), createRoleDefinition: mocks.createService, updateRoleDefinition: mocks.updateService, deleteRoleDefinition: mocks.deleteService, replaceRoleSlideMappings: mocks.mappingService }));
 const chapterId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"; const roleId = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"; const params = { params: Promise.resolve({ chapterId, roleId }) };
 const create = { name: "Presenter", allowMultiple: false, frequency: "WEEKLY" };
@@ -62,5 +63,25 @@ describe("individual role mutations require live roles.manage and share the tran
   });
   it.each([404, 409])("preserves structured owned-role%s and owner conflicts", async (status) => {
     mocks.mappingService.mockRejectedValue(new RoleSlideLinkError("Owned role conflict", status, { ownerName: "President" })); const response = await mappingPUT(req({ mappings: [mapping], expectedMappingRevision: 4 }), params); expect(response.status).toBe(status); expect(await response.json()).toMatchObject({ error: "Owned role conflict", details: { ownerName: "President" } });
+  });
+});
+
+describe("Showrunner ordinary role routes", () => {
+  beforeEach(() => {
+    mocks.user.mockResolvedValue({ id: "actor", role: "LT_MEMBER", status: "ACTIVE", chapterId, memberId: "member-a", allowedPages: [], updatedAt: new Date("2026-10-03") });
+    mocks.member.mockResolvedValue({ id: "member-a", chapterId, status: "ACTIVE" });
+    mocks.designation.mockResolvedValue([{ updatedAt: new Date("2026-10-03"), roleDefinition: { slug: "showrunner", isActive: true, updatedAt: new Date("2026-10-03") } }]);
+  });
+  it("creates, edits and links an ordinary role", async () => {
+    expect((await POST(req(create), params)).status).toBe(201);
+    expect((await PUT(req({ name: "Presenter Updated" }), params)).status).toBe(200);
+    expect((await mappingPUT(req({ mappings: [mapping] }), params)).status).toBe(200);
+    expect(mocks.createService).toHaveBeenCalledTimes(1);
+    expect(mocks.updateService).toHaveBeenCalledTimes(1);
+    expect(mocks.mappingService).toHaveBeenCalledTimes(1);
+  });
+  it("does not grant permanent role deletion", async () => {
+    expect((await DELETE(new NextRequest("http://localhost", { method: "DELETE" }), params)).status).toBe(403);
+    expect(mocks.deleteService).not.toHaveBeenCalled();
   });
 });

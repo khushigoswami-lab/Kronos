@@ -48,6 +48,7 @@ workflow:
     - if: $CI_COMMIT_BRANCH == "main"
     - if: $CI_COMMIT_BRANCH == "next"
     # Keep this before any open-MR deduplication rule: MR pipelines do not push images.
+    # Hotfix pushes publish SHA images even when a merge request is open.
     - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH =~ /^hotfix\/.+/'
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
       auto_cancel:
@@ -326,7 +327,8 @@ build-next:
 
 # Build a production candidate at the hotfix branch head, without deployment.
 # Inherit runner/timeout (and S1.1's non-interruptible build policy), but override
-# needs: [] and the staging script. Never write latest or next-latest tags here.
+# needs: [] and the staging publishing script. Publish only exact SHA tags;
+# cached next-latest images are read-only inputs. Never write latest or next-latest tags here.
 build-hotfix:
   extends: build-next
   # Security templates use the test stage; same-stage needs wait for their scans.

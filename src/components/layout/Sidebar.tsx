@@ -11,6 +11,8 @@ import { ChapterSelector } from "./ChapterSelector";
 import { ThemeToggle } from "./ThemeToggle";
 import { UserMenu } from "./UserMenu";
 import { getVendorUrl } from "@/lib/branding";
+import { maySeeSettingsNavigation } from "@/lib/roles/settings-navigation";
+import { hasShowrunnerGrant } from "@/lib/authorization/ppt-generate-access";
 
 interface SidebarProps {
   onClose?: () => void;
@@ -34,7 +36,9 @@ export function maySeeDesignationNavItem(
   ) {
     return false;
   }
-  return !options.isLtMember || options.allowedPages.length === 0 || options.allowedPages.includes(item.href);
+  const isShowrunner = hasShowrunnerGrant(options.allowedPages, options.userDesignations);
+  const isShowrunnerAllowed = isShowrunner && (item.href === "/assignments" || item.href === "/profile-reviews");
+  return !options.isLtMember || options.allowedPages.length === 0 || options.allowedPages.includes(item.href) || isShowrunnerAllowed;
 }
 
 export function Sidebar({ onClose }: SidebarProps) {
@@ -144,6 +148,7 @@ export function Sidebar({ onClose }: SidebarProps) {
         </div>
 
         {DASHBOARD_NAV.filter((item) => {
+          if (item.href === "/settings" && !maySeeSettingsNavigation(session?.user)) return false;
           // PPT Builder etc. — never shown to non-super-admins
           if (item.superAdminOnly && !isSuperAdmin) return false;
           if (item.operatorOnly && !isOperator) return false;

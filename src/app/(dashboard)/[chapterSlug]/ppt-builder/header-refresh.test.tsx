@@ -54,7 +54,7 @@ it.each(["explicit", "resume"])("Builder auto %s awaits chapter reads before com
     await waitFor(() => expect(screen.getByLabelText("numbering")).toHaveTextContent("stale"));
     fireEvent.click(await screen.findByRole("button", { name: "Auto Generate PPT" }));
   }
-  await screen.findByRole("link", { name: "Download ZIP" });
+  await screen.findByRole("link", { name: "Download Deck (ZIP)" });
   await waitFor(() => expect(reads).toBe(2));
   expect(toast.success).not.toHaveBeenCalled();
   await act(async () => release());
@@ -66,12 +66,12 @@ it.each(["explicit", "resume"])("Builder auto %s retains READY on sanitized read
   if (flow === "resume") pointer("auto");
   render(page());
   if (flow === "explicit") fireEvent.click(await screen.findByRole("button", { name: "Auto Generate PPT" }));
-  await screen.findByRole("link", { name: "Download ZIP" });
+  await screen.findByRole("link", { name: "Download Deck (ZIP)" });
   await waitFor(() => expect(reads).toBe(2));
   await act(async () => release());
   await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("PPT is ready, but slide numbering could not be refreshed."));
   expect(screen.getByRole("alert")).not.toHaveTextContent(/private|secret/);
-  expect(screen.getByRole("link", { name: "Download ZIP" })).toHaveAttribute("href", downloadUrl);
+  expect(screen.getByRole("link", { name: "Download Deck (ZIP)" })).toHaveAttribute("href", downloadUrl);
   expect(toast.success).not.toHaveBeenCalled();
   expect(posts).toBe(flow === "explicit" ? 1 : 0);
 });
@@ -79,7 +79,7 @@ it("manual Builder resume never invalidates or publishes chapter order from cust
   pointer("manual");
   const invalidate = vi.spyOn(client, "invalidateQueries");
   render(page());
-  await screen.findByRole("link", { name: "Download ZIP" });
+  await screen.findByRole("link", { name: "Download Deck (ZIP)" });
   expect(reads).toBe(1);
   expect(invalidate).not.toHaveBeenCalled();
   expect(posts).toBe(0);
@@ -162,7 +162,7 @@ it.each([false, true].flatMap(strict => ["old first", "old last"].map(order => [
     expect(client.getQueryState(inactive)?.isInvalidated).toBe(true); expect(client.getQueryData(inactive)).toEqual(oldData);
     expect(client.getQueryState(other)?.isInvalidated).toBe(false); expect(client.getQueryData(other)).toEqual(oldData);
     expect(localStorage.getItem(storageKey)).toBe(pointerValue);
-    expect(screen.getByRole("link", { name: "Download ZIP" })).toHaveAttribute("href", downloadUrl);
+    expect(screen.getByRole("link", { name: "Download Deck (ZIP)" })).toHaveAttribute("href", downloadUrl);
     expect(toast.error).not.toHaveBeenCalled(); expect(posts).toBe(1);
     departed = false; view.rerender(tree());
     await waitFor(() => expect(screen.getByLabelText("numbering")).toHaveTextContent("fresh"));
@@ -220,7 +220,7 @@ it.each(["explicit", "resume"])("actual Providers legacy auto builder %s awaits 
     await waitFor(() => expect(screen.getByLabelText("numbering")).toHaveTextContent("stale"));
     fireEvent.click(await screen.findByRole("button", { name: "Auto Generate PPT" }));
   }
-  await screen.findByRole("link", { name: "Download ZIP" });
+  await screen.findByRole("link", { name: "Download Deck (ZIP)" });
   await waitFor(() => expect(reads).toBe(2));
   expect(toast.success).not.toHaveBeenCalled();
   await act(async () => release());

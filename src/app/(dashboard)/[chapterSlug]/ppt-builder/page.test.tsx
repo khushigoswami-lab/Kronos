@@ -30,18 +30,18 @@ describe("PPTBuilderPage L0", () => {
       createdAt: "2026-10-15T04:00:00Z", startedAt: "2026-10-15T04:00:01Z", completedAt: "2026-10-15T04:00:42Z", expiresAt: "2026-10-16T04:00:42Z", error: null, statusUrl, downloadUrl,
     } : { data: [], slides: [], members: [] }), { status: 200 }));
     const { rerender } = render(<PPTBuilderPage />);
-    await screen.findByRole("link", { name: "Download ZIP" });
+    await screen.findByRole("link", { name: "Download Deck (ZIP)" });
     expect(screen.getByLabelText("Builder date")).toHaveValue("2026-10-14");
     context.selectedChapterId = "chapter-2";
     rerender(<PPTBuilderPage />);
-    await waitFor(() => expect(screen.queryByRole("link", { name: "Download ZIP" })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole("link", { name: "Download Deck (ZIP)" })).toBeNull());
     context.selectedChapterId = "chapter-1";
     rerender(<PPTBuilderPage />);
-    await screen.findByRole("link", { name: "Download ZIP" });
+    await screen.findByRole("link", { name: "Download Deck (ZIP)" });
     fireEvent.change(screen.getByLabelText("Builder date"), { target: { value: "2026-10-21" } });
-    await screen.findByRole("link", { name: "Download ZIP" });
+    await screen.findByRole("link", { name: "Download Deck (ZIP)" });
     fireEvent.click(screen.getByRole("button", { name: "Manual Builder" }));
-    await screen.findByRole("link", { name: "Download ZIP" });
+    await screen.findByRole("link", { name: "Download Deck (ZIP)" });
     expect(fetchMock.mock.calls.filter(([url]) => url === statusUrl)).toHaveLength(4);
     expect(fetchMock.mock.calls.filter(([, init]) => init?.method === "POST")).toHaveLength(0);
     expect(document.querySelectorAll("a[download]")).toHaveLength(1);
@@ -81,7 +81,7 @@ describe("PPTBuilderPage L0", () => {
     });
     render(<PPTBuilderPage />);
     fireEvent.click(await screen.findByRole("button", { name: "Auto Generate PPT" }));
-    expect(await screen.findByRole("link", { name: "Download ZIP" })).toHaveAttribute("download", "meeting.zip");
+    expect(await screen.findByRole("link", { name: "Download Deck (ZIP)" })).toHaveAttribute("download", "meeting.zip");
     expect(document.querySelectorAll("a[download]")).toHaveLength(1);
     expect(screen.getAllByTestId("generate-status-line")).toHaveLength(1);
     expect(screen.getByTestId("generate-status-line")).toHaveTextContent("Your Deck Is Ready");

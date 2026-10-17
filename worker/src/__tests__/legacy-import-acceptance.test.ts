@@ -143,3 +143,81 @@ test.each(['PALMS', 'SLIPS_AUDIT'] as const)('malformed, failed, wrong-type and 
   fakeDb.state.jobs[0].resultData = { bniWorkerSponsorDiagnosticReceipts: { [type]: valid } };
   expect((await loadCompletedReports(job)).completedReportTypes.has(type)).toBe(false);
 });
+
+test.each(['PALMS', 'SLIPS_AUDIT'] as const)('pre-cutoff %s download with post-cutoff import MUST NOT pass cutoff check on retry after response loss', async type => {
+  const meetingDate = '2026-10-21';
+  const cutoff = new Date('2026-10-20T16:00:00Z');
+  const dlStart = new Date('2026-10-20T15:59:59Z');
+  const importTime = new Date('2026-10-20T16:00:01Z');
+
+  vi.setSystemTime(dlStart);
+  const first = await start(type);
+  first.rtLockTarget = meetingDate;
+  loseResponse = true;
+
+  vi.mocked(downloadReport).mockImplementationOnce(async (_page, reportType) => {
+    vi.setSystemTime(importTime);
+    return { success: true, reportType, htmlContent: `<${reportType}/>`,
+      ...(reportType === 'SLIPS_AUDIT' ? { slipsMeetingDate: meetingDate, slipsOutcome: 'IMPORTED' as const } : {}) };
+  });
+
+  const firstResult = await processJob(first, browser);
+  expect(firstResult.success).toBe(false);
+  expect(imports).toBe(1);
+
+  const current = await retry();
+  current.rtLockTarget = meetingDate;
+  loseResponse = false;
+  const loaded = await loadCompletedReports(current, cutoff);
+  expect(loaded.completedReportTypes.has(type)).toBe(false);
+  expect(loaded.readBeforeCutoff).toContain(type);
+
+  const retryResult = await processJob(current, browser);
+  expect(retryResult.success).toBe(true);
+  expect(downloadReport).toHaveBeenCalledTimes(2);
+});
+
+test.each(['PALMS', 'SLIPS_AUDIT'] as const)('post-cutoff %s download with post-cutoff import correctly passes cutoff check on retry after response loss', async type => {
+  const meetingDate = '2026-10-21';
+  const cutoff = new Date('2026-10-20T16:00:00Z');
+  const dlStart = new Date('2026-10-20T16:00:01Z');
+  const importTime = new Date('2026-10-20T16:00:02Z');
+
+  vi.setSystemTime(dlStart);
+  const first = await start(type);
+  first.rtLockTarget = meetingDate;
+  loseResponse = true;
+
+  vi.mocked(downloadReport).mockImplementationOnce(async (_page, reportType) => {
+    vi.setSystemTime(importTime);
+    return { success: true, reportType, htmlContent: `<${reportType}/>`,
+      ...(reportType === 'SLIPS_AUDIT' ? { slipsMeetingDate: meetingDate, slipsOutcome: 'IMPORTED' as const } : {}) };
+  });
+
+  expect((await processJob(first, browser)).success).toBe(false);
+  expect(imports).toBe(1);
+
+  const current = await retry();
+  current.rtLockTarget = meetingDate;
+  loseResponse = false;
+  const loaded = await loadCompletedReports(current, cutoff);
+  expect(loaded.completedReportTypes.has(type)).toBe(true);
+  expect(loaded.readBeforeCutoff).not.toContain(type);
+
+  const retryResult = await processJob(current, browser);
+  expect(retryResult.success).toBe(true);
+  expect(downloadReport).toHaveBeenCalledTimes(1);
+});
+
+test.each(['PALMS', 'SLIPS_AUDIT'] as const)('unknown provenance %s import with no downloadStartedAt requires fresh read', async type => {
+  const cutoff = new Date('2026-10-15T16:00:00Z');
+  const job = await start(type);
+  const valid = { v: 1, payloadHash: 'a'.repeat(64), result: { success: true, recalculate: type, response: { success: true }, alert: { chapterId: job.chapterId, reportType: type } } };
+  fakeDb.state.jobs[0].resultData = { bniWorkerSubmissionReceipts: { [type]: valid } };
+
+  history = [{ reportType: type, success: true, startedAt: null, recordsFound: 10, importBatchId: 'b-1' }];
+  const loaded = await loadCompletedReports(job, cutoff);
+  expect(loaded.completedReportTypes.has(type)).toBe(false);
+  expect(loaded.readBeforeCutoff).toContain(type);
+});
+

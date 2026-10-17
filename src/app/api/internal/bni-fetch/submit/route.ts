@@ -49,6 +49,7 @@ const submitSchema = z.object({
   htmlContent: z.string().min(100, "HTML content too short"),
   reportMonth: z.string().regex(/^\d{4}-\d{2}$/).optional(),
   workerId: z.string().trim().min(1),
+  downloadStartedAt: z.coerce.date().optional(),
   // Validated for new writes by the claim helper, after accepted-receipt replay.
   claim: z.unknown().optional(),
   diagnosticOnly: z.boolean().optional(),
@@ -78,7 +79,7 @@ export async function POST(request: NextRequest) {
     if (!parsed.success) {
       return NextResponse.json({ error: "Invalid input", details: parsed.error.flatten() }, { status: 400 });
     }
-    const { jobId, reportType, htmlContent, reportMonth, workerId, claim, diagnosticOnly } = parsed.data;
+    const { jobId, reportType, htmlContent, reportMonth, workerId, claim, diagnosticOnly, downloadStartedAt } = parsed.data;
 
     const accepted = await withClaimedBniSubmission<SubmissionReceipt>({
       jobId,
@@ -133,7 +134,7 @@ export async function POST(request: NextRequest) {
             recordsImported: imported.membersMatched,
             errorMessage: imported.errors?.join("; ") || null,
             importBatchId: imported.importBatchId,
-            startedAt: new Date(),
+            startedAt: downloadStartedAt ?? null,
             completedAt: new Date(),
             metadata: { workerId, membersCreated: imported.membersCreated } as Prisma.InputJsonValue,
           },
@@ -188,7 +189,7 @@ export async function POST(request: NextRequest) {
             recordsFound: imported.sponsorsProcessed,
             recordsImported: imported.membersUpdated,
             errorMessage: imported.errors?.join("; ") || null,
-            startedAt: new Date(),
+            startedAt: downloadStartedAt ?? null,
             completedAt: new Date(),
             metadata: {
               workerId,
@@ -238,7 +239,7 @@ export async function POST(request: NextRequest) {
           recordsFound: imported.membersInReport,
           recordsImported: imported.membersMatched,
           errorMessage: imported.errors?.join("; ") || null,
-          startedAt: new Date(),
+          startedAt: downloadStartedAt ?? null,
           completedAt: new Date(),
           metadata: {
             workerId,

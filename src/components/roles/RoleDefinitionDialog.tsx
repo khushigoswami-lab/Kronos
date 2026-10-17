@@ -19,7 +19,8 @@ import { FieldsUnderPhotoControl, RolePhotoFieldsDialog } from "./FieldsUnderPho
 export type RoleDefinitionDialogProps = { chapterId: string; role?: RoleDefinition; onClose: () => void };
 export function RoleDefinitionDialog(props: RoleDefinitionDialogProps) {
   const { data: session } = useSession();
-  if (props.role && session?.user?.role === "LT_MEMBER") return <RolePhotoFieldsDialog chapterId={props.chapterId} role={props.role} onClose={props.onClose} />;
+  const canManageRoles = session?.user?.designations?.includes("showrunner") || session?.user?.allowedPages?.includes("/showrunner");
+  if (props.role && session?.user?.role === "LT_MEMBER" && !canManageRoles) return <RolePhotoFieldsDialog chapterId={props.chapterId} role={props.role} onClose={props.onClose} />;
   return <RoleDefinitionLoader {...props} />;
 }
 function RoleDefinitionLoader(props: RoleDefinitionDialogProps) {

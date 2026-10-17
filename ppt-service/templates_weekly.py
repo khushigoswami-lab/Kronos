@@ -1242,10 +1242,12 @@ def build_weekly_presentation_slide(prs, data=None, resolved_layout=None, asset_
         photo_path = data.get('photo', '')
         photo_start = len(slide.shapes)
         if photo_path and os.path.exists(photo_path):
-            slide.shapes.add_picture(
-                photo_path,
-                left=photo_left, top=photo_top,
-                width=photo_w, height=photo_h,
+            _add_rounded_photo(
+                slide, photo_path, photo_left, photo_top, photo_w, photo_h,
+                ring_color_hex=data.get('photo_ring_color'), ring_pt=_status_ring_pt(),
+                crop_x=data.get('photo_crop_x'),
+                crop_y=data.get('photo_crop_y'),
+                crop_zoom=data.get('photo_crop_zoom'),
             )
         else:
             ph = slide.shapes.add_shape(
@@ -1734,7 +1736,13 @@ def build_referrals_testimonials_slide(prs, data=None):
         photo_path = data.get('photo', '')
         photo_start = len(slide.shapes)
         if photo_path and os.path.exists(photo_path):
-            slide.shapes.add_picture(photo_path, left=photo_left, top=photo_top, width=photo_w, height=photo_h)
+            _add_rounded_photo(
+                slide, photo_path, photo_left, photo_top, photo_w, photo_h,
+                ring_color_hex=data.get('photo_ring_color'), ring_pt=_status_ring_pt(),
+                crop_x=data.get('photo_crop_x'),
+                crop_y=data.get('photo_crop_y'),
+                crop_zoom=data.get('photo_crop_zoom'),
+            )
         else:
             ph = slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, left=photo_left, top=photo_top, width=int(photo_w), height=int(photo_h))
             ph.fill.solid()

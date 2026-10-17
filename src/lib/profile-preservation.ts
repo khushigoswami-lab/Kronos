@@ -457,13 +457,25 @@ export async function submitProfileRevision(
     return conflict(draft?.revision ?? 0);
   }
 
-  const profile = await tx.memberProfile.findUnique({
+  let profile = await tx.memberProfile.findUnique({
     where: { memberId: input.memberId },
     select: { id: true },
-  }) ?? await tx.memberProfile.create({
-    data: { memberId: input.memberId },
-    select: { id: true },
   });
+  if (!profile) {
+    const member = await tx.member.findUnique({
+      where: { id: input.memberId },
+      select: { firstName: true, lastName: true },
+    });
+    if (!member) throw new Error("Cannot create a profile for a missing member");
+    profile = await tx.memberProfile.create({
+      data: {
+        memberId: input.memberId,
+        displayFirstName: member.firstName,
+        displayLastName: member.lastName,
+      },
+      select: { id: true },
+    });
+  }
   const pending = await tx.profileSubmission.findFirst({
     where: { memberId: input.memberId, status: "PENDING" },
     orderBy: { submittedAt: "desc" },

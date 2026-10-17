@@ -271,7 +271,12 @@ export async function POST(request: NextRequest) {
 
         const after = await tx.memberProfile.upsert({
           where: { memberId: member.id },
-          create: { memberId: member.id, ...profileUpdate },
+          create: {
+            memberId: member.id,
+            displayFirstName: member.firstName,
+            displayLastName: member.lastName,
+            ...profileUpdate,
+          },
           update: profileUpdate,
         });
         await appendProfileRevision(tx, {
