@@ -76,7 +76,8 @@ export type PlatformAction =
   | "billing-settings.manage"
   | "central-stats.read"
   | "central-stats.manage"
-  | "modules.manage";
+  | "modules.manage"
+  | "audit-logs.read";
 
 const SUPER_ADMIN_PLATFORM_ACTIONS: readonly PlatformAction[] = [
   "health.diagnostics",
@@ -95,6 +96,7 @@ const SUPER_ADMIN_PLATFORM_ACTIONS: readonly PlatformAction[] = [
   "central-stats.read",
   "central-stats.manage",
   "modules.manage",
+  "audit-logs.read",
 ];
 
 const SHOWRUNNER_CAPABILITIES: ChapterAction[] = [

@@ -2123,3 +2123,24 @@ model RntUploadLog {
   @@index([chapterId])
   @@index([createdAt])
 }
+
+model AuditLog {
+  id          String   @id @default(uuid())
+  createdAt   DateTime @default(now())
+  actorUserId String?
+  actorEmail  String?
+  actorRole   String?
+  chapterId   String?
+  entityType  String   // "MEMBER" | "PROFILE" | "SETTINGS" | "SEATING"
+  entityId    String?
+  action      String   // e.g. "MEMBER_CREATE", "MEMBER_UPDATE", "MEMBER_SOFT_DELETE", "PROFILE_SUBMIT", "PROFILE_APPROVE", "SETTINGS_UPDATE", "SEATING_UPDATE"
+  details     Json?    // Structured payload: before, after, metadata
+  ipAddress   String?
+  userAgent   String?
+
+  @@index([chapterId])
+  @@index([entityType, createdAt])
+  @@index([actorUserId])
+  @@index([createdAt])
+}
+
