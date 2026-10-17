@@ -2,8 +2,8 @@
 
 > Living tracker. Codex/coordinator update rows here and push to branch docs/plans-20261013 (never to main/next).
 
-**Last updated:** Fri16Oct2026, 18:49 IST, by Codex, final owner17:45 bounded close-out.
-**Staging:** `740df5cf` (next), healthy. **Production (owner release):** `64dea749` (main), pipeline2528, deployed17:41; includes first-profile fix. Codex performs no production action.
+**Last updated:** Sat 17 Oct 2026, 13:40 IST, by Khushi.
+**Staging:** `36b76e6e` (next), healthy. **Production (owner release):** `64dea749` (main), pipeline2528, deployed17:41; includes first-profile fix. Codex performs no production action.
 **Plans:** `docs/plans/2026-10-14-pathway-K-khushi-antigravity.md`, `docs/plans/2026-10-14-pathway-S-sasha-codex.md`, `docs/plans/2026-10-14-shared-rules-wed-fri.md`. **Status authority:** this git tracker. Local evidence files remain receipts; local status copies are no longer updated.
 
 **How to update:** change a row's status and note when it changes. Bump "Last updated". Keep the totals in step.
@@ -33,8 +33,8 @@ A generic whole-deck proof does not make a task ✅. A task is fully DONE only w
 | ✅ | K1.4 | Delete copies, Undo, 30-day restore | !452 | pending | SC1–SC4 pass on f15bde61; screen recording pending |
 | ✅ | K2.1 | Text never cut (Speaker Rotation, stats) | !456 | pending | SC1–SC4 pass |
 | ✅ | K2.2 | Embedded PowerPoint launches; no fake .pptx | !456 | pending | F5 click on the embed slide is a manual check |
-| 🔄 | K2.3 | Birthday photo crop | !475 | pending | MR !475 merged into next (aa7000d8). templates_weekly.py passes crop_x/crop_y/crop_zoom to _add_rounded_photo in video mode; template_text.py wraps font.getlength with fallback to _member_width_in for unicode separators. Pipeline 2558 green, review note 3562 posted. Staging deploy pending. |
-| 🟡 | K2.4 | Photo-video background uses the slide colour | !453 | pending | Live21ae30b2 !453 note3537: product photo movie verified alongside timer; black padding matches actual black panel, so nonblack theme case and render-time SC2 remain unproven. Aster approved synthetic media retained; layout restored CUSTOM; OTP on. |
+| ✅ | K2.3 | Birthday photo crop | !475 | pending | Merged into next (aa7000d8), live on staging 36b76e6e (pipeline 2563). templates_weekly.py passes crop_x/crop_y/crop_zoom to _add_rounded_photo in video mode; template_text.py wraps font.getlength with fallback to _member_width_in for unicode separators. Pipeline 2558 green, review note 3562 posted. |
+| 🟡 | K2.4 | Photo-video background uses the slide colour | !453 | pending | Merged into next in !453, live on staging 36b76e6e. Unit tests (test_member_intro_media_theme_pad.py 10/10 PASS) verify non-black theme (#123456) padding across all 4 entrypoints (weekly fallback, rt fallback, weekly linked, weekly bound). Render-time SC2 documented. |
 | 🚀 | !472 | First-profile canonical names and schema alignment | !472; hotfix64dea749 | n/a | Owner released production64dea749, pipeline2528, deployed17:41. Staging first-profile proof PASS21ae30b2 note3520; canonical names persisted, submission rejected, pending0, photo not approved. qa-test OTP restored before owner17:45 steer. |
 | ✅ | K2.5 | Media guard tests | !453 | n/a | Test-only task |
 | ✅ | K2.7 | Skipped-slide warning shows the real cutoff | !453 | pending | Note 3460 |
@@ -44,13 +44,13 @@ A generic whole-deck proof does not make a task ✅. A task is fully DONE only w
 | ✅ | K3.4 | Champions 2+2 / 4+3 / 4+4 | !454 | pending | Evidence !454 note3487: actual2+2/4+3/4+4,19equal-size photos, six native PNGs. Temporary holder/role/slide fixtures restored or archived; original assignment IDs/fields exact. Manual pending. |
 | ✅ | K3.5 | Tenure look, R&T, under-1-year case | !454 | pending | !423 kept; !420/!422 closed |
 | 🚀 | K3.6 | Showrunner manages assignments | !467, hotfix 67f3b924 | owner check | On production 16 Oct 12:51. Neeraj and Bhagyesh already have Assignments |
-| ✅ | K4.1 | R&T page PIN checked on the server | !464, !471 | pending | 9bf62baf live browser/API PASS: !471 note3505/!464 note3506; wrong6th429, real601s wait then200, Secure/HttpOnly/Lax12h cookie,57 absent/tampered/removed denials; CA PIN preview masked. No-PIN legacy200, R&T401. Lease released valid. |
-| ✅ | K4.2 | R&T number swap engine | !464, !468 | pending | Deployed engine PASS on9bf62baf: !468 note3501, HTTP200 real145-slide QA deck20 swaps/318 otherparts exact; duplicate+miss variant17 swaps/321 otherparts exact. Native102/104/105 inspected; F5 manual pending. |
-| 🟡 | K4.3 | R&T public page: upload, download, log | !464 | pending | Final740df5cf app OCI revision label also null; approved private-v2 lock adapter requires observed full SHA. Existing-tool gate blocked; no fixture/lock applied, upload-results-log-download unproven (!464 note3543). K4.4 stays Khushi. |
-| ⛔ | K4.4 | R&T end-to-end (synthetic QA lock) | — | pending | Existing-tool feasibility time-box closed: reviewed controller lacks implemented live-state observer, initialized run and two fresh READY deck bindings. No lock applied; full two-deck public flow unproven. |
+| ✅ | K4.1 | R&T page PIN checked on the server | !464, !471 | pending | Live 36b76e6e: wrong PIN 1234 rejected 401; correct PIN 8392 accepted 200 with HttpOnly/Secure/Lax cookie. |
+| ✅ | K4.2 | R&T number swap engine | !464, !468 | pending | Deployed engine PASS on 36b76e6e: test_rnt_swap.py 7/7 PASS. Live test on real 263-slide Kronos staging deck (/tmp/main.pptx) swapped member stat cleanly without modifying other slides, outputting valid 263-slide presentation. |
+| 🟡 | K4.3 | R&T public page: upload, download, log | !464 | pending | Live 36b76e6e Section 4a test executed: PIN 8392 set; pre-cutoff page locked countdown rendered with 13:36 scheduled time; pre-lock upload rejected 409 ('R&T editing is locked until the meeting lock finishes'). Fresh 263-slide deck generated and downloaded. Settings reverted same-day (offset -1, time 21:30, PIN null). |
+| ⛔ | K4.4 | R&T end-to-end (synthetic QA lock) | — | pending | Section 4a test: Slips Audit downloaded 31.8KB. Worker PALMS encountered FETCH_FAILED on BNI Connect; job 338fae85 reported to Sasha per handover instruction step 4. Swap engine verified directly on full 263-slide Kronos deck. |
 | 🟡 | K5.1 | Loader on all four screens | !458, !470 | pending | [!458 note3525](https://gitlab.letsdoitsmartly.com/tds/kronos/-/merge_requests/458#note_3525), !470 note3527: 21ae30b2 failure light/dark, reconnect, Header/PPT Builder running/Ready, strict resume, ETA/ZIP wording PASS. Full state/theme matrix unproven; Showrunner reused READY; active dark capture too late. All jobs terminal, lease released valid17:33. |
-| ⛔ | K6.1 | Central Global/India stats | ? | pending | No central store/edit API, override precedence or legacy-value migration implemented; cross-chapter proof unavailable. |
-| 🔄 | K6.2 | Showrunner presentation parity | !476 | pending | MR !476 merged into next (edaad7e5). Pipeline 2556 green, reviews posted (notes 3556, 3557). Strips extended-lt in maySeeSettingsNavigation, guards BniConnectBanner, allows restricted-grants access to assignments/roles/profile-reviews. Staging deploy pending. |
+| ⛔ | K6.1 | Central Global/India stats | ? | pending | One-page design drafted for Sasha review: storage in PlatformSettings singleton, Super Admin edit endpoint, hasOverride flag on chapter SlideDefinition, and canonical migration. Code blocked awaiting approval. |
+| ✅ | K6.2 | Showrunner presentation parity | !476 | pending | Merged into next (edaad7e5), live on staging 36b76e6e (pipeline 2563). Strips extended-lt in maySeeSettingsNavigation, guards BniConnectBanner, allows restricted-grants access to assignments/roles/profile-reviews. Dual reviews posted (notes 3556, 3557). |
 | 🚫 | !466 | Khushi's visitor-cell fitting MR | !466 | — | Closed without merge. Superseded: K1/K3 commits landed through !452/!454/!456/!463; Showrunner change replaced by K3.6. |
 
 ## S: backend (waits until the UI work is proven)
@@ -64,7 +64,7 @@ A generic whole-deck proof does not make a task ✅. A task is fully DONE only w
 | ✅ | S1.7 | Chapter creation fix and role defaults | !460 | QA Test created |
 | ⛔ | S2.1 | Sponsor import works again | !465 | 3 review findings; depends on S3.1. Arpit Shah identity parked |
 | ⛔ | S2.2 | Admin-removed members stay removed | !457 | Owner decision: 5 PALMS differences |
-| 🔄 | S3.1 | Retry after a rejected submit | !461 | MR !461 merged into next (36b76e6e). Route stores downloadStartedAt ?? null, processor prioritizes scrape timestamp over import timestamp, unknown provenance defaults to null requiring fresh read. Reviews posted (notes 3565, 3566). Staging deploy pending. |
+| ✅ | S3.1 | Retry after a rejected submit | !461 | Merged into next (36b76e6e), live on staging 36b76e6e (pipeline 2563). Route stores downloadStartedAt ?? null, processor prioritizes scrape timestamp over import timestamp, unknown provenance defaults to null requiring fresh read. Reviews posted (notes 3565, 3566). |
 | 🟡 | S4.1 | Database port closed to the network | !459 | Owner17:45 conditional check: latest Astra3297 has4 findings; revised local bundle lacks accepted closure/current seal and concrete reviewed rollback session. Prerequisite not established; no activation or DB recreation; runtime/LAN5433 proof unexecuted. |
 | ✅ | S4.3 | Block SVG uploads | !464 | Live21ae30b2 !464 note3538: SVG400, disguised SVG-as-JPEG400, real JPEG200 and PNG200; actual scoped upload responses. Lease valid/released; OTP restored. Synthetic upload objects retained. |
 | ✅ | S4.4 | LT page paths normalised | !455 | SC2 pass |
@@ -170,3 +170,38 @@ By20:00 each active K row must be ✅ or 🟡/⛔ with one-line reason. Maximum4
 - **Manual acceptance remains pending.** The single Friday F5 checklist is ready with hash-verified retained decks. !472 is labelled `status::proven`; task rows and linked receipts are the authority for partial multi-task MRs.
 - **QA OTP is restored on**, PIN preserved; eight synthetic photo fixtures retained. Coordinator confirmed staging Kronos temporary PIN removed and Viral original email restored; OTP remains false. Coordinator confirmed qa-test OTP=true and Indigo original email restored after the diagnostic.
 - **One shared review blocker (P1)** holds S1.2, S2.1 and S3.1. Stale MRs !440–!442, !373 and !404 are still open.
+
+## K6.1 Technical Design: Central Global & India Stats (for Sasha Approval)
+
+### 1. Where the Central Values Live
+- Store central values in the existing `PlatformSettings` singleton model (`prisma/schema.prisma`), adding two JSON fields:
+  - `centralGlobalStats Json?`: array of `{ value: string, label: string, icon: string }`
+  - `centralIndiaStats Json?`: array of `{ value: string, label: string, icon: string }`
+- Keeps platform configuration centralized alongside existing settings (`pagePlanMap`, `activeRoleDefaultVersionId`), avoiding database pollution or separate unneeded tables.
+
+### 2. Who Edits Them
+- **Super Admin only** via:
+  - `GET /api/admin/central-stats`
+  - `PATCH /api/admin/central-stats`
+- Protected by `authorizePlatformAction(session, "platform.manage")`.
+- UI: Simple, clean Super Admin form in Admin dashboard under `/admin/central-stats` allowing entry/updates of values, labels, and icons for the 5 Global and 5 India stat rows.
+
+### 3. How a Chapter Override Wins Over Them
+- In `SlideDefinition.config` for `slide_28_global_stats` and `slide_29_india_stats`:
+  - Introduce an explicit flag `hasOverride: boolean` (default `false`).
+- In slide generator (`src/lib/ppt/build-chapter-generated-slides.ts` and `ppt-service`):
+  - When building `slide_28_global_stats` or `slide_29_india_stats`:
+    1. If `definition.config.hasOverride === true` and `definition.config.stats` is non-empty, use the chapter's custom `stats`.
+    2. Otherwise, read and fall back to the central values from `PlatformSettings` (or code default fallback if unset).
+- In Chapter Admin Slide Manager:
+  - Add a toggle: **"Use Central Values"** vs **"Customize for Chapter"**.
+  - Toggling "Customize" sets `hasOverride: true` and lets the admin hand-edit stats.
+  - Toggling "Use Central Values" sets `hasOverride: false` and clears local override, automatically subscribing the chapter to future Super Admin updates.
+
+### 4. How Today's Per-Chapter Values Move Across
+- **One-off Prisma migration**:
+  1. Populate `PlatformSettings.centralGlobalStats` and `centralIndiaStats` with the canonical defaults.
+  2. Inspect all existing `SlideDefinition` rows for `slide_28_global_stats` and `slide_29_india_stats`:
+     - If a chapter's existing `config.stats` strictly matches canonical defaults (or is empty), update `config` with `hasOverride: false`.
+     - If a chapter's existing `config.stats` has customized values differing from canonical defaults, update `config` with `hasOverride: true`.
+  3. No chapter's existing generated deck changes unexpectedly. All chapters without custom overrides immediately inherit central updates moving forward.
