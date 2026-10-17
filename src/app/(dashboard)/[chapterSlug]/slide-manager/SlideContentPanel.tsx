@@ -182,7 +182,12 @@ export function SlideContentPanel({
                 />
               </div>
 
-              {isCentralStatsSlide ? (
+              {isCentralStatsSlide ? (() => {
+                const isOverridden = draft.hasOverride !== undefined
+                  ? Boolean(draft.hasOverride)
+                  : Boolean(Array.isArray(draft.stats) && draft.stats.length > 0);
+
+                return (
                 <div className="flex flex-col gap-5">
                   <div className="flex flex-col gap-2">
                     <Label className="text-sm font-semibold">Stats Source Mode</Label>
@@ -196,7 +201,7 @@ export function SlideContentPanel({
                         onClick={() => handleFieldChange("hasOverride", false)}
                         className={cn(
                           "flex flex-col text-left p-3.5 rounded-lg border text-sm transition-all cursor-pointer",
-                          !draft.hasOverride
+                          !isOverridden
                             ? "border-primary bg-primary/5 ring-1 ring-primary font-medium"
                             : "border-border hover:border-muted-foreground/40 bg-card"
                         )}
@@ -205,7 +210,7 @@ export function SlideContentPanel({
                           <span className="font-semibold text-xs uppercase tracking-wider text-primary">
                             Central Values
                           </span>
-                          {!draft.hasOverride && (
+                          {!isOverridden && (
                             <span className="h-2 w-2 rounded-full bg-primary" />
                           )}
                         </div>
@@ -228,7 +233,7 @@ export function SlideContentPanel({
                         }}
                         className={cn(
                           "flex flex-col text-left p-3.5 rounded-lg border text-sm transition-all cursor-pointer",
-                          draft.hasOverride
+                          isOverridden
                             ? "border-primary bg-primary/5 ring-1 ring-primary font-medium"
                             : "border-border hover:border-muted-foreground/40 bg-card"
                         )}
@@ -237,7 +242,7 @@ export function SlideContentPanel({
                           <span className="font-semibold text-xs uppercase tracking-wider text-primary">
                             Customize for Chapter
                           </span>
-                          {Boolean(draft.hasOverride) && (
+                          {isOverridden && (
                             <span className="h-2 w-2 rounded-full bg-primary" />
                           )}
                         </div>
@@ -248,7 +253,7 @@ export function SlideContentPanel({
                     </div>
                   </div>
 
-                  {draft.hasOverride ? (
+                  {isOverridden ? (
                     <div className="flex flex-col gap-4">
                       {schemaLoading && (
                         <div className="text-sm text-muted-foreground">Loading fields…</div>
@@ -286,7 +291,8 @@ export function SlideContentPanel({
                     </div>
                   )}
                 </div>
-              ) : isReferralPastMonth ? (
+                );
+              })() : isReferralPastMonth ? (
                 <div className="flex flex-col gap-5">
                   <div className="flex flex-col gap-2">
                     <Label className="text-sm font-semibold">Data Source Mode</Label>
