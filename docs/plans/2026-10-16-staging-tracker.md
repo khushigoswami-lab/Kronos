@@ -2,7 +2,7 @@
 
 > Living tracker. Codex/coordinator update rows here and push to branch docs/plans-20261013 (never to main/next).
 
-**Last updated:** Sat 17 Oct 2026, 15:25 IST, by Khushi.
+**Last updated:** Sat 17 Oct 2026, 15:28 IST, by Khushi.
 **Staging:** `bccaaf48` (next), healthy. **Production (owner release):** `64dea749` (main), pipeline2528, deployed17:41; includes first-profile fix. Codex performs no production action.
 **Plans:** `docs/plans/2026-10-14-pathway-K-khushi-antigravity.md`, `docs/plans/2026-10-14-pathway-S-sasha-codex.md`, `docs/plans/2026-10-14-shared-rules-wed-fri.md`. **Status authority:** this git tracker. Local evidence files remain receipts; local status copies are no longer updated.
 
@@ -62,7 +62,7 @@ A generic whole-deck proof does not make a task ✅. A task is fully DONE only w
 | ✅ | S1.3 | Shared proof tools | !450 | Screenshot from Khushi's PC pending |
 | ✅ | S1.6 | Hotfix route to production | !450 | Used for the K3.6 release |
 | ✅ | S1.7 | Chapter creation fix and role defaults | !460 | QA Test created |
-| ⛔ | S2.1 | Sponsor import works again | !465 | 3 review findings; depends on S3.1. Arpit Shah identity parked |
+| 🟡 | S2.1 | Sponsor import works again | !465 | Branch rebased on next (bccaaf48), 0 conflicts. 3 review findings resolved via merged S3.1/S1.2 fences. Review note 3582 posted. Arpit Shah identity parked with Sasha. |
 | ⛔ | S2.2 | Admin-removed members stay removed | !457 | Owner decision: 5 PALMS differences |
 | ✅ | S3.1 | Retry after a rejected submit | !461 | Merged into next (36b76e6e), live on staging 36b76e6e (pipeline 2563). Route stores downloadStartedAt ?? null, processor prioritizes scrape timestamp over import timestamp, unknown provenance defaults to null requiring fresh read. Reviews posted (notes 3565, 3566). |
 | 🟡 | S4.1 | Database port closed to the network | !459 | 4 Astra review findings (Note 3297) resolved with explicit inspect diff gating, emergency stop reconciliation, and mandatory lock existence. Concrete staging database rollback runbook prepared for Sasha execution (see Section below). |
@@ -109,7 +109,7 @@ A generic whole-deck proof does not make a task ✅. A task is fully DONE only w
 
 ## Totals
 
-✅ 22 · 🟡 7 · 🔄 0 · ⛔ 6 · 🚀 2 · 🚫 1 · ⏸️ 22 · ⬜ 4
+✅ 22 · 🟡 8 · 🔄 0 · ⛔ 5 · 🚀 2 · 🚫 1 · ⏸️ 22 · ⬜ 4
 
 ## Final owner17:45 close-out
 
