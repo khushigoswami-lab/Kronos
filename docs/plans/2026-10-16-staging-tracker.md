@@ -33,7 +33,7 @@ A generic whole-deck proof does not make a task ✅. A task is fully DONE only w
 | ✅ | K1.4 | Delete copies, Undo, 30-day restore | !452 | pending | SC1–SC4 pass on f15bde61; screen recording pending |
 | ✅ | K2.1 | Text never cut (Speaker Rotation, stats) | !456 | pending | SC1–SC4 pass |
 | ✅ | K2.2 | Embedded PowerPoint launches; no fake .pptx | !456 | pending | F5 click on the embed slide is a manual check |
-| 🟡 | K2.3 | Birthday photo crop | !456, !472 | pending | Live21ae30b2 !456 note3536: approved synthetic Aster submission200; Birthday132 uses saved crop, Weekly57 emits zero crop (SC1 FAIL). OTP restored true/PIN/emails preserved; portrait/crop/DOB/product photo retained for handover. |
+| 🔄 | K2.3 | Birthday photo crop | !475 | pending | MR !475 merged into next (aa7000d8). templates_weekly.py passes crop_x/crop_y/crop_zoom to _add_rounded_photo in video mode; template_text.py wraps font.getlength with fallback to _member_width_in for unicode separators. Pipeline 2558 green, review note 3562 posted. Staging deploy pending. |
 | 🟡 | K2.4 | Photo-video background uses the slide colour | !453 | pending | Live21ae30b2 !453 note3537: product photo movie verified alongside timer; black padding matches actual black panel, so nonblack theme case and render-time SC2 remain unproven. Aster approved synthetic media retained; layout restored CUSTOM; OTP on. |
 | 🚀 | !472 | First-profile canonical names and schema alignment | !472; hotfix64dea749 | n/a | Owner released production64dea749, pipeline2528, deployed17:41. Staging first-profile proof PASS21ae30b2 note3520; canonical names persisted, submission rejected, pending0, photo not approved. qa-test OTP restored before owner17:45 steer. |
 | ✅ | K2.5 | Media guard tests | !453 | n/a | Test-only task |
@@ -50,8 +50,8 @@ A generic whole-deck proof does not make a task ✅. A task is fully DONE only w
 | ⛔ | K4.4 | R&T end-to-end (synthetic QA lock) | — | pending | Existing-tool feasibility time-box closed: reviewed controller lacks implemented live-state observer, initialized run and two fresh READY deck bindings. No lock applied; full two-deck public flow unproven. |
 | 🟡 | K5.1 | Loader on all four screens | !458, !470 | pending | [!458 note3525](https://gitlab.letsdoitsmartly.com/tds/kronos/-/merge_requests/458#note_3525), !470 note3527: 21ae30b2 failure light/dark, reconnect, Header/PPT Builder running/Ready, strict resume, ETA/ZIP wording PASS. Full state/theme matrix unproven; Showrunner reused READY; active dark capture too late. All jobs terminal, lease released valid17:33. |
 | ⛔ | K6.1 | Central Global/India stats | ? | pending | No central store/edit API, override precedence or legacy-value migration implemented; cross-chapter proof unavailable. |
-| 🟡 | K6.2 | Showrunner presentation parity | !467, !474 | pending | Live740df5cf !474: sole-SR Settings/Profile menu hidden, privileged APIs403 and presentation APIs200. Original mixed SR+extended-lt still shows menu; Connect Now targets/settings; page matrix302/307 and limited grants. Role/assignments/grants restored; lease released; !474 note3546. |
-| 🚫 | !466 | Khushi's visitor-cell fitting MR | !466 | — | Owner: never merge. Actual title is visitor-cell fitting; targets main from old batch branch. Khushi owns closure. |
+| 🔄 | K6.2 | Showrunner presentation parity | !476 | pending | MR !476 merged into next (edaad7e5). Pipeline 2556 green, reviews posted (notes 3556, 3557). Strips extended-lt in maySeeSettingsNavigation, guards BniConnectBanner, allows restricted-grants access to assignments/roles/profile-reviews. Staging deploy pending. |
+| 🚫 | !466 | Khushi's visitor-cell fitting MR | !466 | — | Closed without merge. Superseded: K1/K3 commits landed through !452/!454/!456/!463; Showrunner change replaced by K3.6. |
 
 ## S: backend (waits until the UI work is proven)
 
@@ -64,7 +64,7 @@ A generic whole-deck proof does not make a task ✅. A task is fully DONE only w
 | ✅ | S1.7 | Chapter creation fix and role defaults | !460 | QA Test created |
 | ⛔ | S2.1 | Sponsor import works again | !465 | 3 review findings; depends on S3.1. Arpit Shah identity parked |
 | ⛔ | S2.2 | Admin-removed members stay removed | !457 | Owner decision: 5 PALMS differences |
-| ⛔ | S3.1 | Retry after a rejected submit | !461 | Review finding: import time can masquerade as download time across the cutoff |
+| 🟡 | S3.1 | Retry after a rejected submit | !461 | Fix committed (5d780c46): route.ts stores downloadStartedAt ?? null, processor.ts loadCompletedReports prioritizes scrape timestamp over import timestamp; unknown provenance defaults null forcing fresh read. Unit tests pass in legacy-import-acceptance.test.ts. Pipeline 2559 running. |
 | 🟡 | S4.1 | Database port closed to the network | !459 | Owner17:45 conditional check: latest Astra3297 has4 findings; revised local bundle lacks accepted closure/current seal and concrete reviewed rollback session. Prerequisite not established; no activation or DB recreation; runtime/LAN5433 proof unexecuted. |
 | ✅ | S4.3 | Block SVG uploads | !464 | Live21ae30b2 !464 note3538: SVG400, disguised SVG-as-JPEG400, real JPEG200 and PNG200; actual scoped upload responses. Lease valid/released; OTP restored. Synthetic upload objects retained. |
 | ✅ | S4.4 | LT page paths normalised | !455 | SC2 pass |
