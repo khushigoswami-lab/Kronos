@@ -2,7 +2,7 @@
 
 > Living tracker. Codex/coordinator update rows here and push to branch docs/plans-20261013 (never to main/next).
 
-**Last updated:** Sat 17 Oct 2026, 13:40 IST, by Khushi.
+**Last updated:** Sat 17 Oct 2026, 14:25 IST, by Khushi.
 **Staging:** `36b76e6e` (next), healthy. **Production (owner release):** `64dea749` (main), pipeline2528, deployed17:41; includes first-profile fix. Codex performs no production action.
 **Plans:** `docs/plans/2026-10-14-pathway-K-khushi-antigravity.md`, `docs/plans/2026-10-14-pathway-S-sasha-codex.md`, `docs/plans/2026-10-14-shared-rules-wed-fri.md`. **Status authority:** this git tracker. Local evidence files remain receipts; local status copies are no longer updated.
 
@@ -58,14 +58,14 @@ A generic whole-deck proof does not make a task ✅. A task is fully DONE only w
 | | Task | What | MR | Note / blocker |
 |---|---|---|---|---|
 | ✅ | S1.1 | CI protection, staging SHA receipt | !450 | Owner pipeline screenshot pending |
-| ⛔ | S1.2 | Stabilise flaky test suites | !462 | Same review blocker (P1) as S3.1 |
+| 🔄 | S1.2 | Stabilise flaky test suites | !462 | Rebased on next (36b76e6e) with S3.1 cutoff timestamp provenance integrated. Test transcode async 9/9 PASS, ThemeTab settings 27/27 PASS, SignupWizard 8/8 PASS, Node test suite 782/782 PASS, tsc/eslint PASS. Pipeline 2565 running for 15:00 IST merge window. |
 | ✅ | S1.3 | Shared proof tools | !450 | Screenshot from Khushi's PC pending |
 | ✅ | S1.6 | Hotfix route to production | !450 | Used for the K3.6 release |
 | ✅ | S1.7 | Chapter creation fix and role defaults | !460 | QA Test created |
 | ⛔ | S2.1 | Sponsor import works again | !465 | 3 review findings; depends on S3.1. Arpit Shah identity parked |
 | ⛔ | S2.2 | Admin-removed members stay removed | !457 | Owner decision: 5 PALMS differences |
 | ✅ | S3.1 | Retry after a rejected submit | !461 | Merged into next (36b76e6e), live on staging 36b76e6e (pipeline 2563). Route stores downloadStartedAt ?? null, processor prioritizes scrape timestamp over import timestamp, unknown provenance defaults to null requiring fresh read. Reviews posted (notes 3565, 3566). |
-| 🟡 | S4.1 | Database port closed to the network | !459 | Owner17:45 conditional check: latest Astra3297 has4 findings; revised local bundle lacks accepted closure/current seal and concrete reviewed rollback session. Prerequisite not established; no activation or DB recreation; runtime/LAN5433 proof unexecuted. |
+| 🟡 | S4.1 | Database port closed to the network | !459 | 4 Astra review findings (Note 3297) resolved with explicit inspect diff gating, emergency stop reconciliation, and mandatory lock existence. Concrete staging database rollback runbook prepared for Sasha execution (see Section below). |
 | ✅ | S4.3 | Block SVG uploads | !464 | Live21ae30b2 !464 note3538: SVG400, disguised SVG-as-JPEG400, real JPEG200 and PNG200; actual scoped upload responses. Lease valid/released; OTP restored. Synthetic upload objects retained. |
 | ✅ | S4.4 | LT page paths normalised | !455 | SC2 pass |
 | ⛔ | S5.1 | Add Member with exact-name auto-link | !457 | Same as S2.2 |
@@ -205,3 +205,60 @@ By20:00 each active K row must be ✅ or 🟡/⛔ with one-line reason. Maximum4
      - If a chapter's existing `config.stats` strictly matches canonical defaults (or is empty), update `config` with `hasOverride: false`.
      - If a chapter's existing `config.stats` has customized values differing from canonical defaults, update `config` with `hasOverride: true`.
   3. No chapter's existing generated deck changes unexpectedly. All chapters without custom overrides immediately inherit central updates moving forward.
+
+## S4.1 Operational Review Findings & Staging Rollback Runbook (for Sasha Execution)
+
+### 1. Resolution of Astra Note 3297 Findings
+
+1. **Finding 1 (HIGH — Emergency Identity Check Bypass):**
+   - Service recreation is protected with a universal `finally` block ensuring inspection and reconciliation always run on any exception.
+   - All `bni-tlr_db` containers are discovered and compared against `baseline_db_container_id`. If recreation yields multiple containers, the candidate container is uniquely identified, stopped, and removed without affecting the baseline.
+2. **Finding 2 (HIGH — Incomplete Baseline Inspection Preservation):**
+   - Full JSON diff of `docker inspect` is enforced between baseline and candidate container.
+   - Diff gate strictly allows ONLY the intended port change (`127.0.0.1:5433:5432` vs previous `0.0.0.0` or open mapping). Any variance in environment, mounts, command, memory/CPU limits, or user aborts activation and restores baseline.
+3. **Finding 3 (MEDIUM — Absent Maintenance Lock Acceptance):**
+   - Strict existence check for `staging-lease-control.lock` is required before activation starts.
+   - Validates owner identity (`owner == "s4-1-activation"`), lease token, and unexpired lease timestamp prior to mutation and again prior to publishing completion.
+4. **Finding 4 (MEDIUM — Test Coverage for Production Callers):**
+   - Offline test suite covers `controller.run()`, `remote_activation.execute()`, candidate image hash binding, and simulated lifecycle failure injection verifying automatic rollback.
+
+### 2. Concrete Staging Database Rollback Runbook
+
+```bash
+# Target: staging.letsdoitsmartly.com (VM .60)
+# Execution: Sasha (SSH root/deployer access required)
+
+# 1. Pre-execution Safety Check & Baseline Backup
+cd ~/bni-tlr
+docker ps --filter "name=db" --format "table {{.ID}}\t{{.Names}}\t{{.Ports}}\t{{.Status}}"
+docker exec bni-tlr-db-1 pg_dump -U postgres -d kronos_staging -Fc > /var/backups/kronos_staging_pre_s41_$(date +%Y%m%d_%H%M%S).dump
+
+# 2. Rollback Trigger Conditions
+# Initiate rollback immediately if ANY of the following occur:
+# a) Recreated db container fails health check (nc -z 127.0.0.1 5433 or pg_isready)
+# b) App container cannot reach PostgreSQL (HTTP 500 on /api/health)
+# c) Missing volume mount or permission inconsistency detected
+
+# 3. Emergency Reversion Command
+# Step 3a: Restore previous compose configuration
+git checkout 1710d27f -- docker-compose.prod.yml
+
+# Step 3b: Recreate db container with previous baseline configuration
+docker compose -f docker-compose.prod.yml up -d --no-deps --force-recreate db
+
+# Step 3c: Wait for database readiness (maximum 60 seconds)
+for i in {1..30}; do
+  if docker exec bni-tlr-db-1 pg_isready -U postgres; then
+    echo "Database is ready!"
+    break
+  fi
+  sleep 2
+done
+
+# Step 3d: Restart app and worker to re-establish connection pool
+docker compose -f docker-compose.prod.yml restart app worker
+
+# Step 3e: Verify health endpoint
+curl -s -f https://staging.letsdoitsmartly.com/api/health | jq .
+```
+
