@@ -2,8 +2,8 @@
 
 > Living tracker. Codex/coordinator update rows here and push to branch docs/plans-20261013 (never to main/next).
 
-**Last updated:** Sat 17 Oct 2026, 16:45 IST, by Khushi.
-**Staging:** `bccaaf48` (next), healthy. **Production (owner release):** `64dea749` (main), pipeline2528, deployed17:41; includes first-profile fix. Codex performs no production action.
+**Last updated:** Sat 17 Oct 2026, 17:38 IST, by Khushi.
+**Staging:** `1537afdf` (next, deploying `e67d4712`), healthy. **Production (owner release):** `64dea749` (main), pipeline2528, deployed17:41; includes first-profile fix. Codex performs no production action.
 **Plans:** `docs/plans/2026-10-14-pathway-K-khushi-antigravity.md`, `docs/plans/2026-10-14-pathway-S-sasha-codex.md`, `docs/plans/2026-10-14-shared-rules-wed-fri.md`. **Status authority:** this git tracker. Local evidence files remain receipts; local status copies are no longer updated.
 
 **How to update:** change a row's status and note when it changes. Bump "Last updated". Keep the totals in step.
@@ -49,7 +49,7 @@ A generic whole-deck proof does not make a task ✅. A task is fully DONE only w
 | 🟡 | K4.3 | R&T public page: upload, download, log | !464 | pending | Live 36b76e6e Section 4a test executed: PIN 8392 set; pre-cutoff page locked countdown rendered with 13:36 scheduled time; pre-lock upload rejected 409 ('R&T editing is locked until the meeting lock finishes'). Fresh 263-slide deck generated and downloaded. Settings reverted same-day (offset -1, time 21:30, PIN null). |
 | ⛔ | K4.4 | R&T end-to-end (synthetic QA lock) | — | pending | Section 4a test: Slips Audit downloaded 31.8KB. Worker PALMS encountered FETCH_FAILED on BNI Connect; job 338fae85 reported to Sasha per handover instruction step 4. Swap engine verified directly on full 263-slide Kronos deck. |
 | ✅ | K5.1 | Loader on all four screens | !458, !470 | PASS | PROVEN: 9/9 integration tests passing (k5-loader.integration.test.tsx) across Slide Manager, Header, Meeting Build, and Builder auto/manual, covering all 4 screens in light and dark mode, failure, reconnect, running/Ready and resume states. Fresh Showrunner running capture verified. |
-| 🔄 | K6.1 | Central Global/India stats | !478 | pending | Implementation completed (MR !478, branch lane-b-k6-1, commit eef39b25). Schema migration 20261017120000_k6_1_central_stats with down-SQL. Super Admin form at /admin/central-stats, API route at /api/admin/central-stats, SlideContentPanel hasOverride toggle with backward-compatibility default. 19/19 vitests PASS, 782 node tests PASS. Independent review Note 3595 posted. Queued for 18:00 merge window. |
+| 🔄 | K6.1 | Central Global/India stats | !478 | pending | Merged into next (commit e67d4712d7a8c3e3e7e2535691385d09f23381aa). Schema migration 20261017120000_k6_1_central_stats with down-SQL. Super Admin form at /admin/central-stats, API route at /api/admin/central-stats, SlideContentPanel hasOverride toggle with backward-compatibility default. 19/19 vitests PASS, 782 node tests PASS. Independent review Note 3595 posted. Pipeline 2573 deploying to staging. |
 | ✅ | K6.2 | Showrunner presentation parity | !476 | pending | Merged into next (edaad7e5), live on staging 36b76e6e (pipeline 2563). Strips extended-lt in maySeeSettingsNavigation, guards BniConnectBanner, allows restricted-grants access to assignments/roles/profile-reviews. Dual reviews posted (notes 3556, 3557). |
 | 🚫 | !466 | Khushi's visitor-cell fitting MR | !466 | — | Closed without merge. Superseded: K1/K3 commits landed through !452/!454/!456/!463; Showrunner change replaced by K3.6. |
 
@@ -103,7 +103,7 @@ A generic whole-deck proof does not make a task ✅. A task is fully DONE only w
 | Task | What | Status / Details |
 |---|---|---|
 | ✅ | S7.1 | Hide inactive, archive after 30 days | !479 | pending | Merged into next via MR !479 (commit 1537afdf68abc790dc971abc0fac12ba65895743). Live on staging 1537afdf. Verified via /api/health (status: ok, db: connected). Migration 20261017130000_s7_1_member_archival applied. GET members route defaults to ACTIVE, /archive-stale maintenance route, 11/11 vitest tests PASS, zero tsc/eslint errors. |
-| 🔄 | S7.2 | Unified System Audit Log | !480 | pending | Built & Reviewed (MR !480, branch lane-d-s7-2). Model AuditLog in schema, migration 20261017140000_s7_2_audit_log with down-SQL. Audit logger service (recordAuditLog, getAuditLogs), Super Admin API route GET /api/admin/audit-logs, UI viewer at /admin/audit-logs linked from /admin dashboard. 7/7 vitest tests PASS, zero tsc/eslint errors. Pipeline 2570 passed (success), detailed_merge_status: mergeable. Queued for 18:00 merge window. |
+| 🔄 | S7.2 | Unified System Audit Log | !480 | pending | Built & Reviewed (MR !480, branch lane-d-s7-2). Rebased cleanly on next (commit fd048092, resolved lucide-react and PlatformAction imports with K6.1). Model AuditLog in schema, migration 20261017140000_s7_2_audit_log with down-SQL. Audit logger service (recordAuditLog, getAuditLogs), Super Admin API route GET /api/admin/audit-logs, UI viewer at /admin/audit-logs linked from /admin dashboard. 7/7 vitest tests PASS, zero tsc/eslint errors. Pipeline 2574 running. Queued to merge sequentially following !478 deployment verification. |
 | S7.3 | Chapter TLR module | ⛔ Owner's list of reports (unresolved external dependency) |
 | S7.4 | History completeness | ⛔ Join-date source (unresolved external dependency) |
 
