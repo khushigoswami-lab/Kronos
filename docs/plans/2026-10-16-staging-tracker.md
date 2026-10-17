@@ -2,7 +2,7 @@
 
 > Living tracker. Codex/coordinator update rows here and push to branch docs/plans-20261013 (never to main/next).
 
-**Last updated:** Sat 17 Oct 2026, 14:25 IST, by Khushi.
+**Last updated:** Sat 17 Oct 2026, 15:10 IST, by Khushi.
 **Staging:** `36b76e6e` (next), healthy. **Production (owner release):** `64dea749` (main), pipeline2528, deployed17:41; includes first-profile fix. Codex performs no production action.
 **Plans:** `docs/plans/2026-10-14-pathway-K-khushi-antigravity.md`, `docs/plans/2026-10-14-pathway-S-sasha-codex.md`, `docs/plans/2026-10-14-shared-rules-wed-fri.md`. **Status authority:** this git tracker. Local evidence files remain receipts; local status copies are no longer updated.
 
@@ -58,7 +58,7 @@ A generic whole-deck proof does not make a task ✅. A task is fully DONE only w
 | | Task | What | MR | Note / blocker |
 |---|---|---|---|---|
 | ✅ | S1.1 | CI protection, staging SHA receipt | !450 | Owner pipeline screenshot pending |
-| 🔄 | S1.2 | Stabilise flaky test suites | !462 | Rebased on next (36b76e6e) with S3.1 cutoff timestamp provenance integrated. Test transcode async 9/9 PASS, ThemeTab settings 27/27 PASS, SignupWizard 8/8 PASS, Node test suite 782/782 PASS, tsc/eslint PASS. Pipeline 2565 running for 15:00 IST merge window. |
+| ✅ | S1.2 | Stabilise flaky test suites | !462 | Merged into next (bccaaf48), deploying on staging via pipeline 2566. Rebased on next with S3.1 cutoff timestamp provenance integrated. Test transcode async 9/9 PASS, ThemeTab settings 27/27 PASS, SignupWizard 8/8 PASS, Node test suite 782/782 PASS, tsc/eslint PASS. Pipeline 2565 green, review note 3572 posted. |
 | ✅ | S1.3 | Shared proof tools | !450 | Screenshot from Khushi's PC pending |
 | ✅ | S1.6 | Hotfix route to production | !450 | Used for the K3.6 release |
 | ✅ | S1.7 | Chapter creation fix and role defaults | !460 | QA Test created |
@@ -109,7 +109,7 @@ A generic whole-deck proof does not make a task ✅. A task is fully DONE only w
 
 ## Totals
 
-✅ 21 · 🟡 7 · 🔄 0 · ⛔ 7 · 🚀 2 · 🚫 1 · ⏸️ 22 · ⬜ 4
+✅ 22 · 🟡 7 · 🔄 0 · ⛔ 6 · 🚀 2 · 🚫 1 · ⏸️ 22 · ⬜ 4
 
 ## Final owner17:45 close-out
 
