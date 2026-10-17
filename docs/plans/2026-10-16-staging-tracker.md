@@ -103,13 +103,13 @@ A generic whole-deck proof does not make a task ✅. A task is fully DONE only w
 | Task | What | Status / Details |
 |---|---|---|
 | ✅ | S7.1 | Hide inactive, archive after 30 days | !479 | pending | Merged into next via MR !479 (commit 1537afdf68abc790dc971abc0fac12ba65895743). Live on staging 1537afdf. Verified via /api/health (status: ok, db: connected). Migration 20261017130000_s7_1_member_archival applied. GET members route defaults to ACTIVE, /archive-stale maintenance route, 11/11 vitest tests PASS, zero tsc/eslint errors. |
-| 🔄 | S7.2 | Unified System Audit Log | !480 | pending | Built & Reviewed (MR !480, branch lane-d-s7-2). Rebased cleanly on next e67d4712 (commit fd048092, resolved lucide-react and PlatformAction imports with K6.1). Model AuditLog in schema, migration 20261017140000_s7_2_audit_log with down-SQL. Audit logger service, Super Admin API route GET /api/admin/audit-logs, UI viewer at /admin/audit-logs. 7/7 vitests PASS, full tsc/eslint clean (0 errors). Pipeline 2574 green (success), detailed_merge_status: mergeable. Queued for 18:00 merge window. |
+| ✅ | S7.2 | Unified System Audit Log | !480 | pending | Merged into next via MR !480 (commit 60feeb110cc2d560bafa7b8ec2efd30a9a660aa8) during 18:00 merge window. Model AuditLog in schema, migration 20261017140000_s7_2_audit_log with down-SQL. Audit logger service (recordAuditLog, getAuditLogs), Super Admin API route GET /api/admin/audit-logs, UI viewer at /admin/audit-logs linked from /admin dashboard. 7/7 vitests PASS, full tsc/eslint clean (0 errors). Pipeline 2575 staging deployment in progress. |
 | S7.3 | Chapter TLR module | ⛔ Owner's list of reports (unresolved external dependency) |
 | S7.4 | History completeness | ⛔ Join-date source (unresolved external dependency) |
 
 ## Totals
 
-✅ 29 · 🟡 4 · 🔄 1 · ⛔ 5 · 🚀 2 · 🚫 1 · ⏸️ 22 · ⬜ 0
+✅ 30 · 🟡 4 · 🔄 0 · ⛔ 5 · 🚀 2 · 🚫 1 · ⏸️ 22 · ⬜ 0
 
 ## Final owner17:45 close-out
 
