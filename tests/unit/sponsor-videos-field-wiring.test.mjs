@@ -75,6 +75,7 @@ test("auto-generate uses the shared merge and its actual payload excludes sponso
   new Function("require", "exports", ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText)((name) => {
     if (name === "@/lib/ppt-slides") return { SLIDE_SPEC_MAP };
     if (name === "./generators/designation-core.mjs") return designationCore;
+    if (name === "@/lib/central-stats") return { CANONICAL_GLOBAL_STATS: [], CANONICAL_INDIA_STATS: [], resolveEffectiveStatsSlideConfig: (_k, cfg) => cfg ?? {} };
     if (["@/lib/prisma", "@/lib/ppt", "@/lib/ppt/seating-members"].includes(name)) return forbiddenIo;
     throw Error("Unexpected config dependency");
   }, exports);

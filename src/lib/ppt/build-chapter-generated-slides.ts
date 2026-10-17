@@ -9,6 +9,12 @@ import {
 import { loadPublishedSeatingMembers } from "@/lib/ppt/seating-members";
 import { SLIDE_SPEC_MAP } from "@/lib/ppt-slides";
 import { isEmptyDesignationSlide } from "./generators/designation-core.mjs";
+import {
+  CANONICAL_GLOBAL_STATS,
+  CANONICAL_INDIA_STATS,
+  resolveEffectiveStatsSlideConfig,
+  type PlatformCentralStats,
+} from "@/lib/central-stats";
 
 const MEMBER_SELECT = {
   id: true,
@@ -107,9 +113,14 @@ type GeneratedSlideDefinition = {
  * rules used by export. The mutation also reaches overflow pages, so normal
  * and draft preview show the same content as their generated deck.
  */
+export type ApplyGeneratedConfigOptions = {
+  centralStats?: PlatformCentralStats;
+};
+
 export function applyGeneratedSlideDefinitionConfig(
   slides: Record<string, SlideData>,
   definitions: GeneratedSlideDefinition[],
+  options?: ApplyGeneratedConfigOptions,
 ): void {
   for (const definition of definitions) {
     // An explicitly empty assignment source cannot fall back to saved people.
@@ -118,10 +129,13 @@ export function applyGeneratedSlideDefinitionConfig(
     const config = definition.config;
     if (!config || typeof config !== "object" || Array.isArray(config)) continue;
     const configObject = config as Record<string, unknown>;
-    if (Object.keys(configObject).length === 0) continue;
 
     const spec = SLIDE_SPEC_MAP.get(definition.slideKey);
     const baseKey = definition.slideKey.replace(/__\d+$/, "");
+    const isStatsSlide = baseKey === "slide_28_global_stats" || baseKey === "slide_29_india_stats";
+
+    if (!isStatsSlide && Object.keys(configObject).length === 0) continue;
+
     const recognition = RECOGNITION_KEYS.has(baseKey);
     // An absent recognition group must stay absent, even with saved people.
     if (recognition && !slides[definition.slideKey]) continue;
@@ -137,6 +151,14 @@ export function applyGeneratedSlideDefinitionConfig(
           (key === "_champion_source" || (key === "title" && generated._champion_source === "PALMS"))) continue;
         effectiveConfig[key] = value;
       }
+    }
+
+    if (isStatsSlide) {
+      const centralStats = options?.centralStats ?? {
+        globalStats: [...CANONICAL_GLOBAL_STATS],
+        indiaStats: [...CANONICAL_INDIA_STATS],
+      };
+      effectiveConfig = resolveEffectiveStatsSlideConfig(baseKey, effectiveConfig, centralStats);
     }
 
     if (definition.slideKey === "slide_58_referral_last_month") {

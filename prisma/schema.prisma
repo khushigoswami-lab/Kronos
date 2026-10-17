@@ -182,6 +182,8 @@ model Member {
   connectedByMemberId  String?
   droppedAt            DateTime?
   waitingForBni        Boolean                  @default(false)
+  archivedAt           DateTime?
+  isArchived           Boolean                  @default(false)
   attendanceRecords    AttendanceRecord[]
   designations         ChapterDesignation[]
   meetingRegistrations MeetingRegistration[]
@@ -212,6 +214,7 @@ model Member {
   @@unique([chapterId, email])
   @@index([chapterId])
   @@index([status])
+  @@index([isArchived])
   @@index([connectedByMemberId])
 }
 
@@ -1111,6 +1114,10 @@ model PlatformSettings {
   updatedBy       String?
   activeRoleDefaultVersionId String?
   activeRoleDefaultVersion RoleDefaultVersion? @relation("ActiveRoleDefaults", fields: [activeRoleDefaultVersionId], references: [id], onDelete: Restrict)
+  /// Array of { value: string, label: string, icon?: string }
+  centralGlobalStats Json?
+  /// Array of { value: string, label: string, icon?: string }
+  centralIndiaStats Json?
 }
 
 /// Published snapshots are append-only at both service and database boundaries.
