@@ -64,7 +64,7 @@ A generic whole-deck proof does not make a task ✅. A task is fully DONE only w
 | ✅ | S1.7 | Chapter creation fix and role defaults | !460 | QA Test created |
 | ⛔ | S2.1 | Sponsor import works again | !465 | 3 review findings; depends on S3.1. Arpit Shah identity parked |
 | ⛔ | S2.2 | Admin-removed members stay removed | !457 | Owner decision: 5 PALMS differences |
-| 🟡 | S3.1 | Retry after a rejected submit | !461 | Fix committed (5d780c46): route.ts stores downloadStartedAt ?? null, processor.ts loadCompletedReports prioritizes scrape timestamp over import timestamp; unknown provenance defaults null forcing fresh read. Unit tests pass in legacy-import-acceptance.test.ts. Pipeline 2559 running. |
+| 🔄 | S3.1 | Retry after a rejected submit | !461 | MR !461 merged into next (36b76e6e). Route stores downloadStartedAt ?? null, processor prioritizes scrape timestamp over import timestamp, unknown provenance defaults to null requiring fresh read. Reviews posted (notes 3565, 3566). Staging deploy pending. |
 | 🟡 | S4.1 | Database port closed to the network | !459 | Owner17:45 conditional check: latest Astra3297 has4 findings; revised local bundle lacks accepted closure/current seal and concrete reviewed rollback session. Prerequisite not established; no activation or DB recreation; runtime/LAN5433 proof unexecuted. |
 | ✅ | S4.3 | Block SVG uploads | !464 | Live21ae30b2 !464 note3538: SVG400, disguised SVG-as-JPEG400, real JPEG200 and PNG200; actual scoped upload responses. Lease valid/released; OTP restored. Synthetic upload objects retained. |
 | ✅ | S4.4 | LT page paths normalised | !455 | SC2 pass |
