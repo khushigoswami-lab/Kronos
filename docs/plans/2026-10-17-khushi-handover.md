@@ -22,13 +22,17 @@ You now own both lanes: **K** (PPT and UI) and **S** (backend: data imports, fet
 ## 2. How to start
 
 1. Read this file, then the tracker.
-2. Get your QA Test logins from Sasha, privately: Chapter Admin, LT and Showrunner.
+2. Get your logins from Sasha, privately:
+   - QA Test: Chapter Admin, LT and Showrunner;
+   - Kronos on staging: Chapter Admin, for the R&T test.
 3. **Close MR !466 without merging it.** Comment: "Superseded: the K1/K3 commits landed through !452/!454/!456/!463; the Showrunner change was replaced by K3.6."
 4. **Start three agents in parallel**, one each on:
    - **K2.3** (lane A)
    - **K6.2** (lane B)
    - **S3.1** (lane D)
-5. While they build, do the **manual F5 checklist** yourself (section 6).
+5. While they build, do two things yourself. Neither needs an agent:
+   - the **manual F5 checklist** (section 6);
+   - the **R&T test** (section 4a).
 
 ## 3. How to work in parallel
 
@@ -42,7 +46,7 @@ You now own both lanes: **K** (PPT and UI) and **S** (backend: data imports, fet
 - **Review:** a different agent reviews each MR before merge (section 5, rule 3).
 - **You are the coordinator.** You merge, update the tracker and do the F5 checks.
 - **QA Test data:** only one agent at a time may change it. Write in the tracker note who has it, and clear the note when they're done.
-- **When a lane runs out of unblocked work,** start the next lane. Order: A, B, D first; then C, G, E, F.
+- **When a lane runs out of unblocked work,** start the next lane. Order: A, B, D first; then G, E, F. Lane C (R&T) is your own test in section 4a and runs alongside.
 - **Stuck agents:** if one is stuck for 30 minutes on one success criterion, mark the row 🟡 with the reason and give it the next task.
 
 ## 4. The full list, by lane (top = do first)
@@ -71,8 +75,9 @@ Marks: 🟡 partly proven · ⛔ blocked · ⬜ not started · ⏸️ was deferr
 
 | | Task | What's left |
 |---|---|---|
-| 🟡 | **K4.3** Upload, download, log | The existing proof tool checks the image label `org.opencontainers.image.revision`, but staging images don't carry it. Small CI MR: add `--label org.opencontainers.image.revision=$CI_COMMIT_SHA` to the image builds. Then run the tool's one-upload flow on QA Test. Evidence: !464 note 3543. |
-| ⛔ | **K4.4** R&T end to end | Needs a real weekly R&T lock (Tuesday 21:30). After the lock, check in order:<br>• swapped numbers;<br>• public page with PIN;<br>• upload, download and log;<br>• F5 of the result.<br>K4.1 (PIN) and K4.2 (swap engine) already pass. |
+| 🟡 | **K4.3** Upload, download, log | Prove it with a real lock you trigger yourself: section 4a. No new tooling needed. |
+| ⛔ | **K4.4** R&T end to end | Same run as K4.3: section 4a. K4.1 (PIN) and K4.2 (swap engine) already pass. |
+| | (optional) | The old proof tool for K4.3 checks the image label `org.opencontainers.image.revision`, which staging images don't carry. Fix it with a small CI MR adding `--label org.opencontainers.image.revision=$CI_COMMIT_SHA`. Only needed if you want that tool; section 4a doesn't use it. |
 
 ### Lane D: fetch worker and data imports (in this order; each one unblocks the next)
 
@@ -128,6 +133,57 @@ Marks: 🟡 partly proven · ⛔ blocked · ⬜ not started · ⏸️ was deferr
 - **K, on staging:** K1.2, K1.3, K1.4, K2.1, K2.2, K2.5, K2.7, K3.1–K3.5, K4.1, K4.2.
 - **S, on staging:** S1.1, S1.3, S1.6, S1.7, S4.3, S4.4, S5.5.
 - **On production:** K3.6 (Showrunner manages assignments) and the first-profile fix.
+
+## 4a. How to test R&T (K4.3 + K4.4) without waiting for Tuesday
+
+You don't have to wait for the normal Tuesday 21:30 lock. Move the lock to today in the app, let it happen, and test the whole flow.
+
+**Where:** **Kronos on staging** (`https://staging.letsdoitsmartly.com/kronos/...`), with the Kronos staging Chapter Admin login (Sasha shares it privately).
+- A real lock needs a BNI fetch, and QA Test has no BNI account, so it can't take one.
+- Sasha has approved this one change to Kronos staging data, provided you undo it afterwards (step 9).
+- Production is not affected.
+
+**Before you start:** write down the current values on two Settings tabs:
+- Scheduling: normally "1 day before meeting", 21:30;
+- Chapter Info: Kronos staging has **no** public PIN.
+
+1. **Set a temporary public PIN.** Go to Settings → Chapter Info. R&T pages refuse chapters without a PIN (K4.1). Keep the PIN private.
+2. **Move the lock to today.**
+   - Go to Settings → Scheduling.
+   - Pick the "N days before meeting" option that lands on **today**. Set the time about **15 minutes from now**.
+   - Save, then check the "next cutoff" shown on screen says today at that time.
+3. **Before the cutoff, open the public page.** Open `https://staging.letsdoitsmartly.com/public/kronos/rnt` in a private window.
+   - A wrong PIN is refused.
+   - The right PIN opens the page.
+   - The page says R&T isn't locked yet and shows the cutoff time. Upload is not offered or is refused.
+   - Take a screenshot.
+4. **Let the lock happen.**
+   - After the cutoff, the scheduled lock fetch should run within a few minutes.
+   - If no job appears within 15 minutes, press **Fetch** on the BNI automation page.
+   - Wait until the job is **Completed**. For it to count as a lock, it must import the Slips Audit for this meeting.
+   - If the fetch fails because BNI isn't connected, or completes without locking, stop and send Sasha the job message.
+5. **Check the public page again.** It must show **Locked** with the lock time. Take a screenshot.
+6. **Generate a fresh Kronos deck** on staging. Wait for Ready, then download it.
+7. **Upload that deck** on the public R&T page.
+   - Record the result summary: swapped, not found, unchanged, duplicates.
+   - Download the swapped deck.
+   - Check that the upload shows in the log.
+   - Negative check: upload a non-PowerPoint file. It must be refused.
+8. **Check the swapped deck in Windows PowerPoint.**
+   - It opens with no repair prompt.
+   - On the R&T slides, compare at least 3 members' 1-2-1s, referrals and CEUs with the locked report numbers. They must match.
+   - Other slides are unchanged.
+   - In F5, the timers play and the numbers are readable.
+9. **Undo.** Do this the same day:
+   - Settings → Scheduling: back to the values you wrote down ("1 day before meeting", 21:30).
+   - Settings → Chapter Info: remove the temporary PIN.
+   - Note both in the tracker.
+10. **Post `EVIDENCE K4.3` and `EVIDENCE K4.4`** on !464, with the screenshots, the swap summary and the deck file names.
+
+**Known side effect (staging only):** the test lock stays the lock for this week's meeting on Kronos staging.
+- Until that meeting day ends, staging refuses further PALMS and Slips Audit imports for Kronos, and Tuesday's normal lock won't replace it.
+- This is expected on staging; record it in the tracker.
+- Don't run this test on the day of the meeting itself.
 
 ## 5. How to build (rules that prevented the problems we had)
 
