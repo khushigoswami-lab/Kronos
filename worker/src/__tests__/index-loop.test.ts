@@ -1,3 +1,4 @@
+import { capturedClaim } from "./helpers/fake-job-db";
 // @vitest-environment node
 //
 // MF4 — the lock-critical steps of the main loop must not be blocked by an
@@ -53,7 +54,7 @@ function makeDeps(overrides: Partial<LoopDeps> = {}) {
   return { deps, calls };
 }
 
-const JOB = { id: "job-1", chapterId: "c1", reportTypes: ["PALMS"], chapter: { name: "Kronos" } } as unknown as ClaimedJob;
+const JOB = capturedClaim({ id: "job-1", chapterId: "c1", reportTypes: ["PALMS"], chapter: { name: "Kronos" }, lockedBy: "synthetic-worker", lockedAt: NOW, attempts: 1 }) as unknown as ClaimedJob;
 
 beforeEach(() => vi.clearAllMocks());
 

@@ -1,4 +1,5 @@
 import { Page, Frame } from "playwright";
+import { randomUUID } from "node:crypto";
 import { BniReportType, MeetingDay } from "@prisma/client";
 import { config } from "../config";
 import { logger } from "../utils/logger";
@@ -21,6 +22,8 @@ export interface DownloadResult {
   fileBuffer?: Buffer;
   fileName?: string;
   htmlContent?: string; // For "View on screen" mode
+  /** SPONSOR failure only; diagnostic transport, never import content. */
+  rejectedSponsorHtml?: string;
   error?: string;
   /**
    * SLIPS_AUDIT only. What the Slips Audit step established about the meeting it read:
@@ -203,24 +206,28 @@ async function gotoChapterReportsTab(page: Page): Promise<void> {
 }
 
 /**
- * Find a report row/link in the Chapter Reports list using several label patterns.
+ * Match complete visible report titles, never a grid containing several reports.
  */
+function chapterReportTitleCandidates(page: Page, patterns: RegExp[]) {
+  const exactPatterns = patterns.map((pattern) => new RegExp(`^(?:Chapter\\s+)?(?:${pattern.source})$`, pattern.flags));
+  // getByText selects the title leaf even when the clickable card is a plain DIV.
+  // The extra guard also rejects an ancestor matched by Chapter.*Sponsor Report.
+  const candidates = exactPatterns.map((name) => page.getByText(name)
+    .or(page.getByRole("link", { name })).or(page.getByRole("button", { name }))
+    .or(page.getByRole("menuitem", { name })))
+    .reduce((combined, candidate) => combined.or(candidate))
+    .filter({ visible: true })
+    .filter({ hasText: /^(?!(?:[\s\S]*\breport\b){2})[\s\S]*$/i });
+  // A link/card and its nested title are one action. Keep its matching leaf;
+  // independent accessible-only actions still count toward ambiguity.
+  return candidates.filter({ hasNot: page.locator(":scope *").and(candidates) });
+}
+
 async function findChapterReportListItem(page: Page, patterns: RegExp[]) {
-  for (const pattern of patterns) {
-    const link = page.getByRole("link", { name: pattern }).first();
-    if (await link.isVisible({ timeout: 800 }).catch(() => false)) {
-      return link;
-    }
-    const rowLink = page.locator('a, [role="button"], [role="menuitem"]').filter({ hasText: pattern }).first();
-    if (await rowLink.isVisible({ timeout: 800 }).catch(() => false)) {
-      return rowLink;
-    }
-    const text = page.getByText(pattern).first();
-    if (await text.isVisible({ timeout: 800 }).catch(() => false)) {
-      return text;
-    }
-  }
-  return null;
+  const candidates = chapterReportTitleCandidates(page, patterns);
+  const count = await candidates.count();
+  if (count > 1) throw new Error("Ambiguous report selection in Chapter Reports list");
+  return count === 1 ? candidates : null;
 }
 
 /**
@@ -255,17 +262,10 @@ async function searchAndOpenChapterReport(
   }
 
   if (!reportItem) {
-    // Last resort: wait for any pattern to appear (BNI list can be slow)
-    for (const pattern of reportNamePatterns) {
-      const candidate = page.getByText(pattern).first();
-      try {
-        await candidate.waitFor({ state: "visible", timeout: 8000 });
-        reportItem = candidate;
-        break;
-      } catch {
-        // try next pattern
-      }
-    }
+    // Slow lists use the same safe title matching as the initial/search paths.
+    await chapterReportTitleCandidates(page, reportNamePatterns).first()
+      .waitFor({ state: "visible", timeout: 8000 }).catch(() => {});
+    reportItem = await findChapterReportListItem(page, reportNamePatterns);
   }
 
   if (!reportItem) {
@@ -463,10 +463,9 @@ async function setDateRange(page: Page, reportMonth: string): Promise<void> {
 }
 
 /**
- * Set the Sponsor report date range to lifetime: 01/01/2010 → today.
+ * Set the Sponsor report date range to lifetime: 01/01/2000 → today.
  */
-async function setSponsorLifetimeDateRange(page: Page): Promise<void> {
-  const startDateStr = "01/01/2010";
+export async function setSponsorLifetimeDateRange(page: Page, startDateStr = "01/01/2000"): Promise<void> {
   const now = new Date();
   const dd = String(now.getDate()).padStart(2, "0");
   const mm = String(now.getMonth() + 1).padStart(2, "0");
@@ -477,6 +476,14 @@ async function setSponsorLifetimeDateRange(page: Page): Promise<void> {
 
   await fillDateInput(page, 'input[name="endDate"], input#endDate', endDateStr);
   await fillDateInput(page, 'input[name="startDate"], input#startDate', startDateStr);
+
+  if (startDateStr === "01/01/2000") {
+    const actualStart = await page.locator('input[name="startDate"], input#startDate').first().inputValue().catch(() => "");
+    const actualEnd = await page.locator('input[name="endDate"], input#endDate').first().inputValue().catch(() => "");
+    if (actualStart !== startDateStr || actualEnd !== endDateStr) {
+      throw new Error("Sponsor lifetime date range could not be verified");
+    }
+  }
 
   logger.debug("Sponsor lifetime date range set", { start: startDateStr, end: endDateStr });
 }
@@ -756,6 +763,130 @@ export async function downloadSlipsAuditReport(
 /**
  * Get Sponsor report from BNI Connect Global via "View on screen"
  */
+export type SponsorResultBinding = {
+  generation: string;
+  chapterName: string;
+  dateFrom: string;
+  dateTo: string;
+};
+
+export class SponsorExtractionError extends Error {
+  constructor(message: string, readonly diagnosticHtml?: string) { super(message); }
+}
+
+/** Mark every pre-Go document/root. Navigation/new dialogs must replace these. */
+export async function markSponsorReportGeneration(page: Page, generation: string): Promise<void> {
+  for (const iframe of await page.locator("iframe").all()) {
+    const handle = await iframe.elementHandle();
+    const frame = handle ? await handle.contentFrame() : null;
+    if (!frame) throw new Error("Cannot bind existing Sponsor frame");
+    await frame.evaluate(token => document.documentElement.setAttribute("data-s21-before-generation", token), generation);
+  }
+  await page.evaluate(token => {
+    for (const dialog of Array.from(document.querySelectorAll('[role="dialog"], .MuiDialog-root'))) {
+      dialog.setAttribute("data-s21-before-generation", token);
+    }
+  }, generation);
+}
+
+// Serialized by Playwright: keep every DOM dependency inside this function.
+function readSponsorReportDocument(input: { generation: string; dialogs?: boolean; containerVisible?: boolean }) {
+  // Check the live document before serializing fragments: outerHTML loses both
+  // ancestor styles and stylesheet rules. Layout rectangles are not required
+  // (valid reports may be below the fold or use display:contents wrappers).
+  const visibility = new Map<Element, boolean>();
+  const visible = (element: Element): boolean => {
+    const cached = visibility.get(element);
+    if (cached !== undefined) return cached;
+    const view = element.ownerDocument.defaultView;
+    if (!view || element.hasAttribute("hidden") || element.getAttribute("aria-hidden")?.trim().toLowerCase() === "true") {
+      visibility.set(element, false); return false;
+    }
+    const style = view.getComputedStyle(element);
+    const parent = element.parentElement;
+    // Native details rendering is not reflected in computed display/visibility.
+    // Test each parent edge so nested open details cannot escape a closed outer
+    // disclosure, while descendants of its first direct summary remain visible.
+    const disclosed = !parent?.matches("details:not([open])") ||
+      element === Array.from(parent.children).find(child => child.tagName === "SUMMARY");
+    const result = style.display !== "none" && !/^(hidden|collapse)$/.test(style.visibility) &&
+      style.contentVisibility !== "hidden" && (style.opacity === "" || Number(style.opacity) > 0) && disclosed && (!parent || visible(parent));
+    visibility.set(element, result);
+    return result;
+  };
+  const hiddenContent = (element: Element) => Array.from(element.querySelectorAll("*")).some(node =>
+    ((node.matches("tr,td,th,caption,col,colgroup") || Boolean(node.textContent?.trim())) && !visible(node)) ||
+    // Bare text under closed details has no element whose CSS can reveal it.
+    (node.matches("details:not([open])") && Array.from(node.childNodes).some(child => child.nodeType === 3 && Boolean(child.textContent?.trim()))));
+  const roots = input.dialogs
+    ? Array.from(document.querySelectorAll('[role="dialog"], .MuiDialog-root')).filter(root => !root.parentElement?.closest('[role="dialog"], .MuiDialog-root'))
+    : [document.documentElement];
+  return roots.flatMap(root => {
+    const fresh = root.getAttribute("data-s21-before-generation") !== input.generation && !root.closest('[hidden], [aria-hidden="true"]');
+    const tables = Array.from(root.querySelectorAll("table")).filter(candidate => {
+      const labels = Array.from(candidate.querySelectorAll("tr:first-child td, tr:first-child th"))
+        .map(cell => (cell.textContent || "").replace(/\s+/g, " ").trim());
+      return labels.includes("Sponsor Name") && (labels.includes("Total Members Sponsored") || labels.includes("Count")) &&
+        Boolean(candidate.querySelector('tr[id^="__TOC_"]'));
+    });
+    if (!tables.length && !root.querySelector("#__bookmark_1, #parameter_table")) return [];
+    const parameters = root.querySelectorAll("table[id='parameter_table']");
+    const params = parameters.length === 1 ? parameters[0] : null;
+    const parameter = (label: string) => {
+      const cells = Array.from(params?.querySelectorAll("td,th") || []).filter(cell => cell.textContent?.trim() === label);
+      return cells.length === 1 ? cells[0].nextElementSibling?.textContent?.trim() || "" : "";
+    };
+    const hidden = input.containerVisible === false || !visible(root) || !params || !visible(params) ||
+      hiddenContent(params) || tables.some(table => !visible(table) || hiddenContent(table));
+    // Count headers are recognized as competing legacy sources, but only the
+    // intended full Sponsor header may supply an extracted report.
+    const intendedHeader = tables.length === 1 && Array.from(tables[0].querySelectorAll("tr:first-child td, tr:first-child th"))
+      .some(cell => cell.textContent?.trim() === "Total Members Sponsored");
+    return [{
+      fresh,
+      valid: tables.length === 1 && intendedHeader && !hidden,
+      chapter: parameter("Chapter:"), from: parameter("From:"), to: parameter("To:"),
+      html: tables.length === 1 && intendedHeader && !hidden ? ["<!-- SPONSOR REPORT -->", params?.outerHTML || "", tables[0].outerHTML].join("\n\n") : "",
+      raw: root.outerHTML,
+    }];
+  });
+}
+
+export async function extractSponsorReportHtml(page: Page, binding?: SponsorResultBinding): Promise<string> {
+  if (!binding?.generation || !binding.chapterName) throw new SponsorExtractionError("Missing intended Sponsor result binding");
+  const candidates: ReturnType<typeof readSponsorReportDocument> = [];
+  for (const iframe of await page.locator("iframe").all()) {
+    const handle = await iframe.elementHandle().catch(() => null);
+    const frame = handle ? await handle.contentFrame().catch(() => null) : null;
+    if (!frame) throw new SponsorExtractionError("Cannot inspect Sponsor result frame");
+    // An iframe document's computed styles cannot reveal a hidden embedding
+    // element or its ancestors in the parent document. Check that boundary too.
+    const containerVisible = await iframe.evaluate(element => {
+      for (let node: Element | null = element; node; node = node.parentElement) {
+        const view = node.ownerDocument.defaultView;
+        if (!view || node.hasAttribute("hidden") || node.getAttribute("aria-hidden")?.trim().toLowerCase() === "true") return false;
+        const style = view.getComputedStyle(node);
+        if (style.display === "none" || /^(hidden|collapse)$/.test(style.visibility) ||
+            style.contentVisibility === "hidden" || (style.opacity !== "" && !(Number(style.opacity) > 0))) return false;
+        const parent: Element | null = node.parentElement;
+        if (parent?.matches("details:not([open])") && node !== Array.from(parent.children).find(child => child.tagName === "SUMMARY")) return false;
+      }
+      return true;
+    }).catch(() => false);
+    await frame.waitForSelector("table", { timeout: 4000 }).catch(() => null);
+    candidates.push(...await frame.evaluate(readSponsorReportDocument, { generation: binding.generation, containerVisible }));
+  }
+  candidates.push(...await page.evaluate(readSponsorReportDocument, { generation: binding.generation, dialogs: true }));
+  const rejected = candidates.map(candidate => candidate.raw).join("\n<!-- separate rejected document -->\n");
+  const fresh = candidates.filter(candidate => candidate.fresh);
+  if (fresh.length !== 1) throw new SponsorExtractionError(fresh.length ? "Ambiguous fresh Sponsor results" : "No fresh Sponsor result", rejected || undefined);
+  const result = fresh[0];
+  if (!result.valid || result.chapter !== binding.chapterName || result.from !== binding.dateFrom || result.to !== binding.dateTo) {
+    throw new SponsorExtractionError("Sponsor result type or intended parameters mismatch", rejected);
+  }
+  return result.html;
+}
+
 export async function downloadSponsorReport(
   page: Page,
   reportMonth?: string | null,
@@ -778,6 +909,12 @@ export async function downloadSponsorReport(
     logger.debug("Selecting View on screen format");
     await selectViewOnScreen(page);
 
+    const now = new Date();
+    const binding: SponsorResultBinding = {
+      generation: randomUUID(), chapterName: chapterName || "",
+      dateFrom: "01/01/2000", dateTo: formatDdmmyyyy(now),
+    };
+    await markSponsorReportGeneration(page, binding.generation);
     logger.debug("Clicking Go button");
     await clickGoButton(page);
 
@@ -786,93 +923,7 @@ export async function downloadSponsorReport(
     await shortDelay();
 
     logger.debug("Extracting report data");
-    let reportHtml = "";
-    let parameterInfo = "";
-
-    let frame: Frame | null = null;
-    const allIframes = await page.locator("iframe").all();
-    for (const ifr of allIframes) {
-      const handle = await ifr.elementHandle().catch(() => null);
-      if (handle) {
-        const f = await handle.contentFrame().catch(() => null);
-        if (f) {
-          const hasTable = await f.waitForSelector("#parameter_table, #__bookmark_1, table", { timeout: 4000 }).catch(() => null);
-          if (hasTable) {
-            frame = f;
-            break;
-          }
-        }
-      }
-    }
-
-    if (!frame) {
-      const firstHandle = await page.locator("iframe").first().elementHandle().catch(() => null);
-      frame = firstHandle ? await firstHandle.contentFrame().catch(() => null) : null;
-      if (frame) {
-        await frame.waitForSelector("#parameter_table, #__bookmark_1, table", { timeout: 25000 }).catch(() => null);
-      }
-    }
-
-    if (frame) {
-      reportHtml = await frame.evaluate((): string => {
-        const parts: string[] = [];
-        parts.push(`<!-- SPONSOR REPORT -->`);
-        const paramTable = document.querySelector("#parameter_table");
-        if (paramTable) parts.push(`<!-- PARAMETERS -->\n${paramTable.outerHTML}`);
-        const bookmarkContent = document.querySelector("#__bookmark_1");
-        if (bookmarkContent) {
-          parts.push(`<!-- REPORT DATA -->\n${bookmarkContent.outerHTML}`);
-        } else {
-          const tables = document.querySelectorAll("table");
-          if (tables.length > 0) {
-            parts.push(Array.from(tables).map((t: Element) => t.outerHTML).join("\n"));
-          }
-        }
-        return parts.join("\n\n");
-      });
-
-      parameterInfo = await frame.evaluate((): string => {
-        const paramTable = document.querySelector("#parameter_table");
-        return paramTable ? paramTable.textContent || "" : "";
-      });
-    }
-
-    // Modal dialog fallback only if iframe truly has no content
-    if (!reportHtml || reportHtml.length < 100) {
-      logger.debug("Checking modal dialog fallback");
-      const dialog = page.locator('[role="dialog"], .MuiDialog-root');
-      if (await dialog.isVisible({ timeout: 2000 }).catch(() => false)) {
-        reportHtml = await page.evaluate((): string => {
-          const parts: string[] = [];
-          parts.push(`<!-- SPONSOR REPORT -->`);
-          const dialog = document.querySelector('[role="dialog"], .MuiDialog-root');
-          if (!dialog) return "";
-
-          const paramsText = dialog.textContent || "";
-          const chapterMatch = paramsText.match(/Chapter[:\s]*([^\n]+)/i);
-          const fromMatch = paramsText.match(/From[:\s]*(\d{1,2}\/\d{1,2}\/\d{2,4})/i);
-          const toMatch = paramsText.match(/To[:\s]*(\d{1,2}\/\d{1,2}\/\d{2,4})/i);
-
-          if (chapterMatch || fromMatch || toMatch) {
-            parts.push(`<!-- PARAMETERS -->`);
-            parts.push(`<!-- Chapter: ${chapterMatch ? chapterMatch[1].trim() : "Unknown"} -->`);
-            parts.push(`<!-- From: ${fromMatch ? fromMatch[1] : "Unknown"} -->`);
-            parts.push(`<!-- To: ${toMatch ? toMatch[1] : "Unknown"} -->`);
-          }
-
-          const tables = dialog.querySelectorAll("table");
-          if (tables.length > 0) {
-            parts.push(`<!-- REPORT DATA -->`);
-            tables.forEach((table, index) => {
-              parts.push(`<!-- Table ${index + 1} -->\n${table.outerHTML}`);
-            });
-          } else {
-            parts.push(`<!-- DIALOG CONTENT -->\n${dialog.innerHTML}`);
-          }
-          return parts.join("\n\n");
-        });
-      }
-    }
+    const reportHtml = await extractSponsorReportHtml(page, binding);
 
     if (!reportHtml || reportHtml.length < 100) {
       return {
@@ -884,7 +935,6 @@ export async function downloadSponsorReport(
 
     logger.info("Sponsor Report content extracted", {
       htmlLength: reportHtml.length,
-      hasParameterInfo: !!parameterInfo,
     });
 
     const stampedHtml = stampVerifiedChapter(reportHtml, chapterName);
@@ -907,6 +957,7 @@ export async function downloadSponsorReport(
       success: false,
       reportType: "SPONSOR",
       error: errorMessage,
+      ...(error instanceof SponsorExtractionError && error.diagnosticHtml ? { rejectedSponsorHtml: error.diagnosticHtml } : {}),
     };
   }
 }
@@ -1351,7 +1402,7 @@ export async function downloadVisitorReport(
     logger.debug("Opening Visitor Report");
     await searchAndOpenChapterReport(page, "visitor", [/Visitor Report/i]);
 
-    await setSponsorLifetimeDateRange(page);
+    await setSponsorLifetimeDateRange(page, "01/01/2010");
     await mediumDelay();
 
     logger.debug("Selecting View on screen format");

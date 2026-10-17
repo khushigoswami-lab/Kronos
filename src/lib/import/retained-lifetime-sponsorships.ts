@@ -1,3 +1,5 @@
+import { parseHtmlSponsorReport, type SponsorHtmlParseResult } from "./html-parser";
+import { sponsorDateLabel } from "./sponsor-calendar";
 import { ReportType, type Prisma } from "@prisma/client";
 
 export type RetainedLifetimeSponsorshipsInput = {
@@ -84,4 +86,24 @@ export async function readRetainedLifetimeSponsorships(
   }
 
   return {};
+}
+
+
+/** Exact groups in the canonical parse that can authorize downward correction. */
+export function completeLifetimeSponsorGroups(parsed: SponsorHtmlParseResult, reportMonth: string, now = new Date()): Map<string, number> {
+  const authority = parsed.authority;
+  const today = `${String(now.getDate()).padStart(2, "0")}/${String(now.getMonth() + 1).padStart(2, "0")}/${now.getFullYear()}`;
+  if (!parsed.success || !parsed.data || !authority ||
+      reportMonth !== `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}` ||
+      authority.dateFrom !== "01/01/2000" || sponsorDateLabel(authority.dateTo) !== today) return new Map();
+  return new Map(authority.groups.filter(group => group.complete && parsed.data!.aggregatedByMember.some(
+    aggregate => aggregate.sponsorName === group.sponsorName && aggregate.totalSponsored === group.total,
+  )).map(group => [group.sponsorName, group.total]));
+}
+
+/** Compatibility boolean; import code consumes exact canonical groups, never this flag. */
+export function isCompleteLifetimeSponsorHtml(html: string, reportMonth: string, now = new Date()): boolean {
+  const parsed = parseHtmlSponsorReport(html);
+  const complete = completeLifetimeSponsorGroups(parsed, reportMonth, now);
+  return Boolean(parsed.data?.aggregatedByMember.length && complete.size === parsed.data.aggregatedByMember.length && !parsed.warnings.some(warning => warning.startsWith("Ambiguous")));
 }

@@ -125,12 +125,16 @@ async function submitSponsorImport(
   const { parseHtmlSponsorReport } = await import("@/lib/import/html-parser");
   (parseHtmlSponsorReport as ReturnType<typeof vi.fn>).mockReturnValue({
     success: true,
+    warnings: [],
+    // Canonical group evidence: four actual details, one in the rolling window.
+    // July is historical, so this grants no downward lifetime authority today.
+    authority: { dateFrom: "01/01/2000", dateTo: "31/07/2026", groups: [{ sponsorName: "Fixture Sponsor", total: totalSponsored, complete: true }] },
     data: {
       type: "SPONSOR",
       metadata: { chapterName: "Kronos" },
       aggregatedByMember: [{ sponsorName: "Fixture Sponsor", totalSponsored }],
-      records: [{ sponsorName: "Fixture Sponsor", applicationDate: "01/07/2026" }],
-      totalRows: 1,
+      records: ["01/07/2026", "01/01/2010", "01/02/2010", "01/03/2010"].map(applicationDate => ({ sponsorName: "Fixture Sponsor", applicationDate })),
+      totalRows: 4,
     },
   });
   mockWithClaimedSubmission.mockImplementationOnce(async (_input: unknown, apply: (context: unknown) => Promise<unknown>) => ({
