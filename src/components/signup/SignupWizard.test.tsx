@@ -1,4 +1,4 @@
-import { beforeAll, beforeEach, describe, it, expect, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, it, expect, vi } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
@@ -15,19 +15,22 @@ beforeAll(() => {
   HTMLElement.prototype.scrollIntoView ??= () => {};
 });
 beforeEach(() => { sessionStorage.clear(); navigation.push.mockClear(); });
+afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 async function fillSignup(options: { includePassword?: boolean } = {}) {
-  const user = userEvent.setup();
+  // These contracts concern submitted fields/continuity, not typing speed.
+  // Preserve keyboard events without scheduling a timer for every character.
+  const user = userEvent.setup({ delay: null });
   await user.click(screen.getByRole("combobox", { name: /member band/i }));
   await user.click(await screen.findByRole("option", { name: /71.80 members/i }));
   await user.click(screen.getByRole("button", { name: /continue/i }));
-  await user.type(screen.getByLabelText(/chapter name/i), "Test Chapter");
+  await user.type(await screen.findByLabelText(/chapter name/i), "Test Chapter");
   await user.type(screen.getByLabelText(/admin email/i), "admin@example.com");
   await user.click(screen.getByRole("button", { name: /continue/i }));
-  await user.click(screen.getByRole("combobox", { name: /meeting day/i }));
+  await user.click(await screen.findByRole("combobox", { name: /meeting day/i }));
   await user.click(await screen.findByRole("option", { name: /wednesday/i }));
   await user.click(screen.getByRole("button", { name: /continue/i }));
-  await user.type(screen.getByLabelText(/first name/i), "Test");
+  await user.type(await screen.findByLabelText(/first name/i), "Test");
   await user.type(screen.getByLabelText(/last name/i), "Admin");
   if (options.includePassword !== false) {
     await user.type(screen.getByLabelText(/^password$/i), "correct-horse");
@@ -42,6 +45,21 @@ const requestKey = `bni.signup.creationRequest.${attemptId}`;
 
 // Shared CI runner load can push multi-step user-event flows past Vitest's 5s default.
 describe("SignupWizard", { timeout: 15_000 }, () => {
+  it("completes field entry without depending on real timer sleeps", async () => {
+    // A stalled event loop must not add a timer tick for every character.
+    // Only timers are controlled; the real form validation/rendering stays real.
+    vi.useFakeTimers({ toFake: ["setTimeout"] });
+    // RTL 16's async wrapper recognizes fake clocks through this Jest-shaped
+    // adapter. Bind it explicitly to Vitest so its microtask drain can advance.
+    vi.stubGlobal("jest", { advanceTimersByTime: vi.advanceTimersByTime });
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, json: async () => ({ available: true }) }));
+    render(<SignupWizard />);
+    await fillSignup();
+    expect(screen.getByText(/step 4 of 4/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/^password$/i)).toHaveValue("correct-horse");
+    expect(screen.getByLabelText(/^confirm password$/i)).toHaveValue("correct-horse");
+  });
+
   it("hands a completed provisioning replay to ordinary login and keeps its request identity", async () => {
     sessionStorage.setItem(activeKey, attemptId); sessionStorage.setItem(requestKey, "a3f0f2d5-c8ce-4c2d-bc71-f903368f4bed");
     vi.stubGlobal("fetch", vi.fn(async (url: string) => ({ ok: true, json: async () => url.endsWith("/attempt") ? { data: { attemptId, expiresAt: "2099-01-01T00:00:00Z" } } : { data: { chapterId: "already-created", completed: true } } })));

@@ -1,5 +1,6 @@
 """Narrow, non-redirecting HTTP transport and bounded deck generation."""
 import os
+from contextlib import nullcontext
 import re
 import tempfile
 import time
@@ -7,7 +8,7 @@ from pathlib import Path
 from urllib.parse import parse_qsl, urlsplit
 
 import requests
-from proof_common import ProofError, atomic_json, extract_deck, guard_url, local_path, sha256
+from proof_common import ProofError, atomic_json, extract_deck, guard_url, invalidate_deck, local_path, sha256
 
 OMIT = object()
 
@@ -57,7 +58,7 @@ def validate_generation(output, meeting, sequence, timeout):
 
 
 class DeckClient:
-    def __init__(self, base, chapter, guard, session=None, expected_version=None, *, test_only_localhost=False):
+    def __init__(self, base, chapter, guard, session=None, expected_version=None, *, test_only_localhost=False, observe_health=None, health_transaction=None, completion_guard=None):
         if not re.fullmatch('[A-Za-z0-9_-]{1,128}', chapter):
             raise ProofError('Chapter ID must be an explicit safe identifier')
         if test_only_localhost and session is None:
@@ -65,6 +66,9 @@ class DeckClient:
         self.policy = RequestPolicy(base, chapter, test_only_localhost=test_only_localhost)
         self.chapter, self.guard = chapter, guard
         self.expected_version = expected_version
+        self.observe_health = observe_health
+        self.health_transaction = health_transaction
+        self.completion_guard = completion_guard
         self.session = session or requests.Session()
         # Ignore proxy/netrc environment configuration; auth comes only from explicit env fields.
         self.session.trust_env = False
@@ -72,9 +76,10 @@ class DeckClient:
     def close(self):
         self.session.close()
 
-    def request(self, method, path, **kwargs):
+    def request(self, method, path, *, _guard=True, **kwargs):
         url = self.policy.url(method, path)
-        self.guard()  # Before every authentication, generation, poll and download call.
+        if _guard:
+            self.guard()  # Before every authentication, generation, poll and download call.
         try:
             response = self.session.request(method, url, allow_redirects=False, timeout=kwargs.pop('timeout', 30), **kwargs)
         except requests.RequestException:
@@ -103,11 +108,29 @@ class DeckClient:
             response.close()
 
     def health(self):
-        data = self.json_request('GET', '/api/health')
-        if data.get('status') != 'ok' or data.get('db') != 'connected' or not re.fullmatch('[a-f0-9]{8}', data.get('version', '')):
+        self.guard()
+        transaction = self.health_transaction() if self.health_transaction else nullcontext(self.observe_health)
+        with transaction as observe:
+            response = self.request('GET', '/api/health', _guard=False)
+            try:
+                try:
+                    data = response.json()
+                    if not isinstance(data, dict):
+                        raise ValueError()
+                except ValueError:
+                    raise ProofError('HTTP response is not an object') from None
+                version = data.get('version')
+                if observe is not None and isinstance(version, str) and re.fullmatch('[a-f0-9]{8}', version):
+                    # Record before mutex contention, semantic rejection or close
+                    # can discard a response we have actually parsed.
+                    observe(version)
+            finally:
+                response.close()
+        if data.get('status') != 'ok' or data.get('db') != 'connected' or not isinstance(version, str) or not re.fullmatch('[a-f0-9]{8}', version):
             raise ProofError('Health/version validation failed')
         if self.expected_version is not None and data['version'] != self.expected_version:
             raise ProofError('Health differs from the pinned authorized version')
+        self.guard()  # Includes response cleanup after the observation's write.
         return data['version']
 
     def login(self, pair):
@@ -124,6 +147,9 @@ class DeckClient:
 
     def generate(self, output, meeting, sequence=OMIT, timeout=900, poll_seconds=3):
         output = validate_generation(output, meeting, sequence, timeout)
+        checkpoint = output.with_name(output.name + '.job-status.json')
+        if checkpoint.exists():
+            raise ProofError('Admission checkpoint exists; stop for controller inspection')
         before = self.health()
         start = time.monotonic()
         body = {'chapterId': self.chapter, 'meetingDate': meeting, 'weeklyMembers': []}
@@ -133,6 +159,8 @@ class DeckClient:
         job_id = submitted.get('jobId', '')
         if not isinstance(job_id, str) or not re.fullmatch('[A-Za-z0-9_-]{1,128}', job_id):
             raise ProofError('Invalid job identifier')
+        admission = {'job_id': job_id, 'status': 'ADMITTED', 'version_before': before, 'evidence_valid': False}
+        atomic_json(checkpoint, admission)
         status_path = f'/api/ppt/jobs/{job_id}?chapterId={self.chapter}'
         download_path = f'/api/ppt/jobs/{job_id}/download?chapterId={self.chapter}'
         # Do not trust response-provided URLs, even same-origin URLs for another job.
@@ -149,6 +177,8 @@ class DeckClient:
             polls += 1
             if status.get('jobId', job_id) != job_id:
                 raise ProofError('Job identifier changed during polling')
+            if status.get('status') in ('QUEUED', 'RUNNING', 'READY', 'FAILED'):
+                atomic_json(checkpoint, admission | {'status': status['status']})
             if status.get('status') == 'READY':
                 break
             if status.get('status') not in ('QUEUED', 'RUNNING'):
@@ -160,6 +190,7 @@ class DeckClient:
             raise ProofError('Final READY confirmation failed')
         output.parent.mkdir(parents=True, exist_ok=True)
         archive = None
+        receipt = None
         try:
             descriptor, archive = tempfile.mkstemp(prefix='.download-', suffix='.zip', dir=output.parent)
             os.close(descriptor)
@@ -181,19 +212,32 @@ class DeckClient:
             receipt = {'job_id': job_id, 'chapter_id': self.chapter, 'request_origin': self.policy.base, 'polls': polls,
                        'sequence_mode': 'saved-default' if sequence is OMIT else ('current-order' if sequence is None else 'saved-id'),
                        'version_before': before, 'version_after': after,
-                       'evidence_valid': before == after, 'zip_sha256': zip_hash,
+                       'evidence_valid': before == after and self.completion_guard is None, 'zip_sha256': zip_hash,
                        'download_bytes': count, 'files_sha256': hashes, 'completed_at': time.time()}
+            if self.completion_guard is not None:
+                # A bound generation cannot witness its own future return. This
+                # receipt is inspection data, even if the process dies after
+                # publication and its kernel exclusion disappears completely.
+                receipt.update(acceptance_status='UNKNOWN', requires_controller_reconciliation=True)
             atomic_json(output / 'deck-receipt.json', receipt)
+            # Cleanup is part of completion, including failures AFTER unlink.
+            Path(archive).unlink(missing_ok=True)
+            archive = None
+            if self.completion_guard is not None:
+                self.completion_guard()  # Local validation after bound receipt fsync/replace.
             if before != after:
                 raise ProofError('Health version changed; deck evidence void')
-            return receipt
-        except Exception:
-            if output.exists():
-                atomic_json(output / 'INVALID.json', {'evidence_valid': False, 'reason': 'operation incomplete or version drift'})
+            # A lease-bound caller gets no provisional receipt as a successful
+            # return value. The entrypoint must finish its own cleanup and signal
+            # reconciliation; the persisted receipt is inspection data only.
+            return receipt if self.completion_guard is None else None
+        except BaseException:
+            try:
+                if archive is not None:
+                    Path(archive).unlink(missing_ok=True)
+            finally:
+                invalidate_deck(output)
             raise
-        finally:
-            if archive is not None:
-                Path(archive).unlink(missing_ok=True)
 
 
 def deck_arguments(parser):

@@ -36,9 +36,13 @@ async function renderLoaded() {
 }
 
 async function saveAndGetPut(): Promise<Record<string, unknown>> {
+  // PUT dispatch precedes response/query settlement. A new save must wait for
+  // the previous save to finish, and must issue its own distinct request.
+  await waitFor(() => expect(screen.getByRole("button", { name: /^(Save Theme|Saved)$/ })).toBeEnabled());
   const before = callsTo(state, "PUT", "/theme").length;
   fireEvent.click(screen.getByRole("button", { name: /^(Save Theme|Saved)$/ }));
   await waitFor(() => expect(callsTo(state, "PUT", "/theme").length).toBe(before + 1));
+  await waitFor(() => expect(screen.getByRole("button", { name: "Saved" })).toBeEnabled());
   const calls = callsTo(state, "PUT", "/theme");
   return calls[calls.length - 1].body as Record<string, unknown>;
 }
@@ -65,6 +69,31 @@ afterEach(() => {
 });
 
 describe("ThemeTab slide chrome", () => {
+  it("waits for each save to settle before the helper allows another edit", async () => {
+    await renderLoaded();
+    const transport = globalThis.fetch;
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+      const response = await transport(input, init);
+      if (init?.method === "PUT") await held;
+      return response;
+    });
+    let settled = false;
+    const saving = saveAndGetPut().then((body) => { settled = true; return body; });
+    try {
+      await waitFor(() => expect(callsTo(state, "PUT", "/theme")).toHaveLength(1));
+      expect(screen.getByRole("button", { name: "Saving…" })).toBeDisabled();
+      expect(settled).toBe(false);
+    } finally {
+      release();
+      await saving;
+    }
+    fireEvent.change(screen.getByLabelText("Font"), { target: { value: "Arial" } });
+    expect(settingsOf(await saveAndGetPut()).fontFamily).toBe("Arial");
+    expect(callsTo(state, "PUT", "/theme")).toHaveLength(2);
+  });
+
   it("defaults to the classic pieces and writes BASE_LAYOUT when the theme picture is chosen", async () => {
     await renderLoaded();
     const classic = screen.getByRole("radio", {

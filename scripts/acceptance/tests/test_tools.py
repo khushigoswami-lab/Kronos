@@ -5,11 +5,13 @@ import json
 import os
 import sys
 import tempfile
+from offline_doubles import fixture_tempfile as tempfile
 import threading
 import unittest
 import zipfile
 from pathlib import Path
 from unittest.mock import patch
+from finalization_assertions import prepared_lease, rejected_release
 
 TOOLS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(TOOLS))
@@ -27,6 +29,8 @@ class Contracts(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name).resolve()
+        from offline_doubles import close_clock_witnesses
+        self.addCleanup(close_clock_witnesses, self.root)
         env = patch.dict(os.environ, {'GG_PROOF_LOCK_ROOT': str(self.root / 'central')})
         env.start()
         self.addCleanup(env.stop)
@@ -80,7 +84,7 @@ class Contracts(unittest.TestCase):
             manager.acquire('J', 'cannot steal expired', 1)
         with self.assertRaises(m.ProofError):
             manager.cancel_expired('J', lease['lease_id'])
-        receipt = manager.cancel_expired('ORC', lease['lease_id'])
+        receipt = prepared_lease(self, lambda: manager.cancel_expired('ORC', lease['lease_id']), manager, lease, cancelled=True)
         self.assertFalse(receipt['evidence_valid'])
         self.assertIsNone(manager.status())
 
@@ -90,11 +94,11 @@ class Contracts(unittest.TestCase):
         health[0] = '12345678'
         with self.assertRaises(m.ProofError):
             manager.assert_held('J', lease['lease_id'])
-        receipt = manager.release('J', lease['lease_id'])
+        receipt = rejected_release(self, manager, lease)
         self.assertEqual(receipt['version_before'], 'ec3e9d07')
         self.assertEqual(receipt['version_after'], '12345678')
         self.assertFalse(receipt['evidence_valid'])
-        self.assertIsNone(manager.status())
+        self.assertEqual(manager.status(), lease)
 
     def test_release_wrong_id_cannot_remove_another_lease(self):
         m, manager, clock, health = self.lease()
@@ -275,9 +279,12 @@ class Contracts(unittest.TestCase):
                 patch('requests.Session', return_value=session), \
                 patch.object(staging, 'LeaseManager', lambda: manager), \
                 patch.object(staging, 'credentials', fixture_credentials):
-            staging.main()
+            with self.assertRaises(module('proof_common').ReconciliationRequired): staging.main()
         self.assertEqual((self.root / 'staging-entrypoint/main.pptx').read_bytes(), b'main')
-        self.assertTrue(manager.release('J', lease['lease_id'])['evidence_valid'])
+        receipt = module('proof_common').read_json(self.root / 'staging-entrypoint/deck-receipt.json')
+        self.assertFalse(receipt['evidence_valid'])
+        self.assertEqual(receipt['acceptance_status'], 'UNKNOWN')
+        with self.assertRaises(module('proof_common').ProofError): manager.release('J', lease['lease_id'])
 
     def test_http_guard_prevents_network_and_redirect_fails_closed(self):
         m = module('deck_client')

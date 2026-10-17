@@ -2,10 +2,10 @@
 and run ffmpeg in a daemon thread so the Node upload route's fire-and-forget
 fetch doesn't block on a 5+ minute encode.
 
-Strategy: monkeypatch subprocess.run inside transcode_video's helper to
-sleep 500ms before returning a successful result. Then assert the HTTP
-response returns in well under 500ms. The thread will continue work in the
-background; we don't need to wait for it.
+Strategy: hold the mocked encoder until after the HTTP response returns.
+Keep the <300ms response budget, prove the encoder is still blocked, then
+release it and wait for the durable READY receipt. Join each test's workers
+before monkeypatches and temporary paths are torn down.
 """
 
 import hashlib
@@ -30,6 +30,30 @@ def isolated_transcode_data_root(tmp_path, monkeypatch):
         app_module, "TRANSCODE_DATA_ROOT", str(tmp_path / "ppt-data" / "transcodes")
     )
     monkeypatch.setattr(app_module, "_transcode_workers", set())
+    existing_threads = set(threading.enumerate())
+    yield
+    for worker in set(threading.enumerate()) - existing_threads:
+        if worker.name.startswith("transcode-"):
+            worker.join(timeout=5)
+            assert not worker.is_alive(), f"transcode worker leaked: {worker.name}"
+
+
+def wait_for_transcode_receipt(client, job_id, source):
+    """Await this writer before reading its durable completion receipt.
+
+    Polling while Windows replaces receipt.json can hit a sharing violation.
+    These tests assert the completed receipt, not concurrent read/replace I/O.
+    A finished thread disappears from enumerate(); otherwise join it explicitly.
+    """
+    for worker in threading.enumerate():
+        if worker.name == f"transcode-{job_id}":
+            worker.join(timeout=5)
+            assert not worker.is_alive(), "transcode did not finish within 5s"
+    response = client.get(
+        f"/transcode-video/{job_id}", query_string={"path": str(source)}
+    )
+    assert response.status_code == 200
+    return response.get_json()
 
 
 @pytest.fixture
@@ -49,7 +73,7 @@ def fake_video(tmp_path):
 
 
 def test_transcode_video_returns_202_immediately(client, fake_video, monkeypatch):
-    """The endpoint must respond in <300ms even if ffmpeg would take 500ms+."""
+    """Respond in <300ms while encoding cannot complete until we release it."""
     # Allow tmp_path under the path-safety guard.
     monkeypatch.setattr(
         app_module, '_path_under_allowed_root', lambda p: True
@@ -57,6 +81,13 @@ def test_transcode_video_returns_202_immediately(client, fake_video, monkeypatch
 
     # Stub subprocess.run inside the helper module to simulate slow ffmpeg.
     import subprocess as _subprocess
+    monkeypatch.setitem(
+        sys.modules,
+        "imageio_ffmpeg",
+        types.SimpleNamespace(get_ffmpeg_exe=lambda: "/fake/ffmpeg"),
+    )
+    encoder_started = threading.Event()
+    release_encoder = threading.Event()
 
     class _FakeResult:
         returncode = 0
@@ -64,7 +95,8 @@ def test_transcode_video_returns_202_immediately(client, fake_video, monkeypatch
         stdout = ''
 
     def slow_run(*args, **kwargs):
-        time.sleep(0.5)
+        encoder_started.set()
+        assert release_encoder.wait(5), "response blocked on encoder completion"
         # Create the tmp_out file the route expects so the swap logic doesn't error.
         cmd = args[0]
         tmp_out = cmd[-1]
@@ -75,9 +107,14 @@ def test_transcode_video_returns_202_immediately(client, fake_video, monkeypatch
 
     monkeypatch.setattr(_subprocess, 'run', slow_run)
 
-    start = time.monotonic()
-    response = client.post('/transcode-video', json={'path': fake_video})
-    elapsed = time.monotonic() - start
+    try:
+        start = time.monotonic()
+        response = client.post('/transcode-video', json={'path': fake_video})
+        elapsed = time.monotonic() - start
+        assert encoder_started.wait(5), "encoder was never invoked"
+        assert not release_encoder.is_set()
+    finally:
+        release_encoder.set()
 
     # Response must be 202 (accepted, processing) and arrive immediately
     assert response.status_code == 202, (
@@ -96,15 +133,7 @@ def test_transcode_video_returns_202_immediately(client, fake_video, monkeypatch
     assert body['derived_path'] != body['source_path']
     assert os.path.basename(body['derived_path']) == 'derivative.mp4'
 
-    # Allow the daemon thread time to finish so it doesn't bleed into the
-    # next test (defensive — daemon threads die with the process anyway).
-    time.sleep(0.7)
-    receipt = client.get(
-        f"/transcode-video/{body['jobId']}",
-        query_string={'path': fake_video},
-    )
-    assert receipt.status_code == 200
-    ready = receipt.get_json()
+    ready = wait_for_transcode_receipt(client, body['jobId'], fake_video)
     assert ready['status'] == 'READY'
     assert ready['source_sha256'] == hashlib.sha256(b"\x00" * 1024).hexdigest()
     assert ready['derived_sha256'] == hashlib.sha256(b"\x00" * 100).hexdigest()
@@ -125,8 +154,9 @@ def test_transcode_video_404_for_nonexistent_file(client):
     assert response.status_code == 404
 
 
+@pytest.mark.parametrize("worker_delay", [0, 0.2])
 def test_transcode_receipt_and_derivative_use_writable_data_root_for_readonly_source(
-    client, tmp_path, monkeypatch
+    client, tmp_path, monkeypatch, worker_delay
 ):
     """P08: profile source may be /app/uploads:ro; job state cannot be a sidecar."""
     source = tmp_path / "readonly-profile" / "member-a" / "video-v1.mp4"
@@ -150,6 +180,8 @@ def test_transcode_receipt_and_derivative_use_writable_data_root_for_readonly_so
         stdout = ""
 
     def create_derivative(cmd, **_kwargs):
+        # Model a worker that is scheduled after the old 100ms fixed sleep.
+        threading.Event().wait(worker_delay)
         with open(cmd[-1], "wb") as output:
             output.write(b"derived")
         return _FakeResult()
@@ -161,12 +193,7 @@ def test_transcode_receipt_and_derivative_use_writable_data_root_for_readonly_so
     assert queued["status"] == "QUEUED"
     assert os.path.realpath(queued["derived_path"]).startswith(os.path.realpath(data_root) + os.sep)
 
-    time.sleep(0.1)
-    receipt_response = client.get(
-        f"/transcode-video/{queued['jobId']}", query_string={"path": str(source)}
-    )
-    assert receipt_response.status_code == 200
-    ready = receipt_response.get_json()
+    ready = wait_for_transcode_receipt(client, queued['jobId'], source)
     assert ready["status"] == "READY"
     assert source.read_bytes() == source_bytes
     assert os.path.exists(ready["derived_path"])
