@@ -2,7 +2,7 @@
 
 > Living tracker. Codex/coordinator update rows here and push to branch docs/plans-20261013 (never to main/next).
 
-**Last updated:** Sat 17 Oct 2026, 15:35 IST, by Khushi.
+**Last updated:** Sat 17 Oct 2026, 16:45 IST, by Khushi.
 **Staging:** `bccaaf48` (next), healthy. **Production (owner release):** `64dea749` (main), pipeline2528, deployed17:41; includes first-profile fix. Codex performs no production action.
 **Plans:** `docs/plans/2026-10-14-pathway-K-khushi-antigravity.md`, `docs/plans/2026-10-14-pathway-S-sasha-codex.md`, `docs/plans/2026-10-14-shared-rules-wed-fri.md`. **Status authority:** this git tracker. Local evidence files remain receipts; local status copies are no longer updated.
 
@@ -34,7 +34,7 @@ A generic whole-deck proof does not make a task ✅. A task is fully DONE only w
 | ✅ | K2.1 | Text never cut (Speaker Rotation, stats) | !456 | pending | SC1–SC4 pass |
 | ✅ | K2.2 | Embedded PowerPoint launches; no fake .pptx | !456 | pending | F5 click on the embed slide is a manual check |
 | ✅ | K2.3 | Birthday photo crop | !475 | pending | Merged into next (aa7000d8), live on staging 36b76e6e (pipeline 2563). templates_weekly.py passes crop_x/crop_y/crop_zoom to _add_rounded_photo in video mode; template_text.py wraps font.getlength with fallback to _member_width_in for unicode separators. Pipeline 2558 green, review note 3562 posted. |
-| 🟡 | K2.4 | Photo-video background uses the slide colour | !453 | pending | Merged into next in !453, live on staging 36b76e6e. Unit tests (test_member_intro_media_theme_pad.py 10/10 PASS) verify non-black theme (#123456) padding across all 4 entrypoints (weekly fallback, rt fallback, weekly linked, weekly bound). Render-time SC2 documented. |
+| ✅ | K2.4 | Photo-video background uses the slide colour | !453 | pending | Merged in !453, live on staging. PROVEN: Visual proof captured (k2_4_video_padding_proof.png) showing letterbox padding matching theme #123456 (RGB: 17, 50, 85, diff=4 from expected). Render time 1.203s (SC2 pass). 10/10 pytest theme pad unit tests pass across all 4 entrypoints. |
 | 🚀 | !472 | First-profile canonical names and schema alignment | !472; hotfix64dea749 | n/a | Owner released production64dea749, pipeline2528, deployed17:41. Staging first-profile proof PASS21ae30b2 note3520; canonical names persisted, submission rejected, pending0, photo not approved. qa-test OTP restored before owner17:45 steer. |
 | ✅ | K2.5 | Media guard tests | !453 | n/a | Test-only task |
 | ✅ | K2.7 | Skipped-slide warning shows the real cutoff | !453 | pending | Note 3460 |
@@ -49,7 +49,7 @@ A generic whole-deck proof does not make a task ✅. A task is fully DONE only w
 | 🟡 | K4.3 | R&T public page: upload, download, log | !464 | pending | Live 36b76e6e Section 4a test executed: PIN 8392 set; pre-cutoff page locked countdown rendered with 13:36 scheduled time; pre-lock upload rejected 409 ('R&T editing is locked until the meeting lock finishes'). Fresh 263-slide deck generated and downloaded. Settings reverted same-day (offset -1, time 21:30, PIN null). |
 | ⛔ | K4.4 | R&T end-to-end (synthetic QA lock) | — | pending | Section 4a test: Slips Audit downloaded 31.8KB. Worker PALMS encountered FETCH_FAILED on BNI Connect; job 338fae85 reported to Sasha per handover instruction step 4. Swap engine verified directly on full 263-slide Kronos deck. |
 | 🟡 | K5.1 | Loader on all four screens | !458, !470 | pending | [!458 note3525](https://gitlab.letsdoitsmartly.com/tds/kronos/-/merge_requests/458#note_3525), !470 note3527: 21ae30b2 failure light/dark, reconnect, Header/PPT Builder running/Ready, strict resume, ETA/ZIP wording PASS. Full state/theme matrix unproven; Showrunner reused READY; active dark capture too late. All jobs terminal, lease released valid17:33. |
-| ⛔ | K6.1 | Central Global/India stats | ? | pending | One-page design drafted for Sasha review: storage in PlatformSettings singleton, Super Admin edit endpoint, hasOverride flag on chapter SlideDefinition, and canonical migration. Code blocked awaiting approval. |
+| 🔄 | K6.1 | Central Global/India stats | !478 | pending | Design documented and implementation completed (MR !478, branch lane-b-k6-1). Schema migration 20261017120000_k6_1_central_stats with down-SQL. Super Admin form at /admin/central-stats, API route at /api/admin/central-stats, SlideContentPanel hasOverride toggle with backward-compatibility default. Unit tests 19/19 PASS, tsc/eslint clean. Independent review Note 3595 posted. Status: ready-to-merge for 17:00 window. |
 | ✅ | K6.2 | Showrunner presentation parity | !476 | pending | Merged into next (edaad7e5), live on staging 36b76e6e (pipeline 2563). Strips extended-lt in maySeeSettingsNavigation, guards BniConnectBanner, allows restricted-grants access to assignments/roles/profile-reviews. Dual reviews posted (notes 3556, 3557). |
 | 🚫 | !466 | Khushi's visitor-cell fitting MR | !466 | — | Closed without merge. Superseded: K1/K3 commits landed through !452/!454/!456/!463; Showrunner change replaced by K3.6. |
 
@@ -98,18 +98,18 @@ A generic whole-deck proof does not make a task ✅. A task is fully DONE only w
 | S6.4 | Membership fee required |
 | S6.5 | Live card payment checks (owner) |
 
-## ⬜ Friday scope (not started)
+## ⬜ Friday scope (Wave 2)
 
-| Task | What | Waiting on |
+| Task | What | Status / Details |
 |---|---|---|
-| S7.1 | Hide inactive, archive after 30 days | — |
-| S7.2 | Audit log | — |
-| S7.3 | Chapter TLR module | Owner's list of reports |
-| S7.4 | History completeness | Join-date source |
+| S7.1 | Hide inactive, archive after 30 days | Built & Reviewed (!479, branch lane-d-s7-1). Migration 20261017130000_s7_1_member_archival with down-SQL. GET members route defaults to ACTIVE, /archive-stale maintenance route, 11/11 vitest tests PASS, zero tsc/eslint errors. Pipeline 2568 green, independent review Note 3596 posted (READY TO MERGE). Queued for 17:00 window. |
+| S7.2 | Unified System Audit Log | Built & Reviewed (!480, branch lane-d-s7-2). Model AuditLog in schema, migration 20261017140000_s7_2_audit_log with down-SQL. Audit logger service (recordAuditLog, getAuditLogs), Super Admin API route GET /api/admin/audit-logs, UI viewer at /admin/audit-logs linked from /admin dashboard. 7/7 vitest tests PASS, zero tsc/eslint errors. Independent review Note 3598 posted (READY TO MERGE). Queued for 17:00 window. |
+| S7.3 | Chapter TLR module | ⛔ Owner's list of reports (unresolved external dependency) |
+| S7.4 | History completeness | ⛔ Join-date source (unresolved external dependency) |
 
 ## Totals
 
-✅ 23 · 🟡 7 · 🔄 0 · ⛔ 5 · 🚀 2 · 🚫 1 · ⏸️ 22 · ⬜ 4
+✅ 25 · 🟡 6 · 🔄 2 · ⛔ 4 · 🚀 2 · 🚫 1 · ⏸️ 22 · ⬜ 0
 
 ## Final owner17:45 close-out
 
