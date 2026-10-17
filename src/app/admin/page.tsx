@@ -1,6 +1,6 @@
 import { Metadata } from "next";
 import Link from "next/link";
-import { Building2, Users, Settings, BarChart3, CreditCard } from "lucide-react";
+import { Building2, Users, Settings, BarChart3, CreditCard, Globe } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 
 export const metadata: Metadata = {
@@ -30,6 +30,14 @@ const adminCards = [
     description: "Configure global scoring rules",
     icon: Settings,
     href: "/admin/global-settings",
+    color: "text-status-info-text",
+    bgColor: "bg-status-info",
+  },
+  {
+    title: "Central Stats",
+    description: "Manage platform Global and India statistics",
+    icon: Globe,
+    href: "/admin/central-stats",
     color: "text-status-info-text",
     bgColor: "bg-status-info",
   },

@@ -30,6 +30,10 @@ import {
 } from "@/hooks/useSlideDefinitions";
 import { DynamicField } from "./fields";
 import { resolveStaticFields } from "./resolveStaticFields";
+import {
+  CANONICAL_GLOBAL_STATS,
+  CANONICAL_INDIA_STATS,
+} from "@/lib/central-stats";
 import { useConfirmDiscard } from "./useConfirmDiscard";
 import { cn } from "@/lib/utils";
 
@@ -64,6 +68,7 @@ export function SlideContentPanel({
     (slide.slideType === "STATIC" || slide.slideType === "DESIGNATION");
   const staticFields = isStaticEditable ? resolveStaticFields(slide?.templateKey) : null;
   const isReferralPastMonth = slide?.slideKey === "slide_58_referral_last_month";
+  const isCentralStatsSlide = slide?.slideKey === "slide_28_global_stats" || slide?.slideKey === "slide_29_india_stats";
 
   const { schema, isLoading: schemaLoading, error: schemaError } =
     useSchemaForSlide(isStaticEditable || isReferralPastMonth ? null : slide?.slideKey);
@@ -177,7 +182,111 @@ export function SlideContentPanel({
                 />
               </div>
 
-              {isReferralPastMonth ? (
+              {isCentralStatsSlide ? (
+                <div className="flex flex-col gap-5">
+                  <div className="flex flex-col gap-2">
+                    <Label className="text-sm font-semibold">Stats Source Mode</Label>
+                    <p className="text-xs text-muted-foreground">
+                      Choose whether this chapter uses central platform statistics or custom overrides.
+                    </p>
+                    <div className="grid grid-cols-2 gap-3 mt-1">
+                      <button
+                        type="button"
+                        disabled={isCopy}
+                        onClick={() => handleFieldChange("hasOverride", false)}
+                        className={cn(
+                          "flex flex-col text-left p-3.5 rounded-lg border text-sm transition-all cursor-pointer",
+                          !draft.hasOverride
+                            ? "border-primary bg-primary/5 ring-1 ring-primary font-medium"
+                            : "border-border hover:border-muted-foreground/40 bg-card"
+                        )}
+                      >
+                        <div className="flex items-center justify-between w-full mb-1">
+                          <span className="font-semibold text-xs uppercase tracking-wider text-primary">
+                            Central Values
+                          </span>
+                          {!draft.hasOverride && (
+                            <span className="h-2 w-2 rounded-full bg-primary" />
+                          )}
+                        </div>
+                        <span className="text-xs text-muted-foreground leading-snug">
+                          Standard platform numbers managed centrally by Super Admin.
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        disabled={isCopy}
+                        onClick={() => {
+                          handleFieldChange("hasOverride", true);
+                          if (!Array.isArray(draft.stats) || draft.stats.length === 0) {
+                            const defaults = slide?.slideKey === "slide_28_global_stats"
+                              ? CANONICAL_GLOBAL_STATS
+                              : CANONICAL_INDIA_STATS;
+                            handleFieldChange("stats", defaults.map((d) => ({ ...d })));
+                          }
+                        }}
+                        className={cn(
+                          "flex flex-col text-left p-3.5 rounded-lg border text-sm transition-all cursor-pointer",
+                          draft.hasOverride
+                            ? "border-primary bg-primary/5 ring-1 ring-primary font-medium"
+                            : "border-border hover:border-muted-foreground/40 bg-card"
+                        )}
+                      >
+                        <div className="flex items-center justify-between w-full mb-1">
+                          <span className="font-semibold text-xs uppercase tracking-wider text-primary">
+                            Customize for Chapter
+                          </span>
+                          {Boolean(draft.hasOverride) && (
+                            <span className="h-2 w-2 rounded-full bg-primary" />
+                          )}
+                        </div>
+                        <span className="text-xs text-muted-foreground leading-snug">
+                          Override with custom statistics specific to this chapter.
+                        </span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {draft.hasOverride ? (
+                    <div className="flex flex-col gap-4">
+                      {schemaLoading && (
+                        <div className="text-sm text-muted-foreground">Loading fields…</div>
+                      )}
+                      {schema?.fields
+                        .filter((f) => f.type !== "hidden")
+                        .map((f) => (
+                          <DynamicField
+                            key={f.key}
+                            field={f}
+                            value={draft[f.key]}
+                            onChange={(v) => handleFieldChange(f.key, v)}
+                            chapterId={chapterId}
+                            slideId={slide.id}
+                            disabled={isCopy}
+                          />
+                        ))}
+                    </div>
+                  ) : (
+                    <div className="flex flex-col gap-3 p-4 rounded-lg border bg-blue-500/5 border-blue-500/20 text-xs text-muted-foreground leading-relaxed">
+                      <p>
+                        💡 <strong>Central Values Active:</strong> During presentation generation, this slide will automatically display the platform-wide central numbers updated by Super Admin.
+                      </p>
+                      <div className="mt-2 rounded border bg-card/60 p-3 space-y-1.5 font-mono text-[11px] text-foreground">
+                        <div className="text-xs font-semibold font-sans text-muted-foreground mb-2">
+                          Standard Platform Stats (Default Preview):
+                        </div>
+                        {(slide?.slideKey === "slide_28_global_stats" ? CANONICAL_GLOBAL_STATS : CANONICAL_INDIA_STATS).map((stat, i) => (
+                          <div key={i} className="flex justify-between border-b last:border-0 pb-1 pt-1">
+                            <span className="text-muted-foreground">{stat.label}:</span>
+                            <span className="font-semibold">{stat.value}</span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              ) : isReferralPastMonth ? (
                 <div className="flex flex-col gap-5">
                   <div className="flex flex-col gap-2">
                     <Label className="text-sm font-semibold">Data Source Mode</Label>

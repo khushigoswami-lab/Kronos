@@ -74,6 +74,8 @@ export type PlatformAction =
   | "scoring-rules.manage"
   | "billing-settings.read"
   | "billing-settings.manage"
+  | "central-stats.read"
+  | "central-stats.manage"
   | "modules.manage";
 
 const SUPER_ADMIN_PLATFORM_ACTIONS: readonly PlatformAction[] = [
@@ -90,6 +92,8 @@ const SUPER_ADMIN_PLATFORM_ACTIONS: readonly PlatformAction[] = [
   "scoring-rules.manage",
   "billing-settings.read",
   "billing-settings.manage",
+  "central-stats.read",
+  "central-stats.manage",
   "modules.manage",
 ];
 
