@@ -81,6 +81,8 @@ export function SlideContentPanel({
   const [centralStats, setCentralStats] = useState<PlatformCentralStats>({ available: false });
   const [rawStatsConfig, setRawStatsConfig] = useState<unknown>(null);
   const [statsNeedsRepair, setStatsNeedsRepair] = useState(false);
+  const [statsConflict, setStatsConflict] = useState<'reload' | 'ready' | null>(null);
+  const [statsReloading, setStatsReloading] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [lastSavedTime, setLastSavedTime] = useState<string | null>(null);
   const session = useRef(0);
@@ -109,6 +111,35 @@ export function SlideContentPanel({
     ((statsPayload.title === undefined || statsTitleSchema.safeParse(statsPayload.title).success) &&
       (statsPayload.hasOverride === false ? Array.isArray(statsPayload.stats) && statsPayload.stats.length === 0 : statsGroupSchema.safeParse(statsPayload.stats).success));
 
+  const loadStats = useCallback(async (target: SlideDefinition, loadedSession: number, preserveDraft = false) => {
+    if (preserveDraft) setStatsReloading(true);
+    try {
+      const response = await fetch(`/api/chapters/${chapterId}/slide-definitions/${target.id}?stats=true`);
+      if (!response.ok) throw new Error('Stats could not be loaded. Reopen to retry.');
+      const body = await response.json();
+      if (!Number.isInteger(body.data?.statsConfigVersion) || !body.data?.centralStats) throw new Error('Stats revision is missing');
+      if (session.current !== loadedSession) return;
+      const raw = body.data.config;
+      setCardsPresent(body.data.cardsPresent === true);
+      setRawStatsConfig(raw);
+      setCentralStats(body.data.centralStats);
+      setStatsRevision(body.data.statsConfigVersion);
+      if (preserveDraft) {
+        // Refresh the baseline, leaving even edits made during this request visible.
+        setStatsConflict('ready');
+      } else {
+        setDraft(raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {});
+        const loadedResolution = resolveEffectiveStatsSlideConfig(target.slideKey, raw, body.data.centralStats);
+        setStatsNeedsRepair(!loadedResolution.ok && loadedResolution.code === 'STATS_CONFIG_INVALID');
+      }
+      setStatsLoaded(true);
+    } catch (error) {
+      if (session.current === loadedSession) setSaveError(error instanceof Error ? error.message : 'Stats load failed');
+    } finally {
+      if (session.current === loadedSession) setStatsReloading(false);
+    }
+  }, [chapterId]);
+
   // Reset draft when the open slide changes OR when the panel reopens
   useEffect(() => {
     session.current += 1;
@@ -123,33 +154,17 @@ export function SlideContentPanel({
       setStatsLoaded(false);
       setCardsPresent(false);
       setStatsRevision(null);
+      setStatsConflict(null);
+      setStatsReloading(false);
       if (isCentralStatsSlide) {
-        const loadedSession = session.current;
-        fetch(`/api/chapters/${chapterId}/slide-definitions/${slide.id}?stats=true`)
-          .then(async response => {
-            if (!response.ok) throw new Error('Stats could not be loaded. Reopen to retry.');
-            const body = await response.json();
-            if (!Number.isInteger(body.data?.statsConfigVersion) || !body.data?.centralStats) throw new Error('Stats revision is missing');
-            if (session.current !== loadedSession) return;
-            const raw = body.data.config;
-            setCardsPresent(body.data.cardsPresent === true);
-            setRawStatsConfig(raw);
-            setDraft(raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {});
-            setCentralStats(body.data.centralStats);
-            setStatsRevision(body.data.statsConfigVersion);
-            const loadedResolution = resolveEffectiveStatsSlideConfig(slide.slideKey, raw, body.data.centralStats);
-            setStatsNeedsRepair(!loadedResolution.ok && loadedResolution.code === 'STATS_CONFIG_INVALID');
-            setStatsLoaded(true);
-          }).catch(error => {
-            if (session.current === loadedSession) setSaveError(error instanceof Error ? error.message : 'Stats load failed');
-          });
+        void loadStats(slide, session.current);
       }
     }
     // Invalidate pending completions on close, switch, reopen, and unmount.
     return () => { session.current += 1; };
     // Same-slide refetches must not replace the user's draft.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [slide?.id, chapterId, open, cancelDiscard]);
+  }, [slide?.id, chapterId, open, cancelDiscard, loadStats]);
 
   const handleFieldChange = useCallback((key: string, value: unknown) => {
     if (isCopy) return;
@@ -160,7 +175,11 @@ export function SlideContentPanel({
   }, [isCopy]);
 
   async function handleSave() {
-    if (!slide || !open || isCopy || saving || (isCentralStatsSlide && (!statsLoaded || statsNeedsRepair || !statsResolution.ok || !statsWriteValid))) return;
+    if (!slide || !open || isCopy || saving || statsReloading || (isCentralStatsSlide && (!statsLoaded || statsNeedsRepair || !statsResolution.ok || !statsWriteValid))) return;
+    if (statsConflict === 'reload') {
+      await loadStats(slide, session.current, true);
+      return;
+    }
     const savedSession = session.current;
     const savedRevision = editRevision.current;
     setSaveError(null);
@@ -182,6 +201,7 @@ export function SlideContentPanel({
       if (isCentralStatsSlide && session.current === savedSession) {
         setStatsRevision(committed.data.statsConfigVersion ?? 0);
         setRawStatsConfig(payload);
+        setStatsConflict(null);
       }
       if (session.current !== savedSession) return;
       onSaved?.({ id: slide.id, config: payload });
@@ -193,8 +213,10 @@ export function SlideContentPanel({
       }
     } catch (e) {
       if (session.current !== savedSession) return;
-      const status = (e as { status?: number })?.status;
-      if (isCentralStatsSlide && status !== 400 && status !== 422) setStatsLoaded(false);
+      const { status, code } = (e as { status?: number; code?: string }) ?? {};
+      if (isCentralStatsSlide && status === 409 && code === 'STATS_VERSION_CONFLICT') {
+        setStatsConflict('reload');
+      } else if (isCentralStatsSlide && status !== 400 && status !== 422) setStatsLoaded(false);
       setSaveError(e instanceof Error ? e.message : "Save failed");
     }
   }
@@ -559,6 +581,36 @@ export function SlideContentPanel({
                   {saveError}
                 </div>
               )}
+              {statsConflict && (
+                <div className="space-y-2 text-sm">
+                  {statsConflict === 'reload' ? (
+                    <Button variant="outline" disabled={isCopy || saving || statsReloading}
+                      onClick={() => slide && void loadStats(slide, session.current, true)}>
+                      Load the latest version
+                    </Button>
+                  ) : (
+                    <>
+                      <p role="status">Latest version loaded. Your values are still shown. Choose which values to keep.</p>
+                      <div className="flex gap-2">
+                        <Button onClick={handleSave} disabled={isCopy || saving || statsNeedsRepair || !statsResolution.ok || !statsWriteValid}>Keep my values</Button>
+                        <Button variant="outline" disabled={isCopy || saving} onClick={() => {
+                          const latest = rawStatsConfig && typeof rawStatsConfig === 'object' && !Array.isArray(rawStatsConfig)
+                            ? rawStatsConfig as Record<string, unknown> : {};
+                          editRevision.current += 1;
+                          setDraft(latest);
+                          setDirty(false);
+                          setLastSavedTime(null);
+                          setSaveError(null);
+                          setStatsConflict(null);
+                          const latestResolution = resolveEffectiveStatsSlideConfig(slide.slideKey, rawStatsConfig, centralStats);
+                          setStatsNeedsRepair(!latestResolution.ok && latestResolution.code === 'STATS_CONFIG_INVALID');
+                        }}>Use latest</Button>
+                      </div>
+                    </>
+                  )}
+                  {statsReloading && <p role="status">Loading the latest version…</p>}
+                </div>
+              )}
             </div>
             {(staticFields || schema || isReferralPastMonth) && (
               <SheetFooter>
@@ -571,7 +623,7 @@ export function SlideContentPanel({
                 </Button>
                 <Button
                   onClick={handleSave}
-                  disabled={saving || !dirty || isCopy || (isCentralStatsSlide && (!statsLoaded || statsNeedsRepair || !statsResolution.ok || !statsWriteValid))}
+                  disabled={saving || statsReloading || !dirty || isCopy || (isCentralStatsSlide && (!statsLoaded || statsNeedsRepair || !statsResolution.ok || !statsWriteValid))}
                   className="cursor-pointer"
                 >
                   {saving ? "Saving…" : "Save"}
