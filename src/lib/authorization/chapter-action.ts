@@ -708,3 +708,8 @@ export async function authorizeChapterAction(
   if (!result.ok) return result;
   return enforceChapterModulePolicy(result.actor, capability);
 }
+
+/** Public presentation stats only; shares the live presentation-editor boundary. */
+export async function authorizeChapterStatsRead(session: SessionLike, chapterId: string): Promise<AuthorizationResult> {
+  return authorizeChapterAction(session, chapterId, "ppt.edit");
+}

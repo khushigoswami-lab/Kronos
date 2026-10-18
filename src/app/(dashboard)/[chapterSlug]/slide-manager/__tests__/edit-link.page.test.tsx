@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SlideDefinition, SlideDefinitionsResponse } from "@/hooks/useSlideDefinitions";
 
 const state = vi.hoisted(() => ({
@@ -7,6 +7,7 @@ const state = vi.hoisted(() => ({
   chapterId: "chapter",
 }));
 const mutation = { mutateAsync: vi.fn().mockResolvedValue({}), mutate: vi.fn(), isPending: false };
+const committed = new Map<string,{config:Record<string,unknown>;revision:number}>();
 vi.mock("@/hooks/useSlideDefinitions", () => ({
   useSlideDefinitions: () => ({ data: state.definitions, isLoading: !state.definitions }),
   useUpdateSlide: () => mutation, useReorderSlides: () => mutation,
@@ -38,10 +39,25 @@ function stats(key: string, extra: Partial<SlideDefinition> = {}): SlideDefiniti
 }
 function loaded(slides: SlideDefinition[]) { state.definitions = { data: slides, sections: ["Stats"] }; }
 beforeEach(() => {
+  committed.clear();
+  mutation.mutateAsync.mockReset().mockImplementation(async (input:{slideId:string;config:Record<string,unknown>;expectedRevision?:number}) => {
+    const revision=(input.expectedRevision ?? 0)+1;
+    committed.set(input.slideId,{config:input.config,revision});
+    return {data:{statsConfigVersion:revision}};
+  });
+  vi.stubGlobal('fetch',vi.fn(async (input:unknown) => {
+    const url=String(input);
+    if (!url.includes('?stats=true')) return new Response('{}');
+    const id=url.split('/').at(-1)!.split('?')[0];
+    const saved=committed.get(id);
+    const source=state.definitions?.data.find(row=>row.id===id);
+    return new Response(JSON.stringify({data:{config:saved?.config ?? source?.config ?? {},statsConfigVersion:saved?.revision ?? 0,centralStats:{available:true,revision:0}}}));
+  }));
   state.definitions = undefined;
   state.chapterId = "chapter";
   window.history.replaceState({}, "", "/kronos/slide-manager");
 });
+afterEach(()=>vi.unstubAllGlobals());
 
 describe("N04 real page bookmark wiring", () => {
   it.each(["slide_28_global_stats", "slide_29_india_stats"])("opens %s after async definitions arrive, then never reopens on refetch", async (key) => {
@@ -51,6 +67,7 @@ describe("N04 real page bookmark wiring", () => {
     loaded([stats(key)]);
     view.rerender(<SlideManagerPage />);
     expect(await screen.findByRole("dialog", { name: stats(key).label })).toBeVisible();
+    await waitFor(()=>expect(screen.getByLabelText("Stat 1 value")).toBeEnabled());
     fireEvent.change(screen.getByLabelText("Stat 1 value"), { target: { value: "local draft" } });
     loaded([stats(key, { config: { stats: [{ value: "server refetch", label: "Chapters", _rowId: "stat-1" }] } })]);
     view.rerender(<SlideManagerPage />);
@@ -127,6 +144,7 @@ describe("N04 real page bookmark wiring", () => {
     const view = render(<SlideManagerPage />);
     fireEvent.click(screen.getByRole("button", { name: /Edit content/i }));
     expect(await screen.findByRole("dialog", { name: "India stats" })).toBeVisible();
+    await waitFor(()=>expect(screen.getByLabelText("Stat 1 value")).toBeEnabled());
     fireEvent.change(screen.getByLabelText("Stat 1 value"), { target: { value: "India draft" } });
     loaded([stats("slide_29_india_stats"), stats("slide_28_global_stats")]);
     view.rerender(<SlideManagerPage />);
@@ -152,6 +170,7 @@ describe("N04 real page bookmark wiring", () => {
     render(<SlideManagerPage />);
     fireEvent.click(screen.getByRole("button", { name: /Edit content/i }));
     await screen.findByRole("dialog", { name: "Global stats" });
+    await waitFor(()=>expect(screen.getByLabelText("Stat 1 value")).toBeEnabled());
     fireEvent.change(screen.getByLabelText("Stat 1 value"), { target: { value: "saved value" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await screen.findByText(/^Saved /);

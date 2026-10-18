@@ -1,6 +1,9 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { NextRequest } from "next/server";
 import { GET, PATCH } from "../route";
+import { saveCentralStats } from '@/lib/stats-change-history';
+import { StatsConfigError } from '@/lib/central-stats-resolver';
+vi.mock('@/lib/stats-change-history', () => ({ saveCentralStats: vi.fn() }));
 
 vi.mock("@/lib/auth", () => ({ auth: vi.fn() }));
 vi.mock("@/lib/prisma", () => ({
@@ -98,10 +101,12 @@ describe("/api/admin/central-stats route", () => {
       expect(res.status).toBe(403);
     });
 
-    it("returns 400 when body fails schema validation", async () => {
+    it("returns 422 when body fails stats schema validation", async () => {
       vi.mocked(auth).mockResolvedValue({ user: { id: "super1", role: "SUPER_ADMIN" } } as any);
       const res = await PATCH(patchRequest({ globalStats: [{ value: "" }] }));
-      expect(res.status).toBe(400);
+      expect(res.status).toBe(422);
+      expect(await res.json()).toMatchObject({ code: 'STATS_CONFIG_INVALID' });
+      expect(saveCentralStats).not.toHaveBeenCalled();
     });
 
     it("successfully updates PlatformSettings singleton for SUPER_ADMIN", async () => {
@@ -109,38 +114,33 @@ describe("/api/admin/central-stats route", () => {
       const updatedGlobal = [{ value: "12,000", label: "Global Chapters", icon: "chapters" }];
       const updatedIndia = [{ value: "1,600", label: "India Chapters", icon: "chapters" }];
 
-      vi.mocked(prisma.platformSettings.upsert).mockResolvedValue({} as any);
-      vi.mocked(prisma.platformSettings.findUnique).mockResolvedValue({
-        centralGlobalStats: updatedGlobal,
-        centralIndiaStats: updatedIndia,
-      } as any);
+      vi.mocked(saveCentralStats).mockResolvedValue({ globalStats: updatedGlobal, indiaStats: updatedIndia, revision: 4, available: true });
 
       const res = await PATCH(
         patchRequest({
+          expectedRevision: 3,
           globalStats: updatedGlobal,
           indiaStats: updatedIndia,
         })
       );
 
       expect(res.status).toBe(200);
-      expect(prisma.platformSettings.upsert).toHaveBeenCalledWith({
-        where: { id: "singleton" },
-        create: {
-          id: "singleton",
-          centralGlobalStats: updatedGlobal,
-          centralIndiaStats: updatedIndia,
-          updatedBy: "super1",
-        },
-        update: {
-          centralGlobalStats: updatedGlobal,
-          centralIndiaStats: updatedIndia,
-          updatedBy: "super1",
-        },
-      });
+      expect(saveCentralStats).toHaveBeenCalledWith({ expectedRevision: 3, globalStats: updatedGlobal, indiaStats: updatedIndia }, 'super1');
 
       const body = await res.json();
       expect(body.data.globalStats).toEqual(updatedGlobal);
       expect(body.data.indiaStats).toEqual(updatedIndia);
+      expect(body.data.revision).toBe(4);
+    });
+    it('returns controlled JSON, body-limit and version conflict codes', async () => {
+      vi.mocked(auth).mockResolvedValue({ user: { id: 'super1' } } as any);
+      const bad = await PATCH(new NextRequest('http://localhost', { method: 'PATCH', body: '{' }));
+      expect(bad.status).toBe(400); expect(await bad.json()).toMatchObject({ code: 'BAD_JSON' });
+      const large = await PATCH(new NextRequest('http://localhost', { method: 'PATCH', body: ' '.repeat(32769) }));
+      expect(large.status).toBe(413);
+      vi.mocked(saveCentralStats).mockRejectedValueOnce(new StatsConfigError('STATS_VERSION_CONFLICT', 409));
+      const conflict = await PATCH(patchRequest({ expectedRevision: 3, globalStats: [{ value: '1', label: 'Exact' }] }));
+      expect(conflict.status).toBe(409); expect(await conflict.json()).toMatchObject({ code: 'STATS_VERSION_CONFLICT' });
     });
   });
 });

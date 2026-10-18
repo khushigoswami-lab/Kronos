@@ -357,6 +357,10 @@ export async function DELETE(request: NextRequest, { params }: RouteParams) {
       data: { id: chapterId, slug: existingChapter.slug, hardDeleted: true },
     });
   } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2003' &&
+        typeof error.meta?.field_name === 'string' && error.meta.field_name.startsWith('StatsChangeHistory_')) {
+      return NextResponse.json({ code: 'STATS_HISTORY_RETAINED', error: 'Chapter cannot be permanently deleted while retained stats history exists' }, { status: 409 });
+    }
     if (isRetainedPermissionAuditConstraint(error)) {
       return NextResponse.json(
         { error: "Chapter cannot be permanently deleted while retained permission audit history exists" },

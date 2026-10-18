@@ -10,8 +10,9 @@ import { loadPublishedSeatingMembers } from "@/lib/ppt/seating-members";
 import { SLIDE_SPEC_MAP } from "@/lib/ppt-slides";
 import { isEmptyDesignationSlide } from "./generators/designation-core.mjs";
 import {
-  CANONICAL_GLOBAL_STATS,
-  CANONICAL_INDIA_STATS,
+  isStatsSlideKey,
+  hasStatsCards,
+  requireResolvedStats,
   resolveEffectiveStatsSlideConfig,
   type PlatformCentralStats,
 } from "@/lib/central-stats";
@@ -106,6 +107,7 @@ const RECOGNITION_MANAGED_KEYS = new Set([
 type GeneratedSlideDefinition = {
   slideKey: string;
   config: unknown;
+  statsConfigVersion?: number | null;
 };
 
 /**
@@ -127,6 +129,20 @@ export function applyGeneratedSlideDefinitionConfig(
     // Missing mappings and genuinely config-backed slides keep their fallback.
     if (isEmptyDesignationSlide(slides, definition.slideKey)) continue;
     const config = definition.config;
+    if (hasStatsCards(definition.slideKey, config)) {
+      // C+: card containers and their contents reach the existing Python path
+      // unchanged, including its empty/malformed behavior. No central dependency.
+      slides[definition.slideKey] = { ...(slides[definition.slideKey] ?? {}), ...(config as Record<string, unknown>) };
+      delete slides[definition.slideKey]._k61_complete_stats;
+      continue;
+    }
+    if (isStatsSlideKey(definition.slideKey)) {
+      slides[definition.slideKey] = {
+        ...(slides[definition.slideKey] ?? {}),
+        ...requireResolvedStats(resolveEffectiveStatsSlideConfig(definition.slideKey, config, options?.centralStats ?? { available: false }, definition.statsConfigVersion ?? 0)),
+      };
+      continue;
+    }
     if (!config || typeof config !== "object" || Array.isArray(config)) continue;
     const configObject = config as Record<string, unknown>;
 
@@ -151,14 +167,6 @@ export function applyGeneratedSlideDefinitionConfig(
           (key === "_champion_source" || (key === "title" && generated._champion_source === "PALMS"))) continue;
         effectiveConfig[key] = value;
       }
-    }
-
-    if (isStatsSlide) {
-      const centralStats = options?.centralStats ?? {
-        globalStats: [...CANONICAL_GLOBAL_STATS],
-        indiaStats: [...CANONICAL_INDIA_STATS],
-      };
-      effectiveConfig = resolveEffectiveStatsSlideConfig(baseKey, effectiveConfig, centralStats);
     }
 
     if (definition.slideKey === "slide_58_referral_last_month") {

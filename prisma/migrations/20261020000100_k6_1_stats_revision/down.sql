@@ -1,0 +1,4 @@
+-- Documentation only: never execute a destructive down migration.
+-- Retain revisions and protected history. Roll back only to an image supporting
+-- preservation, CAS and exact stats history. If unavailable, refuse stats writes.
+-- No ALTER/DROP/DELETE statements are intentionally provided.

@@ -145,6 +145,7 @@ model Chapter {
   seatingOrders                SeatingOrder[]
   seatingPowerTeam             SeatingPowerTeamMember[]
   slideDefinitions             SlideDefinition[]
+  statsChangeHistory           StatsChangeHistory[]
   rntUploadLogs                RntUploadLog[]
   users                        User[]
   userChapterAccesses          UserChapterAccess[]
@@ -752,6 +753,8 @@ model SlideDefinition {
   isEnabled      Boolean       @default(true)
   isCustom       Boolean       @default(false)
   config         Json          @default("{}")
+  statsConfigVersion Int?
+  statsChangeHistory StatsChangeHistory[]
   masterLayoutId String?
   /// Immutable document captured on explicit Apply; master.document is editable.
   appliedLayoutSnapshot Json?
@@ -770,6 +773,7 @@ model SlideDefinition {
   masterLayout   MasterLayout? @relation(fields: [masterLayoutId], references: [id])
 
   @@unique([chapterId, slideKey])
+  @@unique([id, chapterId])
   @@index([chapterId, slideType])
   @@index([chapterId, displayOrder])
   @@index([chapterId, isArchived])
@@ -1118,6 +1122,35 @@ model PlatformSettings {
   centralGlobalStats Json?
   /// Array of { value: string, label: string, icon?: string }
   centralIndiaStats Json?
+  centralStatsVersion Int?
+}
+
+model StatsChangeHistory {
+  id String @id
+  schemaVersion Int
+  scopeKind String
+  scopeKey String
+  chapterId String?
+  slideDefinitionId String?
+  actorKind String
+  actorRef String
+  operationRef String
+  createdAt DateTime @default(dbgenerated("clock_timestamp()")) @db.Timestamp(3)
+  beforeRevision Int
+  afterRevision Int
+  beforeSnapshot Json
+  afterSnapshot Json
+  beforeHash String
+  afterHash String
+  changedGroups String[]
+  chapter Chapter? @relation(fields: [chapterId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  slideDefinition SlideDefinition? @relation(fields: [slideDefinitionId, chapterId], references: [id, chapterId], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([scopeKey, afterRevision])
+  @@index([scopeKey, createdAt, id])
+  @@index([operationRef])
+  @@index([chapterId])
+  @@index([slideDefinitionId, chapterId])
 }
 
 /// Published snapshots are append-only at both service and database boundaries.

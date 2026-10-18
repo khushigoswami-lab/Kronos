@@ -7,6 +7,7 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
+import { getPlatformCentralStats, StatsConfigError, isStatsSlideKey, hasStatsCards, statsCardsWarning } from "@/lib/central-stats";
 import { auth } from "@/lib/auth";
 import { authorizePptChapterAction } from "@/lib/ppt/jobs/authorization";
 import { authorizeChapterAction } from "@/lib/authorization/chapter-action";
@@ -120,6 +121,7 @@ export async function GET(
         templateKey: true,
         label: true,
         config: true,
+        statsConfigVersion: true,
         masterLayoutId: true,
         appliedLayoutSnapshot: true,
       },
@@ -165,7 +167,7 @@ export async function GET(
     };
   }
 
-  if (slide.isCustom && slide.slideType !== "DESIGNATION" && slide.templateKey) {
+  if (slide.isCustom && slide.slideType !== "DESIGNATION" && slide.templateKey && !isStatsSlideKey(slide.slideKey)) {
     data = (slide.config ?? {}) as Record<string, unknown>;
   } else {
     // System / designation / data-driven / rules-based slides use the same
@@ -173,7 +175,7 @@ export async function GET(
     // meeting-data cache here: it can belong to another chapter or period.
     try {
       const generated = await buildChapterGeneratedSlides(chapterId, {});
-      applyGeneratedSlideDefinitionConfig(generated.slides, [slide]);
+      applyGeneratedSlideDefinitionConfig(generated.slides, [slide], { centralStats: isStatsSlideKey(slide.slideKey) ? await getPlatformCentralStats() : undefined });
       if (isEmptyDesignationSlide(generated.slides, slideKey)) {
         return NextResponse.json({ error: "No active role holders" }, { status: 404 });
       }
@@ -182,7 +184,9 @@ export async function GET(
         return NextResponse.json({ error: "Preview page not found" }, { status: 404 });
       }
       if (slideEntry && typeof slideEntry === "object") data = slideEntry;
-    } catch {
+    } catch (error) {
+      if (error instanceof StatsConfigError) return NextResponse.json({ code: error.code, error: error.code }, { status: error.status });
+      if (isStatsSlideKey(slide.slideKey) && !hasStatsCards(slide.slideKey, slide.config)) return NextResponse.json({ code: 'STATS_SOURCE_UNAVAILABLE', error: 'Stats could not be loaded' }, { status: 503 });
       // A data-source failure keeps the existing factual config fallback;
       // no singleton or synthetic member data is introduced.
     }
@@ -225,7 +229,7 @@ export async function GET(
         _is_preview: true,
         ...data,
       };
-    } else if (!data.title) {
+    } else if (!data.title && !isStatsSlideKey(slide.slideKey)) {
       data = {
         ...data,
         title: slide.label,
@@ -336,11 +340,14 @@ export async function GET(
     return NextResponse.json({ error: body }, { status: previewRes.status });
   }
 
+  const cardsWarning = statsCardsWarning([{slideKey: slide.slideKey, config: slide.config}]);
+  if (cardsWarning) console.warn(cardsWarning);
   const png = await previewRes.arrayBuffer();
   return new NextResponse(png, {
     headers: {
       "Content-Type": "image/png",
       "Cache-Control": "private, max-age=300",
+      ...(cardsWarning ? { 'X-Stats-Warnings': JSON.stringify([cardsWarning]) } : {}),
       ...(previewOf ? { 'x-preview-of': previewOf } : {}),
     },
   });
@@ -440,6 +447,7 @@ export async function POST(
         templateKey: true,
         label: true,
         config: true,
+        statsConfigVersion: true,
         masterLayoutId: true,
         appliedLayoutSnapshot: true,
       },
@@ -470,6 +478,7 @@ export async function POST(
       ]);
       slideTemplateKey = validateNewRoleTemplatePreview(newRole.data, slideKey, slides, owners);
     } catch (error) {
+      if (error instanceof StatsConfigError) return NextResponse.json({ code: error.code, error: error.code }, { status: error.status });
       if (error instanceof RoleSlideLinkError) return NextResponse.json({ error: error.message }, { status: error.status });
       return NextResponse.json({ error: "New role template preview unavailable" }, { status: 500 });
     }
@@ -587,13 +596,14 @@ export async function POST(
           proposedRoleMapping,
         }),
       };
-      applyGeneratedSlideDefinitionConfig(generated.slides, [slide]);
+      applyGeneratedSlideDefinitionConfig(generated.slides, [slide], { centralStats: isStatsSlideKey(slide.slideKey) ? await getPlatformCentralStats() : undefined });
       if (isEmptyDesignationSlide(generated.slides, slideKey)) {
         return NextResponse.json({ error: "No active role holders" }, { status: 404 });
       }
       const generatedData = generated.slides[slideKey];
       if (generatedData && typeof generatedData === "object") data = generatedData;
     } catch (error) {
+      if (error instanceof StatsConfigError) return NextResponse.json({ code: error.code, error: error.code }, { status: error.status });
       if (error instanceof RoleSlideLinkError) {
         return NextResponse.json(
           { error: error.message },
@@ -606,7 +616,7 @@ export async function POST(
         { status: 500 },
       );
     }
-  } else if (slide.isCustom && slide.slideType !== "DESIGNATION" && slide.templateKey) {
+  } else if (slide.isCustom && slide.slideType !== "DESIGNATION" && slide.templateKey && !isStatsSlideKey(slide.slideKey)) {
     customSlideDef = { template: slide.templateKey, label: slide.label, fields: [] };
     data = (slide.config ?? {}) as Record<string, unknown>;
   } else {
@@ -617,13 +627,15 @@ export async function POST(
     }
     try {
       const generated = await buildChapterGeneratedSlides(chapterId, {});
-      applyGeneratedSlideDefinitionConfig(generated.slides, [slide]);
+      applyGeneratedSlideDefinitionConfig(generated.slides, [slide], { centralStats: isStatsSlideKey(slide.slideKey) ? await getPlatformCentralStats() : undefined });
       if (isEmptyDesignationSlide(generated.slides, slideKey)) {
         return NextResponse.json({ error: "No active role holders" }, { status: 404 });
       }
       const generatedData = generated.slides[slideKey];
       if (generatedData && typeof generatedData === "object") data = generatedData;
-    } catch {
+    } catch (error) {
+      if (error instanceof StatsConfigError) return NextResponse.json({ code: error.code, error: error.code }, { status: error.status });
+      if (isStatsSlideKey(slide.slideKey) && !hasStatsCards(slide.slideKey, slide.config)) return NextResponse.json({ code: 'STATS_SOURCE_UNAVAILABLE', error: 'Stats could not be loaded' }, { status: 503 });
       // Keep the saved factual config fallback below. This path never reads
       // process-global ppt-service meeting data or fabricates members.
     }
@@ -645,7 +657,7 @@ export async function POST(
       tagline: typeof chapter.tagline === "string" ? chapter.tagline : (data.tagline as string) || "",
       date: formatWelcomeSlideDate(nextMeetingIso ?? ""),
     };
-  } else if (!customSlideDef && !data.title) {
+  } else if (!customSlideDef && !data.title && !isStatsSlideKey(slide.slideKey)) {
     data = { ...data, title: slide.label };
   }
   let previewRes: Response;
@@ -675,11 +687,14 @@ export async function POST(
     return NextResponse.json({ error: await previewRes.text() }, { status: previewRes.status });
   }
 
+  const cardsWarning = statsCardsWarning([{slideKey: slide.slideKey, config: slide.config}]);
+  if (cardsWarning) console.warn(cardsWarning);
   return new NextResponse(await previewRes.arrayBuffer(), {
     headers: {
       "Content-Type": "image/png",
       "Cache-Control": "no-store",
       "X-Ppt-Preview-Mode": "draft",
+      ...(cardsWarning ? { 'X-Stats-Warnings': JSON.stringify([cardsWarning]) } : {}),
       ...(newRole ? { "X-Ppt-Preview-Content": "unassigned-template", "X-Ppt-Preview-Template": slideTemplateKey } : {}),
     },
   });

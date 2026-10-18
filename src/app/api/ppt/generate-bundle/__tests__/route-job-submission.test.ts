@@ -41,6 +41,10 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("@/lib/auth", () => ({ auth: mocks.auth }));
+vi.mock('@/lib/central-stats', async (original) => ({
+  ...await original<typeof import('@/lib/central-stats')>(),
+  getPlatformCentralStats: vi.fn(async () => ({ available: true, revision: 4, globalStats: [{ value: '999', label: 'Central' }] })),
+}));
 vi.mock("@/lib/ppt/jobs/authorization", () => ({
   authorizePptChapterAction: mocks.authorizePptChapterAction,
 }));
@@ -346,6 +350,21 @@ describe("POST /api/ppt/generate-bundle job submission", () => {
     mocks.collectExternalAttachments.mockResolvedValue(ATTACHMENTS);
     mocks.submitPptJob.mockResolvedValue(queuedSubmission());
     vi.stubGlobal("fetch", vi.fn());
+  });
+
+  it('cards_warning_paths manual generation preserves card content and emits counts only', async () => {
+    const key = 'slide_28_global_stats', config = { _cards: [{ stats: 'PRIVATE' }], stats: 'bad root' };
+    mocks.prisma.slideDefinition.findMany.mockResolvedValue([{ ...definitions()[0], slideKey: key, templateKey: 'stats', config }]);
+    mocks.prepareExternalPptxPayload.mockReturnValue({});
+    const log = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      expect((await POST(manualRequest({ slides: { [key]: config } }))).status).toBe(202);
+      const payload = mocks.submitPptJob.mock.calls[0][0].payload;
+      expect(payload.slides[key]._cards).toEqual(config._cards);
+      expect(payload.warnings).toContainEqual({ code: 'STATS_CARDS_PRESENT', slideCount: 1, cardCount: 1 });
+      expect(log.mock.calls).toContainEqual([{ code: 'STATS_CARDS_PRESENT', slideCount: 1, cardCount: 1 }]);
+      expect(JSON.stringify(payload.warnings)).not.toContain('PRIVATE');
+    } finally { log.mockRestore(); }
   });
 
   it("submits the enriched manual payload and always requests a ZIP", async () => {

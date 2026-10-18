@@ -34,6 +34,22 @@ def request(fingerprint="a" * 64):
     )
 
 
+def test_stats_cards_warning_survives_store_reload_and_reuse(tmp_path):
+    public = {"code": "STATS_CARDS_PRESENT", "slideCount": 3, "cardCount": 5}
+    prepared = request()
+    prepared.payload["warnings"] = [public]
+    record, reused = JobStore(tmp_path).create_or_get(prepared)
+    assert reused is False
+    fresh = JobStore(tmp_path)
+    assert [w.to_public_dict() for w in fresh.load(record.job_id).warnings] == [public]
+    assert [w.to_public_dict() for w in fresh.load_metadata(record.job_id).warnings] == [public]
+    assert [w.to_public_dict() for w in fresh.list_records()[0].warnings] == [public]
+    again, reused = fresh.create_or_get(prepared)
+    assert reused is True
+    assert again.job_id == record.job_id
+    assert [w.to_public_dict() for w in again.warnings] == [public]
+
+
 def test_create_or_get_reuses_unexpired_ready_job(tmp_path):
     """A completed artifact remains deduplicable until its expiry."""
     store = JobStore(tmp_path)

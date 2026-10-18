@@ -1,9 +1,18 @@
-﻿import { NextRequest, NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { auth } from "@/lib/auth";
 import { authorizeChapterAction } from "@/lib/authorization/chapter-action";
 import { prisma } from "@/lib/prisma";
+
+import { statsCardsWarning } from '@/lib/central-stats-resolver';
+
+function draftWarnings(payload: unknown) {
+  const slides = (payload as { slides?: Record<string, unknown> } | null)?.slides ?? {};
+  const warning = statsCardsWarning(Object.entries(slides).map(([slideKey,config]) => ({slideKey,config})));
+  if (warning) console.warn(warning);
+  return warning ? [warning] : [];
+}
 
 export const runtime = "nodejs";
 
@@ -83,6 +92,7 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
   });
   return NextResponse.json({
     payload: draft?.payloadJson ?? emptyPayload,
+    warnings: draftWarnings(draft?.payloadJson),
     revision: draft?.revision ?? 0,
     updatedAt: draft?.updatedAt?.toISOString() ?? null,
   });
@@ -110,6 +120,7 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
   if (update.count === 1) {
     return NextResponse.json({
       payload: parsed.data.payload,
+      warnings: draftWarnings(parsed.data.payload),
       revision: parsed.data.revision + 1,
     });
   }
@@ -130,6 +141,7 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
     });
     return NextResponse.json({
       payload: draft.payloadJson,
+      warnings: draftWarnings(draft.payloadJson),
       revision: draft.revision,
       updatedAt: draft.updatedAt.toISOString(),
     });

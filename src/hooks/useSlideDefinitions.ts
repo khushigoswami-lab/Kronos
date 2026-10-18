@@ -22,6 +22,7 @@ export interface SlideDefinition {
   archiveBatchId?: string | null;
   archivedAt?: string | null;
   config: Record<string, unknown>;
+  statsConfigVersion?: number | null;
   /** Per-slide layout override — null means "inherit the chapter's active layout". */
   masterLayoutId: string | null;
   appliedLayoutSnapshot?: MasterLayoutDocument | null;
@@ -146,7 +147,7 @@ export function useCreateSlide(chapterId: string | null) {
 export function useUpdateSlide(chapterId: string | null) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async ({ slideId, deferInvalidation: _deferInvalidation, ...data }: { slideId: string; deferInvalidation?: boolean; label?: string; isEnabled?: boolean; section?: string; templateKey?: string; config?: Record<string, unknown>; masterLayoutId?: string | null }) => {
+    mutationFn: async ({ slideId, deferInvalidation: _deferInvalidation, ...data }: { slideId: string; deferInvalidation?: boolean; expectedRevision?: number; label?: string; isEnabled?: boolean; section?: string; templateKey?: string; config?: Record<string, unknown>; masterLayoutId?: string | null }) => {
       // This is a client batching option, never part of the API payload.
       void _deferInvalidation;
       const res = await fetch(`/api/chapters/${chapterId}/slide-definitions/${slideId}`, {
@@ -154,7 +155,7 @@ export function useUpdateSlide(chapterId: string | null) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(data),
       });
-      if (!res.ok) { const body = await res.json(); throw new Error(body.error || 'Failed to update slide'); }
+      if (!res.ok) { const body = await res.json(); const error = new Error(body.error || 'Failed to update slide') as Error & { status: number; code?: string }; error.status = res.status; error.code = body.code; throw error; }
       return res.json();
     },
     onSuccess: (_, variables) => {

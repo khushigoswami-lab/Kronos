@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
 import { randomUUID } from "node:crypto";
 import { auth } from "@/lib/auth";
-import { authorizeChapterAction } from "@/lib/authorization/chapter-action";
+import { authorizeChapterAction, authorizeChapterStatsRead } from "@/lib/authorization/chapter-action";
 import { prisma } from "@/lib/prisma";
 import {
   deleteAssetFiles,
@@ -10,6 +10,9 @@ import {
   filterUnreferencedPaths,
 } from "@/lib/slide-content-assets";
 import { z } from "zod";
+import { getPlatformCentralStats } from "@/lib/central-stats";
+import { updateChapterStats } from "@/lib/stats-change-history";
+import { isStatsSlideKey, hasStatsCards, statsCardsWarning, resolveEffectiveStatsSlideConfig, readStatsJson, StatsConfigError, expectedStatsRevisionSchema } from "@/lib/central-stats-resolver";
 import { isLayoutCompatible } from "@/lib/ppt/layout-compat";
 import type { MasterLayoutDocument } from "@/lib/ppt/master-layout";
 import { SLIDE_TEMPLATE_MAP } from "@/lib/ppt-slides";
@@ -22,6 +25,7 @@ interface RouteParams {
 const SLIDE_TYPES = ["STATIC", "DATA_DRIVEN", "DESIGNATION", "RULES_BASED"] as const;
 
 const updateSlideSchema = z.object({
+  expectedRevision: expectedStatsRevisionSchema.optional(),
   label: z.string().min(1).max(200).optional(),
   slideType: z.enum(SLIDE_TYPES).optional(),
   section: z.string().min(1).max(100).optional(),
@@ -48,7 +52,9 @@ async function guardCopyDependencies(tx: Prisma.TransactionClient, chapterId: st
 export async function GET(request: NextRequest, { params }: RouteParams) {
   try {
     const { chapterId, slideId } = await params;
-    const authorization = await authorizeChapterAction(await auth(), chapterId, "ppt.read");
+    const statsOnly = request.nextUrl.searchParams.get('stats') === 'true';
+    const session = await auth();
+    const authorization = statsOnly ? await authorizeChapterStatsRead(session,chapterId) : await authorizeChapterAction(session, chapterId, "ppt.read");
     if (!authorization.ok) return authorization.response;
 
     const slide = await prisma.slideDefinition.findFirst({ where: { id: slideId, chapterId } });
@@ -57,6 +63,17 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
       return NextResponse.json({ error: "Slide definition not found" }, { status: 404 });
     }
 
+    if (statsOnly) {
+      if (!isStatsSlideKey(slide.slideKey)) return NextResponse.json({ error: 'Not a stats slide' }, { status: 404 });
+      const centralStats = await getPlatformCentralStats();
+      // Return only authorized presence metadata from the chapter-private draft.
+      const draft = await prisma.chapterPptDraft.findUnique({where:{chapterId},select:{payloadJson:true}});
+      const draftSlides = (draft?.payloadJson as {slides?: Record<string,unknown>} | null)?.slides ?? {};
+      const warnings = statsCardsWarning([{slideKey:slide.slideKey,config:slide.config},
+        ...(hasStatsCards(slide.slideKey,draftSlides[slide.slideKey]) ? [{slideKey:slide.slideKey,config:draftSlides[slide.slideKey]}] : [])]);
+      if (centralStats.available === false && !warnings && !resolveEffectiveStatsSlideConfig(slide.slideKey,slide.config,centralStats).ok) return NextResponse.json({ code: 'STATS_SOURCE_UNAVAILABLE', error: 'Stats could not be loaded' }, { status: 503 });
+      return NextResponse.json({ data: { cardsPresent: !!warnings, config: slide.config, statsConfigVersion: slide.statsConfigVersion ?? 0, centralStats } });
+    }
     const definitions = await prisma.slideDefinition.findMany({ where: { chapterId } });
     return NextResponse.json({ data: { ...slide, ...copyDefinitionMetadata(slide, definitions) } });
   } catch (error) {
@@ -67,6 +84,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
 
 // PUT /api/chapters/:chapterId/slide-definitions/:slideId
 export async function PUT(request: NextRequest, { params }: RouteParams) {
+  let statsWrite = false;
   try {
     const { chapterId, slideId } = await params;
     const authorization = await authorizeChapterAction(await auth(), chapterId, "ppt.edit");
@@ -80,13 +98,14 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
     if (existing.isArchived) {
       return NextResponse.json({ code: 'SLIDE_ARCHIVED', error: 'Restore this slide from Deleted slides before editing.' }, { status: 409 });
     }
-    const body = await request.json();
+    statsWrite = isStatsSlideKey(existing.slideKey);
+    const body = statsWrite ? await readStatsJson(request) : await request.json();
     if (existing.copyOfSlideId && ['label', 'config', 'templateKey', 'slideType', 'masterLayoutId', 'appliedLayoutSnapshot', 'copyOfSlideId'].some(key => Object.prototype.hasOwnProperty.call(body, key))) {
       const definitions = await prisma.slideDefinition.findMany({ where: { chapterId } });
       const root = buildCopyIndex(definitions).rootFor(existing);
       return NextResponse.json({ code: 'COPY_FOLLOWS_ORIGINAL', error: `This slide follows '${root?.label ?? 'its original'}'. Edit the original.`, originalId: root?.id ?? null }, { status: 409 });
     }
-    const validated = updateSlideSchema.parse(body);
+    const { expectedRevision, ...validated } = (statsWrite ? updateSlideSchema.strict() : updateSlideSchema).parse(body);
     // Use the same recoverable archive operation for the legacy PUT entry point.
     if (validated.isArchived === true) {
       const archiveUrl = new URL(request.url);
@@ -126,7 +145,11 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
     const contentEdit = ['label', 'config', 'templateKey', 'slideType', 'masterLayoutId'].some(key => Object.prototype.hasOwnProperty.call(validated, key));
     const updateWhere = { id: slideId, chapterId, isArchived: false, ...(contentEdit ? { copyOfSlideId: null } : {}) };
     // The archive predicate also rejects a delete committed after our initial read.
-    const slide = await prisma.slideDefinition.update({ where: updateWhere, data: updateData });
+    const slide = isStatsSlideKey(existing.slideKey)
+      ? await prisma.$transaction(tx => updateChapterStats(tx, { id: slideId, chapterId, expectedRevision,
+          actorRef: authorization.actor.userId, data: updateData, where: updateWhere,
+          reauthorize: async () => (await authorizeChapterAction(await auth(), chapterId, "ppt.edit")).ok }))
+      : await prisma.slideDefinition.update({ where: updateWhere, data: updateData });
 
     // Fire-and-forget: delete any asset files that were replaced or removed
     // by this update. Awaiting would penalize the response for filesystem I/O
@@ -161,8 +184,10 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
 
     return NextResponse.json({ data: slide });
   } catch (error) {
+    if (error instanceof StatsConfigError) return NextResponse.json({ code: error.code, error: error.code }, { status: error.status });
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025') return NextResponse.json({ code: 'COPY_FOLLOWS_ORIGINAL', error: 'This slide changed while editing. Refresh and edit its original.' }, { status: 409 });
     if (error instanceof z.ZodError) {
+      if (statsWrite) return NextResponse.json({ code: 'STATS_CONFIG_INVALID', error: 'Invalid stats configuration' }, { status: 422 });
       return NextResponse.json({ error: "Validation error", details: error.flatten() }, { status: 400 });
     }
     console.error("Error updating slide definition:", error);

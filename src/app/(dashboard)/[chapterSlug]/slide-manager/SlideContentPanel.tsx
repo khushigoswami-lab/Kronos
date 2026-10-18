@@ -31,9 +31,9 @@ import {
 import { DynamicField } from "./fields";
 import { resolveStaticFields } from "./resolveStaticFields";
 import {
-  CANONICAL_GLOBAL_STATS,
-  CANONICAL_INDIA_STATS,
-} from "@/lib/central-stats";
+  isStatsSlideKey, STATS_CARDS_NOTICE, resolveEffectiveStatsSlideConfig, statsTitleSchema, statsGroupSchema,
+  type PlatformCentralStats,
+} from "@/lib/central-stats-resolver";
 import { useConfirmDiscard } from "./useConfirmDiscard";
 import { cn } from "@/lib/utils";
 
@@ -68,13 +68,19 @@ export function SlideContentPanel({
     (slide.slideType === "STATIC" || slide.slideType === "DESIGNATION");
   const staticFields = isStaticEditable ? resolveStaticFields(slide?.templateKey) : null;
   const isReferralPastMonth = slide?.slideKey === "slide_58_referral_last_month";
-  const isCentralStatsSlide = slide?.slideKey === "slide_28_global_stats" || slide?.slideKey === "slide_29_india_stats";
+  const isCentralStatsSlide = !!slide && isStatsSlideKey(slide.slideKey);
 
   const { schema, isLoading: schemaLoading, error: schemaError } =
     useSchemaForSlide(isStaticEditable || isReferralPastMonth ? null : slide?.slideKey);
   const updateSlide = useUpdateSlide(chapterId);
   const [draft, setDraft] = useState<Record<string, unknown>>({});
   const [dirty, setDirty] = useState(false);
+  const [cardsPresent, setCardsPresent] = useState(false);
+  const [statsLoaded, setStatsLoaded] = useState(false);
+  const [statsRevision, setStatsRevision] = useState<number | null>(null);
+  const [centralStats, setCentralStats] = useState<PlatformCentralStats>({ available: false });
+  const [rawStatsConfig, setRawStatsConfig] = useState<unknown>(null);
+  const [statsNeedsRepair, setStatsNeedsRepair] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [lastSavedTime, setLastSavedTime] = useState<string | null>(null);
   const session = useRef(0);
@@ -85,6 +91,23 @@ export function SlideContentPanel({
     useConfirmDiscard(dirty, () => onOpenChange(false));
 
   const saving = updateSlide.isPending;
+  const statsResolution = resolveEffectiveStatsSlideConfig(slide?.slideKey ?? '', statsNeedsRepair ? rawStatsConfig : draft, centralStats, statsRevision ?? 0);
+  const statsProjection = (value: unknown) => {
+    const object = value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
+    return JSON.stringify([object.hasOverride, object.title, object.stats]);
+  };
+  const statsGroupChanged = statsProjection(draft) !== statsProjection(rawStatsConfig);
+  const statsPayload = { ...draft };
+  if (isCentralStatsSlide && statsGroupChanged && Array.isArray(draft.stats)) {
+    statsPayload.stats = draft.stats.map(row => {
+      if (!row || typeof row !== 'object' || Array.isArray(row)) return row;
+      const clean = { ...row }; delete clean._rowId; return clean;
+    });
+    if (statsResolution.ok && statsResolution.source === 'CHAPTER') statsPayload.hasOverride = true;
+  }
+  const statsWriteValid = !statsGroupChanged ||
+    ((statsPayload.title === undefined || statsTitleSchema.safeParse(statsPayload.title).success) &&
+      (statsPayload.hasOverride === false ? Array.isArray(statsPayload.stats) && statsPayload.stats.length === 0 : statsGroupSchema.safeParse(statsPayload.stats).success));
 
   // Reset draft when the open slide changes OR when the panel reopens
   useEffect(() => {
@@ -97,6 +120,30 @@ export function SlideContentPanel({
       setDirty(false);
       setSaveError(null);
       setLastSavedTime(null);
+      setStatsLoaded(false);
+      setCardsPresent(false);
+      setStatsRevision(null);
+      if (isCentralStatsSlide) {
+        const loadedSession = session.current;
+        fetch(`/api/chapters/${chapterId}/slide-definitions/${slide.id}?stats=true`)
+          .then(async response => {
+            if (!response.ok) throw new Error('Stats could not be loaded. Reopen to retry.');
+            const body = await response.json();
+            if (!Number.isInteger(body.data?.statsConfigVersion) || !body.data?.centralStats) throw new Error('Stats revision is missing');
+            if (session.current !== loadedSession) return;
+            const raw = body.data.config;
+            setCardsPresent(body.data.cardsPresent === true);
+            setRawStatsConfig(raw);
+            setDraft(raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {});
+            setCentralStats(body.data.centralStats);
+            setStatsRevision(body.data.statsConfigVersion);
+            const loadedResolution = resolveEffectiveStatsSlideConfig(slide.slideKey, raw, body.data.centralStats);
+            setStatsNeedsRepair(!loadedResolution.ok && loadedResolution.code === 'STATS_CONFIG_INVALID');
+            setStatsLoaded(true);
+          }).catch(error => {
+            if (session.current === loadedSession) setSaveError(error instanceof Error ? error.message : 'Stats load failed');
+          });
+      }
     }
     // Invalidate pending completions on close, switch, reopen, and unmount.
     return () => { session.current += 1; };
@@ -113,13 +160,13 @@ export function SlideContentPanel({
   }, [isCopy]);
 
   async function handleSave() {
-    if (!slide || !open || isCopy || saving) return;
+    if (!slide || !open || isCopy || saving || (isCentralStatsSlide && (!statsLoaded || statsNeedsRepair || !statsResolution.ok || !statsWriteValid))) return;
     const savedSession = session.current;
     const savedRevision = editRevision.current;
     setSaveError(null);
     // Include hidden field defaults so they pass through to Python
-    const payload: Record<string, unknown> = { ...draft };
-    if (schema) {
+    const payload: Record<string, unknown> = { ...(isCentralStatsSlide ? statsPayload : draft) };
+    if (schema && !isCentralStatsSlide) {
       for (const f of schema.fields) {
         if (
           f.type === "hidden" &&
@@ -131,7 +178,11 @@ export function SlideContentPanel({
       }
     }
     try {
-      await updateSlide.mutateAsync({ slideId: slide.id, config: payload });
+      const committed = await updateSlide.mutateAsync({ slideId: slide.id, config: payload, ...(isCentralStatsSlide && statsRevision !== null ? { expectedRevision: statsRevision } : {}) });
+      if (isCentralStatsSlide && session.current === savedSession) {
+        setStatsRevision(committed.data.statsConfigVersion ?? 0);
+        setRawStatsConfig(payload);
+      }
       if (session.current !== savedSession) return;
       onSaved?.({ id: slide.id, config: payload });
       if (editRevision.current === savedRevision) {
@@ -142,6 +193,8 @@ export function SlideContentPanel({
       }
     } catch (e) {
       if (session.current !== savedSession) return;
+      const status = (e as { status?: number })?.status;
+      if (isCentralStatsSlide && status !== 400 && status !== 422) setStatsLoaded(false);
       setSaveError(e instanceof Error ? e.message : "Save failed");
     }
   }
@@ -183,22 +236,30 @@ export function SlideContentPanel({
               </div>
 
               {isCentralStatsSlide ? (() => {
-                const isOverridden = draft.hasOverride !== undefined
-                  ? Boolean(draft.hasOverride)
-                  : Boolean(Array.isArray(draft.stats) && draft.stats.length > 0);
+                const isOverridden = statsResolution.ok && statsResolution.source === 'CHAPTER';
 
                 return (
                 <div className="flex flex-col gap-5">
+                  {cardsPresent && <p role="alert">STATS_CARDS_PRESENT: {STATS_CARDS_NOTICE}</p>}
+                  {statsLoaded && centralStats.available === false && <p role="alert">Central values are unavailable. Chapter values are retained; reload before switching to Central.</p>}
+                  {!statsLoaded && <p role="status">Load current stats and revision before editing or saving.</p>}
+                  {statsNeedsRepair && <p role="alert">Invalid stored stats. Original data is retained. Switch to Central to repair.</p>}
+                  {statsResolution.ok && statsResolution.diagnostics.length > 0 && <p role="status">{statsResolution.diagnostics.join(', ')}</p>}
                   <div className="flex flex-col gap-2">
                     <Label className="text-sm font-semibold">Stats Source Mode</Label>
                     <p className="text-xs text-muted-foreground">
-                      Choose whether this chapter uses central platform statistics or custom overrides.
+                      Choose the top-level stats source. PPT Builder cards keep their saved values.
                     </p>
                     <div className="grid grid-cols-2 gap-3 mt-1">
                       <button
                         type="button"
-                        disabled={isCopy}
-                        onClick={() => handleFieldChange("hasOverride", false)}
+                        disabled={isCopy || !statsLoaded || saving || centralStats.available === false}
+                        onClick={() => {
+                          handleFieldChange("hasOverride", false);
+                          handleFieldChange("stats", []);
+                          if (draft.title !== undefined && !statsTitleSchema.safeParse(draft.title).success) setDraft(d => { const next = { ...d }; delete next.title; return next; });
+                          setStatsNeedsRepair(false);
+                        }}
                         className={cn(
                           "flex flex-col text-left p-3.5 rounded-lg border text-sm transition-all cursor-pointer",
                           !isOverridden
@@ -210,7 +271,7 @@ export function SlideContentPanel({
                           <span className="font-semibold text-xs uppercase tracking-wider text-primary">
                             Central Values
                           </span>
-                          {!isOverridden && (
+                          {!isOverridden && !cardsPresent && (
                             <span className="h-2 w-2 rounded-full bg-primary" />
                           )}
                         </div>
@@ -221,15 +282,12 @@ export function SlideContentPanel({
 
                       <button
                         type="button"
-                        disabled={isCopy}
+                        disabled={isCopy || !statsLoaded || saving}
                         onClick={() => {
+                          if (!statsResolution.ok) return;
                           handleFieldChange("hasOverride", true);
-                          if (!Array.isArray(draft.stats) || draft.stats.length === 0) {
-                            const defaults = slide?.slideKey === "slide_28_global_stats"
-                              ? CANONICAL_GLOBAL_STATS
-                              : CANONICAL_INDIA_STATS;
-                            handleFieldChange("stats", defaults.map((d) => ({ ...d })));
-                          }
+                          handleFieldChange("stats", statsResolution.rows.map(row => ({ ...row })));
+                          setStatsNeedsRepair(false);
                         }}
                         className={cn(
                           "flex flex-col text-left p-3.5 rounded-lg border text-sm transition-all cursor-pointer",
@@ -268,20 +326,20 @@ export function SlideContentPanel({
                             onChange={(v) => handleFieldChange(f.key, v)}
                             chapterId={chapterId}
                             slideId={slide.id}
-                            disabled={isCopy}
+                            disabled={isCopy || !statsLoaded}
                           />
                         ))}
                     </div>
                   ) : (
                     <div className="flex flex-col gap-3 p-4 rounded-lg border bg-blue-500/5 border-blue-500/20 text-xs text-muted-foreground leading-relaxed">
                       <p>
-                        💡 <strong>Central Values Active:</strong> During presentation generation, this slide will automatically display the platform-wide central numbers updated by Super Admin.
+                        💡 <strong>Central Values Active:</strong> {cardsPresent ? STATS_CARDS_NOTICE : 'During presentation generation, this slide will display the platform-wide central numbers updated by Super Admin.'}
                       </p>
                       <div className="mt-2 rounded border bg-card/60 p-3 space-y-1.5 font-mono text-[11px] text-foreground">
                         <div className="text-xs font-semibold font-sans text-muted-foreground mb-2">
-                          Standard Platform Stats (Default Preview):
+                          Current Resolved Stats:
                         </div>
-                        {(slide?.slideKey === "slide_28_global_stats" ? CANONICAL_GLOBAL_STATS : CANONICAL_INDIA_STATS).map((stat, i) => (
+                        {(statsResolution.ok ? statsResolution.rows : []).map((stat, i) => (
                           <div key={i} className="flex justify-between border-b last:border-0 pb-1 pt-1">
                             <span className="text-muted-foreground">{stat.label}:</span>
                             <span className="font-semibold">{stat.value}</span>
@@ -513,7 +571,7 @@ export function SlideContentPanel({
                 </Button>
                 <Button
                   onClick={handleSave}
-                  disabled={saving || !dirty || isCopy}
+                  disabled={saving || !dirty || isCopy || (isCentralStatsSlide && (!statsLoaded || statsNeedsRepair || !statsResolution.ok || !statsWriteValid))}
                   className="cursor-pointer"
                 >
                   {saving ? "Saving…" : "Save"}

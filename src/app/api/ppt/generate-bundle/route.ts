@@ -1,3 +1,5 @@
+import { getPlatformCentralStats, StatsConfigError, isStatsSlideKey, statsCardsWarning } from '@/lib/central-stats';
+import { applyGeneratedSlideDefinitionConfig } from '@/lib/ppt/build-chapter-generated-slides';
 /**
  * POST /api/ppt/generate-bundle
  *
@@ -200,6 +202,30 @@ export async function POST(request: NextRequest) {
     } catch (error) {
       console.warn("[generate-bundle] enabled-dict enrichment skipped:", error);
     }
+
+    // Resolve manual/draft stats through the same pure contract as preview/export.
+    const inputSlides = (payload.slides ?? {}) as Record<string, Record<string, unknown>>;
+    const statsEnabled = (payload.enabled ?? {}) as Record<string, boolean>;
+    const statsKeys = new Set([...slideDefinitions.map(d => d.slideKey), ...Object.keys(inputSlides)].filter(isStatsSlideKey));
+    const statsDefinitions = [...statsKeys].filter(key => statsEnabled[key] !== false).map(slideKey => {
+      const stored = slideDefinitions.find(d => d.slideKey === slideKey)?.config;
+      const incoming = inputSlides[slideKey];
+      const config = incoming && typeof incoming === 'object' && !Array.isArray(incoming)
+        ? { ...(stored && typeof stored === 'object' && !Array.isArray(stored) ? stored : {}), ...incoming } : stored;
+      return { slideKey, config };
+    });
+    if (statsDefinitions.length) {
+      try {
+        applyGeneratedSlideDefinitionConfig(inputSlides, statsDefinitions, { centralStats: await getPlatformCentralStats() });
+        payload.slides = inputSlides;
+      } catch (error) {
+        if (error instanceof StatsConfigError) return NextResponse.json({ code: error.code, error: error.code }, { status: error.status });
+        return NextResponse.json({ code: 'STATS_SOURCE_UNAVAILABLE', error: 'Stats could not be loaded' }, { status: 503 });
+      }
+    }
+
+    const cardsWarning = statsCardsWarning(Object.entries(inputSlides).map(([slideKey, config]) => ({slideKey, config})));
+    if (cardsWarning) { generationWarnings.push(cardsWarning); console.warn(cardsWarning); }
 
     // A manually-entered private route is not a renderer input. Resolve its
     // identity against the authorized chapter, materialize/hash-verify its

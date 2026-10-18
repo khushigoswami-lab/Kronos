@@ -18,6 +18,54 @@ from ppt_jobs.store import JobStore
 CODES = ["SLIDE_OMITTED", "SLIDE_SKIPPED_MISSING_MEDIA", "SLIDE_NOT_IN_DECK_ORDER", "ATTACHMENT_MISSING", "MEMBERSHIP_TENURE_BLOCKED"]
 
 
+def test_stats_cards_warning_strict_round_trip():
+    public = {"code": "STATS_CARDS_PRESENT", "slideCount": 2, "cardCount": 0}
+    warning = JobWarning.from_public_dict(public)
+    assert warning.to_public_dict() == public
+    assert warning.to_dict() == public
+    assert JobWarning.from_dict(public) == warning
+    for decode in (JobWarning.from_dict, JobWarning.from_public_dict):
+        for field in ("slideCount", "cardCount"):
+            for invalid in (None, True, False, -1, 1.5, "2", [], {}):
+                with pytest.raises(ValueError):
+                    decode({**public, field: invalid})
+            with pytest.raises(ValueError):
+                decode({k: v for k, v in public.items() if k != field})
+        for field in ("slideKey", "slide_key", "stats", "label", "member", "privatePath"):
+            with pytest.raises(ValueError):
+                decode({**public, field: "private content"})
+
+
+def test_legacy_warning_schemas_remain_unchanged(tmp_path):
+    legacy = [{"code": "CHAMPION_PAGE_CAP_EXCEEDED", "slideKey": "champions",
+               "configuredCap": 1, "requiredPages": 2}]
+    legacy += [{"code": code, "slideKey": "test", "label": "Test", "reason": "Missing",
+                **({"cutoffDate": "2026-10-18"} if cutoff else {})}
+               for code in CODES for cutoff in (False, True)]
+    for public in legacy:
+        warning = JobWarning.from_public_dict(public)
+        assert warning.to_public_dict() == public
+        assert JobWarning.from_dict(warning.to_dict()) == warning
+        with pytest.raises(ValueError):
+            JobWarning.from_public_dict({**public, "cardCount": 1})
+        with pytest.raises(ValueError):
+            JobWarning.from_dict({**warning.to_dict(), "slideCount": 1})
+        missing = dict(public)
+        del missing["slideKey"]
+        with pytest.raises(ValueError):
+            JobWarning.from_public_dict(missing)
+    for invalid in (True, 0, -1, "1", None):
+        with pytest.raises(ValueError):
+            JobWarning.from_public_dict({**legacy[0], "configuredCap": invalid})
+    with pytest.raises(ValueError):
+        JobWarning.from_public_dict({**legacy[0], "requiredPages": 1})
+    store = JobStore(tmp_path)
+    record, _ = store.create_or_get(JobRequest("a" * 64, "chapter", "deck.zip", {}, []))
+    old = record.to_dict()
+    del old["warnings"]
+    assert JobRecord.from_dict(old).warnings == []
+
+
 @pytest.mark.parametrize("code", CODES)
 def test_owned_warning_union_round_trips_strictly(code):
     public = {"code": code, "slideKey": "test_slide", "label": "Test Slide", "reason": "Its layout is missing."}
