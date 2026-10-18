@@ -55,6 +55,7 @@ type SlideDefinition = {
   isArchived: boolean;
   templateKey: string | null;
   config: unknown;
+  statsConfigVersion?: number | null;
   label?: string | null;
   masterLayoutId?: string | null;
   appliedLayoutSnapshot?: unknown;
@@ -156,6 +157,7 @@ export async function POST(request: NextRequest) {
           isArchived: true,
           templateKey: true,
           config: true,
+          statsConfigVersion: true,
           label: true,
           masterLayoutId: true,
           appliedLayoutSnapshot: true,
@@ -211,7 +213,10 @@ export async function POST(request: NextRequest) {
     // can inject saved _cards before C+ detection or create unsubmitted slides.
     const statsDefinitions = Object.keys(inputSlides)
       .filter(key => isStatsSlideKey(key) && statsEnabled[key] !== false)
-      .map(slideKey => ({ slideKey, config: inputSlides[slideKey] }));
+      .map(slideKey => {
+        const stored = slideDefinitions.find(def => def.slideKey === slideKey);
+        return { slideKey, config: inputSlides[slideKey], statsConfigVersion: stored?.statsConfigVersion };
+      });
     if (statsDefinitions.length) {
       try {
         applyGeneratedSlideDefinitionConfig(inputSlides, statsDefinitions, { centralStats: await getPlatformCentralStats() });

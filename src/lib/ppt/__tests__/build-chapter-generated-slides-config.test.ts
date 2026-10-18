@@ -1,5 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { applyGeneratedSlideDefinitionConfig } from "../build-chapter-generated-slides";
+
+// These config-only tests never query chapter data or initialize a database.
+vi.mock("@/lib/prisma", () => ({ prisma: {} }));
 
 describe("applyGeneratedSlideDefinitionConfig", () => {
   it("retains unrelated champion and rules config, including generator-consumed keys outside designations", () => {

@@ -148,9 +148,7 @@ export function applyGeneratedSlideDefinitionConfig(
 
     const spec = SLIDE_SPEC_MAP.get(definition.slideKey);
     const baseKey = definition.slideKey.replace(/__\d+$/, "");
-    const isStatsSlide = baseKey === "slide_28_global_stats" || baseKey === "slide_29_india_stats";
-
-    if (!isStatsSlide && Object.keys(configObject).length === 0) continue;
+    if (Object.keys(configObject).length === 0) continue;
 
     const recognition = RECOGNITION_KEYS.has(baseKey);
     // An absent recognition group must stay absent, even with saved people.

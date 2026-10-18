@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { DeckWarnings } from "@/components/ppt/DeckWarnings";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
+import * as generatedSlides from "@/lib/ppt/build-chapter-generated-slides";
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
@@ -350,6 +351,42 @@ describe("POST /api/ppt/generate-bundle job submission", () => {
     mocks.collectExternalAttachments.mockResolvedValue(ATTACHMENTS);
     mocks.submitPptJob.mockResolvedValue(queuedSubmission());
     vi.stubGlobal("fetch", vi.fn());
+  });
+
+  it("forwards each stored stats config version to the generator definitions", async () => {
+    const globalKey = "slide_28_global_stats";
+    const indiaKey = "slide_29_india_stats";
+    const globalConfig = { hasOverride: true, stats: [{ value: "123", label: "Global" }] };
+    const indiaConfig = { hasOverride: true, stats: [{ value: "456", label: "India" }] };
+    mocks.prisma.slideDefinition.findMany.mockResolvedValue([
+      { ...definitions()[0], slideKey: indiaKey, config: {}, statsConfigVersion: 11 },
+      { ...definitions()[0], slideKey: globalKey, config: {}, statsConfigVersion: 7 },
+    ]);
+    mocks.prepareExternalPptxPayload.mockReturnValue({});
+    const applyConfig = vi.spyOn(generatedSlides, "applyGeneratedSlideDefinitionConfig");
+    try {
+      const response = await POST(manualRequest({
+        slides: { [globalKey]: globalConfig, [indiaKey]: indiaConfig },
+      }));
+
+      expect(response.status).toBe(202);
+      expect(applyConfig).toHaveBeenCalledWith(expect.any(Object), [
+        { slideKey: globalKey, config: globalConfig, statsConfigVersion: 7 },
+        { slideKey: indiaKey, config: indiaConfig, statsConfigVersion: 11 },
+      ], expect.any(Object));
+      expect(mocks.prisma.slideDefinition.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { chapterId: CHAPTER_ID },
+          select: expect.objectContaining({ statsConfigVersion: true }),
+        }),
+      );
+      expect(mocks.submitPptJob.mock.calls[0][0].payload.slides).toMatchObject({
+        [globalKey]: { stats: globalConfig.stats, _k61_complete_stats: true },
+        [indiaKey]: { stats: indiaConfig.stats, _k61_complete_stats: true },
+      });
+    } finally {
+      applyConfig.mockRestore();
+    }
   });
 
   it('cards_warning_paths manual generation preserves card content and emits counts only', async () => {
