@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DragEndEvent } from "@dnd-kit/core";
 import type { SlideDefinition } from "@/hooks/useSlideDefinitions";
 import { StrictMode } from "react";
+import { layoutFixture } from "./layout-fixture";
 import { PptDownloadHeaderButton } from "@/components/ppt/PptDownloadHeaderButton";
 import { defaultMeetingDate } from "@/lib/ppt/default-meeting-date";
 import { cleanup, within } from "@testing-library/react";
@@ -115,6 +116,14 @@ beforeEach(() => {
     const url = String(input);
     if (url.endsWith("bni-fetch/status")) return Response.json({});
     if (url.endsWith("slide-sections")) return Response.json({ sections: ["Opening"] });
+    if (url.endsWith("/layout")) {
+      if (init?.method === "POST") {
+        const { changes } = JSON.parse(String(init.body));
+        rows = changes.map((change: Partial<SlideDefinition>) => ({ ...rows.find(row => row.id === change.id)!, ...change }));
+        fresh = false;
+      }
+      return Response.json(layoutFixture(rows, ["Opening"]));
+    }
     if (url.endsWith("/reorder")) {
       const { orderedIds } = JSON.parse(String(init?.body));
       rows = orderedIds.map((id: string, i: number) => ({ ...rows.find(s => s.id === id)!, displayOrder: i + 1 }));

@@ -1,11 +1,13 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { layoutFixture } from "./layout-fixture";
 import type { SlideDefinition, SlideDefinitionsResponse } from "@/hooks/useSlideDefinitions";
 
 const state = vi.hoisted(() => ({
   definitions: undefined as SlideDefinitionsResponse | undefined,
   chapterId: "chapter",
 }));
+const queryClient = { invalidateQueries: vi.fn(), refetchQueries: vi.fn().mockResolvedValue(undefined), getQueryData: vi.fn() };
 const mutation = { mutateAsync: vi.fn().mockResolvedValue({}), mutate: vi.fn(), isPending: false };
 const committed = new Map<string,{config:Record<string,unknown>;revision:number}>();
 vi.mock("@/hooks/useSlideDefinitions", () => ({
@@ -16,7 +18,7 @@ vi.mock("@/hooks/useSlideDefinitions", () => ({
 }));
 vi.mock("@/contexts/ChapterContext", () => ({ useChapterContext: () => ({ selectedChapterId: state.chapterId }) }));
 vi.mock("next-auth/react", () => ({ useSession: () => ({ data: { user: { role: "CHAPTER_ADMIN" } } }) }));
-vi.mock("@tanstack/react-query", () => ({ useQuery: () => ({}), useQueryClient: () => ({ invalidateQueries: vi.fn() }) }));
+vi.mock("@tanstack/react-query", () => ({ useQuery: () => ({}), useQueryClient: () => queryClient }));
 vi.mock("@/hooks/useSlideHealth", () => ({ useSlideHealth: () => ({ data: { rows: [] } }) }));
 vi.mock("@/hooks/useSlideSections", () => ({ useSlideSections: () => ({ sections: ["Stats"] }) }));
 vi.mock("@/hooks/useSlideSchemas", () => ({ useSchemaForSlide: () => ({
@@ -47,6 +49,7 @@ beforeEach(() => {
   });
   vi.stubGlobal('fetch',vi.fn(async (input:unknown) => {
     const url=String(input);
+    if (url.endsWith("/layout")) return Response.json(layoutFixture(state.definitions?.data ?? [], ["Stats"]));
     if (!url.includes('?stats=true')) return new Response('{}');
     const id=url.split('/').at(-1)!.split('?')[0];
     const saved=committed.get(id);
@@ -63,6 +66,7 @@ describe("N04 real page bookmark wiring", () => {
   it.each(["slide_28_global_stats", "slide_29_india_stats"])("opens %s after async definitions arrive, then never reopens on refetch", async (key) => {
     window.history.replaceState({}, "", `?edit=${key}`);
     const view = render(<SlideManagerPage />);
+    if (state.definitions) await waitFor(() => expect(screen.getByRole("button", { name: "Add Slide" })).toBeEnabled());
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     loaded([stats(key)]);
     view.rerender(<SlideManagerPage />);
@@ -86,6 +90,7 @@ describe("N04 real page bookmark wiring", () => {
     const copy = stats("copy", { label: "Copy stats", copyOfSlideId: "slide_28_global_stats" });
     loaded([copy]);
     const view = render(<SlideManagerPage />);
+    if (state.definitions) await waitFor(() => expect(screen.getByRole("button", { name: "Add Slide" })).toBeEnabled());
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     loaded([copy, stats("slide_28_global_stats")]);
     view.rerender(<SlideManagerPage />);
@@ -100,6 +105,7 @@ describe("N04 real page bookmark wiring", () => {
     }, config: { stats: [{ value: "stale copy value", label: "Chapters", _rowId: "stat-1" }] } });
     loaded([original, copy]);
     render(<SlideManagerPage />);
+    if (state.definitions) await waitFor(() => expect(screen.getByRole("button", { name: "Add Slide" })).toBeEnabled());
     expect(screen.queryByRole("button", { name: "Edit content for Copy stats" })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /Edit original/i }));
     expect(await screen.findByRole("dialog", { name: "Global stats" })).toBeVisible();
@@ -114,12 +120,13 @@ describe("N04 real page bookmark wiring", () => {
     } });
     loaded([original, other, copy]);
     render(<SlideManagerPage />);
+    if (state.definitions) await waitFor(() => expect(screen.getByRole("button", { name: "Add Slide" })).toBeEnabled());
     fireEvent.click(screen.getByRole("button", { name: /Edit original/i }));
     expect(await screen.findByRole("dialog", { name: "Global stats" })).toBeVisible();
     expect(screen.queryByRole("dialog", { name: "India stats" })).not.toBeInTheDocument();
   });
 
-  it("Edit original fails closed when expanded metadata disagrees with the copy's original id", () => {
+  it("Edit original fails closed when expanded metadata disagrees with the copy's original id", async () => {
     const original = stats("slide_28_global_stats");
     const other = stats("slide_29_india_stats");
     const copy = stats("copy", { label: "Copy stats", copyOfSlideId: original.id, copyOf: {
@@ -127,14 +134,16 @@ describe("N04 real page bookmark wiring", () => {
     } });
     loaded([original, other, copy]);
     render(<SlideManagerPage />);
+    if (state.definitions) await waitFor(() => expect(screen.getByRole("button", { name: "Add Slide" })).toBeEnabled());
     fireEvent.click(screen.getByRole("button", { name: /Edit original/i }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
-  it("does not open data belonging to a previously selected chapter", () => {
+  it("does not open data belonging to a previously selected chapter", async () => {
     window.history.replaceState({}, "", "?edit=slide_28_global_stats");
     loaded([stats("slide_28_global_stats", { chapterId: "old-chapter" })]);
     render(<SlideManagerPage />);
+    if (state.definitions) await waitFor(() => expect(screen.getByRole("button", { name: "Add Slide" })).toBeEnabled());
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
@@ -142,6 +151,7 @@ describe("N04 real page bookmark wiring", () => {
     window.history.replaceState({}, "", "?edit=slide_28_global_stats");
     loaded([stats("slide_29_india_stats")]);
     const view = render(<SlideManagerPage />);
+    if (state.definitions) await waitFor(() => expect(screen.getByRole("button", { name: "Add Slide" })).toBeEnabled());
     fireEvent.click(screen.getByRole("button", { name: /Edit content/i }));
     expect(await screen.findByRole("dialog", { name: "India stats" })).toBeVisible();
     await waitFor(()=>expect(screen.getByLabelText("Stat 1 value")).toBeEnabled());
@@ -156,6 +166,7 @@ describe("N04 real page bookmark wiring", () => {
     window.history.replaceState({}, "", "?edit=slide_28_global_stats");
     loaded([stats("slide_29_india_stats")]);
     const view = render(<SlideManagerPage />);
+    if (state.definitions) await waitFor(() => expect(screen.getByRole("button", { name: "Add Slide" })).toBeEnabled());
     fireEvent.click(screen.getByRole("button", { name: /Edit content/i }));
     await screen.findByRole("dialog", { name: "India stats" });
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
@@ -168,6 +179,7 @@ describe("N04 real page bookmark wiring", () => {
   it("reopening before refetch uses the locally saved config", async () => {
     loaded([stats("slide_28_global_stats")]);
     render(<SlideManagerPage />);
+    if (state.definitions) await waitFor(() => expect(screen.getByRole("button", { name: "Add Slide" })).toBeEnabled());
     fireEvent.click(screen.getByRole("button", { name: /Edit content/i }));
     await screen.findByRole("dialog", { name: "Global stats" });
     await waitFor(()=>expect(screen.getByLabelText("Stat 1 value")).toBeEnabled());

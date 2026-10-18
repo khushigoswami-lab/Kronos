@@ -24,11 +24,14 @@ export function useSlideLayoutSave(chapterId: string | null) {
   const busy = useRef(false);
   const [state, setState] = useState<SaveState>({ chapterId, layout: null, ready: false, isPending: false, isStale: false, error: null });
 
-  const loadBaseline = useCallback(async (token: number) => {
+  const loadBaseline = useCallback(async (token: number, refreshMetadata = true) => {
     // Metadata (labels, content, numbering) has a separate read path. Its layout
     // fields are never a baseline: content hashes can return A -> B -> A.
     await queryClient.refetchQueries({
-      predicate: query => query.queryKey[0] === "slide-definitions" && query.queryKey[1] === chapterId,
+      // Mount already has a metadata observer. Do not supersede its read (or
+      // a shared READY refresh) just to acquire the independent layout baseline.
+      predicate: query => query.queryKey[0] === "slide-definitions" && query.queryKey[1] === chapterId &&
+        (refreshMetadata || (query.state.data === undefined && query.state.fetchStatus === "idle")),
     }, { throwOnError: true });
     const response = await fetch(`/api/chapters/${encodeURIComponent(chapterId!)}/slide-definitions/layout`, { cache: "no-store" });
     const body = await response.json();
@@ -46,14 +49,14 @@ export function useSlideLayoutSave(chapterId: string | null) {
     setState({ chapterId, layout: body, ready: true, isPending: false, isStale: false, error: null });
   }, [chapterId, queryClient]);
 
-  const reload = useCallback(async () => {
+  const reload = useCallback(async (refreshMetadata = true) => {
     if (!chapterId || busy.current) throw new Error("Layout is busy");
     const token = ++generation.current;
     busy.current = true;
     baseline.current = null;
     setState(previous => ({ ...previous, chapterId, ready: false, isPending: true }));
     try {
-      await loadBaseline(token);
+      await loadBaseline(token, refreshMetadata);
     } catch (error) {
       if (token === generation.current && currentChapter.current === chapterId) {
         setState(previous => ({ ...previous, ready: false, isPending: false, error: error instanceof Error ? error.message : "Failed to reload slide layout" }));
@@ -68,13 +71,14 @@ export function useSlideLayoutSave(chapterId: string | null) {
     busy.current = false;
     baseline.current = null;
     setState({ chapterId, layout: null, ready: false, isPending: false, isStale: false, error: null });
-    if (chapterId) void reload().catch(() => undefined);
+    if (chapterId) void reload(false).catch(() => undefined);
     return () => { generation.current += 1; };
   }, [chapterId, reload]);
 
-  // Structural routes cannot revision-check a held draft. The page permits
-  // them only while clean; pair fresh layout data with a stable new revision.
-  const withStructuralLayoutWrite = useCallback(async <T,>(write: () => Promise<T>): Promise<T> => {
+  // Structural routes cannot revision-check a held draft. Normally pair fresh
+  // layout data with a new revision; reversible archive/Undo can retain a draft
+  // only by retaining its old revision too, so a later Save still checks it.
+  const withStructuralLayoutWrite = useCallback(async <T,>(write: () => Promise<T>, preserveDraft = false): Promise<T> => {
     if (!chapterId || busy.current) throw new Error("Layout is busy");
     const token = ++generation.current;
     busy.current = true;
@@ -83,7 +87,9 @@ export function useSlideLayoutSave(chapterId: string | null) {
     try {
       const result = await write();
       committed = true;
-      await loadBaseline(token);
+      // Reversible archive/Undo may run over a held custom-slide draft. Keep
+      // its revision: a fresh GET must never bless an unrelated foreign write.
+      if (!preserveDraft) await loadBaseline(token);
       return result;
     } catch (error) {
       if (token === generation.current && currentChapter.current === chapterId && committed) {

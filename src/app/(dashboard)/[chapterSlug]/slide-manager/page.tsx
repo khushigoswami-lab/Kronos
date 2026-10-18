@@ -528,10 +528,10 @@ function SortableSlide({ slide, onToggle, onDelete, onClone, onEditContent, onPr
               onDelete(slide.id);
             }
           }}
-          disabled={isPending || structuralDisabled}
+          disabled={isPending || (structuralDisabled && !slide.isCustom)}
           aria-label={`Delete ${slide.label}`}
-          style={structuralDisabled ? { pointerEvents: "auto" } : undefined}
-          title={structuralDisabled ? "Save or discard your layout changes first" : "Delete slide"}
+          style={structuralDisabled && !slide.isCustom ? { pointerEvents: "auto" } : undefined}
+          title={structuralDisabled && !slide.isCustom ? "Save or discard your layout changes first" : "Delete slide"}
           className="h-11 w-11 sm:h-7 sm:w-7 p-0 text-muted-foreground hover:text-destructive"
         >
           <Trash2 className="h-3.5 w-3.5" />
@@ -1074,13 +1074,52 @@ export default function SlideManagerPage() {
     }
   };
 
-  const handleRestore = async (slideIds: string[]) => {
-    await withStructuralLayoutWrite(() => restoreSlides.mutateAsync(slideIds));
+  const withArchiveWrite = async <T,>(write: () => Promise<T>): Promise<T> => {
+    if (dirtyLayout.current) return layoutSave.withStructuralLayoutWrite(write, true);
+    return withStructuralLayoutWrite(write);
+  };
+
+  const handleRestore = async (slideIds: string[], before?: SlideDefinition[]) => {
+    let receipt: Awaited<ReturnType<typeof restoreSlides.mutateAsync>> | undefined;
+    try {
+      await withArchiveWrite(async () => { receipt = await restoreSlides.mutateAsync(slideIds); return receipt; });
+    } finally {
+      // The committed restore is authoritative even if metadata/layout GET fails.
+      // Reinsert into the surviving draft without rebasing its held revision.
+      if (receipt && currentChapter.current === selectedChapterId) {
+        const result = receipt;
+        const restored = new Set(result.restoredSlideIds);
+        setLocalSlides(current => {
+          const visible = current ?? serverSlides ?? [];
+          const rows = new Map(visible.map(slide => [slide.id, slide]));
+          const beforeById = new Map((before ?? []).map(slide => [slide.id, slide]));
+          for (const slide of result.data ?? []) {
+            if (!restored.has(slide.id)) continue;
+            const draft = beforeById.get(slide.id);
+            rows.set(slide.id, { ...slide, ...(draft ? { section: draft.section, displayOrder: draft.displayOrder, isEnabled: draft.isEnabled } : {}) });
+          }
+          if (before) {
+            const ordered = visible.map(slide => rows.get(slide.id)!);
+            for (const [position, slide] of before.entries()) {
+              if (!restored.has(slide.id) || ordered.some(row => row.id === slide.id) || !rows.has(slide.id)) continue;
+              const next = before.slice(position + 1).find(row => ordered.some(item => item.id === row.id));
+              const previous = before.slice(0, position).reverse().find(row => ordered.some(item => item.id === row.id));
+              const index = next ? ordered.findIndex(row => row.id === next.id) : previous ? ordered.findIndex(row => row.id === previous.id) + 1 : ordered.length;
+              ordered.splice(index, 0, rows.get(slide.id)!);
+            }
+            const included = new Set(ordered.map(slide => slide.id));
+            return [...ordered, ...[...rows.values()].filter(slide => !included.has(slide.id))];
+          }
+          return [...rows.values()].sort((a, b) => a.displayOrder - b.displayOrder);
+        });
+      }
+    }
   };
 
   const handleDelete = async (slideId: string) => {
-    if (dirtyLayout.current) return;
+    const before = localSlides ?? serverSlides ?? [];
     const targetSlide = (localSlides ?? serverSlides)?.find((s) => s.id === slideId);
+    if (dirtyLayout.current && !targetSlide?.isCustom) return;
     if (targetSlide?.copies && targetSlide.copies.length > 0) {
       setDeletingWithCopiesSlide({
         id: slideId,
@@ -1091,7 +1130,7 @@ export default function SlideManagerPage() {
     }
 
     try {
-      const result = await withStructuralLayoutWrite(() => deleteSlide.mutateAsync(slideId));
+      const result = await withArchiveWrite(() => deleteSlide.mutateAsync(slideId));
       const deletedIds: string[] = result?.deletedSlideIds || [slideId];
       setLocalSlides(current => current?.filter(slide => !deletedIds.includes(slide.id)) ?? null);
       toast.success(`Deleted slide "${targetSlide?.label || 'Slide'}".`, {
@@ -1099,7 +1138,7 @@ export default function SlideManagerPage() {
           label: "Undo",
           onClick: async () => {
             try {
-              await handleRestore(deletedIds);
+              await handleRestore(deletedIds, before);
               toast.success(`Restored slide "${targetSlide?.label || 'Slide'}".`);
             } catch {
               toast.error("Failed to restore slide.");
@@ -1123,10 +1162,11 @@ export default function SlideManagerPage() {
   };
 
   const handleConfirmDeleteAllCopies = async () => {
-    if (!deletingWithCopiesSlide || dirtyLayout.current) return;
+    if (!deletingWithCopiesSlide) return;
+    const before = localSlides ?? serverSlides ?? [];
     const { id: slideId, label, copies } = deletingWithCopiesSlide;
     try {
-      const result = await withStructuralLayoutWrite(() => deleteSlide.mutateAsync({ slideId, deleteAllCopies: true }));
+      const result = await withArchiveWrite(() => deleteSlide.mutateAsync({ slideId, deleteAllCopies: true }));
       const deletedIds: string[] = result?.deletedSlideIds || [slideId, ...copies.map((c) => c.id)];
       setLocalSlides(current => current?.filter(slide => !deletedIds.includes(slide.id)) ?? null);
       setDeletingWithCopiesSlide(null);
@@ -1135,7 +1175,7 @@ export default function SlideManagerPage() {
           label: "Undo",
           onClick: async () => {
             try {
-              await handleRestore(deletedIds);
+              await handleRestore(deletedIds, before);
               toast.success(`Restored "${label}" and its copies.`);
             } catch {
               toast.error("Failed to restore slides.");
@@ -1802,7 +1842,7 @@ export default function SlideManagerPage() {
               <Button
                 variant="destructive"
                 onClick={handleConfirmDeleteAllCopies}
-                style={hasUnsavedChanges ? { pointerEvents: "auto" } : undefined} title={hasUnsavedChanges ? "Save or discard your layout changes first" : undefined} disabled={isPending || hasUnsavedChanges || deleteSlide.isPending}
+                disabled={isPending || deleteSlide.isPending}
               >
                 {deleteSlide.isPending ? "Deleting..." : "Delete Slide & All Copies"}
               </Button>
