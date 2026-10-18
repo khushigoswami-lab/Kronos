@@ -15,7 +15,7 @@ export function databaseIdentity(databaseUrl: string) {
 }
 export function readMeetingCatalog() {
   const directory = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../ppt-service');
-  const bytes = execFileSync(process.env.PPT_COPY_PYTHON || 'python', ['-c', 'import json; from meeting_config import MEETING_SLIDES; print(json.dumps(MEETING_SLIDES))'], { cwd: directory, encoding: 'utf8', maxBuffer: 2 * 1024 * 1024 });
+  const bytes = execFileSync(process.env.PPT_COPY_PYTHON || 'python', ['-B', '-c', 'import json; from meeting_config import MEETING_SLIDES; print(json.dumps(MEETING_SLIDES))'], { cwd: directory, encoding: 'utf8', maxBuffer: 2 * 1024 * 1024 });
   const catalog: unknown = JSON.parse(bytes);
   if (!Array.isArray(catalog)) throw Error('Meeting catalog is invalid.');
   return catalog;
@@ -53,7 +53,12 @@ export async function main(argv: string[]) {
     const handle = await open(markdownFilename, 'wx', 0o600);
     try { await handle.writeFile(conversionMarkdown(report), 'utf8'); await handle.sync(); } finally { await handle.close(); }
     console.log(JSON.stringify({ mode: args.mode, reportFile: filename, markdownFile: markdownFilename, stateHash: report.stateHash, reportHash: report.reportHash,
-      identical: report.plan.candidates.filter(candidate => candidate.status === 'identical').length, unchanged: report.plan.candidates.filter(candidate => candidate.status !== 'identical').length }, null, 2));
+      eligible: report.plan.candidates.filter(candidate => candidate.eligible).length,
+      unchanged: report.plan.candidates.filter(candidate => !candidate.eligible).length,
+      groups: report.plan.groups.map(({ name, count }) => ({ name, count })),
+      pairs: report.plan.candidates.map(({ copyId, copyKey, rootId, rootKey, group, status, eligible, differences }) =>
+        ({ copyId, copyKey, rootId, rootKey, group, status, eligible, differenceCount: differences.length })),
+    }, null, 2));
   } finally { await db.$disconnect(); }
 }
 if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url) {
