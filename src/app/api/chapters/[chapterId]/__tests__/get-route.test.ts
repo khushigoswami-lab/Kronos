@@ -1,4 +1,5 @@
 import { encryptPin } from "@/lib/public-pin";
+import { NextResponse } from "next/server";
 import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/authorization/chapter-action", () => ({ authorizeChapterAction: vi.fn() }));
@@ -56,7 +57,11 @@ describe("GET /api/chapters/[chapterId]", () => {
   beforeEach(() => {
     vi.stubEnv("APP_SECRET", "synthetic-k4-only-0123456789abcdef0123456789");
     vi.resetAllMocks();
-    vi.mocked(authorizeChapterAction).mockResolvedValue({ ok: true, actor: { userId: "super-admin", chapterId: actualKronos.id } } as never);
+    // K6.2 consumes live capabilities to choose the chapter response projection.
+    vi.mocked(authorizeChapterAction).mockResolvedValue({ ok: true, actor: {
+      userId: "super-admin", chapterId: actualKronos.id, role: "SUPER_ADMIN",
+      memberId: null, capabilities: ["member.read", "settings.manage"], permissionRevision: "fixture-v1",
+    } });
     vi.mocked(auth).mockResolvedValue({
       user: { id: "super-admin", role: "SUPER_ADMIN" },
     } as never);
@@ -99,7 +104,7 @@ describe("GET /api/chapters/[chapterId]", () => {
     const response = await GET(requestFor("kronos"), paramsFor("kronos"));
 
     expect(response.status).toBe(200);
-    expect(authorizeChapterAction).toHaveBeenCalledWith({ user: { id: "super-admin" } }, actualKronos.id, "member.read");
+    expect(authorizeChapterAction).toHaveBeenCalledWith({ user: { id: "super-admin", role: "SUPER_ADMIN" } }, actualKronos.id, "member.read");
     await expect(response.json()).resolves.toMatchObject({
       data: {
         id: "11111111-1111-4111-8111-111111111111",
@@ -112,13 +117,13 @@ describe("GET /api/chapters/[chapterId]", () => {
   it("denies a cached super-admin label when the live chapter guard rejects the actor", async () => {
     vi.mocked(prisma.chapter.findFirst).mockResolvedValue(actualKronos as never);
     vi.mocked(prisma.chapter.findUnique).mockResolvedValue(actualKronos as never);
-    vi.mocked(authorizeChapterAction).mockResolvedValue({ ok: false, status: 403 } as never);
+    vi.mocked(authorizeChapterAction).mockResolvedValue({ ok: false, response: NextResponse.json({ error: "Forbidden" }, { status: 403 }) });
 
     const response = await GET(requestFor("kronos"), paramsFor("kronos"));
 
     expect(response.status).toBe(403);
     await expect(response.json()).resolves.toEqual({ error: "Forbidden" });
-    expect(authorizeChapterAction).toHaveBeenCalledWith({ user: { id: "super-admin" } }, actualKronos.id, "member.read");
+    expect(authorizeChapterAction).toHaveBeenCalledWith({ user: { id: "super-admin", role: "SUPER_ADMIN" } }, actualKronos.id, "member.read");
   });
 
   it("does not treat the reference chapter name as an alternate route slug", async () => {

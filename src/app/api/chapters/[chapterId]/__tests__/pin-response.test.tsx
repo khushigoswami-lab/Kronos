@@ -121,13 +121,22 @@ describe("chapter PIN response and consecutive-save contract", () => {
     expect(stored).toEqual(writes[0]);
   });
 
-  it.each(["CHAPTER_ADMIN", "SUPER_ADMIN", "LT_MEMBER"])("GET keeps its existing %s display policy and leaves storage encrypted", async (role) => {
+  it.each(["CHAPTER_ADMIN", "SUPER_ADMIN", "LT_MEMBER"])("GET applies the %s display policy and leaves storage encrypted", async (role) => {
     liveUser.role = role;
     stored.settings.publicPin = encryptPin("1234");
     const before = structuredClone(stored);
     const response = await GET(new NextRequest(url), params);
     expect(response.status).toBe(200);
-    expect((await response.json()).data.settings.publicPin).toBe("1234");
+    const { data } = await response.json();
+    if (role === "LT_MEMBER") {
+      // K6.2 intentionally moved LT PIN sharing to public-scoreboard-share;
+      // the general chapter response now exposes metadata without settings.
+      expect(data).toMatchObject({ id: chapterId, name: stored.name, slug: stored.slug });
+      expect(data).not.toHaveProperty("settings");
+      expect(data).not.toHaveProperty("users");
+    } else {
+      expect(data.settings.publicPin).toBe("1234");
+    }
     expect(stored).toEqual(before);
     expect(writes).toHaveLength(0);
   });
