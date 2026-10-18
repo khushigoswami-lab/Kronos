@@ -10,6 +10,23 @@ const base: GenerateProgress = {
 };
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 
+it.each(["default", "compact"] as const)("matches the exact Ready detail punctuation in %s", (variant) => {
+  const expiresAt = "2026-10-19T04:00:42Z";
+  render(<PptGenerationProgress variant={variant} progress={{
+    ...base, phase: "done", phaseLabel: "Ready", slidesCount: 8,
+    artifactSize: 163_000_000, startedAt: "2026-10-18T04:00:00Z",
+    completedAt: "2026-10-18T04:00:42Z", expiresAt,
+  }} />);
+  // loader-spec.md 3.2 Ready: "{N} slides . {size} . built in {mm:ss}. Available until {expiry}."
+  expect(screen.getByText(`8 slides . 163 MB . built in 0:42. Available until ${new Date(expiresAt).toLocaleString()}.`)).toBeInTheDocument();
+});
+
+it("explains the browser download step on the full Ready card", () => {
+  render(<PptGenerationProgress progress={{ ...base, phase: "done", phaseLabel: "Ready", downloadUrl: "/deck.zip", filename: "deck.zip" }} />);
+  // loader-spec.md 3.2 Ready card: "Your browser downloads the file next. Large files can take a minute."
+  expect(screen.getByText("Your browser downloads the file next. Large files can take a minute.")).toBeInTheDocument();
+});
+
 describe.each(["default", "compact"] as const)("shared loader %s", (variant) => {
   it("waits for authoritative resume metadata without showing a fresh zero or stale elapsed", () => {
     render(<PptGenerationProgress variant={variant} progress={{ ...base, phase: "rendering", isResuming: true }} />);

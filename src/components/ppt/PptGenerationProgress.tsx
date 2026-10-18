@@ -60,7 +60,7 @@ export function PptGenerationProgress({
     progress.slidesCount ? `${progress.slidesCount} slides` : "",
     progress.artifactSize ? `${Math.round(progress.artifactSize / (progress.artifactSize >= 1_000_000 ? 1_000_000 : 1_000))} ${progress.artifactSize >= 1_000_000 ? "MB" : "KB"}` : "",
     progress.completedAt && (progress.startedAt || progress.createdAt) ? `built in ${formatElapsed(elapsedMs)}` : "",
-  ].filter(Boolean).join(" · ");
+  ].filter(Boolean).join(" . ");
   const detail = progress.phase === "done"
     ? `${readyDetails || "Your presentation file is ready to download"}.${progress.expiresAt ? ` Available until ${new Date(progress.expiresAt).toLocaleString()}.` : ""}`
     : stageInfo.detail;
@@ -192,6 +192,9 @@ export function PptGenerationProgress({
           </Button>
           <p className="text-sm text-muted-foreground">
             Unzip the file, then open main.pptx. Keep the presentations folder next to it.
+          </p>
+          <p className="text-sm text-muted-foreground">
+            Your browser downloads the file next. Large files can take a minute.
           </p>
         </div>
       )}
