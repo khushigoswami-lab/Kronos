@@ -14,7 +14,7 @@ function setup() {
       if (body.expectedRevision !== revision) return { ok: false, status: 409, json: async () => ({ code: "STALE_LAYOUT", currentRevision: revision }) };
       revision = revision === "r1" ? "r2" : "r3";
     }
-    return { ok: true, status: 200, json: async () => ({ revision }) };
+    return { ok: true, status: 200, json: async () => ({ revision, definitions: draft, sections: [{ id: "One", order: 0, name: "One" }, { id: "Two", order: 1, name: "Two" }] }) };
   });
   vi.stubGlobal("fetch", fetcher);
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
@@ -25,6 +25,81 @@ function setup() {
 }
 
 describe("02E layout save hook", () => {
+  it("ABA refresh displays the response snapshot with its revision, then rejects a stale Save", async () => {
+    let live = "A";
+    let getCount = 0;
+    const snapshots = {
+      A: { revision: "hash-A", definitions: [{ id: "a", displayOrder: 1, isEnabled: true, section: "One" }], sections: [{ id: "One", order: 0, name: "One" }] },
+      B: { revision: "hash-B", definitions: [{ id: "a", displayOrder: 1, isEnabled: false, section: "Two" }], sections: [{ id: "Two", order: 0, name: "Two" }] },
+    };
+    let release!: () => void;
+    const barrier = new Promise<void>(done => { release = done; });
+    let captured!: () => void;
+    const reading = new Promise<void>(done => { captured = done; });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    // A -> B during the independent metadata refresh, B -> A before it ends.
+    // The old before/after hash algorithm therefore blessed B metadata under A.
+    vi.spyOn(client, "refetchQueries").mockImplementation(async () => {
+      live = "B";
+      client.setQueryData(["slide-definitions", "chapter", false, false], { data: snapshots.B.definitions });
+      await barrier;
+      live = "A";
+    });
+    const transport = vi.fn(async (_url: string, options?: RequestInit) => {
+      if (options?.method === "POST") {
+        const body = JSON.parse(String(options.body));
+        return { ok: false, status: 409, json: async () => ({ code: "STALE_LAYOUT", currentRevision: snapshots[live as "A" | "B"].revision, expected: body.expectedRevision }) };
+      }
+      getCount += 1;
+      return { ok: true, status: 200, json: async () => { captured(); return snapshots.A; } };
+    });
+    vi.stubGlobal("fetch", transport);
+    const wrapper = ({ children }: { children: React.ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+    const hook = renderHook(() => useSlideLayoutSave("chapter"), { wrapper });
+    // Release after the metadata read is forced to observe B.
+    await waitFor(() => expect(client.getQueryData(["slide-definitions", "chapter", false, false])).toBeDefined());
+    await act(async () => { release(); await reading; });
+    await waitFor(() => expect(hook.result.current.ready).toBe(true));
+    expect(hook.result.current).toMatchObject({ layout: snapshots.A });
+    expect(hook.result.current.getHeldRevision()).toBe("hash-A");
+    expect(getCount).toBe(1);
+    // A subsequent foreign change makes the coherent A view stale.
+    live = "B";
+    await act(async () => { await expect(hook.result.current.save(draft)).rejects.toThrow(STALE_LAYOUT_MESSAGE); });
+    expect(hook.result.current.isStale).toBe(true);
+    const posted = transport.mock.calls.find(([, options]) => options?.method === "POST")!;
+    expect(JSON.parse(String(posted[1]!.body)).expectedRevision).toBe("hash-A");
+    hook.unmount(); client.clear();
+  });
+  it("a delayed B response during A->B->A keeps B data with B revision and stale Save gets 409", async () => {
+    const hook = setup();
+    await waitFor(() => expect(hook.result.current.ready).toBe(true));
+    let release!: () => void;
+    const barrier = new Promise<void>(done => { release = done; });
+    let captured!: () => void;
+    const reading = new Promise<void>(done => { captured = done; });
+    const viewB = { revision: "hash-B", definitions: [{ id: "b", displayOrder: 1, isEnabled: false, section: "Two" }], sections: [{ id: "Two", order: 0, name: "Two" }] };
+    const transport = hook.fetcher.getMockImplementation()!;
+    hook.fetcher.mockImplementationOnce(async () => ({ ok: true, status: 200, json: async () => {
+      // Metadata started at A. This response captured B, then waits for A's restore.
+      captured(); await barrier; return viewB;
+    } }));
+    let refreshing!: Promise<void>;
+    act(() => { refreshing = hook.result.current.reload(); });
+    await reading;
+    expect(hook.result.current.isPending).toBe(true);
+    // The setup server is still A/r1 when B's response arrives.
+    await act(async () => { release(); await refreshing; });
+    expect(hook.result.current.layout).toEqual(viewB);
+    expect(hook.result.current.getHeldRevision()).toBe("hash-B");
+    hook.fetcher.mockImplementation(transport);
+    await act(async () => { await expect(hook.result.current.save(draft)).rejects.toThrow(STALE_LAYOUT_MESSAGE); });
+    expect(hook.result.current.layout).toEqual(viewB);
+    expect(hook.result.current.isStale).toBe(true);
+    const posted = hook.fetcher.mock.calls.find(([, options]) => options?.method === "POST")!;
+    expect(JSON.parse(String(posted[1]!.body)).expectedRevision).toBe("hash-B");
+    hook.unmount(); hook.client.clear();
+  });
   it("section adapter adopts a server revision without refreshing or blessing a foreign write", async () => {
     const hook = setup();
     await waitFor(() => expect(hook.result.current.ready).toBe(true));
@@ -72,7 +147,7 @@ describe("02E layout save hook", () => {
       if (!("revision" in body)) throw new Error("Toggle must succeed before the foreign write");
       const revision = body.revision;
       hook.changeElsewhere();
-      return { ok: true, status: 200, json: async () => ({ revision }) };
+      return { ok: true, status: 200, json: async () => ({ revision, definitions: draft, sections: [{ id: "One", order: 0, name: "One" }, { id: "Two", order: 1, name: "Two" }] }) };
     });
     await act(async () => { await hook.result.current.toggle("a", false); });
     await act(async () => { await expect(hook.result.current.save(draft)).rejects.toThrow(STALE_LAYOUT_MESSAGE); });
@@ -118,11 +193,11 @@ describe("02E layout save hook", () => {
     expect(JSON.parse(posts[1][1]!.body as string).expectedRevision).toBe("elsewhere");
     hook.unmount(); hook.client.clear();
   });
-  it("does not adopt a revision that changed while the displayed slides were fetched", async () => {
+  it("adopts the snapshot revision after a foreign write during metadata refresh", async () => {
     const hook = setup();
-    // First snapshot is r1; fetching slide data observes a concurrent writer.
-    hook.refetch.mockImplementationOnce(async () => { hook.changeElsewhere(); });
     await waitFor(() => expect(hook.result.current.ready).toBe(true));
+    hook.refetch.mockImplementationOnce(async () => { hook.changeElsewhere(); });
+    await act(async () => { await hook.result.current.reload(); });
     expect(hook.refetch).toHaveBeenCalledTimes(2);
     await act(async () => { await hook.result.current.save(draft); });
     const post = hook.fetcher.mock.calls.find(([, options]) => options?.method === "POST")!;

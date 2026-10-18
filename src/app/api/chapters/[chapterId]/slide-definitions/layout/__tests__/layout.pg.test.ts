@@ -15,6 +15,7 @@ vi.mock("@/lib/prisma", async () => {
 // designations, membership and module entitlements use the actual guard/DB.
 vi.mock("@/lib/auth", () => ({ auth: async () => state.userId ? ({ user: { id: state.userId } }) : null }));
 import { GET, POST } from "../route";
+import { computeLayoutRevision } from "@/lib/slide-manager/layout-revision";
 import { PATCH as sectionPatch } from "../../../slide-sections/route";
 import { PUT as legacyReorder } from "../../reorder/route";
 
@@ -131,6 +132,84 @@ suite.sequential("02E real disposable PostgreSQL layout save", () => {
   });
   afterAll(async () => { await db().$disconnect(); });
 
+  // These barriers wrap only real reads; writes use a second real DB connection.
+  async function pausedRead(boundary: "chapter" | "definitions", write: () => Promise<void>) {
+    const held = signal(), release = signal();
+    const original = db().$transaction.bind(db()) as (fn: (tx: Prisma.TransactionClient) => Promise<unknown>, options?: object) => Promise<unknown>;
+    const spy = vi.spyOn(db(), "$transaction").mockImplementation(((fn: (tx: Prisma.TransactionClient) => Promise<unknown>, options?: object) => original(tx => fn(new Proxy(tx, {
+      get(target, property) {
+        const model = boundary === "chapter" ? "chapter" : "slideDefinition";
+        const method = boundary === "chapter" ? "findUnique" : "findMany";
+        if (property !== model) return Reflect.get(target, property);
+        const delegate = Reflect.get(target, property);
+        return new Proxy(delegate, { get(object, key) {
+          if (key !== method) return Reflect.get(object, key);
+          return async (...args: unknown[]) => {
+            const read = Reflect.get(object, key) as (...args: unknown[]) => Promise<unknown>;
+            const result = await read.apply(object, args);
+            held.resolve(); await release.promise;
+            return result;
+          };
+        } });
+      },
+    })), options)) as never);
+    const pending = GET(req(), params());
+    try {
+      await Promise.race([held.promise, pending.then(() => { throw new Error("GET completed without read barrier"); })]);
+      await write(); release.resolve();
+      return await pending;
+    } finally { release.resolve(); await pending; spy.mockRestore(); }
+  }
+  const payload = async () => {
+    const response = await GET(req(), params());
+    expect(response.status).toBe(200);
+    return response.json();
+  };
+  const setLayout = async (connection: PrismaClient, enabled: boolean, names: string[]) => {
+    await connection.$transaction(async tx => {
+      await tx.chapter.update({ where: { id: chapterId }, data: { settings: { slideSections: names } } });
+      await tx.slideDefinition.updateMany({ where: { chapterId, isArchived: false }, data: { isEnabled: enabled, section: names[0] } });
+    });
+  };
+  it("GET data and revision remain one snapshot when a writer commits between settings and definitions reads", async () => {
+    const initial = await payload();
+    const writer = new PrismaClient({ datasources: { db: { url } } });
+    try {
+      const response = await pausedRead("chapter", () => setLayout(writer, false, ["Changed"]));
+      expect(response.status).toBe(200);
+      const body = await response.json();
+      expect(body.definitions, "GET must return the live layout fields from the settings snapshot").toEqual(initial.definitions);
+      expect(body.sections).toEqual([{ id: "One", order: 0, name: "One" }, { id: "Two", order: 1, name: "Two" }]);
+      expect(body.definitions).toHaveLength(3);
+      expect(body.definitions.every((row: { isEnabled: boolean }) => row.isEnabled)).toBe(true);
+      expect(body.revision).toBe(computeLayoutRevision(body.definitions, body.sections));
+      expect(body.revision).toBe(initial.revision);
+      expect((await payload()).revision).not.toBe(body.revision);
+    } finally { await writer.$disconnect(); }
+  });
+  it("barrier A->B->A refresh returns B data with B revision and its later stale Save gets 409 with zero writes", async () => {
+    const initial = await payload();
+    const writer = new PrismaClient({ datasources: { db: { url } } });
+    try {
+      await setLayout(writer, false, ["Changed"]);
+      const response = await pausedRead("definitions", async () => {
+        await writer.$transaction(async tx => {
+          await tx.chapter.update({ where: { id: chapterId }, data: { settings: { slideSections: ["One", "Two"], preserved: "yes" } } });
+          for (const [i, id] of ids.entries()) await tx.slideDefinition.update({ where: { id }, data: { displayOrder: i + 1, isEnabled: true, section: i === 2 ? "Two" : "One" } });
+        });
+      });
+      const body = await response.json();
+      expect(body.definitions, "B view must be returned together with B's revision").toEqual(ids.map((id, i) => ({ id, displayOrder: i + 1, isEnabled: false, section: "Changed" })));
+      expect(body.sections).toEqual([{ id: "Changed", order: 0, name: "Changed" }]);
+      expect(body.revision).toBe(computeLayoutRevision(body.definitions, body.sections));
+      expect((await payload()).revision).toBe(initial.revision);
+      const before = await snapshot();
+      const save = await POST(req({ expectedRevision: body.revision, changes: body.definitions }), params());
+      expect(save.status).toBe(409);
+      expect(await save.json()).toMatchObject({ code: "STALE_LAYOUT", currentRevision: initial.revision });
+      expect(await snapshot()).toEqual(before);
+    } finally { await writer.$disconnect(); }
+  });
   it("saves order, enabled flags, section assignment and configured sections in one transaction", async () => {
     const response = await POST(req({ expectedRevision: await revision(), changes: changes([...ids].reverse()), sections: ["Two", "One"] }), params());
     expect(response.status).toBe(200);

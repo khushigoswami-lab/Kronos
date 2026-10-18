@@ -865,11 +865,12 @@ export default function SlideManagerPage() {
   } = useSlideSections(selectedChapterId, layoutSave);
 
   const allSections = useMemo(() => {
+    if (layoutSave.layout) return layoutSave.layout.sections.map(section => section.name);
     if (configuredSections && configuredSections.length > 0) {
       return configuredSections;
     }
     return [...SLIDE_SECTIONS];
-  }, [configuredSections]);
+  }, [configuredSections, layoutSave.layout]);
 
   const [localSlides, setLocalSlides] = useState<SlideDefinition[] | null>(null);
   const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
@@ -949,9 +950,18 @@ export default function SlideManagerPage() {
   });
 
   // Use local state for drag-and-drop (save on explicit action)
-  const serverSlides = data?.data;
+  const serverSlides = useMemo(() => {
+    if (!layoutSave.layout) return data?.data;
+    // Membership and every editable layout field come from the same snapshot
+    // as the held revision. Separate/background reads supply metadata only.
+    const metadata = new Map((data?.data ?? []).map(slide => [slide.id, slide]));
+    return layoutSave.layout.definitions.flatMap(layout => {
+      const slide = metadata.get(layout.id);
+      return slide ? [{ ...slide, ...layout }] : [];
+    }).sort((a, b) => a.displayOrder - b.displayOrder);
+  }, [data?.data, layoutSave.layout]);
   const slides = localSlides ?? serverSlides ?? [];
-  const sections = data?.sections ?? [];
+  const sections = layoutSave.layout?.sections.map(section => section.name) ?? data?.sections ?? [];
   const numbering = data?.numbering ?? {};
   // R12-architecture: numbering is captured from the last /generate-full
   // run (Chapter.lastDeckNumbering on the server). Surfaced here so the UI

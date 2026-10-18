@@ -12,7 +12,7 @@ function setup(stale = false) {
   let serverRevision = "held";
   const requests: Array<{ method: string; body: Record<string, unknown> }> = [];
   const fetcher = vi.fn(async (url: string, init?: RequestInit) => {
-    if (!init?.method) return { ok: true, status: 200, json: async () => url.endsWith("/layout") ? { revision: serverRevision } : { sections: ["One", "Two"] } };
+    if (!init?.method) return { ok: true, status: 200, json: async () => url.endsWith("/layout") ? { revision: serverRevision, definitions: [], sections: [{ id: "One", order: 0, name: "One" }, { id: "Two", order: 1, name: "Two" }] } : { sections: ["One", "Two"] } };
     const body = JSON.parse(String(init.body));
     requests.push({ method: init.method, body });
     if (stale || body.expectedRevision !== serverRevision) return { ok: false, status: 409, json: async () => ({ code: "STALE_LAYOUT", currentRevision: "foreign" }) };

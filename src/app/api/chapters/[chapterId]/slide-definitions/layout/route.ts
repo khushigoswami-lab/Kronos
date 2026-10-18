@@ -25,14 +25,16 @@ async function readLayout(tx: Prisma.TransactionClient, chapterId: string) {
   const definitions = await tx.slideDefinition.findMany({
     where: { chapterId, isArchived: false },
     select: { id: true, displayOrder: true, isEnabled: true, section: true },
+    orderBy: [{ displayOrder: "asc" }, { id: "asc" }],
   });
   const settings = chapter.settings && typeof chapter.settings === "object" && !Array.isArray(chapter.settings)
     ? chapter.settings : {};
   const configured = settings.slideSections;
   const sections = Array.isArray(configured) && configured.length > 0 && configured.every(s => typeof s === "string")
     ? configured as string[] : [...SLIDE_SECTIONS];
-  const revision = computeLayoutRevision(definitions, sections.map((name, order) => ({ id: name, order, name })));
-  return { definitions, settings, revision };
+  const sectionRows = sections.map((name, order) => ({ id: name, order, name }));
+  const revision = computeLayoutRevision(definitions, sectionRows);
+  return { definitions, sections: sectionRows, settings, revision };
 }
 
 function stale(currentRevision: string) {
@@ -48,7 +50,7 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
     // A single snapshot includes both settings and definitions.
     return await prisma.$transaction(async tx => {
       const layout = await readLayout(tx, chapterId);
-      return layout ? NextResponse.json({ revision: layout.revision }, { headers: { "Cache-Control": "no-store" } }) : missingChapter();
+      return layout ? NextResponse.json({ definitions: layout.definitions, sections: layout.sections, revision: layout.revision }, { headers: { "Cache-Control": "no-store" } }) : missingChapter();
     }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
   } catch {
     return NextResponse.json({ error: "Failed to read slide layout" }, { status: 500 });

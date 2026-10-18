@@ -98,7 +98,7 @@ beforeEach(() => {
         } else rows = rows.map(row => ({ ...row, ...body.changes.find((c: { id: string }) => c.id === row.id) }));
         layoutVersion += 1;
       }
-      return { ok: true, status: 200, json: async () => ({ revision: `revision-${layoutVersion}` }) };
+      return { ok: true, status: 200, json: async () => ({ revision: `revision-${layoutVersion}`, definitions: rows.map(({ id, displayOrder, isEnabled, section }) => ({ id, displayOrder, isEnabled, section })), sections: sections.map((name, order) => ({ id: name, order, name })) }) };
     }
     if (init?.method === "POST") {
       let created: SlideDefinition | undefined;
@@ -301,6 +301,40 @@ describe("02A real page and query hooks", { timeout: 15_000 }, () => {
     }
     await twoSaves();
     if (action === "content edit") expect(rows.find(s => s.id === "o3")!.config).toEqual({ text: "Other tab content" });
+  });
+  it("Reload renders snapshot A layout even when the metadata read observed B during A->B->A", async () => {
+    await open();
+    drag("o2", "o1"); failReorder = true; save();
+    await screen.findByText("Slide Manager changed elsewhere. Reload to see the latest, then redo your change.");
+    failReorder = false;
+    const stateA = structuredClone(rows);
+    const flowA = [...sections];
+    const transport = globalThis.fetch;
+    let readsB = 0;
+    vi.stubGlobal("fetch", async (input: string | URL | Request, options?: RequestInit) => {
+      if (String(input).includes("slide-definitions?") && !options?.method) {
+        readsB += 1;
+        // This independent read saw B. A was restored before layout GET.
+        const metadataB = [stateA[0], stateA[2], stateA[1], stateA[4], stateA[3]].map((row, i) => ({ ...row, displayOrder: i + 1, isEnabled: false, section: "Wrong flow" }));
+        return { ok: true, json: async () => ({ data: metadataB, sections: ["Wrong flow"] }) };
+      }
+      return transport(input, options);
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Reload" }));
+    await waitFor(() => expect(screen.queryByRole("status", { name: "Unsaved changes" })).not.toBeInTheDocument());
+    expect(readsB).toBe(1);
+    expect(order()).toEqual(stateA.map(row => row.id));
+    expect(within(document.getElementById("slide-o1")!).getByRole("switch")).toBeChecked();
+    expect(screen.queryByText("Wrong flow")).not.toBeInTheDocument();
+    expect(sections).toEqual(flowA);
+    // Another B writer now makes the coherent A view stale; retain its drag.
+    rows = [stateA[0], stateA[2], stateA[1], stateA[3], stateA[4]].map((row, i) => ({ ...row, displayOrder: i + 1 }));
+    layoutVersion += 1;
+    drag("o4", "o3"); save();
+    await screen.findByText("Slide Manager changed elsewhere. Reload to see the latest, then redo your change.");
+    expect(reorders).toHaveLength(0);
+    expect(screen.getByRole("status", { name: "Unsaved changes" })).toBeVisible();
+    expect(order()).toEqual(["c1", "o1", "o2", "o4", "o3"]);
   });
   it("02E stale tab keeps edits visible until explicit Reload replaces them with the winner", async () => {
     await open();
@@ -505,13 +539,19 @@ describe("02A real page and query hooks", { timeout: 15_000 }, () => {
     await waitFor(() => expect(query.result.current.isError).toBe(true));
   });
 
-  it("uses the refreshed server order when discarding local edits", async () => {
+  it("Discard retains the paired snapshot until explicit Reload fetches a new layout", async () => {
     await open();
-    rows = [rows[0], rows[2], rows[1], rows[3], rows[4]];
+    rows = [rows[0], rows[2], rows[1], rows[3], rows[4]].map((row, i) => ({ ...row, displayOrder: i + 1 }));
+    layoutVersion += 1;
     await act(async () => { await client.invalidateQueries({ queryKey: ["slide-definitions", "chapter"] }); });
-    await waitFor(() => expect(order()).toEqual(["c1", "o2", "o1", "o3", "o4"]));
+    // A background metadata read must not replace layout under the held hash.
+    expect(order()).toEqual(["c1", "o1", "o2", "o3", "o4"]);
     drag("o4", "o3");
     fireEvent.click(screen.getByRole("button", { name: "Discard" }));
-    expect(order()).toEqual(["c1", "o2", "o1", "o3", "o4"]);
+    expect(order()).toEqual(["c1", "o1", "o2", "o3", "o4"]);
+    drag("o4", "o3"); save();
+    await screen.findByText("Slide Manager changed elsewhere. Reload to see the latest, then redo your change.");
+    fireEvent.click(screen.getByRole("button", { name: "Reload" }));
+    await waitFor(() => expect(order()).toEqual(["c1", "o2", "o1", "o3", "o4"]));
   });
 });

@@ -5,7 +5,12 @@ import { useQueryClient } from "@tanstack/react-query";
 
 export const STALE_LAYOUT_MESSAGE = "Slide Manager changed elsewhere. Reload to see the latest, then redo your change.";
 type LayoutChange = { id: string; displayOrder: number; isEnabled?: boolean; section?: string };
-type SaveState = { chapterId: string | null; ready: boolean; isPending: boolean; isStale: boolean; error: string | null };
+export type LayoutSnapshot = {
+  revision: string;
+  definitions: { id: string; displayOrder: number; isEnabled: boolean; section: string }[];
+  sections: { id: string; order: number; name: string }[];
+};
+type SaveState = { chapterId: string | null; layout: LayoutSnapshot | null; ready: boolean; isPending: boolean; isStale: boolean; error: string | null };
 
 /** A draft's revision is private to this editor, never a background query's
  * latest revision. In particular a 409 must not rebase the draft automatically.
@@ -17,33 +22,29 @@ export function useSlideLayoutSave(chapterId: string | null) {
   const generation = useRef(0);
   const baseline = useRef<{ chapterId: string; revision: string } | null>(null);
   const busy = useRef(false);
-  const [state, setState] = useState<SaveState>({ chapterId, ready: false, isPending: false, isStale: false, error: null });
-
-  const readRevision = useCallback(async () => {
-    const response = await fetch(`/api/chapters/${encodeURIComponent(chapterId!)}/slide-definitions/layout`, { cache: "no-store" });
-    const body = await response.json();
-    if (!response.ok || typeof body.revision !== "string") throw new Error("Failed to load slide layout. Reload to try again.");
-    return body.revision as string;
-  }, [chapterId]);
+  const [state, setState] = useState<SaveState>({ chapterId, layout: null, ready: false, isPending: false, isStale: false, error: null });
 
   const loadBaseline = useCallback(async (token: number) => {
-    // A standalone revision GET could bless an older cached slide list. Bracket
-    // the actual cache refresh with revision reads and accept only a stable pair.
-    for (let attempt = 0; attempt < 3; attempt += 1) {
-      const before = await readRevision();
-      await queryClient.refetchQueries({
-        predicate: query => (query.queryKey[0] === "slide-definitions" || query.queryKey[0] === "slide-sections") && query.queryKey[1] === chapterId,
-      }, { throwOnError: true });
-      const after = await readRevision();
-      if (token !== generation.current || currentChapter.current !== chapterId) throw new Error("Chapter changed while loading layout");
-      if (before === after) {
-        baseline.current = { chapterId: chapterId!, revision: after };
-        setState({ chapterId, ready: true, isPending: false, isStale: false, error: null });
-        return;
-      }
+    // Metadata (labels, content, numbering) has a separate read path. Its layout
+    // fields are never a baseline: content hashes can return A -> B -> A.
+    await queryClient.refetchQueries({
+      predicate: query => (query.queryKey[0] === "slide-definitions" || query.queryKey[0] === "slide-sections") && query.queryKey[1] === chapterId,
+    }, { throwOnError: true });
+    const response = await fetch(`/api/chapters/${encodeURIComponent(chapterId!)}/slide-definitions/layout`, { cache: "no-store" });
+    const body = await response.json();
+    if (!response.ok || typeof body.revision !== "string" || !Array.isArray(body.definitions) || !Array.isArray(body.sections)) {
+      throw new Error("Failed to load slide layout. Reload to try again.");
     }
-    throw new Error(STALE_LAYOUT_MESSAGE);
-  }, [chapterId, queryClient, readRevision]);
+    if (token !== generation.current || currentChapter.current !== chapterId) throw new Error("Chapter changed while loading layout");
+    // A concurrently created slide may be absent from the earlier metadata
+    // response. Never enable Save with a partially rendered layout.
+    const metadata = queryClient.getQueryData<{ data: { id: string }[] }>(["slide-definitions", chapterId, false, false]);
+    if (metadata && body.definitions.some((row: { id: string }) => !metadata.data.some(slide => slide.id === row.id))) {
+      throw new Error("Slide list changed while loading. Reload to see the latest layout.");
+    }
+    baseline.current = { chapterId: chapterId!, revision: body.revision };
+    setState({ chapterId, layout: body, ready: true, isPending: false, isStale: false, error: null });
+  }, [chapterId, queryClient]);
 
   const reload = useCallback(async () => {
     if (!chapterId || busy.current) throw new Error("Layout is busy");
@@ -66,7 +67,7 @@ export function useSlideLayoutSave(chapterId: string | null) {
   useEffect(() => {
     busy.current = false;
     baseline.current = null;
-    setState({ chapterId, ready: false, isPending: false, isStale: false, error: null });
+    setState({ chapterId, layout: null, ready: false, isPending: false, isStale: false, error: null });
     if (chapterId) void reload().catch(() => undefined);
     return () => { generation.current += 1; };
   }, [chapterId, reload]);
@@ -126,6 +127,10 @@ export function useSlideLayoutSave(chapterId: string | null) {
       // Only the revision returned by our locked compare-and-write is safe:
       // a post-fetch could absorb a foreign write while a drag draft is held.
       baseline.current = { chapterId, revision: body.revision };
+      setState(previous => ({ ...previous, layout: previous.layout ? {
+        ...previous.layout, revision: body.revision,
+        definitions: previous.layout.definitions.map(row => row.id === id ? { ...row, isEnabled } : row),
+      } : null }));
     } catch (error) {
       if (token === generation.current && currentChapter.current === chapterId) {
         setState(previous => ({ ...previous, error: error instanceof Error ? error.message : "Failed to toggle slide" }));
@@ -191,8 +196,11 @@ export function useSlideLayoutSave(chapterId: string | null) {
     if (!chapterId || currentChapter.current !== chapterId) throw new Error("Chapter changed while saving sections");
     if (typeof revision !== "string" || !revision.trim()) throw new Error("Change saved, but revision missing. Reload to see the latest layout.");
     baseline.current = { chapterId, revision };
+    // The section adapter has awaited its own data refresh and holds this
+    // write's receipt. Preserve S3a's adoption semantics rather than rebase it.
+    setState(previous => ({ ...previous, layout: null }));
   }, [chapterId]);
 
   const matchingChapter = state.chapterId === chapterId;
-  return { ...state, ready: matchingChapter && state.ready, isPending: matchingChapter && state.isPending, save, reload, toggle, withStructuralLayoutWrite, getHeldRevision, adoptServerRevision };
+  return { ...state, layout: matchingChapter ? state.layout : null, ready: matchingChapter && state.ready, isPending: matchingChapter && state.isPending, save, reload, toggle, withStructuralLayoutWrite, getHeldRevision, adoptServerRevision };
 }
