@@ -32,7 +32,7 @@ const equal = (a, b) => canonicalJson(a) === canonicalJson(b);
 export function hasProtectedStats(row) {
   const containsStats = value => value && typeof value === 'object'
     && Object.entries(value).some(([key, nested]) => /stats|override/i.test(key) || containsStats(nested));
-  return /^slide_(28_global|29_india)_stats(?:__clone_\d+)*$/.test(row.slideKey)
+  return /^slide_(28_global|29_india)_stats(?:(?:__\d+)|(?:__clone_\d+))*$/.test(row.slideKey)
     || /stats/i.test(row.templateKey ?? '')
     || Boolean(containsStats(row.config));
 }

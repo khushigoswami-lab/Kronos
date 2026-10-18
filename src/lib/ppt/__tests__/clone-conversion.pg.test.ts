@@ -13,6 +13,8 @@ import { applyCopiesFollowOriginal, buildCopyIndex } from '../copy-follows-origi
 import { getPptLayoutPresetDocument } from '../layout-options';
 import { resolveChapterSlideLayouts } from '../chapter-layout-injection';
 import type { MasterLayoutDocument } from '../master-layout';
+import { initialChapterStats } from '../../stats-change-history';
+import { createK61PgFixture } from '../../__tests__/k61-pg-fixture';
 
 const url = process.env.PPT_LIVE_GUARD_TEST_DATABASE_URL;
 const db = new PrismaClient({ datasources: { db: { url } } });
@@ -24,15 +26,16 @@ const catalog = [
   { id: 'slide_10_president_announcement_2', template: 'single_person', recurring_group: 'president', section: 'Close', fields: [{ key: 'title', default: 'President Announcement' }] },
   { id: 'slide_16_president_announcement_3', template: 'single_person', recurring_group: 'president', section: 'Close', fields: [{ key: 'title', default: 'President Announcement' }] },
 ];
-async function fixture() {
-  const chapter = await db.chapter.create({ data: { name: 'Synthetic Conversion Chapter', slug: `l3-conversion-${randomUUID()}` } }); chapters.push(chapter.id);
-  const role = await db.roleDefinition.create({ data: { chapterId: chapter.id, name: 'President', slug: 'president' } });
-  const member = await db.member.create({ data: { chapterId: chapter.id, firstName: 'Synthetic', lastName: 'President', email: `conversion-${randomUUID()}@fixture.invalid`, company: 'Fixture', category: 'Fixture', joinDate: new Date() } });
-  await db.chapterDesignation.create({ data: { chapterId: chapter.id, roleDefinitionId: role.id, memberId: member.id } });
+async function fixture(database = db) {
+  const chapter = await database.chapter.create({ data: { name: 'Synthetic Conversion Chapter', slug: `l3-conversion-${randomUUID()}` } });
+  if (database === db) chapters.push(chapter.id);
+  const role = await database.roleDefinition.create({ data: { chapterId: chapter.id, name: 'President', slug: 'president' } });
+  const member = await database.member.create({ data: { chapterId: chapter.id, firstName: 'Synthetic', lastName: 'President', email: `conversion-${randomUUID()}@fixture.invalid`, company: 'Fixture', category: 'Fixture', joinDate: new Date() } });
+  await database.chapterDesignation.create({ data: { chapterId: chapter.id, roleDefinitionId: role.id, memberId: member.id } });
   const slides = [];
   for (const [index, def] of catalog.entries()) {
-    const slide = await db.slideDefinition.create({ data: { chapterId: chapter.id, slideKey: def.id, label: 'President Announcement', section: def.section, templateKey: def.template, slideType: 'DESIGNATION', displayOrder: index + 1, config: index === 2 ? { title: 'Different Fixture' } : {} } }); slides.push(slide);
-    await db.roleSlideMapping.create({ data: { chapterId: chapter.id, roleDefinitionId: role.id, slideId: slide.slideKey, templateKey: 'single_person', displayOrder: index } });
+    const slide = await database.slideDefinition.create({ data: { chapterId: chapter.id, slideKey: def.id, label: 'President Announcement', section: def.section, templateKey: def.template, slideType: 'DESIGNATION', displayOrder: index + 1, config: index === 2 ? { title: 'Different Fixture' } : {} } }); slides.push(slide);
+    await database.roleSlideMapping.create({ data: { chapterId: chapter.id, roleDefinitionId: role.id, slideId: slide.slideKey, templateKey: 'single_person', displayOrder: index } });
   }
   return { chapter, role, slides, member };
 }
@@ -242,20 +245,57 @@ describe.sequential('conversion real DB backup, drift and exact inverse', () => 
       expect(slides[copy.copyKey]).not.toBe(slides[root.slideKey]);
     }
   });
-  it('stats config and database jsonb bytes stay unchanged during APPLY and UNDO', async () => {
+  it.each(['slide_28_global_stats__2', 'slide_29_india_stats__2__clone_3__4'])('dry run excludes protected numeric-suffix stats family %s', async slideKey => {
     const f = await fixture();
-    const stats = await db.slideDefinition.create({ data: { chapterId: f.chapter.id, slideKey: 'slide_28_global_stats', label: 'Global Stats', section: 'Stats', templateKey: 'stats', slideType: 'STATIC', displayOrder: 80, config: { hasOverride: false, stats: [{ label: 'Exact', value: '42' }] } } });
-    const clone = await db.slideDefinition.create({ data: { chapterId: f.chapter.id, slideKey: 'slide_28_global_stats__clone_1', label: 'Global Stats', section: 'Stats', templateKey: 'stats', slideType: 'STATIC', displayOrder: 81, isCustom: true, config: stats.config as Prisma.InputJsonValue } });
-    const bytes = () => db.$queryRaw(Prisma.sql`SELECT "id", "config"::text AS bytes FROM "SlideDefinition" WHERE "id" IN (${stats.id}, ${clone.id}) ORDER BY "id"`);
-    const before = await bytes();
+    const rows: Array<{ id: string }> = [];
+    for (const [index, key] of [slideKey, `${slideKey}__clone_1`].entries()) {
+      rows.push(await db.slideDefinition.create({ data: { chapterId: f.chapter.id, slideKey: key,
+        label: 'Same', section: 'Stats', templateKey: 'title_only', slideType: 'STATIC',
+        displayOrder: 90 + index, isCustom: true, config: {} } }));
+    }
+    const before = await loadConversionState(db, f.chapter.id);
     const report = await createConversionReport(db, f.chapter.slug, catalog, identity);
-    expect(report.plan.candidates.find(c => c.copyId === clone.id)?.eligible).toBe(false);
-    const file = path.join(directory, 'stats.json');
+    const candidate = report.plan.candidates.find(row => row.copyId === rows[1].id)!;
+    expect(candidate.eligible).toBe(false);
+    expect(candidate.differences).toContainEqual(expect.objectContaining({ field: 'protected.stats' }));
+    const file = path.join(directory, `numeric-stats-${slideKey}.json`);
     await applyConversionReport(db, report, catalog, identity, file);
-    expect(await bytes()).toEqual(before);
+    expect((await loadConversionState(db, f.chapter.id)).definitions.filter(row => rows.some(stats => stats.id === row.id)))
+      .toEqual(before.definitions.filter(row => rows.some(stats => stats.id === row.id)));
     await rollbackConversion(db, file, f.chapter.slug, identity);
-    expect(await bytes()).toEqual(before);
+    expect(await loadConversionState(db, f.chapter.id)).toEqual(before);
   });
+  it('stats config and database jsonb bytes stay unchanged during APPLY and UNDO', async () => {
+    // Immutable history prevents row deletion; drop only this owned clone on teardown.
+    const statsFixture = createK61PgFixture('conversion');
+    try {
+      await statsFixture.setup();
+      const db = statsFixture.runtime;
+      const identity = (await readDbIdentity(db)).dbIdentity;
+      const f = await fixture(db);
+      const createStats = (slideKey: string, displayOrder: number, isCustom = false) => {
+        const config = { hasOverride: true, stats: [{ label: 'Exact', value: '42' }] };
+        return db.$transaction(tx => initialChapterStats(tx, { slideKey, config, expectedRevision: 0,
+          actorRef: 'conversion-fixture', create: statsConfigVersion => tx.slideDefinition.create({ data: {
+            chapterId: f.chapter.id, slideKey, label: 'Global Stats', section: 'Stats', templateKey: 'stats',
+            slideType: 'STATIC', displayOrder, isCustom, config, statsConfigVersion,
+          } }),
+        }));
+      };
+      const stats = await createStats('slide_28_global_stats', 80);
+      const clone = await createStats('slide_28_global_stats__clone_1', 81, true);
+      expect(await db.statsChangeHistory.count()).toBe(2);
+      const bytes = () => db.$queryRaw(Prisma.sql`SELECT "id", "config"::text AS bytes FROM "SlideDefinition" WHERE "id" IN (${stats.id}, ${clone.id}) ORDER BY "id"`);
+      const before = await bytes();
+      const report = await createConversionReport(db, f.chapter.slug, catalog, identity);
+      expect(report.plan.candidates.find(c => c.copyId === clone.id)?.eligible).toBe(false);
+      const file = path.join(directory, 'stats.json');
+      await applyConversionReport(db, report, catalog, identity, file);
+      expect(await bytes()).toEqual(before);
+      await rollbackConversion(db, file, f.chapter.slug, identity);
+      expect(await bytes()).toEqual(before);
+    } finally { await statsFixture.cleanup(); }
+  }, 15000);
   it('APPLY waits for the chapter lock before writing the backup or changing rows', async () => {
     const f = await fixture(); const report = await createConversionReport(db, f.chapter.slug, catalog, identity);
     let release!: () => void; let locked!: () => void;

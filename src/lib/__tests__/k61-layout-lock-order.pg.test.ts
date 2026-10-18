@@ -1,18 +1,16 @@
 // @vitest-environment node
 import { randomUUID } from 'node:crypto';
-import { Prisma, PrismaClient, type SlideDefinition } from '@prisma/client';
+import { Prisma, type SlideDefinition } from '@prisma/client';
 import { NextRequest } from 'next/server';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const url = process.env.K61_DB_URL;
-const state = vi.hoisted(() => ({ db: null as PrismaClient | null, actorId: '' }));
-vi.mock('@/lib/prisma', async () => {
-  const { PrismaClient } = await import('@prisma/client');
-  state.db = new PrismaClient({ datasources: { db: {
-    url: process.env.K61_DB_URL ?? 'postgresql://unused@127.0.0.1:1/unused',
-  } } });
-  return { prisma: state.db };
+const state = vi.hoisted(() => ({ actorId: '' }));
+const fixture = await vi.hoisted(async () => {
+  const { createK61PgFixture } = await import('./k61-pg-fixture');
+  return process.env.K61_DB_URL ? createK61PgFixture('layout') : null;
 });
+vi.mock('@/lib/prisma', async importOriginal => fixture ? { prisma: fixture.runtime } : importOriginal());
 // Session transport only: both routes, live authorization, locks, writes and
 // deferred history constraints execute unchanged against disposable PostgreSQL.
 vi.mock('@/lib/auth', () => ({ auth: async () => ({ user: { id: state.actorId } }) }));
@@ -20,7 +18,7 @@ import { GET, POST } from '@/app/api/chapters/[chapterId]/slide-definitions/layo
 import { PUT } from '@/app/api/chapters/[chapterId]/slide-definitions/[slideId]/route';
 import { saveCentralStats } from '../stats-change-history';
 
-const db = () => state.db!;
+const db = () => fixture!.runtime;
 const signal = () => {
   let resolve!: () => void;
   const promise = new Promise<void>(done => { resolve = done; });
@@ -71,7 +69,7 @@ async function raceWriters(first: Writer, expectedRevision: string, raceOptions:
   beforeRetry?: () => Promise<void>;
 } = {}) {
   const held = signal(), secondStarted = signal(), release = signal();
-  const monitor = new PrismaClient({ datasources: { db: { url } } });
+  const monitor = fixture!.owner;
   const original = db().$transaction.bind(db()) as (fn: TxCallback, options?: object) => Promise<unknown>;
   const pids: number[] = [], errors: unknown[] = [];
   const acquired: string[][] = [[], []];
@@ -170,16 +168,14 @@ async function raceWriters(first: Writer, expectedRevision: string, raceOptions:
 
 describe.skipIf(!url).sequential('K61 history writer versus 02E layout Save on real PostgreSQL', () => {
   beforeAll(async () => {
-    const parsed = new URL(url!);
-    if (parsed.hostname !== '127.0.0.1' || parsed.pathname !== '/k61_layout_lock' ||
-        process.env.INT_LOCK_DISPOSABLE !== '1') throw new Error('Owned disposable loopback INT-LOCK database required');
+    await fixture!.setup();
     state.actorId = randomUUID();
     await db().user.create({ data: { id: state.actorId, email: `${state.actorId}@fixture.invalid`,
       passwordHash: 'disabled-fixture', firstName: 'Fixture', lastName: 'Operator', role: 'SUPER_ADMIN' } });
     const central = await db().platformSettings.findUnique({ where: { id: 'singleton' } });
     await saveCentralStats({ expectedRevision: central?.centralStatsVersion ?? 0,
       globalStats: [{ value: '100', label: 'Members' }] }, state.actorId);
-  });
+  }, 15000);
   beforeEach(async () => {
     chapterId = randomUUID();
     await db().chapter.create({ data: { id: chapterId, slug: chapterId, name: 'INT-LOCK fixture',
@@ -188,7 +184,7 @@ describe.skipIf(!url).sequential('K61 history writer versus 02E layout Save on r
       label: 'Stats', slideType: 'DATA_DRIVEN', section: 'Stats', templateKey: 'stats',
       displayOrder: 1, isEnabled: true, config: {} } })).id;
   });
-  afterAll(() => db().$disconnect());
+  afterAll(async () => { await fixture!.cleanup(); }, 15000);
 
   it.each(['layout', 'stats'] as const)('barrier: %s first commits both writes within 10s with exactly one waiter', async first => {
     const initial = await layout();

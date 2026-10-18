@@ -1,7 +1,7 @@
 import { PrismaClient } from '@prisma/client';
 
 /** Each suite clones an empty, quiescent, migrated scratch fixture. */
-export function createK61PgFixture(suite: 'stats' | 'guards' | 'locks') {
+export function createK61PgFixture(suite: 'stats' | 'guards' | 'locks' | 'layout' | 'conversion') {
   const source = new URL(process.env.K61_DB_URL!);
   if (!['postgres:', 'postgresql:'].includes(source.protocol)
     || source.hostname !== '127.0.0.1' || !/^\/k61_[a-z0-9_]+$/.test(source.pathname)
