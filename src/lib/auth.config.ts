@@ -272,6 +272,11 @@ export const authConfig: NextAuthConfig = {
       // Its server page/API still enforces the current chapter permission.
       const isBillingPath = pathname === "/account/renew" || /^\/[^/]+\/billing(?:\/|$)/.test(pathname);
       if (isBillingPath) return auth?.user?.role === "SUPER_ADMIN" || auth?.user?.role === "CHAPTER_ADMIN";
+      if (auth?.user?.role === "LT_MEMBER" &&
+        hasShowrunnerGrant(auth.user.allowedPages, auth.user.designations) &&
+        /^\/[^/]+\/settings(?:\/|$)/.test(pathname)) {
+        return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+      }
       const pagePlanMap = auth?.user?.pagePlanMap as Record<string, import("@/lib/plans").PagePlanValue> | undefined;
 
       // Seat limit lockout: if active members exceed chapter seatCeiling + 3 grace,

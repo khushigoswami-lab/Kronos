@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { authorizeChapterAction } from "@/lib/authorization/chapter-action";
-import { userMayAccessChapterRoute } from "@/lib/chapter-api-access";
 import { prisma } from "@/lib/prisma";
 import { z } from "zod";
 
@@ -27,9 +26,9 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    if (
-      session.user.role !== "SUPER_ADMIN" && !(await userMayAccessChapterRoute(session.user, chapterId))
-    ) {
+    const access = await authorizeChapterAction(session, chapterId, "member.read");
+    if (!access.ok) return access.response;
+    if (access.actor.capabilities.includes("ppt.edit") && !access.actor.capabilities.includes("settings.manage")) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
 

@@ -68,13 +68,16 @@ async function validateOwnedAssets(payload: z.infer<typeof payloadSchema>, chapt
   return assets.length === ids.size;
 }
 
-async function authorizeDraft(chapterId: string) {
-  return authorizeChapterAction(await auth(), chapterId, "chapter.manage");
+async function authorizeDraft(chapterId: string, capability: "ppt.read" | "ppt.edit") {
+  const session = await auth();
+  const manager = await authorizeChapterAction(session, chapterId, "chapter.manage");
+  if (manager.ok || manager.response.status !== 403) return manager;
+  return authorizeChapterAction(session, chapterId, capability);
 }
 
 export async function GET(_request: NextRequest, { params }: RouteParams) {
   const { chapterId } = await params;
-  const authorization = await authorizeDraft(chapterId);
+  const authorization = await authorizeDraft(chapterId, "ppt.read");
   if (!authorization.ok) return authorization.response;
 
   const draft = await prisma.chapterPptDraft.findUnique({
@@ -90,7 +93,7 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
 
 export async function PUT(request: NextRequest, { params }: RouteParams) {
   const { chapterId } = await params;
-  const authorization = await authorizeDraft(chapterId);
+  const authorization = await authorizeDraft(chapterId, "ppt.edit");
   if (!authorization.ok) return authorization.response;
 
   const parsed = putSchema.safeParse(await request.json().catch(() => null));
