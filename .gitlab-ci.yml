@@ -222,7 +222,8 @@ ppt-service-pytest:
     - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH =~ /^hotfix\/.+/'
   before_script:
     # Metric-compatible Arial/Calibri faces; matches the runtime Dockerfile.
-    - apt-get update && apt-get install -y --no-install-recommends ffmpeg git fonts-liberation fonts-crosextra-carlito npm
+    # Noto Sans: K6.1 stats fitting measures real glyph metrics; matches the runtime Dockerfile.
+    - apt-get update && apt-get install -y --no-install-recommends ffmpeg git fonts-liberation fonts-crosextra-carlito fonts-noto-core npm
     # Verified official glibc Node 24 for the real JS/TS geometry tests.
     - python scripts/ci/install-ppt-test-node.py
     # The real Python recognition fixtures invoke root Vitest and its TS plugins.
