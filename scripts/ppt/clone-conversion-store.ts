@@ -2,7 +2,7 @@
 import { Prisma, type PrismaClient, type SlideDefinition, type RoleSlideMapping } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 import { open, readFile } from 'node:fs/promises';
-import { buildConversionPlan, canonicalHash, type ConversionOptions, type ConversionPlan } from './clone-conversion-core.mjs';
+import { buildConversionPlan, canonicalHash, hasProtectedStats, type ConversionOptions, type ConversionPlan } from './clone-conversion-core.mjs';
 
 type Db = PrismaClient | Prisma.TransactionClient;
 const wire = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
@@ -13,7 +13,7 @@ export async function loadConversionState(db: Db, chapterId: string) {
     db.roleSlideMapping.findMany({ where: { chapterId }, orderBy: { id: 'asc' } }),
     db.roleDefinition.findMany({ where: { chapterId }, orderBy: { id: 'asc' } }),
     db.chapterDesignation.findMany({ where: { chapterId }, orderBy: [{ order: 'asc' }, { id: 'asc' }] }),
-    db.masterLayout.findMany({ where: { chapterId, isArchived: false }, orderBy: { id: 'asc' } }),
+    db.masterLayout.findMany({ where: { chapterId }, orderBy: { id: 'asc' } }),
     db.pptSequence.findMany({ where: { chapterId }, orderBy: { id: 'asc' } }),
     db.member.findMany({ where: { chapterId }, include: { profile: true }, orderBy: { id: 'asc' } }),
     db.chapterTheme.findUnique({ where: { chapterId } }),
@@ -24,7 +24,7 @@ export async function loadConversionState(db: Db, chapterId: string) {
 type State = Awaited<ReturnType<typeof loadConversionState>>;
 export type ConversionReport = { version: 1; identity: string; createdAt: string; state: State; stateHash: string; catalog: unknown[]; catalogHash: string; plan: ConversionPlan; reportHash: string };
 type TouchedState = { rows: SlideDefinition[]; mappings: RoleSlideMapping[]; nullableJsonNullIds: string[] };
-type Backup = { version: 1; batchId: string; identity: string; chapterId: string; chapterSlug: string; reportHash: string; beforeStateHash: string; before: TouchedState; after: TouchedState; roots: SlideDefinition[]; roles: State['roles']; backupHash: string };
+type Backup = { version: 2; batchId: string; identity: string; chapterId: string; chapterSlug: string; reportHash: string; beforeStateHash: string; afterStateHash: string; before: TouchedState; after: TouchedState; roots: SlideDefinition[]; roles: State['roles']; backupHash: string };
 
 const unsigned = <T extends object>(value: T, key: keyof T) => { const copy = { ...value }; delete copy[key]; return copy; };
 export async function createConversionReport(db: PrismaClient, slug: string, catalog: unknown[], identity: string, options: ConversionOptions = {}): Promise<ConversionReport> {
@@ -83,34 +83,22 @@ export async function applyConversionReport(db: PrismaClient, report: Conversion
     await lockScope(tx, chapterId);
     const state = await loadConversionState(tx, chapterId);
     if (state.chapter.slug !== slug) throw Error('Chapter identity changed.');
-    const candidates = report.plan.candidates.filter(candidate => candidate.status === 'identical');
-    if (!candidates.length) return { converted: 0, noop: true, backupFile: null };
+    const candidates = report.plan.candidates.filter(candidate => candidate.eligible && candidate.status === 'identical');
+    if (!candidates.length) throw Error('No eligible identical pairs; APPLY refused. Already linked rows are not applied twice.');
     const ids = candidates.map(candidate => candidate.copyId); const keys = candidates.map(candidate => candidate.copyKey);
     const rootIds = [...new Set(candidates.map(candidate => candidate.rootId!))];
     const before = touch(report.state, ids, keys);
-    // A repeat of this exact report is safe only if the entire current state is
-    // its prior post-state, except the known conversion fields/timestamp.
-    const normalized = wire(state);
-    for (const candidate of candidates) {
-      const current = normalized.definitions.find(row => row.id === candidate.copyId);
-      const old = report.state.definitions.find(row => row.id === candidate.copyId);
-      if (current?.copyOfSlideId === candidate.rootId && old) {
-        const expected = projectedRow(old, candidate.rootId!, new Date(current.updatedAt));
-        if (canonicalHash(current) !== canonicalHash(expected) || normalized.mappings.some(row => row.slideId === candidate.copyKey)) throw Error('Conversion state changed after Apply.');
-        Object.assign(current, old);
-        if (report.state.nullableJsonNullIds.includes(current.id)) normalized.nullableJsonNullIds.push(current.id);
-        normalized.mappings.push(...report.state.mappings.filter(row => row.slideId === candidate.copyKey));
-      }
-    }
-    normalized.mappings.sort((a, b) => a.id.localeCompare(b.id));
-    normalized.nullableJsonNullIds.sort();
-    const allLinked = candidates.every(candidate => state.definitions.find(row => row.id === candidate.copyId)?.copyOfSlideId === candidate.rootId);
-    if (allLinked && canonicalHash(normalized) === report.stateHash) return { converted: 0, noop: true, backupFile: null };
+    if (candidates.some(candidate => state.definitions.find(row => row.id === candidate.copyId)?.copyOfSlideId)) throw Error('Second APPLY refused: a candidate is already linked.');
     if (canonicalHash(state) !== report.stateHash) throw Error('Report/application drift: chapter data changed. Generate a new read-only report.');
+    if (state.definitions.some(row => (ids.includes(row.id) || rootIds.includes(row.id)) && hasProtectedStats(row))) throw Error('Protected stats row: conversion refuses whole-config writes.');
     const timestamp = new Date();
     const after: TouchedState = { rows: before.rows.map(row => projectedRow(row, candidates.find(candidate => candidate.copyId === row.id)!.rootId!, timestamp)), mappings: [], nullableJsonNullIds: [] };
-    const backup: Backup = { version: 1, batchId: randomUUID(), identity, chapterId, chapterSlug: slug, reportHash: report.reportHash,
-      beforeStateHash: report.stateHash, before, after, roots: state.definitions.filter(row => rootIds.includes(row.id)), roles: state.roles.filter(role => before.mappings.some(mapping => mapping.roleDefinitionId === role.id)), backupHash: '' };
+    const projected = wire(state);
+    projected.definitions = projected.definitions.map(row => after.rows.find(next => next.id === row.id) ?? row);
+    projected.mappings = projected.mappings.filter(row => !keys.includes(row.slideId));
+    projected.nullableJsonNullIds = projected.nullableJsonNullIds.filter(id => !ids.includes(id));
+    const backup: Backup = { version: 2, batchId: randomUUID(), identity, chapterId, chapterSlug: slug, reportHash: report.reportHash,
+      beforeStateHash: report.stateHash, afterStateHash: canonicalHash(projected), before, after, roots: state.definitions.filter(row => rootIds.includes(row.id)), roles: state.roles.filter(role => before.mappings.some(mapping => mapping.roleDefinitionId === role.id)), backupHash: '' };
     backup.backupHash = canonicalHash(unsigned(backup, 'backupHash'));
     validateBackup(backup, slug, identity);
     await writeDurableJson(backupFile, backup);
@@ -120,14 +108,15 @@ export async function applyConversionReport(db: PrismaClient, report: Conversion
     for (const candidate of candidates) await tx.slideDefinition.update({ where: { id: candidate.copyId }, data: {
       copyOfSlideId: candidate.rootId, config: {}, masterLayoutId: null, appliedLayoutSnapshot: Prisma.DbNull, updatedAt: timestamp,
     } });
-    const actual = touch(await loadConversionState(tx, chapterId), ids, keys);
-    if (canonicalHash(actual) !== canonicalHash(after)) throw Error('Post-apply state differs from the durable backup contract. Transaction rolled back.');
-    return { converted: candidates.length, noop: false, backupFile, backupHash: backup.backupHash, beforeHash: canonicalHash(before), afterHash: canonicalHash(after) };
+    const actual = await loadConversionState(tx, chapterId);
+    if (canonicalHash(actual) !== backup.afterStateHash || canonicalHash(touch(actual, ids, keys)) !== canonicalHash(after)) throw Error('Post-apply state differs from the durable backup contract. Transaction rolled back.');
+    return { converted: candidates.length, noop: false, backupFile, backupHash: backup.backupHash, beforeHash: backup.beforeStateHash, afterHash: backup.afterStateHash };
   }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 45_000 });
 }
 
 function validateBackup(backup: Backup, slug: string, identity: string) {
-  if (backup.version !== 1 || backup.identity !== identity || backup.chapterSlug !== slug || canonicalHash(unsigned(backup, 'backupHash')) !== backup.backupHash) throw Error('Backup integrity/identity/scope mismatch.');
+  if (backup.version !== 2 || backup.identity !== identity || backup.chapterSlug !== slug || canonicalHash(unsigned(backup, 'backupHash')) !== backup.backupHash || !/^[a-f0-9]{64}$/.test(backup.beforeStateHash) || !/^[a-f0-9]{64}$/.test(backup.afterStateHash)) throw Error('Backup integrity/identity/scope mismatch.');
+  if ([...(backup.before?.rows ?? []), ...(backup.roots ?? [])].some(hasProtectedStats)) throw Error('Protected stats backup: whole-config restoration refused.');
   if (!Array.isArray(backup.roots) || !Array.isArray(backup.roles) || backup.roots.some(root => root.chapterId !== backup.chapterId || root.copyOfSlideId || root.isArchived)
     || backup.roles.some(role => role.chapterId !== backup.chapterId)
     || !Array.isArray(backup.before?.nullableJsonNullIds) || !Array.isArray(backup.after?.nullableJsonNullIds)
@@ -152,14 +141,17 @@ export async function rollbackConversion(db: PrismaClient, backupFile: string, s
     if (state.chapter.slug !== slug) throw Error('Chapter identity changed.');
     const ids = backup.before.rows.map(row => row.id); const keys = backup.before.rows.map(row => row.slideKey);
     const current = touch(state, ids, keys);
-    if (canonicalHash(current) === canonicalHash(backup.before)) return { restored: 0, noop: true };
+    if (canonicalHash(state) === backup.beforeStateHash) return { restored: 0, noop: true };
+    // Hash every row in the chapter snapshot, including the complete copy graph.
+    // This intentionally refuses unrelated changes too, instead of overwriting.
+    if (canonicalHash(state) !== backup.afterStateHash) throw Error('Chapter/descendant state changed after APPLY; UNDO refuses drift.');
     if (canonicalHash(current) !== canonicalHash(backup.after) || canonicalHash(state.definitions.filter(row => backup.roots.some(root => root.id === row.id))) !== canonicalHash(backup.roots)
       || canonicalHash(state.roles.filter(role => backup.roles.some(before => before.id === role.id))) !== canonicalHash(backup.roles)) throw Error('Newer row, root, role or mapping state changed after Apply. Rollback would overwrite it.');
     const foreignMappingIdentity = await tx.roleSlideMapping.findMany({ where: { id: { in: backup.before.mappings.map(row => row.id) } } });
     if (foreignMappingIdentity.length) throw Error('Mapping identity was reused; rollback refuses overwrite.');
     for (const row of backup.before.rows) await tx.slideDefinition.update({ where: { id: row.id }, data: rowData(row, backup.before.nullableJsonNullIds.includes(row.id)) });
     if (backup.before.mappings.length) await tx.roleSlideMapping.createMany({ data: backup.before.mappings.map(row => ({ ...row, createdAt: new Date(row.createdAt), updatedAt: new Date(row.updatedAt) })) });
-    if (canonicalHash(touch(await loadConversionState(tx, backup.chapterId), ids, keys)) !== canonicalHash(backup.before)) throw Error('Rollback inverse verification failed. Transaction rolled back.');
-    return { restored: ids.length, noop: false, restoredHash: canonicalHash(backup.before) };
+    if (canonicalHash(await loadConversionState(tx, backup.chapterId)) !== backup.beforeStateHash) throw Error('Rollback inverse verification failed. Transaction rolled back.');
+    return { restored: ids.length, noop: false, restoredHash: backup.beforeStateHash };
   }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 45_000 });
 }
