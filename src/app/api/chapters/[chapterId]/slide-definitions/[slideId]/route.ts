@@ -11,7 +11,7 @@ import {
 } from "@/lib/slide-content-assets";
 import { z } from "zod";
 import { getPlatformCentralStats } from "@/lib/central-stats";
-import { updateChapterStats } from "@/lib/stats-change-history";
+import { updateChapterStats, updateChapterStatsArchive } from "@/lib/stats-change-history";
 import { isStatsSlideKey, hasStatsCards, statsCardsWarning, resolveEffectiveStatsSlideConfig, readStatsJson, StatsConfigError, expectedStatsRevisionSchema } from "@/lib/central-stats-resolver";
 import { isLayoutCompatible } from "@/lib/ppt/layout-compat";
 import type { MasterLayoutDocument } from "@/lib/ppt/master-layout";
@@ -110,6 +110,7 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
     if (validated.isArchived === true) {
       const archiveUrl = new URL(request.url);
       archiveUrl.searchParams.delete('deleteAllCopies');
+      if (expectedRevision !== undefined) archiveUrl.searchParams.set('expectedRevision', String(expectedRevision));
       return DELETE(new NextRequest(archiveUrl, { method: 'DELETE' }), { params });
     }
 
@@ -212,13 +213,19 @@ export async function DELETE(request: NextRequest, { params }: RouteParams) {
       if (existing.isArchived) return NextResponse.json({ code: 'SLIDE_ARCHIVED', error: 'This slide is already archived. Restore it from Deleted slides.' }, { status: 409 });
 
       let allIds = [slideId];
+      let statsArchive = isStatsSlideKey(existing.slideKey);
+      if (!statsArchive && existing.copyOfSlideId) {
+        const [identity] = await tx.$queryRaw<Array<{ stats: boolean }>>`SELECT public.release1_is_stats_definition(${existing.slideKey}, ${existing.copyOfSlideId}) AS stats`;
+        statsArchive = identity.stats;
+      }
       if (deleteAllCopies) {
         if (existing.copyOfSlideId) return copyIntegrityResponse();
         const copies = await tx.slideDefinition.findMany({
           where: { chapterId, copyOfSlideId: slideId, isArchived: false },
-          orderBy: { displayOrder: 'asc' }, select: { id: true },
+          orderBy: { displayOrder: 'asc' }, select: { id: true, slideKey: true },
         });
         allIds = [slideId, ...copies.map(copy => copy.id)];
+        statsArchive ||= copies.some(copy => isStatsSlideKey(copy.slideKey));
         // Check every selected dependency, including foreign/nested corruption.
         const foreign = await tx.slideDefinition.findFirst({
           where: { copyOfSlideId: { in: allIds }, chapterId: { not: chapterId } }, select: { id: true },
@@ -234,7 +241,17 @@ export async function DELETE(request: NextRequest, { params }: RouteParams) {
 
       const archiveBatchId = randomUUID();
       const archivedAt = new Date();
-      await tx.slideDefinition.updateMany({
+      if (statsArchive) {
+        const supplied = request.nextUrl.searchParams.get('expectedRevision');
+        const body = request.body ? await readStatsJson(request) as { expectedRevision?: unknown } : undefined;
+        const expectedRevision = body && Object.hasOwn(body, 'expectedRevision') ? body.expectedRevision : (supplied === null ? undefined : supplied.trim() ? Number(supplied) : null);
+        await updateChapterStatsArchive(tx, { ids: allIds, chapterId, actorRef: authorization.actor.userId, expectedRevision, expectedSlideId: slideId,
+          data: { isArchived: true, archiveBatchId, archivedAt, updatedBy: authorization.actor.userId },
+          reauthorize: async () => {
+            const live = await authorizeChapterAction(await auth(), chapterId, "ppt.edit");
+            return live.ok && live.actor.userId === authorization.actor.userId;
+          } });
+      } else await tx.slideDefinition.updateMany({
         where: { chapterId, id: { in: allIds }, isArchived: false },
         // isEnabled/order/config/layout and role mappings are the before-image.
         // Never unlink assets while this operation is recoverable.
@@ -244,6 +261,7 @@ export async function DELETE(request: NextRequest, { params }: RouteParams) {
         archiveBatchId, archivedAt, recoverableUntil: new Date(archivedAt.getTime() + 30 * 24 * 60 * 60 * 1000), count: allIds.length });
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
   } catch (error) {
+    if (error instanceof StatsConfigError) return NextResponse.json({ code: error.code, error: error.code }, { status: error.status });
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2034') return NextResponse.json({ code: 'SLIDE_CHANGED', error: 'Slides changed during deletion. Refresh and retry.' }, { status: 409 });
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2003') return copyIntegrityResponse();
     console.error("Error deleting slide definition:", error);

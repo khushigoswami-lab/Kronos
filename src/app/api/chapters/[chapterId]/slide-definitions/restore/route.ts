@@ -4,6 +4,8 @@ import { authorizeChapterAction } from "@/lib/authorization/chapter-action";
 import { prisma } from "@/lib/prisma";
 import { z } from "zod";
 import { Prisma } from "@prisma/client";
+import { updateChapterStatsArchive } from "@/lib/stats-change-history";
+import { isStatsSlideKey, StatsConfigError } from "@/lib/central-stats-resolver";
 import { buildCopyIndex, copyDefinitionMetadata } from "@/lib/ppt/copy-follows-original.mjs";
 
 interface RouteParams {
@@ -79,7 +81,15 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
           slide.displayOrder = displayOrder;
         }
       }
-      await tx.slideDefinition.updateMany({
+      const statsRestore = slides.some(slide => isStatsSlideKey(slide.slideKey) || isStatsSlideKey(index.rootFor(slide)?.slideKey ?? ''));
+      if (statsRestore) {
+        await updateChapterStatsArchive(tx, { ids: requestedIds, chapterId, actorRef: authorization.actor.userId,
+          data: { isArchived: false, archiveBatchId: null, archivedAt: null, updatedBy: authorization.actor.userId },
+          reauthorize: async () => {
+            const live = await authorizeChapterAction(await auth(), chapterId, "ppt.edit");
+            return live.ok && live.actor.userId === authorization.actor.userId;
+          } });
+      } else await tx.slideDefinition.updateMany({
         where: { id: { in: requestedIds }, chapterId, isArchived: true },
         // Historical enable flags overwritten by older code cannot be inferred.
         // Keep the stored value and all settings/mappings/assets.
@@ -91,6 +101,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
 
   } catch (error) {
+    if (error instanceof StatsConfigError) return NextResponse.json({ code: error.code, error: error.code }, { status: error.status });
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2034') {
       return NextResponse.json({ code: 'RESTORE_CONFLICT', error: 'Slides changed during recovery. Refresh Deleted slides and retry.' }, { status: 409 });
     }

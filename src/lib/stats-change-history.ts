@@ -112,6 +112,36 @@ export async function updateChapterStats(tx: Tx, args: {
     beforeRevision: revision, afterRevision: next, beforeSnapshot: before, afterSnapshot: await readStatsSnapshot(tx,args.id,false), changedGroups: ['CHAPTER_STATS'] });
   return saved;
 }
+
+/** Archive metadata is protected even when the stats projection is unchanged. */
+export async function updateChapterStatsArchive(tx: Tx, args: {
+  ids: string[]; chapterId: string; actorRef: string; expectedRevision?: unknown; expectedSlideId?: string;
+  data: { isArchived: boolean; archiveBatchId: string | null; archivedAt: Date | null; updatedBy: string };
+  reauthorize: () => Promise<boolean>;
+}) {
+  await tx.$queryRaw`SELECT "id" FROM "Chapter" WHERE "id" = ${args.chapterId} FOR NO KEY UPDATE`;
+  const slides = await tx.$queryRaw<Array<{ id: string; statsConfigVersion: number | null; stats: boolean }>>`
+    SELECT "id", "statsConfigVersion", public.release1_is_stats_definition("slideKey", "copyOfSlideId") AS stats
+    FROM "SlideDefinition" WHERE "chapterId" = ${args.chapterId} AND "id" IN (${Prisma.join(args.ids)}) ORDER BY "id" FOR UPDATE`;
+  if (slides.length !== args.ids.length) throw new StatsConfigError('STATS_VERSION_CONFLICT', 409);
+  if (!await args.reauthorize()) throw new StatsConfigError('FORBIDDEN', 403);
+  for (const slide of slides) {
+    if (!slide.stats) continue;
+    const revision = slide.statsConfigVersion ?? 0;
+    const expected = args.expectedSlideId === slide.id ? args.expectedRevision : undefined;
+    const next = assertStatsRevision(expected === undefined ? revision : expected, revision);
+    const before = await readStatsSnapshot(tx, slide.id, false);
+    hashStatsSnapshot(before);
+    await tx.slideDefinition.update({ where: { id: slide.id, chapterId: args.chapterId }, data: { ...args.data, statsConfigVersion: next } });
+    await writeStatsChangeHistory(tx, { chapterId: args.chapterId, slideDefinitionId: slide.id, actorRef: args.actorRef,
+      beforeRevision: revision, afterRevision: next, beforeSnapshot: before, afterSnapshot: await readStatsSnapshot(tx, slide.id, false), changedGroups: ['CHAPTER_STATS'] });
+  }
+  const otherIds = slides.filter(slide => !slide.stats).map(slide => slide.id);
+  if (otherIds.length) await tx.slideDefinition.updateMany({
+    where: { chapterId: args.chapterId, id: { in: otherIds }, isArchived: !args.data.isArchived }, data: args.data,
+  });
+}
+
 export async function initialChapterStats<T extends { id: string; chapterId: string }>(tx: Tx, args: { slideKey: string; config: unknown; expectedRevision: unknown; actorRef: string; create: (revision: number) => Promise<T> }) {
   const config = args.config as Record<string, unknown> | null;
   const hasStats = isStatsSlideKey(args.slideKey) && (!config || typeof config !== 'object' || Array.isArray(config) || ['stats','hasOverride','title'].some(k => Object.hasOwn(config,k)));
