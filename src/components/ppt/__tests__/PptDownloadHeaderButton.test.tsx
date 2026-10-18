@@ -142,6 +142,16 @@ describe("PptDownloadHeaderButton", () => {
       expect(alert).toHaveTextContent("Reference: 22222222. Quote this if you ask for help.");
     }
     expect(alert).not.toHaveTextContent(/private backend|\/srv\/|secret=/);
+    if (failure === "queue") {
+      const retry = within(dialog).getByRole("button", { name: "Try Again" });
+      expect(retry).toBeDisabled();
+      fireEvent.click(retry);
+      expect(submissions).toBe(1);
+      // Let the real component timer observe an expired server deadline;
+      // the full matrix checks the exact 6999ms/7000ms boundary with fake timers.
+      vi.spyOn(Date, "now").mockReturnValue(Date.now() + 7_000);
+      await waitFor(() => expect(retry).toBeEnabled(), { timeout: 2_000 });
+    }
     fireEvent.click(within(dialog).getByRole("button", { name: "Try Again" }));
     expect(await within(dialog).findByRole("link", { name: "Download Deck (ZIP)" })).toHaveAttribute("download", "meeting.zip");
     expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument();

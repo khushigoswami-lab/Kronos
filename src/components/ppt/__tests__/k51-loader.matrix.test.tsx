@@ -5,7 +5,7 @@ import { PptDownloadHeaderButton } from "../PptDownloadHeaderButton";
 import { MeetingBuildPanel } from "@/components/showrunner/MeetingBuildPanel";
 import PPTBuilderPage from "@/app/(dashboard)/[chapterSlug]/ppt-builder/page";
 import { applyTheme, assertLoaderContrast, contrastPairs, type Theme } from "./k51-matrix/theme";
-import { chapterId, copy, job, now, retryJobId, seed, states, surfaces, urls, type Surface } from "./k51-matrix/fixtures";
+import { browserDownload, chapterId, copy, job, now, resumeNote, retryJobId, seed, states, surfaces, unzip, urls, type Surface } from "./k51-matrix/fixtures";
 
 const data = vi.hoisted(() => ({
   members: { data: [] }, sequences: [], presets: [],
@@ -60,16 +60,37 @@ function loader() {
   expect(current, "screen must mount the shared progress card").not.toBeNull();
   return current!;
 }
-function assertState(state: typeof states[number], theme: Theme) {
+function assertState(state: typeof states[number], theme: Theme, elapsed = "1:05", externalDownload = false) {
   expect(screen.getAllByTestId("generate-status-line")).toHaveLength(1);
   expect(screen.getByTestId("generate-status-line").textContent).toBe(copy[state][0]);
   const card = loader();
-  expect([...card.querySelectorAll("p, span")].some((element) => element.textContent === copy[state][1])).toBe(true);
+  const failure = state === "Failed with Try Again" || state.startsWith("HTTP");
+  // Compare ALL text in the card, including footer/helper/note/action. Repeated
+  // or conflicting copy must fail; finding one matching descendant is insufficient.
+  const walker = document.createTreeWalker(card, NodeFilter.SHOW_TEXT);
+  const actual: string[] = [];
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    const text = node.textContent?.replace(/\s+/g, " ").trim();
+    if (text) actual.push(text);
+  }
+  const expected = [copy[state][0]] as string[];
+  if (state !== "Ready" && !failure) expected.push("Elapsed", state === "Long-running" ? "5:26" : state === "Reconnecting" ? "1:06" : elapsed);
+  expected.push(copy[state][1]);
+  if (!failure && state !== "Ready") expected.push("Usually takes about 3 to 4 minutes.", resumeNote());
+  if (failure) expected.push("Try Again");
+  if (state === "Ready") {
+    // Meeting Build deliberately owns its one Download/Review control outside
+    // the loader. Still compare the entire card and require both helper lines.
+    expect(card.querySelectorAll("a[download]")).toHaveLength(externalDownload ? 0 : 1);
+    if (!externalDownload) expected.push("Download Deck (ZIP)");
+    expected.push(unzip, browserDownload);
+  }
+  expect(actual.join(" ")).toBe(expected.join(" "));
   expect(card.textContent).not.toMatch(/\d+\s*%|minutes? left|seconds? left/i);
   expect(card.querySelector('[style*="%"]')).toBeNull();
   expect(card.querySelector("[aria-valuenow]")).toBeNull();
   assertLoaderContrast(card, theme);
-  if (state !== "Failed with Try Again") expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  if (!failure) expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 }
 beforeEach(() => {
   vi.useFakeTimers(); vi.setSystemTime(now);
@@ -100,7 +121,13 @@ describe.each(surfaces)("K5.1 %s", (surface) => {
         if (url === urls().statusUrl) {
           polls++;
           if (state === "Reconnecting" && polls === 2) throw new TypeError("synthetic offline network blip");
-          return new Response(JSON.stringify(job(status)), { status: 200 });
+          if (state.startsWith("HTTP")) {
+            const http = Number(state.slice(5));
+            return new Response(JSON.stringify({ error: "private HTTP detail" }), { status: http, headers: { "Retry-After": "7" } });
+          }
+          const responseJob = job(status);
+          if (state === "Long-running") responseJob.startedAt = new Date(now - 326_000).toISOString();
+          return new Response(JSON.stringify(responseJob), { status: 200 });
         }
         // Unrelated reads used by the real pages (never hit a live server).
         expect(url).toMatch(/^\/api\/(?:ppt\/(?:slide-schemas|auto-generate)|chapters\/chapter-1\/(?:bni-fetch\/status|ppt-draft|slide-definitions))/);
@@ -108,6 +135,13 @@ describe.each(surfaces)("K5.1 %s", (surface) => {
       });
       const autoClick = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
       const first = await mount(surface, scope.meetingDate);
+      if (["HTTP 502", "HTTP 503", "HTTP 504"].includes(state)) {
+        // A gateway blip is NOT a failed deck: exhaust the existing 12-poll
+        // recovery budget before checking the terminal service-unavailable card.
+        expect(loader()).toHaveTextContent("Reconnecting...");
+        expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+        await act(async () => { await vi.advanceTimersByTimeAsync(70_000); });
+      }
       if (state === "Reconnecting") {
         assertState("Building slides", theme);
         await act(async () => { await vi.advanceTimersByTimeAsync(1100); });
@@ -123,12 +157,26 @@ describe.each(surfaces)("K5.1 %s", (surface) => {
         expect(polls).toBeGreaterThan(oldPolls);
         expect(loader()).toHaveTextContent("Elapsed 1:05");
       }
-      assertState(state, theme);
-      expect(fetchSpy.mock.calls.filter(([, init]) => init?.method === "POST")).toHaveLength(0);
+      assertState(state, theme, "1:05", surface === "Meeting Build");
+      if (state === "HTTP 429") {
+        const retry = screen.getByRole("button", { name: "Try Again" });
+        expect(retry).toBeDisabled();
+        fireEvent.click(retry);
+        expect(fetchSpy.mock.calls.filter(([, init]) => init?.method === "POST")).toHaveLength(0);
+        await act(async () => { await vi.advanceTimersByTimeAsync(6_999); });
+        expect(retry).toBeDisabled();
+        await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+        expect(retry).toBeEnabled();
+        fireEvent.click(retry);
+        await flush();
+        assertState("Ready", theme, "1:05", surface === "Meeting Build");
+        expect(fetchSpy.mock.calls.filter(([, init]) => init?.method === "POST")).toHaveLength(1);
+      }
+      if (state !== "HTTP 429") expect(fetchSpy.mock.calls.filter(([, init]) => init?.method === "POST")).toHaveLength(0);
       if (state === "Reconnecting") {
         await act(async () => { await vi.advanceTimersByTimeAsync(1600); });
         expect(polls).toBe(3);
-        assertState("Building slides", theme);
+        assertState("Building slides", theme, "1:07");
         expect(localStorage.getItem(scope.storageKey)).toBe(scope.stored);
       }
       if (state === "Failed with Try Again") {
@@ -136,7 +184,7 @@ describe.each(surfaces)("K5.1 %s", (surface) => {
         expect(document.querySelectorAll("a[download]")).toHaveLength(0);
         fireEvent.click(screen.getByRole("button", { name: "Try Again" }));
         await flush();
-        assertState("Ready", theme);
+        assertState("Ready", theme, "1:05", surface === "Meeting Build");
         const posts = fetchSpy.mock.calls.filter(([, init]) => init?.method === "POST");
         expect(posts).toHaveLength(1);
         const payload = JSON.parse(String(posts[0][1]?.body));
@@ -146,7 +194,7 @@ describe.each(surfaces)("K5.1 %s", (surface) => {
         expect(screen.getByRole("link", { name: "Download Deck (ZIP)" })).toHaveAttribute("href", urls(retryJobId).downloadUrl);
         expect(JSON.parse(localStorage.getItem(scope.storageKey)!).jobId).toBe(retryJobId);
       }
-      if (state === "Ready" || state === "Failed with Try Again") {
+      if (state === "Ready" || state === "Failed with Try Again" || state === "HTTP 429") {
         const link = screen.getByRole("link", { name: "Download Deck (ZIP)" });
         expect(link).toHaveAttribute("download", "meeting.zip");
         expect(document.querySelectorAll("a[download]")).toHaveLength(1);

@@ -55,9 +55,7 @@ beforeEach(() => {
 function assertWarning(visible: boolean) {
   // loader-spec.md 3.2 Ready: "{N} slides . {size} . built in {mm:ss}. Available until {expiry}."
   expect(screen.getByTestId("generate-status-line")).toHaveTextContent("Your Deck Is Ready");
-  expect(screen.getByText(/2 slides.*163 MB.*built in 0:42/)).toHaveTextContent(
-    `Available until ${new Date("2026-10-19T10:00:42Z").toLocaleString()}.`,
-  );
+  expect(screen.getByText(`2 slides . 163 MB . built in 0:42. Available until ${new Date("2026-10-19T10:00:42Z").toLocaleString()}.`)).toBeInTheDocument();
   if (visible) {
     expect(screen.getByText("Test Broken Slide")).toBeInTheDocument();
     expect(screen.getByText(/Its layout is missing\./)).toBeInTheDocument();
