@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 import { prisma } from './prisma';
-import { expectedStatsRevisionSchema, isStatsSlideKey, statsGroupSchema, statsTitleSchema, StatsConfigError, type UpdateCentralStatsInput } from './central-stats-resolver';
+import { expectedStatsRevisionSchema, isStatsSlideKey, statsGroupSchema, statsTitleSchema, updateCentralStatsSchema, StatsConfigError, type UpdateCentralStatsInput } from './central-stats-resolver';
 
 type Tx = Prisma.TransactionClient;
 export function hashStatsSnapshot(canonical: string): string {
@@ -36,12 +36,18 @@ export async function writeStatsChangeHistory(tx: Tx, input: {
 }
 
 export async function saveCentralStats(input: UpdateCentralStatsInput, actorRef: string) {
+  const parsed = updateCentralStatsSchema.safeParse(input);
+  if (!parsed.success) throw new StatsConfigError('STATS_CONFIG_INVALID', 422);
+  input = parsed.data;
   try {
     return await prisma.$transaction(async tx => {
       // Revalidate the live trusted actor inside the save transaction.
       const actor = await tx.user.findUnique({ where: { id: actorRef }, select: { role: true, status: true, activationPending: true } });
       if (!actor || actor.role !== 'SUPER_ADMIN' || actor.status !== 'ACTIVE' || actor.activationPending) throw new StatsConfigError('FORBIDDEN', 403);
       const rows = await tx.$queryRaw<Array<{ centralStatsVersion: number | null }>>`SELECT "centralStatsVersion" FROM "PlatformSettings" WHERE "id" = 'singleton' FOR UPDATE`;
+      // The lock may have waited while the actor's trusted permissions changed.
+      const lockedActor = await tx.user.findUnique({ where: { id: actorRef }, select: { role: true, status: true, activationPending: true } });
+      if (!lockedActor || lockedActor.role !== 'SUPER_ADMIN' || lockedActor.status !== 'ACTIVE' || lockedActor.activationPending) throw new StatsConfigError('FORBIDDEN', 403);
       const current = rows[0]?.centralStatsVersion ?? 0;
       const next = assertStatsRevision(input.expectedRevision, current);
       const before = await readStatsSnapshot(tx, 'singleton', true);
@@ -61,15 +67,25 @@ export async function saveCentralStats(input: UpdateCentralStatsInput, actorRef:
   }
 }
 
-function validateChapterGroup(config: unknown): void {
+function validateChapterGroup(config: unknown): Record<string, unknown> {
   if (!config || typeof config !== 'object' || Array.isArray(config)) throw new StatsConfigError('STATS_CONFIG_INVALID', 422);
   const value = config as Record<string, unknown>;
+  const normalized = { ...value };
   if (value.hasOverride !== undefined && typeof value.hasOverride !== 'boolean') throw new StatsConfigError('STATS_CONFIG_INVALID', 422);
-  if (value.title !== undefined && !statsTitleSchema.safeParse(value.title).success) throw new StatsConfigError('STATS_CONFIG_INVALID', 422);
+  if (value.title !== undefined) {
+    const title = statsTitleSchema.safeParse(value.title);
+    if (!title.success) throw new StatsConfigError('STATS_CONFIG_INVALID', 422);
+    normalized.title = title.data;
+  }
   // Switching to Central is explicit; dormant rows must be cleared by the caller.
   if (value.hasOverride === false) {
     if (value.stats !== undefined && value.stats !== null && (!Array.isArray(value.stats) || value.stats.length !== 0)) throw new StatsConfigError('STATS_CONFIG_INVALID', 422);
-  } else if (!statsGroupSchema.safeParse(value.stats).success) throw new StatsConfigError('STATS_CONFIG_INVALID', 422);
+  } else {
+    const stats = statsGroupSchema.safeParse(value.stats);
+    if (!stats.success) throw new StatsConfigError('STATS_CONFIG_INVALID', 422);
+    normalized.stats = stats.data;
+  }
+  return normalized;
 }
 
 export async function updateChapterStats(tx: Tx, args: {
@@ -77,6 +93,8 @@ export async function updateChapterStats(tx: Tx, args: {
   data: Prisma.SlideDefinitionUpdateInput; where: Prisma.SlideDefinitionWhereUniqueInput;
   reauthorize: () => Promise<boolean>;
 }) {
+  // Match layout writers: Chapter first, then SlideDefinition, then history FKs.
+  await tx.$queryRaw`SELECT "id" FROM "Chapter" WHERE "id" = ${args.chapterId} FOR NO KEY UPDATE`;
   const [current] = await tx.$queryRaw<Array<{ statsConfigVersion: number | null; slideKey: string }>>`SELECT "statsConfigVersion","slideKey" FROM "SlideDefinition" WHERE "id" = ${args.id} AND "chapterId" = ${args.chapterId} FOR UPDATE`;
   if (!current) throw new StatsConfigError('STATS_VERSION_CONFLICT', 409);
   if (!await args.reauthorize()) throw new StatsConfigError('FORBIDDEN', 403);
@@ -87,9 +105,9 @@ export async function updateChapterStats(tx: Tx, args: {
   if (before === projection.snapshot) return tx.slideDefinition.update({ where: args.where, data: args.data });
   const revision = current.statsConfigVersion ?? 0;
   const next = assertStatsRevision(args.expectedRevision, revision);
-  validateChapterGroup(args.data.config);
+  const config = validateChapterGroup(args.data.config) as Prisma.InputJsonObject;
   hashStatsSnapshot(before);
-  const saved = await tx.slideDefinition.update({ where: args.where, data: { ...args.data, statsConfigVersion: next } });
+  const saved = await tx.slideDefinition.update({ where: args.where, data: { ...args.data, config, statsConfigVersion: next } });
   await writeStatsChangeHistory(tx, { chapterId: args.chapterId, slideDefinitionId: args.id, actorRef: args.actorRef,
     beforeRevision: revision, afterRevision: next, beforeSnapshot: before, afterSnapshot: await readStatsSnapshot(tx,args.id,false), changedGroups: ['CHAPTER_STATS'] });
   return saved;
@@ -99,7 +117,9 @@ export async function initialChapterStats<T extends { id: string; chapterId: str
   const hasStats = isStatsSlideKey(args.slideKey) && (!config || typeof config !== 'object' || Array.isArray(config) || ['stats','hasOverride','title'].some(k => Object.hasOwn(config,k)));
   if (!hasStats) return args.create(0);
   assertStatsRevision(args.expectedRevision,0);
-  validateChapterGroup(config);
+  // The existing create callback closes over this config object; normalize it
+  // before creation so the first persisted projection and history are identical.
+  Object.assign(config!, validateChapterGroup(config));
   const before = await missingSnapshot(tx,false);
   const saved = await args.create(1);
   await writeStatsChangeHistory(tx, { chapterId: saved.chapterId, slideDefinitionId: saved.id, actorRef: args.actorRef,
