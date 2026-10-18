@@ -25,37 +25,55 @@ function setup() {
 }
 
 describe("02E layout save hook", () => {
-  it.each(["toggle", "add section", "rename section", "reorder sections", "delete section", "create", "clone", "archive", "restore"])("advances only its own baseline after %s, then supports two Saves", async () => {
+  it("toggle adopts only the server-confirmed revision, then drag and two Saves succeed", async () => {
     const hook = setup();
     await waitFor(() => expect(hook.result.current.ready).toBe(true));
-    await act(async () => { await hook.result.current.withImmediateLayoutWrite(async () => { hook.ownChange(); return "result"; }); });
+    await act(async () => { await hook.result.current.toggle("a", false); });
     await act(async () => { await hook.result.current.save(draft); });
     await act(async () => { await hook.result.current.save(draft); });
     const posts = hook.fetcher.mock.calls.filter(([, options]) => options?.method === "POST");
-    expect(JSON.parse(posts[0][1]!.body as string).expectedRevision).toBe("own-write");
+    expect(JSON.parse(posts[0][1]!.body as string)).toEqual({ expectedRevision: "r1", changes: [{ id: "a", isEnabled: false }] });
+    expect(JSON.parse(posts[1][1]!.body as string).expectedRevision).toBe("r2");
     expect(hook.result.current.isStale).toBe(false);
     hook.unmount(); hook.client.clear();
   });
-  it("does not bless a foreign change before an immediate write: the next Save still gets 409", async () => {
+  it("never absorbs a foreign change during toggle; keeps the draft and requires Reload", async () => {
     const hook = setup();
     await waitFor(() => expect(hook.result.current.ready).toBe(true));
+    const before = structuredClone(draft);
     hook.changeElsewhere();
-    let wrote = false;
-    await act(async () => { await expect(hook.result.current.withImmediateLayoutWrite(async () => { wrote = true; hook.ownChange(); })).rejects.toThrow(STALE_LAYOUT_MESSAGE); });
-    expect(wrote).toBe(false);
+    await act(async () => { await expect(hook.result.current.toggle("a", false)).rejects.toThrow(STALE_LAYOUT_MESSAGE); });
+    expect(hook.result.current.isStale).toBe(true);
+    expect(draft).toEqual(before);
+    expect(hook.refetch).toHaveBeenCalledTimes(1);
     await act(async () => { await expect(hook.result.current.save(draft)).rejects.toThrow(STALE_LAYOUT_MESSAGE); });
-    const post = hook.fetcher.mock.calls.find(([, options]) => options?.method === "POST")!;
-    expect(JSON.parse(post[1]!.body as string).expectedRevision).toBe("r1");
+    hook.unmount(); hook.client.clear();
+  });
+  it("a foreign write after the toggle commits is not absorbed: the drag Save still gets 409", async () => {
+    const hook = setup();
+    await waitFor(() => expect(hook.result.current.ready).toBe(true));
+    const transport = hook.fetcher.getMockImplementation()!;
+    hook.fetcher.mockImplementationOnce(async (...args) => {
+      const response = await transport(...args);
+      const body = await response.json();
+      if (!("revision" in body)) throw new Error("Toggle must succeed before the foreign write");
+      const revision = body.revision;
+      hook.changeElsewhere();
+      return { ok: true, status: 200, json: async () => ({ revision }) };
+    });
+    await act(async () => { await hook.result.current.toggle("a", false); });
+    await act(async () => { await expect(hook.result.current.save(draft)).rejects.toThrow(STALE_LAYOUT_MESSAGE); });
     expect(hook.result.current.isStale).toBe(true);
     hook.unmount(); hook.client.clear();
   });
-  it("does not advance the baseline when an immediate write fails", async () => {
+  it("clean structural writes refetch layout data and revision before the next Save", async () => {
     const hook = setup();
     await waitFor(() => expect(hook.result.current.ready).toBe(true));
-    await act(async () => { await expect(hook.result.current.withImmediateLayoutWrite(async () => { throw new Error("write failed"); })).rejects.toThrow("write failed"); });
+    await act(async () => { await hook.result.current.withStructuralLayoutWrite(async () => { hook.ownChange(); }); });
+    expect(hook.refetch).toHaveBeenCalledTimes(2);
     await act(async () => { await hook.result.current.save(draft); });
     const post = hook.fetcher.mock.calls.find(([, options]) => options?.method === "POST")!;
-    expect(JSON.parse(post[1]!.body as string).expectedRevision).toBe("r1");
+    expect(JSON.parse(post[1]!.body as string).expectedRevision).toBe("own-write");
     hook.unmount(); hook.client.clear();
   });
   it("Fix A: sends one atomic POST, waits for refresh, and supports two saves in a row", async () => {

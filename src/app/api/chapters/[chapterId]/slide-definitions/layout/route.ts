@@ -10,12 +10,12 @@ import { computeLayoutRevision } from "@/lib/slide-manager/layout-revision";
 interface RouteParams { params: Promise<{ chapterId: string }> }
 const layoutSchema = z.object({
   expectedRevision: z.string().optional(),
-  changes: z.array(z.object({
+  changes: z.union([z.array(z.object({
     id: z.string().min(1),
     displayOrder: z.number().int().positive(),
     isEnabled: z.boolean().optional(),
     section: z.string().min(1).max(100).optional(),
-  }).strict()),
+  }).strict()), z.array(z.object({ id: z.string().min(1), isEnabled: z.boolean() }).strict()).min(1)]),
   sections: z.array(z.string().trim().min(1).max(100)).min(1).optional(),
 }).strict();
 
@@ -63,17 +63,21 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     const parsed = layoutSchema.safeParse(await request.json().catch(() => null));
     if (!parsed.success) return NextResponse.json({ error: "Invalid layout payload" }, { status: 400 });
     const { expectedRevision, changes, sections } = parsed.data;
+    const fullLayout = changes.every(s => "displayOrder" in s);
+    const positions = changes.flatMap(s => "displayOrder" in s ? [s.displayOrder] : []);
     if (new Set(changes.map(s => s.id)).size !== changes.length ||
-        new Set(changes.map(s => s.displayOrder)).size !== changes.length ||
-        changes.some(s => s.displayOrder > changes.length) ||
+        (fullLayout && (new Set(positions).size !== changes.length || positions.some(p => p > changes.length))) ||
+        (!fullLayout && sections !== undefined) ||
         (sections && new Set(sections.map(s => s.toLowerCase())).size !== sections.length)) {
       return NextResponse.json({ error: "Layout IDs, positions and section names must be unique" }, { status: 400 });
     }
 
     return await prisma.$transaction(async tx => {
-      // Same namespace lock as reorder/archive/restore/clone; comparison and all
-      // writes share this transaction. Serializable also detects uncooperating writers.
-      await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "Chapter" WHERE "id" = ${chapterId} FOR UPDATE`);
+      // Chapter first, then SlideDefinition writes. Previously FOR UPDATE;
+      // FOR NO KEY UPDATE still serializes layout writers but allows KEY SHARE
+      // from K6.1 history-row foreign keys, avoiding a Chapter/slide deadlock.
+      // Serializable also detects uncooperating writers.
+      await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "Chapter" WHERE "id" = ${chapterId} FOR NO KEY UPDATE`);
       const layout = await readLayout(tx, chapterId);
       if (!layout) return missingChapter();
       const byId = new Map(layout.definitions.map(s => [s.id, s]));
@@ -81,7 +85,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
         return NextResponse.json({ error: "Slide IDs must be live definitions of this chapter" }, { status: 400 });
       }
       if (!expectedRevision || expectedRevision !== layout.revision) return stale(layout.revision);
-      if (changes.length !== layout.definitions.length) {
+      if (fullLayout && changes.length !== layout.definitions.length) {
         return NextResponse.json({ error: "Every live slide must be included" }, { status: 400 });
       }
       if (sections) {

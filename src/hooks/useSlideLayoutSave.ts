@@ -71,47 +71,73 @@ export function useSlideLayoutSave(chapterId: string | null) {
     return () => { generation.current += 1; };
   }, [chapterId, reload]);
 
-  const withImmediateLayoutWrite = useCallback(async <T,>(write: () => Promise<T>): Promise<T> => {
+  // Structural routes cannot revision-check a held draft. The page permits
+  // them only while clean; pair fresh layout data with a stable new revision.
+  const withStructuralLayoutWrite = useCallback(async <T,>(write: () => Promise<T>): Promise<T> => {
     if (!chapterId || busy.current) throw new Error("Layout is busy");
-    const expected = baseline.current;
     const token = ++generation.current;
     busy.current = true;
     setState(previous => ({ ...previous, isPending: true }));
+    let committed = false;
     try {
-      const before = await readRevision();
-      if (token !== generation.current || currentChapter.current !== chapterId) throw new Error("Chapter changed before writing layout");
-      if (expected?.chapterId !== chapterId) throw new Error("Reload the slide layout before saving.");
-      if (before !== expected.revision) {
-        // Preserve the held baseline and the user's draft. The immediate
-        // writer cannot safely proceed; the next Save still receives 409.
-        setState(previous => ({ ...previous, error: STALE_LAYOUT_MESSAGE }));
-        throw new Error(STALE_LAYOUT_MESSAGE);
-      }
       const result = await write();
-      const after = await readRevision().catch(() => null);
-      if (token === generation.current && currentChapter.current === chapterId) {
-        // Never bless a foreign change already visible before our write. The
-        // unchanged baseline makes the next atomic Save reject that draft.
-        if (expected?.chapterId === chapterId && before === expected.revision) {
-          // Legacy immediate endpoints do not return a revision under their
-          // lock. A foreign write between this pre-check and post-fetch can
-          // still be absorbed, especially between our write and the post-fetch.
-          // This narrow window needs server-side expectedRevision on those
-          // writers to close; do not claim these three requests are atomic.
-          baseline.current = after ? { chapterId, revision: after } : null;
-          if (!after) setState(previous => ({ ...previous, ready: false, error: "Change saved, but revision refresh failed. Reload to see the latest layout." }));
-        }
-      }
-      // A failed revision refresh must never make an already committed toggle
-      // look like a failed write or roll its optimistic value back.
+      committed = true;
+      await loadBaseline(token);
       return result;
+    } catch (error) {
+      if (token === generation.current && currentChapter.current === chapterId && committed) {
+        baseline.current = null;
+        setState(previous => ({ ...previous, ready: false, error: "Change saved, but refresh failed. Reload to see the latest layout." }));
+      }
+      throw error;
     } finally {
       if (token === generation.current && currentChapter.current === chapterId) {
         busy.current = false;
         setState(previous => ({ ...previous, isPending: false }));
       }
     }
-  }, [chapterId, readRevision]);
+  }, [chapterId, loadBaseline]);
+
+  const toggle = useCallback(async (id: string, isEnabled: boolean) => {
+    const expected = baseline.current;
+    if (!chapterId || expected?.chapterId !== chapterId || busy.current || !state.ready || state.isStale) {
+      throw new Error(state.isStale ? STALE_LAYOUT_MESSAGE : "Reload the slide layout before saving.");
+    }
+    const token = ++generation.current;
+    busy.current = true;
+    setState(previous => ({ ...previous, isPending: true, error: null }));
+    try {
+      const response = await fetch(`/api/chapters/${encodeURIComponent(chapterId)}/slide-definitions/layout`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ expectedRevision: expected.revision, changes: [{ id, isEnabled }] }),
+      });
+      const body = await response.json();
+      if (token !== generation.current || currentChapter.current !== chapterId) throw new Error("Chapter changed while saving layout");
+      if (response.status === 409 && body.code === "STALE_LAYOUT") {
+        setState(previous => ({ ...previous, isStale: true, error: STALE_LAYOUT_MESSAGE }));
+        throw new Error(STALE_LAYOUT_MESSAGE);
+      }
+      if (!response.ok) throw new Error(body.error || "Failed to toggle slide");
+      if (typeof body.revision !== "string") {
+        baseline.current = null;
+        setState(previous => ({ ...previous, ready: false, error: "Change saved, but revision missing. Reload to see the latest layout." }));
+        return;
+      }
+      // Only the revision returned by our locked compare-and-write is safe:
+      // a post-fetch could absorb a foreign write while a drag draft is held.
+      baseline.current = { chapterId, revision: body.revision };
+    } catch (error) {
+      if (token === generation.current && currentChapter.current === chapterId) {
+        setState(previous => ({ ...previous, error: error instanceof Error ? error.message : "Failed to toggle slide" }));
+      }
+      throw error;
+    } finally {
+      if (token === generation.current && currentChapter.current === chapterId) {
+        busy.current = false;
+        setState(previous => ({ ...previous, isPending: false }));
+      }
+    }
+  }, [chapterId, state.ready, state.isStale]);
 
   const save = useCallback(async (changes: LayoutChange[], sections?: string[]) => {
     const expected = baseline.current;
@@ -152,5 +178,5 @@ export function useSlideLayoutSave(chapterId: string | null) {
   }, [chapterId, loadBaseline, state.ready, state.isStale]);
 
   const matchingChapter = state.chapterId === chapterId;
-  return { ...state, ready: matchingChapter && state.ready, isPending: matchingChapter && state.isPending, save, reload, withImmediateLayoutWrite };
+  return { ...state, ready: matchingChapter && state.ready, isPending: matchingChapter && state.isPending, save, reload, toggle, withStructuralLayoutWrite };
 }

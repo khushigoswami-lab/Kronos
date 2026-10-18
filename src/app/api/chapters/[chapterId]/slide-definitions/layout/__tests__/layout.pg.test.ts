@@ -139,6 +139,33 @@ suite.sequential("02E real disposable PostgreSQL layout save", () => {
     expect(rows.map(s => ({ id: s.id, displayOrder: s.displayOrder, isEnabled: s.isEnabled, section: s.section }))).toEqual(changes([...ids].reverse()));
     expect((await db().chapter.findUniqueOrThrow({ where: { id: chapterId } })).settings).toEqual({ slideSections: ["Two", "One"], preserved: "yes" });
   });
+  it("toggle writes only enabled state and returns the confirmed revision for a later drag Save", async () => {
+    const before = await liveOrder();
+    const response = await POST(req({ expectedRevision: await revision(), changes: [{ id: ids[0], isEnabled: false }] }), params());
+    expect(response.status).toBe(200);
+    expect(await liveOrder()).toEqual(before);
+    expect((await db().slideDefinition.findUniqueOrThrow({ where: { id: ids[0] } })).isEnabled).toBe(false);
+    const next = (await response.json()).revision;
+    expect(next).toBe(await revision());
+    expect((await POST(req({ expectedRevision: next, changes: positions([...ids].reverse()) }), params())).status).toBe(200);
+  });
+  it("Sol HIGH 1: stale toggle then stale full Save both return 409 with zero writes and preserve B", async () => {
+    const baseline = await revision();
+    expect((await POST(req({ expectedRevision: baseline, changes: changes([...ids].reverse()) }), params())).status).toBe(200);
+    const winner = await snapshot();
+    const toggle = await POST(req({ expectedRevision: baseline, changes: [{ id: ids[0], isEnabled: false }] }), params());
+    expect(toggle.status).toBe(409);
+    expect(await toggle.json()).toMatchObject({ code: "STALE_LAYOUT" });
+    expect(await snapshot()).toEqual(winner);
+    expect((await POST(req({ expectedRevision: baseline, changes: changes() }), params())).status).toBe(409);
+    expect(await snapshot()).toEqual(winner);
+  });
+  it("partial toggle rejects missing revision and unknown IDs without writes", async () => {
+    const before = await snapshot();
+    expect((await POST(req({ changes: [{ id: ids[0], isEnabled: false }] }), params())).status).toBe(409);
+    expect((await POST(req({ expectedRevision: await revision(), changes: [{ id: foreignId, isEnabled: false }] }), params())).status).toBe(400);
+    expect(await snapshot()).toEqual(before);
+  });
   it("rolls back configured sections and every earlier row when the second row fails", async () => {
     const expectedRevision = await revision();
     const before = await snapshot();

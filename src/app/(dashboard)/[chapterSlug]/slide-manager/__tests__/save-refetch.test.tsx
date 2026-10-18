@@ -52,6 +52,7 @@ let reads: number;
 let reorders: string[][];
 let client: QueryClient;
 let layoutVersion: number;
+let foreignBeforeToggle: boolean;
 
 beforeEach(() => {
   window.history.replaceState({}, "", "/kronos/slide-manager");
@@ -59,7 +60,7 @@ beforeEach(() => {
   sections = ["Closing", "Opening"]; archives = [];
   reads = 0; reorders = []; hold = undefined; sectionHold = undefined; failRefetch = false; failedPutId = undefined;
   failReorder = false;
-  layoutVersion = 0;
+  layoutVersion = 0; foreignBeforeToggle = false;
   feedback.error.mockClear(); feedback.success.mockClear();
   client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity }, mutations: { retry: false } } });
   vi.stubGlobal("fetch", async (input: string | URL | Request, init?: RequestInit) => {
@@ -78,11 +79,14 @@ beforeEach(() => {
     if (url.endsWith("/layout")) {
       if (init?.method === "POST") {
         const body = JSON.parse(String(init.body));
+        if (foreignBeforeToggle && body.changes.every((c: { displayOrder?: number }) => c.displayOrder === undefined)) { rows = [rows[0], rows[1], rows[2], rows[4], rows[3]].map((r, i) => ({ ...r, displayOrder: i + 1, isEnabled: r.id === "o4" ? false : r.isEnabled })); layoutVersion += 1; }
         if (sectionHold) await sectionHold.promise;
         if (failReorder || body.expectedRevision !== `revision-${layoutVersion}`) return { ok: false, status: 409, json: async () => ({ code: "STALE_LAYOUT", currentRevision: `revision-${layoutVersion}` }) };
         if (failedPutId) return { ok: false, status: 500, json: async () => ({ error: "Layout save failed" }) };
-        rows = body.changes.map((change: Partial<SlideDefinition>) => ({ ...rows.find(s => s.id === change.id)!, ...change }));
-        reorders.push(rows.map(s => s.id));
+        if (body.changes.every((c: { displayOrder?: number }) => c.displayOrder !== undefined)) {
+          rows = body.changes.map((change: Partial<SlideDefinition>) => ({ ...rows.find(s => s.id === change.id)!, ...change }));
+          reorders.push(rows.map(s => s.id));
+        } else rows = rows.map(row => ({ ...row, ...body.changes.find((c: { id: string }) => c.id === row.id) }));
         layoutVersion += 1;
       }
       return { ok: true, status: 200, json: async () => ({ revision: `revision-${layoutVersion}` }) };
@@ -118,6 +122,7 @@ beforeEach(() => {
     }
     if (init?.method === "PUT") {
       const body = JSON.parse(String(init.body));
+      if (foreignBeforeToggle && "isEnabled" in body) { rows = [rows[0], rows[1], rows[2], rows[4], rows[3]].map((r, i) => ({ ...r, displayOrder: i + 1, isEnabled: r.id === "o4" ? false : r.isEnabled })); layoutVersion += 1; }
       if (sectionHold && url.endsWith("/o1")) await sectionHold.promise;
       if (failedPutId && url.endsWith(`/${failedPutId}`)) return { ok: false, json: async () => ({ error: "Section PUT failed" }) };
       if (url.endsWith("/reorder")) {
@@ -177,37 +182,26 @@ describe("02A real page and query hooks", { timeout: 15_000 }, () => {
     await twoSaves();
     expect(rows.find(s => s.id === "o1")!.isEnabled).toBe(false);
   });
-  it.each(["rename", "reorder"])("own section %s preserves an existing toggle and drag draft through two Saves", async action => {
-    await open();
-    const toggle = within(document.getElementById("slide-o3")!).getByRole("switch");
-    fireEvent.click(toggle);
-    await waitFor(() => expect(toggle).toBeEnabled());
-    await waitFor(() => expect(rows.find(s => s.id === "o3")!.isEnabled).toBe(false));
-    drag("o2", "o1");
-    expect(order()).toEqual(["c1", "o2", "o1", "o3", "o4"]);
-    fireEvent.keyDown(screen.getAllByTitle("Section Options")[0], { key: "Enter" });
-    fireEvent.click(await screen.findByRole("menuitem", { name: action === "rename" ? "Rename Section" : "Move Down in Flow" }));
-    if (action === "rename") {
-      fireEvent.change(screen.getByLabelText("New Section Name"), { target: { value: "Renamed" } });
-      fireEvent.submit(screen.getByLabelText("New Section Name").closest("form")!);
-      await waitFor(() => expect(sections).toContain("Renamed"));
-      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    } else await waitFor(() => expect(sections).toEqual(["Opening", "Closing"]));
-    await waitFor(() => expect(screen.getByRole("button", { name: /^Save Changes/ })).toBeEnabled());
+  it("dirty draft disables structural operations with a save/discard tooltip", async () => {
+    await open(); drag("o2", "o1");
+    const tooltip = "Save or discard your layout changes first";
+    const controls = [screen.getByRole("button", { name: "Add Slide" }), screen.getByRole("button", { name: "Add Section" }), screen.getByRole("button", { name: "Delete c1" }), ...screen.getAllByRole("button", { name: "Use This Slide Again" }), ...screen.getAllByRole("button", { name: "Section Options" })];
+    for (const control of controls) { expect(control).toBeDisabled(); expect(control).toHaveAttribute("title", tooltip); fireEvent.click(control); }
+    expect(rows).toHaveLength(5); expect(archives).toHaveLength(0);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Discard" }));
+    expect(screen.getByRole("button", { name: "Add Slide" })).toBeEnabled();
+  });
+  it("Sol HIGH 1: foreign change during toggle cannot bless the held drag draft", async () => {
+    await open(); drag("o2", "o1"); foreignBeforeToggle = true;
+    fireEvent.click(within(document.getElementById("slide-o1")!).getByRole("switch"));
+    await screen.findByText("Slide Manager changed elsewhere. Reload to see the latest, then redo your change.");
     save();
-    await waitFor(() => expect(reorders).toHaveLength(1));
-    await waitFor(() => expect(screen.queryByRole("status", { name: "Unsaved changes" })).not.toBeInTheDocument());
-    const expected = action === "rename" ? ["c1", "o2", "o1", "o3", "o4"] : ["o2", "o1", "o3", "o4", "c1"];
-    expect(rows.map(s => s.id)).toEqual(expected);
-    expect(rows.find(s => s.id === "c1")!.section).toBe(action === "rename" ? "Renamed" : "Closing");
-    expect(order()).toEqual(expected);
-    drag("o4", "o3"); save();
-    await waitFor(() => expect(reorders).toHaveLength(2));
-    await waitFor(() => expect(screen.queryByRole("status", { name: "Unsaved changes" })).not.toBeInTheDocument());
-    expect(rows.find(s => s.id === "o3")!.isEnabled).toBe(false);
-    expect(rows.find(s => s.id === "c1")!.section).toBe(action === "rename" ? "Renamed" : "Closing");
-    expect(rows.findIndex(s => s.id === "o2")).toBeLessThan(rows.findIndex(s => s.id === "o1"));
-    expect(order()).toEqual(rows.map(s => s.id));
+    expect(order()).toEqual(["c1", "o2", "o1", "o3", "o4"]);
+    expect(rows.map(s => s.id)).toEqual(["c1", "o1", "o2", "o4", "o3"]);
+    expect(rows.find(s => s.id === "o4")!.isEnabled).toBe(false);
+    expect(screen.getByRole("status", { name: "Unsaved changes" })).toBeVisible();
+    expect(reorders).toHaveLength(0);
   });
   it.each(["create", "clone", "archive", "restore", "section add", "section rename", "section reorder", "section delete", "content edit"])("%s keeps page Save working", async action => {
     if (action === "section delete") sections.push("Empty");
@@ -396,31 +390,19 @@ describe("02A real page and query hooks", { timeout: 15_000 }, () => {
     expect(rows.find(s => s.id === "o2")!.section).toBe("Opening");
   });
 
-  it("keeps a successfully persisted toggle disabled when its definitions refetch fails", async () => {
-    await open();
-    hold = deferred<void>();
-    failRefetch = true;
+  it("a dirty toggle saves only enabled state and leaves the drag draft unsaved", async () => {
+    await open(); drag("o2", "o1");
     const toggle = within(document.getElementById("slide-o1")!).getByRole("switch");
     fireEvent.click(toggle);
-    await waitFor(() => expect(reads).toBe(2));
-    expect(rows.find(s => s.id === "o1")!.isEnabled).toBe(false);
-    expect(toggle).not.toBeChecked();
-    expect(toggle).toBeDisabled();
-    await act(async () => { hold!.resolve(); });
     await waitFor(() => expect(toggle).toBeEnabled());
-    expect(toggle).not.toBeChecked();
-    expect(rows.find(s => s.id === "o1")!.isEnabled).toBe(false);
-    expect(screen.queryByRole("status", { name: "Unsaved changes" })).not.toBeInTheDocument();
-    expect(screen.getByRole("alert")).toHaveTextContent("Change saved, but refresh failed");
-    // A later successful query clears the warning without undoing the write.
-    hold = undefined;
-    failRefetch = false;
-    await act(async () => { await client.invalidateQueries({ queryKey: ["slide-definitions", "chapter"] }); });
-    await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
-    expect(toggle).not.toBeChecked();
+    await waitFor(() => expect(rows.find(s => s.id === "o1")!.isEnabled).toBe(false));
+    expect(rows.map(s => s.id)).toEqual(["c1", "o1", "o2", "o3", "o4"]);
+    expect(order()).toEqual(["c1", "o2", "o1", "o3", "o4"]);
+    expect(screen.getByRole("status", { name: "Unsaved changes" })).toBeVisible();
+    save(); await waitFor(() => expect(reorders).toHaveLength(1));
+    await waitFor(() => expect(screen.queryByRole("status", { name: "Unsaved changes" })).not.toBeInTheDocument());
   });
-
-  it("still rolls a toggle back when the actual PUT fails", async () => {
+  it("still rolls a toggle back when the atomic toggle fails", async () => {
     await open();
     failedPutId = "o1";
     const toggle = within(document.getElementById("slide-o1")!).getByRole("switch");
@@ -428,22 +410,22 @@ describe("02A real page and query hooks", { timeout: 15_000 }, () => {
     await waitFor(() => expect(toggle).toBeChecked());
     expect(rows.find(s => s.id === "o1")!.isEnabled).toBe(true);
     expect(reads).toBe(1);
-    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("Layout save failed");
   });
 
-  it("preserves a dirty drag draft through a rejected toggle PUT", async () => {
+  it("preserves a dirty drag draft through a rejected atomic toggle", async () => {
     await open();
     drag("o2", "o1");
     failedPutId = "o1";
     const toggle = within(document.getElementById("slide-o1")!).getByRole("switch");
     fireEvent.click(toggle);
-    await waitFor(() => expect(client.getMutationCache().getAll().some(mutation => mutation.state.status === "error")).toBe(true));
+    await waitFor(() => expect(screen.getByText("Layout save failed")).toBeVisible());
     expect(toggle).toBeChecked();
     expect(order()).toEqual(["c1", "o2", "o1", "o3", "o4"]);
     expect(screen.getByRole("status", { name: "Unsaved changes" })).toBeVisible();
     expect(screen.getByRole("button", { name: /^Save Changes/ })).toBeEnabled();
     expect(reorders).toHaveLength(0);
-    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("Layout save failed");
   });
 
   it("awaits an ordinary successful update's refresh without reporting GET failure as PUT failure", async () => {
