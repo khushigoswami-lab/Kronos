@@ -50,6 +50,50 @@ describe.skipIf(!url)('K61 nonowner database bypass regressions', () => {
     expect(role).toEqual({ superuser: false, owns: false });
   });
 
+  // Name resolution must use public history despite a same-named session-local temporary relation.
+  it('keeps history name resolution independent of a same-named session-local temporary relation', async () => {
+    const before = await snapshot();
+    let accepted = false;
+    let rejection: unknown;
+    try {
+      await db.$transaction(async tx => {
+        await tx.$executeRawUnsafe('CREATE TEMP TABLE "StatsChangeHistory" (LIKE public."StatsChangeHistory" INCLUDING ALL) ON COMMIT DROP');
+        const slide = await tx.slideDefinition.findUniqueOrThrow({ where: { id: 'k61-t2-slide-0' } });
+        const prior = await readStatsSnapshot(tx, slide.id, false);
+        const revision = slide.statsConfigVersion ?? 0;
+        await tx.slideDefinition.update({ where: { id: slide.id }, data: {
+          config: { stats: rows('temporary-history-row') }, statsConfigVersion: revision + 1,
+        } });
+        const resulting = await readStatsSnapshot(tx, slide.id, false);
+        const id = randomUUID();
+        await tx.$executeRaw`INSERT INTO pg_temp."StatsChangeHistory"
+          ("id", "schemaVersion", "scopeKind", "scopeKey", "chapterId", "slideDefinitionId",
+           "actorKind", "actorRef", "operationRef", "beforeRevision", "afterRevision",
+           "beforeSnapshot", "afterSnapshot", "beforeHash", "afterHash", "changedGroups")
+          VALUES (${id}, 1, 'CHAPTER', ${`CHAPTER:${slide.chapterId}:${slide.id}`}, ${slide.chapterId}, ${slide.id},
+            'USER', 'k61-t2-super', ${id}, ${revision}, ${revision + 1},
+            ${prior}::jsonb, ${resulting}::jsonb, ${hashStatsSnapshot(prior)}, ${hashStatsSnapshot(resulting)}, ARRAY['CHAPTER_STATS'])`;
+        expect(await tx.$queryRaw<Array<{ count: bigint }>>`SELECT count(*) FROM pg_temp."StatsChangeHistory"`).toEqual([{ count: BigInt(1) }]);
+        expect(await tx.statsChangeHistory.count()).toBe(before.history.length);
+        // Evaluate deferred guards explicitly so Prisma reports the refusal
+        // inside the transaction callback and rolls back all changes.
+        await tx.$executeRawUnsafe('SET CONSTRAINTS ALL IMMEDIATE');
+      });
+      accepted = true;
+    } catch (error) {
+      rejection = error;
+    }
+    expect(accepted, 'stats change committed with history only in a same-named session-local temporary relation').toBe(false);
+    expect(String(rejection)).toContain('STATS_HISTORY_REQUIRED');
+    expect(await snapshot()).toEqual(before);
+    // Verify the installed name resolution setting independently of the
+    // qualified history lookup, which also enforces the transaction check.
+    const [guard] = await db.$queryRaw<Array<{ settings: string[] | null }>>`
+      SELECT proconfig AS settings FROM pg_catalog.pg_proc
+      WHERE oid = 'public.release1_stats_write_guard()'::pg_catalog.regprocedure`;
+    expect(guard.settings).toContain('search_path=pg_catalog, public, pg_temp');
+  });
+
   // Removing the identity-change branch must make each of these writes commit.
   it.each(keys.map((key, index) => [key, index] as const))('refuses rename away from protected key %s', async (_key, index) => {
     await refused(tx => tx.slideDefinition.update({ where: { id: `k61-t2-slide-${index}` }, data: { slideKey: `unrelated-${index}` } }));
