@@ -28,7 +28,7 @@ export function useSlideLayoutSave(chapterId: string | null) {
     // Metadata (labels, content, numbering) has a separate read path. Its layout
     // fields are never a baseline: content hashes can return A -> B -> A.
     await queryClient.refetchQueries({
-      predicate: query => (query.queryKey[0] === "slide-definitions" || query.queryKey[0] === "slide-sections") && query.queryKey[1] === chapterId,
+      predicate: query => query.queryKey[0] === "slide-definitions" && query.queryKey[1] === chapterId,
     }, { throwOnError: true });
     const response = await fetch(`/api/chapters/${encodeURIComponent(chapterId!)}/slide-definitions/layout`, { cache: "no-store" });
     const body = await response.json();
@@ -183,7 +183,7 @@ export function useSlideLayoutSave(chapterId: string | null) {
   }, [chapterId, loadBaseline, state.ready, state.isStale]);
 
   // Guarded section routes use this editor's held baseline, never a fresh GET.
-  // These adapters deliberately do not run the separate refresh algorithm.
+  // A successful section write then uses the common paired snapshot loader.
   const getHeldRevision = useCallback(() => {
     const held = baseline.current;
     if (!chapterId || currentChapter.current !== chapterId || held?.chapterId !== chapterId || busy.current || !state.ready || state.isStale) {
@@ -192,15 +192,45 @@ export function useSlideLayoutSave(chapterId: string | null) {
     return held.revision;
   }, [chapterId, state.ready, state.isStale]);
 
-  const adoptServerRevision = useCallback((revision: string) => {
-    if (!chapterId || currentChapter.current !== chapterId) throw new Error("Chapter changed while saving sections");
-    if (typeof revision !== "string" || !revision.trim()) throw new Error("Change saved, but revision missing. Reload to see the latest layout.");
-    baseline.current = { chapterId, revision };
-    // The section adapter has awaited its own data refresh and holds this
-    // write's receipt. Preserve S3a's adoption semantics rather than rebase it.
-    setState(previous => ({ ...previous, layout: null }));
-  }, [chapterId]);
+  // Capture the editor generation before the request starts. Both callbacks
+  // and the page continuation must remain bound to that same operation.
+  const withSectionLayoutWrite = useCallback(async (
+    write: (expectedRevision: string) => Promise<unknown>,
+    onSuccess: () => void,
+    onError: (error: unknown) => void,
+  ): Promise<{ isCurrent: () => boolean } | null> => {
+    const expectedRevision = getHeldRevision();
+    const token = ++generation.current;
+    const isCurrent = () => token === generation.current && currentChapter.current === chapterId;
+    busy.current = true;
+    setState(previous => ({ ...previous, isPending: true, error: null }));
+    let committed = false;
+    try {
+      await write(expectedRevision);
+      if (!isCurrent()) return null;
+      committed = true;
+      // The mutation receipt describes an earlier instant. Displayed layout
+      // fields AND the new baseline come only from the same layout GET as Reload.
+      await loadBaseline(token);
+      if (!isCurrent()) return null;
+      onSuccess();
+      return { isCurrent };
+    } catch (error) {
+      if (!isCurrent()) return null;
+      if (committed) {
+        baseline.current = null;
+        setState(previous => ({ ...previous, ready: false, error: "Change saved, but refresh failed. Reload to see the latest layout." }));
+      }
+      onError(error);
+      throw error;
+    } finally {
+      if (isCurrent()) {
+        busy.current = false;
+        setState(previous => ({ ...previous, isPending: false }));
+      }
+    }
+  }, [chapterId, getHeldRevision, loadBaseline]);
 
   const matchingChapter = state.chapterId === chapterId;
-  return { ...state, layout: matchingChapter ? state.layout : null, ready: matchingChapter && state.ready, isPending: matchingChapter && state.isPending, save, reload, toggle, withStructuralLayoutWrite, getHeldRevision, adoptServerRevision };
+  return { ...state, layout: matchingChapter ? state.layout : null, ready: matchingChapter && state.ready, isPending: matchingChapter && state.isPending, save, reload, toggle, withStructuralLayoutWrite, getHeldRevision, withSectionLayoutWrite };
 }

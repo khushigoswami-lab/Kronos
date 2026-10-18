@@ -100,13 +100,14 @@ describe("02E layout save hook", () => {
     expect(JSON.parse(String(posted[1]!.body)).expectedRevision).toBe("hash-B");
     hook.unmount(); hook.client.clear();
   });
-  it("section adapter adopts a server revision without refreshing or blessing a foreign write", async () => {
+  it("section adapter refreshes the paired snapshot before the next Save", async () => {
     const hook = setup();
     await waitFor(() => expect(hook.result.current.ready).toBe(true));
     expect(hook.result.current.getHeldRevision()).toBe("r1");
     hook.ownChange();
-    act(() => { hook.result.current.adoptServerRevision("own-write"); });
-    expect(hook.refetch).toHaveBeenCalledTimes(1);
+    await act(async () => { await hook.result.current.withSectionLayoutWrite(async () => undefined, () => undefined, () => undefined); });
+    expect(hook.refetch).toHaveBeenCalledTimes(2);
+    expect(hook.result.current.layout?.revision).toBe("own-write");
     hook.changeElsewhere();
     await act(async () => { await expect(hook.result.current.save(draft)).rejects.toThrow(STALE_LAYOUT_MESSAGE); });
     const post = hook.fetcher.mock.calls.find(([, options]) => options?.method === "POST")!;
