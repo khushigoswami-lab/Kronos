@@ -21,7 +21,9 @@ export function canonicalJson(value) {
   if (value instanceof Date) return JSON.stringify(value.toISOString());
   if (value === undefined) return 'null';
   if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`;
-  if (value && typeof value === 'object') return `{${Object.keys(value).sort().map(key => `${JSON.stringify(key)}:${canonicalJson(value[key])}`).join(',')}}`;
+  // Match JSON's wire contract: undefined object properties disappear, while
+  // undefined array elements remain null. Reports must hash identically on reload.
+  if (value && typeof value === 'object') return `{${Object.keys(value).filter(key => value[key] !== undefined).sort().map(key => `${JSON.stringify(key)}:${canonicalJson(value[key])}`).join(',')}}`;
   return JSON.stringify(value);
 }
 export const canonicalHash = value => createHash('sha256').update(canonicalJson(value)).digest('hex');
@@ -103,8 +105,31 @@ function fallbackPayload(row, definition, state) {
 }
 
 function effectiveLayout(row, state) {
-  return row.appliedLayoutSnapshot ?? (row.masterLayoutId ? state.layouts.find(layout => layout.id === row.masterLayoutId)?.document ?? { missingLayout: row.masterLayoutId } : null)
-    ?? state.chapter.activeLayoutSnapshot ?? (state.chapter.activeMasterLayoutId ? state.layouts.find(layout => layout.id === state.chapter.activeMasterLayoutId)?.document : null) ?? null;
+  const known = document => ({ document: document ?? null, unresolved: null });
+  const unknown = reason => ({ document: null, unresolved: reason });
+  const liveLayout = id => state.layouts.find(layout => layout.id === id && !layout.isArchived)?.document;
+  const settings = state.theme?.settings;
+  // The renderer resolves BASE_LAYOUT remaps before the published slide snapshot.
+  // This offline comparator does not validate/materialize managed override targets.
+  if (settings?.chromeMode === 'BASE_LAYOUT' && row.masterLayoutId && settings.layoutOverrides?.[row.masterLayoutId]) {
+    return unknown('Chapter theme layout override requires renderer resolution');
+  }
+  if (row.appliedLayoutSnapshot) return known(row.appliedLayoutSnapshot);
+  if (row.masterLayoutId) {
+    const document = liveLayout(row.masterLayoutId);
+    return document ? known(document) : unknown('Missing or archived slide master layout');
+  }
+  // resolveChapterLayoutSource: a selected preset replaces the active snapshot.
+  // Preset documents are not part of this offline state; never substitute D for P.
+  const option = state.chapter.pptLayoutOption ?? 'CUSTOM';
+  if (option === 'PPT_STANDARD') return known(null);
+  if (option !== 'CUSTOM') return unknown('Selected chapter preset requires renderer resolution');
+  if (state.chapter.activeLayoutSnapshot) return known(state.chapter.activeLayoutSnapshot);
+  if (state.chapter.activeMasterLayoutId) {
+    const document = liveLayout(state.chapter.activeMasterLayoutId);
+    return document ? known(document) : unknown('Missing or archived chapter master layout');
+  }
+  return known(null);
 }
 
 export function buildConversionPlan(state, catalog, options = {}) {
@@ -184,7 +209,9 @@ export function buildConversionPlan(state, catalog, options = {}) {
     if (!emptyConfig) add('row.config', original.config ?? {}, row.config ?? {});
     if (row.masterLayoutId) add('row.masterLayoutId', original.masterLayoutId, row.masterLayoutId);
     if (row.appliedLayoutSnapshot) add('row.appliedLayoutSnapshot', original.appliedLayoutSnapshot, row.appliedLayoutSnapshot);
-    add('layout.effective', effectiveLayout(original, state), effectiveLayout(row, state));
+    const rootLayout = effectiveLayout(original, state);
+    const copyLayout = effectiveLayout(row, state);
+    add('layout.effective', rootLayout.document, copyLayout.document);
     const semantics = r => state.mappings.filter(mapping => mapping.slideId === r.slideKey).map(mapping => ({ roleDefinitionId: mapping.roleDefinitionId, templateKey: mapping.templateKey ?? catalogById.get(r.slideKey)?.template ?? null, displayMode: mapping.displayMode })).sort((a, b) => canonicalJson(a).localeCompare(canonicalJson(b)));
     add('mapping.semantics', semantics(original), semantics(row));
     add('render.fallbackPayload', fallbackPayload(original, rootDef, state), fallbackPayload(row, copyDef, state));
@@ -192,6 +219,9 @@ export function buildConversionPlan(state, catalog, options = {}) {
     const brokenIdentity = relevantMappings.some(mapping => !state.roles.some(role => role.id === mapping.roleDefinitionId)) || state.designations.some(d => relevantMappings.some(mapping => mapping.roleDefinitionId === d.roleDefinitionId) && !state.members.some(member => member.id === d.memberId));
     const alreadyLinked = row.copyOfSlideId && index.rootFor(row)?.id === original.id;
     let status = alreadyLinked ? 'identical' : differences.length ? 'different' : 'identical';
+    if (rootLayout.unresolved || copyLayout.unresolved) {
+      status = 'ambiguous'; differences.push({ field: 'layout.unresolved', original: rootLayout.unresolved, copy: copyLayout.unresolved });
+    }
     if (ambiguousOrder || brokenIdentity || !rootDef || !copyDef || row.isArchived || original.isArchived || original.copyOfSlideId || (row.copyOfSlideId && !alreadyLinked) || NON_COPYABLE_SLIDE_KEYS.has(original.slideKey)) {
       status = 'ambiguous'; differences.push({ field: 'identity', original: original.id, copy: 'Ambiguous order, missing catalog/rendering evidence or invalid ownership/link' });
     }

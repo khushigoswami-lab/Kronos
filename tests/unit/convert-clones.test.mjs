@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { buildConversionPlan, canonicalHash, parseConversionArgs, COPY_GROUPS, conversionMarkdown } from '../../scripts/ppt/clone-conversion-core.mjs';
 
 const catalog = [
@@ -8,6 +9,73 @@ const catalog = [
 ];
 const row = (id, slideKey, displayOrder, config = {}) => ({ id, chapterId: 'chapter', slideKey, displayOrder, config, label: 'President Announcement', section: displayOrder === 1 ? 'Opening' : 'Close', templateKey: 'single_person', slideType: 'DESIGNATION', isEnabled: true, isArchived: false, copyOfSlideId: null, masterLayoutId: null, appliedLayoutSnapshot: null });
 const state = () => ({ chapter: { id: 'chapter', slug: 'fixture' }, definitions: [row('root', catalog[0].id, 1), row('copy', catalog[1].id, 2)], mappings: [], roles: [], designations: [], layouts: [], sequences: [], members: [] });
+
+test('D1 selected preset cannot inherit the active snapshot when only the original has an explicit layout', () => {
+  const snapshot = state();
+  const documentD = { version: 1, layout: 'D' };
+  snapshot.chapter.pptLayoutOption = 'EXECUTIVE_VIEW';
+  snapshot.chapter.activeLayoutSnapshot = documentD;
+  snapshot.definitions[0].appliedLayoutSnapshot = documentD;
+  const candidate = buildConversionPlan(snapshot, catalog).candidates[0];
+  assert.equal(candidate.eligible, false);
+  assert.ok(['different', 'ambiguous'].includes(candidate.status));
+  assert.ok(candidate.differences.some(d => d.field.startsWith('layout.')));
+});
+
+test('D1 theme layout overrides cannot silently equate an explicit layout with chapter inheritance', () => {
+  const snapshot = state();
+  const documentD = { version: 1, layout: 'D' };
+  snapshot.chapter.activeLayoutSnapshot = documentD;
+  snapshot.definitions[0].masterLayoutId = 'source';
+  snapshot.definitions[0].appliedLayoutSnapshot = documentD;
+  snapshot.layouts = [{ chapterId: 'chapter', id: 'source', document: documentD }, { chapterId: 'chapter', id: 'target', document: { version: 1, layout: 'P' } }];
+  snapshot.theme = { settings: { chromeMode: 'BASE_LAYOUT', layoutOverrides: { source: 'target' } } };
+  assert.equal(buildConversionPlan(snapshot, catalog).candidates[0].eligible, false);
+  snapshot.theme.settings.chromeMode = 'LEGACY';
+  assert.equal(buildConversionPlan(snapshot, catalog).candidates[0].eligible, true);
+});
+
+test('D1 PPT_STANDARD ignores active snapshots but identical explicit overrides remain comparable', () => {
+  const snapshot = state();
+  const documentD = { version: 1, layout: 'D' };
+  snapshot.chapter.pptLayoutOption = 'PPT_STANDARD';
+  snapshot.chapter.activeLayoutSnapshot = documentD;
+  snapshot.definitions[0].appliedLayoutSnapshot = documentD;
+  assert.equal(buildConversionPlan(snapshot, catalog).candidates[0].eligible, false);
+  snapshot.definitions[1].appliedLayoutSnapshot = documentD;
+  assert.equal(buildConversionPlan(snapshot, catalog).candidates[0].eligible, true);
+  snapshot.chapter.pptLayoutOption = 'EXECUTIVE_VIEW';
+  assert.equal(buildConversionPlan(snapshot, catalog).candidates[0].eligible, true);
+});
+
+test('D1 missing or archived linked masters are ambiguous rather than proof of equal layouts', () => {
+  const snapshot = state();
+  snapshot.definitions.forEach(def => { def.masterLayoutId = 'missing'; });
+  assert.equal(buildConversionPlan(snapshot, catalog).candidates[0].status, 'ambiguous');
+  snapshot.layouts = [{ id: 'missing', chapterId: 'chapter', isArchived: true, document: { version: 1, layout: 'D' } }];
+  assert.equal(buildConversionPlan(snapshot, catalog).candidates[0].status, 'ambiguous');
+});
+
+test('D4 undefined object properties and array elements hash as their JSON wire representation', () => {
+  const value = { omitted: undefined, retained: null, nested: { omitted: undefined }, items: [undefined, null] };
+  assert.equal(canonicalHash(value), canonicalHash({ retained: null, nested: {}, items: [null, null] }));
+  assert.notEqual(canonicalHash({ retained: null }), canonicalHash({}));
+});
+
+test('D4 real Silver catalog entries keep plan integrity through JSON round trip', () => {
+  const realCatalog = JSON.parse(execFileSync(process.env.PPT_COPY_PYTHON || 'python', ['-B', '-c', 'import json; from meeting_config import MEETING_SLIDES; print(json.dumps(MEETING_SLIDES))'], { cwd: new URL('../../ppt-service/', import.meta.url), encoding: 'utf8' }));
+  const keys = ['slide_07_silver_sponsors', 'slide_49_silver_sponsor_announce', 'slide_49b_silver_sponsor_video'];
+  const silver = keys.map(key => realCatalog.find(def => def.id === key));
+  assert.ok(silver.every(Boolean));
+  assert.equal(Object.hasOwn(silver[2], 'template'), false);
+  const snapshot = state();
+  snapshot.definitions = silver.map((def, i) => ({ ...row(`silver-${i}`, def.id, i + 1), templateKey: 'multi_person', label: def.label, section: def.section }));
+  const plan = buildConversionPlan(snapshot, realCatalog);
+  assert.deepEqual(plan.candidates.map(c => [c.copyKey, c.status, c.eligible]), [[keys[1], 'identical', true], [keys[2], 'different', false]]);
+  const report = { state: snapshot, catalog: realCatalog, plan };
+  assert.equal(canonicalHash(JSON.parse(JSON.stringify(report))), canonicalHash(report));
+  assert.equal(canonicalHash(JSON.parse(JSON.stringify(plan))), canonicalHash(plan));
+});
 
 test('identical built-in repeats convert; report contains catalog, rows, mapping and documented rendering fallback', () => {
   const plan = buildConversionPlan(state(), catalog);
@@ -24,7 +92,8 @@ test('differing config, mappings, layouts, disabled state or catalog shape remai
   for (const patch of [{ config: { title: 'Different' } }, { templateKey: 'multi_person' }, { isEnabled: false }, { masterLayoutId: 'other' }]) {
     const snapshot = state(); Object.assign(snapshot.definitions[1], patch);
     const before = canonicalHash(snapshot);
-    assert.equal(buildConversionPlan(snapshot, catalog).candidates[0].status, 'different');
+    // A missing master now lacks effective-layout proof and must be ambiguous.
+    assert.equal(buildConversionPlan(snapshot, catalog).candidates[0].status, patch.masterLayoutId ? 'ambiguous' : 'different');
     assert.equal(canonicalHash(snapshot), before);
   }
   const snapshot = state(); snapshot.mappings.push({ chapterId: 'chapter', slideId: catalog[1].id, roleDefinitionId: 'different', templateKey: 'single_person', displayMode: 'BLANK' });

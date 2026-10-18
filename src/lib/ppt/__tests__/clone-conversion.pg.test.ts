@@ -4,10 +4,13 @@ import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { Prisma, PrismaClient } from '@prisma/client';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { applyConversionReport, createConversionReport, rollbackConversion, loadConversionState } from '../../../../scripts/ppt/clone-conversion-store';
+import { applyConversionReport, createConversionReport, rollbackConversion, loadConversionState, writeDurableJson } from '../../../../scripts/ppt/clone-conversion-store';
 import { canonicalHash } from '../../../../scripts/ppt/clone-conversion-core.mjs';
-import { databaseIdentity, main } from '../../../../scripts/ppt/convert-clones-to-linked';
+import { databaseIdentity, main, readMeetingCatalog } from '../../../../scripts/ppt/convert-clones-to-linked';
 import { applyCopiesFollowOriginal, buildCopyIndex } from '../copy-follows-original.mjs';
+import { getPptLayoutPresetDocument } from '../layout-options';
+import { resolveChapterSlideLayouts } from '../chapter-layout-injection';
+import type { MasterLayoutDocument } from '../master-layout';
 
 const url = process.env.PPT_LIVE_GUARD_TEST_DATABASE_URL;
 const db = new PrismaClient({ datasources: { db: { url } } });
@@ -41,6 +44,56 @@ describe.sequential('conversion real DB backup, drift and exact inverse', () => 
     directory = await mkdtemp(path.resolve('.ui-evidence/fixtures/conversion-'));
   });
   afterAll(async () => { for (const chapterId of chapters) { await db.slideDefinition.deleteMany({ where: { chapterId, copyOfSlideId: { not: null } } }); await db.chapter.delete({ where: { id: chapterId } }); } await db.$disconnect(); });
+  it('D1 renderer preset P differs from original explicit D despite active snapshot D; APPLY excludes the pair', async () => {
+    const f = await fixture();
+    const documentD = getPptLayoutPresetDocument('CHAPTER_SUMMARY')!;
+    const documentP = getPptLayoutPresetDocument('EXECUTIVE_VIEW')!;
+    // title_only accepts the preset's generic slots; single_person rejects them.
+    const layoutCatalog = catalog.map(def => ({ ...def, template: 'title_only' }));
+    await db.slideDefinition.updateMany({ where: { chapterId: f.chapter.id }, data: { templateKey: 'title_only' } });
+    await db.roleSlideMapping.updateMany({ where: { chapterId: f.chapter.id }, data: { templateKey: 'title_only' } });
+    await db.chapter.update({ where: { id: f.chapter.id }, data: { pptLayoutOption: 'EXECUTIVE_VIEW', activeLayoutSnapshot: documentD as Prisma.InputJsonValue } });
+    await db.slideDefinition.update({ where: { id: f.slides[0].id }, data: { appliedLayoutSnapshot: documentD as Prisma.InputJsonValue } });
+    const before = await loadConversionState(db, f.chapter.id);
+    const resolution = resolveChapterSlideLayouts({ chapterId: f.chapter.id, isReferenceChapter: true, pptLayoutOption: 'EXECUTIVE_VIEW', activeLayoutSnapshot: documentD,
+      slideDefs: before.definitions.map(def => ({ ...def, appliedLayoutSnapshot: def.appliedLayoutSnapshot as MasterLayoutDocument | null })), masterLayouts: [] }, []);
+    expect(resolution.resolvedLayouts[f.slides[0].slideKey]).toEqual({ ...documentD, templateKey: 'title_only' });
+    expect(resolution.resolvedLayouts[f.slides[1].slideKey]).toEqual({ ...documentP, templateKey: 'title_only' });
+    const report = await createConversionReport(db, f.chapter.slug, layoutCatalog, identity);
+    const candidate = report.plan.candidates.find(c => c.copyId === f.slides[1].id)!;
+    expect(candidate.eligible).toBe(false);
+    expect(['different', 'ambiguous']).toContain(candidate.status);
+    const file = path.join(directory, 'D1-refused.json');
+    await expect(applyConversionReport(db, report, layoutCatalog, identity, file)).rejects.toThrow(/eligible/i);
+    expect(await loadConversionState(db, f.chapter.id)).toEqual(before);
+    await expect(readFile(file)).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+  it('D4 real Silver report persists, reloads, APPLY converts only the eligible pair and UNDO restores exactly', async () => {
+    const f = await fixture();
+    // A container without Python may consume a freshly exported real catalog.
+    const realCatalog = (process.env.PPT_COPY_TEST_CATALOG ? JSON.parse(await readFile(process.env.PPT_COPY_TEST_CATALOG, 'utf8')) : readMeetingCatalog()) as Array<{ id: string; label: string; section: string; template?: string }>;
+    const keys = ['slide_07_silver_sponsors', 'slide_49_silver_sponsor_announce', 'slide_49b_silver_sponsor_video'];
+    for (const [index, key] of keys.entries()) {
+      const def = realCatalog.find(def => def.id === key)!;
+      expect(def).toBeDefined();
+      await db.slideDefinition.create({ data: { chapterId: f.chapter.id, slideKey: key, label: def.label, section: def.section, templateKey: 'multi_person', slideType: 'DESIGNATION', displayOrder: 10 + index, config: {} } });
+    }
+    expect(realCatalog.find(def => def.id === keys[2])).not.toHaveProperty('template');
+    const before = await loadConversionState(db, f.chapter.id);
+    const report = await createConversionReport(db, f.chapter.slug, realCatalog, identity, { includeGroups: ['silver-sponsors'] });
+    expect(report.plan.candidates.filter(c => c.group === 'silver-sponsors').map(c => [c.copyKey, c.status, c.eligible])).toEqual([[keys[1], 'identical', true], [keys[2], 'different', false]]);
+    const reportFile = path.join(directory, 'D4-silver-report.json');
+    await writeDurableJson(reportFile, report);
+    const reloaded = JSON.parse(await readFile(reportFile, 'utf8'));
+    const backupFile = path.join(directory, 'D4-silver-backup.json');
+    expect((await applyConversionReport(db, reloaded, realCatalog, identity, backupFile)).converted).toBe(1);
+    const after = await loadConversionState(db, f.chapter.id);
+    const root = after.definitions.find(def => def.slideKey === keys[0])!;
+    expect(after.definitions.find(def => def.slideKey === keys[1])!.copyOfSlideId).toBe(root.id);
+    expect(after.definitions.find(def => def.slideKey === keys[2])).toEqual(before.definitions.find(def => def.slideKey === keys[2]));
+    await rollbackConversion(db, backupFile, f.chapter.slug, identity);
+    expect(await loadConversionState(db, f.chapter.id)).toEqual(before);
+  });
   it('report is read-only; SQL equals eligible report; repeat APPLY refuses and UNDO restores every row', async () => {
     const f = await fixture(); const before = await loadConversionState(db, f.chapter.id); const beforeHash = canonicalHash(before);
     const report = await createConversionReport(db, f.chapter.slug, catalog, identity);
