@@ -2,15 +2,38 @@
 
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
+import { STALE_LAYOUT_MESSAGE } from "./useSlideLayoutSave";
 
 interface SlideSectionsResponse {
   sections: string[];
 }
 
-export function useSlideSections(chapterId?: string | null) {
+interface LayoutRevisionAdapter {
+  getHeldRevision: () => string;
+  adoptServerRevision: (revision: string) => void;
+}
+
+export function useSlideSections(chapterId: string | null | undefined, layout: LayoutRevisionAdapter) {
   const queryClient = useQueryClient();
 
+  const readMutationResponse = async (res: Response, fallback: string) => {
+    const body = await res.json();
+    if (res.status === 409 && body.code === "STALE_LAYOUT") throw new Error(STALE_LAYOUT_MESSAGE);
+    if (!res.ok) throw new Error(body.error || fallback);
+    return body;
+  };
+
   const queryKey = ["slide-sections", chapterId];
+  const refreshAndAdopt = async (body: { revision: string }) => {
+    // Keep the editor pending until its displayed data has caught up. On a
+    // failed refresh retain the old baseline, so stale cached rows cannot be
+    // saved under the new revision. Never fetch a replacement revision here.
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey }, { throwOnError: true }),
+      queryClient.invalidateQueries({ queryKey: ["slide-definitions", chapterId] }, { throwOnError: true }),
+    ]);
+    layout.adoptServerRevision(body.revision);
+  };
 
   const { data, isLoading, error } = useQuery<SlideSectionsResponse>({
     queryKey,
@@ -32,18 +55,13 @@ export function useSlideSections(chapterId?: string | null) {
       const res = await fetch(`/api/chapters/${encodeURIComponent(chapterId)}/slide-sections`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, insertAfter }),
+        body: JSON.stringify({ name, insertAfter, expectedRevision: layout.getHeldRevision() }),
       });
-      const body = await res.json();
-      if (!res.ok) {
-        throw new Error(body.error || "Failed to add section");
-      }
-      return body;
+      return readMutationResponse(res, "Failed to add section");
     },
-    onSuccess: (_, vars) => {
+    onSuccess: async (body, vars) => {
+      await refreshAndAdopt(body);
       toast.success(`Section "${vars.name}" created`);
-      queryClient.invalidateQueries({ queryKey });
-      queryClient.invalidateQueries({ queryKey: ["slide-definitions", chapterId] });
     },
     onError: (err: any) => {
       toast.error(err.message || "Failed to add section");
@@ -56,18 +74,13 @@ export function useSlideSections(chapterId?: string | null) {
       const res = await fetch(`/api/chapters/${encodeURIComponent(chapterId)}/slide-sections`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "rename", oldName, newName }),
+        body: JSON.stringify({ action: "rename", oldName, newName, expectedRevision: layout.getHeldRevision() }),
       });
-      const body = await res.json();
-      if (!res.ok) {
-        throw new Error(body.error || "Failed to rename section");
-      }
-      return body;
+      return readMutationResponse(res, "Failed to rename section");
     },
-    onSuccess: (_, vars) => {
+    onSuccess: async (body, vars) => {
+      await refreshAndAdopt(body);
       toast.success(`Renamed to "${vars.newName}"`);
-      queryClient.invalidateQueries({ queryKey });
-      queryClient.invalidateQueries({ queryKey: ["slide-definitions", chapterId] });
     },
     onError: (err: any) => {
       toast.error(err.message || "Failed to rename section");
@@ -80,18 +93,13 @@ export function useSlideSections(chapterId?: string | null) {
       const res = await fetch(`/api/chapters/${encodeURIComponent(chapterId)}/slide-sections`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "reorder", orderedSections }),
+        body: JSON.stringify({ action: "reorder", orderedSections, expectedRevision: layout.getHeldRevision() }),
       });
-      const body = await res.json();
-      if (!res.ok) {
-        throw new Error(body.error || "Failed to reorder sections");
-      }
-      return body;
+      return readMutationResponse(res, "Failed to reorder sections");
     },
-    onSuccess: () => {
+    onSuccess: async (body) => {
+      await refreshAndAdopt(body);
       toast.success("Section flow updated");
-      queryClient.invalidateQueries({ queryKey });
-      queryClient.invalidateQueries({ queryKey: ["slide-definitions", chapterId] });
     },
     onError: (err: any) => {
       toast.error(err.message || "Failed to reorder sections");
@@ -104,18 +112,13 @@ export function useSlideSections(chapterId?: string | null) {
       const res = await fetch(`/api/chapters/${encodeURIComponent(chapterId)}/slide-sections`, {
         method: "DELETE",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name }),
+        body: JSON.stringify({ name, expectedRevision: layout.getHeldRevision() }),
       });
-      const body = await res.json();
-      if (!res.ok) {
-        throw new Error(body.error || "Failed to delete section");
-      }
-      return body;
+      return readMutationResponse(res, "Failed to delete section");
     },
-    onSuccess: (_, name) => {
+    onSuccess: async (body, name) => {
+      await refreshAndAdopt(body);
       toast.success(`Section "${name}" deleted`);
-      queryClient.invalidateQueries({ queryKey });
-      queryClient.invalidateQueries({ queryKey: ["slide-definitions", chapterId] });
     },
     onError: (err: any) => {
       toast.error(err.message || "Failed to delete section");
