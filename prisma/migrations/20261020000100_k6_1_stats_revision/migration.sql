@@ -88,7 +88,7 @@ END $$;
 CREATE FUNCTION release1_stats_write_guard() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE prior jsonb; resulting jsonb; prior_revision integer := 0; resulting_revision integer;
   central boolean := TG_TABLE_NAME = 'PlatformSettings'; scope text; kind text;
-  ch text; slide_id text; initial_empty boolean := false;
+  ch text; slide_id text; initial_empty boolean := false; identity_changed boolean := false;
 BEGIN
   IF central THEN
     prior := release1_stats_projection(CASE WHEN TG_OP = 'INSERT' THEN NULL ELSE jsonb_build_object('centralGlobalStats',OLD."centralGlobalStats",'centralIndiaStats',OLD."centralIndiaStats") END,true,TG_OP = 'INSERT');
@@ -100,6 +100,11 @@ BEGIN
     IF NEW."id" <> 'singleton' AND NOT initial_empty THEN RAISE EXCEPTION 'STATS_CONFIG_INVALID'; END IF;
   ELSE
     IF NOT release1_is_stats_definition(NEW."slideKey",NEW."copyOfSlideId") AND (TG_OP = 'INSERT' OR NOT release1_is_stats_definition(OLD."slideKey",OLD."copyOfSlideId")) THEN RETURN NEW; END IF;
+    -- Identity/visibility must not provide a detour around the stats protocol.
+    IF TG_OP = 'UPDATE' THEN
+      identity_changed := ROW(NEW."slideKey",NEW."chapterId",NEW."copyOfSlideId",NEW."isArchived",NEW."archivedAt",NEW."archiveBatchId")
+        IS DISTINCT FROM ROW(OLD."slideKey",OLD."chapterId",OLD."copyOfSlideId",OLD."isArchived",OLD."archivedAt",OLD."archiveBatchId");
+    END IF;
     prior := release1_stats_projection(CASE WHEN TG_OP = 'INSERT' THEN NULL ELSE OLD."config" END,false,TG_OP = 'INSERT');
     resulting := release1_stats_projection(NEW."config",false);
     resulting_revision := COALESCE(NEW."statsConfigVersion",0);
@@ -108,9 +113,11 @@ BEGIN
     ch := NEW."chapterId"; slide_id := NEW."id"; scope := 'CHAPTER:' || ch || ':' || slide_id; kind := 'CHAPTER';
   END IF;
   IF initial_empty AND resulting_revision = 0 THEN RETURN NEW; END IF;
-  IF TG_OP <> 'INSERT' AND prior = resulting AND prior_revision = resulting_revision THEN RETURN NEW; END IF;
+  IF TG_OP <> 'INSERT' AND NOT identity_changed AND prior = resulting AND prior_revision = resulting_revision THEN RETURN NEW; END IF;
   IF resulting_revision::bigint <> prior_revision::bigint + 1 THEN RAISE EXCEPTION USING ERRCODE = '23514', MESSAGE = 'STATS_VERSION_CONFLICT'; END IF;
   IF NOT EXISTS (SELECT 1 FROM "StatsChangeHistory" h WHERE h."scopeKey" = scope AND h."scopeKind" = kind
+    -- xmin is a 32-bit xid; txid_current() includes the epoch. Compare low bits.
+    AND h.xmin::text::bigint = (txid_current() % 4294967296)
     AND h."chapterId" IS NOT DISTINCT FROM ch AND h."slideDefinitionId" IS NOT DISTINCT FROM slide_id
     AND h."beforeRevision" = prior_revision AND h."afterRevision" = resulting_revision
     AND h."beforeSnapshot" = prior AND h."afterSnapshot" = resulting) THEN
@@ -120,4 +127,38 @@ BEGIN
 END $$;
 CREATE CONSTRAINT TRIGGER "PlatformSettings_stats_protocol" AFTER INSERT OR UPDATE ON "PlatformSettings" DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION release1_stats_write_guard();
 CREATE CONSTRAINT TRIGGER "SlideDefinition_stats_protocol" AFTER INSERT OR UPDATE ON "SlideDefinition" DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION release1_stats_write_guard();
+
+-- The protocol updates stats BEFORE inserting history, so validate the resulting
+-- revision at transaction end. Together with the write guard's OLD + 1 check,
+-- this requires exactly current-before-save + 1, never an invented future slot.
+CREATE FUNCTION release1_stats_history_insert_guard() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE revision integer; writing_xid bigint; resulting jsonb;
+BEGIN
+  IF NEW."scopeKind" = 'CENTRAL' THEN
+    SELECT COALESCE("centralStatsVersion",0), xmin::text::bigint,
+      release1_stats_projection(jsonb_build_object('centralGlobalStats',"centralGlobalStats",'centralIndiaStats',"centralIndiaStats"),true)
+      INTO revision, writing_xid, resulting FROM "PlatformSettings" WHERE "id" = 'singleton';
+  ELSE
+    SELECT COALESCE("statsConfigVersion",0), xmin::text::bigint, release1_stats_projection("config",false)
+      INTO revision, writing_xid, resulting FROM "SlideDefinition" WHERE "id" = NEW."slideDefinitionId" AND "chapterId" = NEW."chapterId";
+  END IF;
+  IF revision IS DISTINCT FROM NEW."afterRevision" OR writing_xid IS DISTINCT FROM (txid_current() % 4294967296)
+    OR resulting IS DISTINCT FROM NEW."afterSnapshot" THEN
+    RAISE EXCEPTION USING ERRCODE = '23514', MESSAGE = 'STATS_HISTORY_REVISION_CONFLICT';
+  END IF;
+  RETURN NEW;
+END $$;
+CREATE CONSTRAINT TRIGGER "StatsChangeHistory_insert_protocol" AFTER INSERT ON "StatsChangeHistory" DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION release1_stats_history_insert_guard();
+
+-- There is no privileged protocol session setting: refuse singleton destruction
+-- outright. TRUNCATE cannot select columns or rows and must always be refused.
+CREATE FUNCTION release1_stats_settings_delete_guard() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF TG_OP = 'TRUNCATE' OR OLD."id" = 'singleton' THEN
+    RAISE EXCEPTION USING ERRCODE = '55000', MESSAGE = 'STATS_SETTINGS_DELETE_FORBIDDEN';
+  END IF;
+  RETURN OLD;
+END $$;
+CREATE TRIGGER "PlatformSettings_stats_no_delete" BEFORE DELETE ON "PlatformSettings" FOR EACH ROW EXECUTE FUNCTION release1_stats_settings_delete_guard();
+CREATE TRIGGER "PlatformSettings_stats_no_truncate" BEFORE TRUNCATE ON "PlatformSettings" FOR EACH STATEMENT EXECUTE FUNCTION release1_stats_settings_delete_guard();
 RESET lock_timeout;
