@@ -1,5 +1,11 @@
 // @vitest-environment node
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+const fixture = await vi.hoisted(async () => {
+  const { createK61PgFixture } = await import('./k61-pg-fixture');
+  return process.env.K61_DB_URL ? createK61PgFixture('locks') : null;
+});
+vi.mock('@/lib/prisma', async importOriginal => fixture ? { prisma: fixture.runtime } : importOriginal());
+
 import { prisma as db } from '@/lib/prisma';
 import { initialChapterStats, saveCentralStats, updateChapterStats } from '../stats-change-history';
 import { resolveEffectiveStatsSlideConfig } from '../central-stats-resolver';
@@ -33,13 +39,12 @@ async function slide(id: string) {
 
 describe.skipIf(!url)('K61 T3 real PostgreSQL lock and normalized-history regressions', () => {
   beforeAll(async () => {
-    const parsed = new URL(url!);
-    if (parsed.hostname !== '127.0.0.1' || !parsed.pathname.startsWith('/k61_')) throw new Error('Owned local K61 database required');
+    await fixture!.setup();
     await db.user.create({ data: { id: actorRef, email: ['t3-fixture', 'k61.invalid'].join('@'), passwordHash: 'disabled-fixture', firstName: 'Fixture', lastName: 'Operator', role: 'SUPER_ADMIN', status: 'ACTIVE', activationPending: false } });
     await db.chapter.create({ data: { id: chapterId, name: 'T3 fixture', slug: chapterId } });
     await saveCentralStats({ expectedRevision: 0, globalStats: rows('baseline') }, actorRef);
-  });
-  afterAll(() => db.$disconnect());
+  }, 15000);
+  afterAll(async () => { await fixture!.cleanup(); }, 15000);
 
   // Removing the Chapter lock lets stats pass a held layout lock and breaks this assertion.
   it.each(['NO KEY UPDATE', 'UPDATE'] as const)('serializes a stats save behind a layout Chapter FOR %s lock before touching the slide', async lock => {

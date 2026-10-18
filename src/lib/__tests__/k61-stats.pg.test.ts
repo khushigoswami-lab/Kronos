@@ -1,4 +1,10 @@
-import { beforeAll, afterAll, describe, expect, it } from 'vitest';
+import { beforeAll, afterAll, describe, expect, it, vi } from 'vitest';
+const fixture = await vi.hoisted(async () => {
+  const { createK61PgFixture } = await import('./k61-pg-fixture');
+  return process.env.K61_DB_URL ? createK61PgFixture('stats') : null;
+});
+vi.mock('@/lib/prisma', async importOriginal => fixture ? { prisma: fixture.runtime } : importOriginal());
+
 import { prisma as db } from '@/lib/prisma';
 import { hashStatsSnapshot, saveCentralStats, updateChapterStats } from '../stats-change-history';
 
@@ -8,13 +14,12 @@ const count = () => db.statsChangeHistory.count();
 const central = () => db.platformSettings.findUniqueOrThrow({ where:{ id:'singleton' } });
 describe.skipIf(!url)('K61 isolated database concurrency/history/protection', () => {
   beforeAll(async () => {
-    const parsed = new URL(url!);
-    if (parsed.hostname !== '127.0.0.1' || !parsed.pathname.startsWith('/k61_')) throw new Error('K61 owned local fixture URL required');
+    await fixture!.setup();
     for (const id of ['k61-super','x'.repeat(129)]) await db.user.create({ data: { id, email:[id,'k61.invalid'].join('@'), passwordHash:'synthetic-disabled', firstName:'Fixture', lastName:'Operator', role:'SUPER_ADMIN' } });
     await db.chapter.create({ data:{ id:'k61-db-chapter', name:'K61 DB fixture',slug:'k61-db-fixture' } });
     await db.slideDefinition.create({ data:{ id:'k61-db-slide',chapterId:'k61-db-chapter',slideKey:'slide_28_global_stats',label:'Stats',slideType:'DATA_DRIVEN',section:'Stats',templateKey:'stats',config:{} } });
-  });
-  afterAll(() => db.$disconnect());
+  }, 15000);
+  afterAll(async () => { await fixture!.cleanup(); }, 15000);
   it('missing-singleton creation race has exactly one committed revision/history', async () => {
     const result = await Promise.allSettled(['A','B'].map(value => saveCentralStats({ expectedRevision:0,globalStats:rows(value) },'k61-super')));
     expect(result.filter(r=>r.status==='fulfilled')).toHaveLength(1);
@@ -79,16 +84,13 @@ describe.skipIf(!url)('K61 isolated database concurrency/history/protection', ()
     await expect(db.chapter.delete({where:{id:'k61-db-chapter'}})).rejects.toMatchObject({code:'P2003'});
   });
   it('refuses UPDATE DELETE TRUNCATE and disabling triggers under a nonowner runtime role', async () => {
-    await db.$executeRawUnsafe('CREATE ROLE k61_runtime NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT');
-    await db.$executeRawUnsafe('GRANT USAGE ON SCHEMA public TO k61_runtime');
-    await db.$executeRawUnsafe('GRANT SELECT, INSERT, UPDATE, DELETE, TRUNCATE ON "StatsChangeHistory" TO k61_runtime');
     for (const command of ['UPDATE "StatsChangeHistory" SET "actorRef"=\'changed\'','DELETE FROM "StatsChangeHistory"','TRUNCATE "StatsChangeHistory"','ALTER TABLE "StatsChangeHistory" DISABLE TRIGGER USER']) {
-      await expect(db.$transaction(async tx => { await tx.$executeRawUnsafe('SET LOCAL ROLE k61_runtime'); await tx.$executeRawUnsafe(command); })).rejects.toThrow();
+      await expect(fixture!.owner.$transaction(async tx => { await tx.$executeRawUnsafe('SET LOCAL ROLE k61_t2_runtime'); await tx.$executeRawUnsafe(command); })).rejects.toThrow();
     }
   });
   it('honestly demonstrates owner/superuser bypass in an isolated rolled-back transaction', async () => {
     const before = await count();
-    await expect(db.$transaction(async tx => {
+    await expect(fixture!.owner.$transaction(async tx => {
       await tx.$executeRawUnsafe('ALTER TABLE "StatsChangeHistory" DISABLE TRIGGER USER');
       expect(await tx.$executeRawUnsafe('UPDATE "StatsChangeHistory" SET "actorRef"=\'owner-bypass\'')).toBeGreaterThan(0);
       throw new Error('ROLLBACK_ONLY_OWNER_BYPASS_DEMONSTRATED');
