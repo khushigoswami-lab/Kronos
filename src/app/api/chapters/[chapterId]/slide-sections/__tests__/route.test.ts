@@ -21,7 +21,8 @@ vi.mock("@/lib/prisma", () => ({
       findMany: vi.fn(),
       update: vi.fn((args) => args),
     },
-    $transaction: vi.fn((promises) => Promise.all(promises)),
+    $queryRaw: vi.fn(),
+    $transaction: vi.fn(),
   },
 }));
 
@@ -43,6 +44,8 @@ function params(chapterId = "ch-1") {
 
 describe("API /api/chapters/[chapterId]/slide-sections", () => {
   beforeEach(() => {
+    vi.mocked(prisma.$queryRaw).mockResolvedValue([]);
+    vi.mocked(prisma.$transaction).mockImplementation((async (callback: (tx: typeof prisma) => unknown) => callback(prisma)) as never);
     mockAuthorize.mockResolvedValue({
       ok: true,
       chapterId: "ch-1",
@@ -146,7 +149,6 @@ describe("API /api/chapters/[chapterId]/slide-sections", () => {
       vi.mocked(prisma.chapter.update).mockResolvedValue({} as never);
       vi.mocked(prisma.slideDefinition.findMany).mockResolvedValue(rows as never);
       vi.mocked(prisma.slideDefinition.update).mockImplementation(((args: unknown) => args) as never);
-      vi.mocked(prisma.$transaction).mockImplementation(((ops: unknown[]) => Promise.all(ops)) as never);
     });
 
     it("renumbers slide displayOrder so the moved section's slides follow the new section order", async () => {
@@ -158,7 +160,7 @@ describe("API /api/chapters/[chapterId]/slide-sections", () => {
       expect(res.status).toBe(200);
       expect((await res.json()).sections).toEqual(["Closing", "Opening", "Networking"]);
       expect(prisma.slideDefinition.findMany).toHaveBeenCalledWith(expect.objectContaining({
-        where: { chapterId: "ch-1" },
+        where: { chapterId: "ch-1", isArchived: false },
         orderBy: { displayOrder: "asc" },
       }));
       const updates = vi.mocked(prisma.slideDefinition.update).mock.calls.map(([args]) => args);

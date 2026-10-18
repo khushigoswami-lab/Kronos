@@ -21,10 +21,43 @@ function setup() {
   vi.spyOn(client, "refetchQueries").mockImplementation(refetch);
   const wrapper = ({ children }: { children: React.ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>;
   const hook = renderHook(({ chapterId }) => useSlideLayoutSave(chapterId), { initialProps: { chapterId: "chapter" }, wrapper });
-  return { ...hook, fetcher, refetch, client, changeElsewhere: () => { revision = "elsewhere"; } };
+  return { ...hook, fetcher, refetch, client, changeElsewhere: () => { revision = "elsewhere"; }, ownChange: () => { revision = "own-write"; } };
 }
 
 describe("02E layout save hook", () => {
+  it.each(["toggle", "add section", "rename section", "reorder sections", "delete section", "create", "clone", "archive", "restore"])("advances only its own baseline after %s, then supports two Saves", async () => {
+    const hook = setup();
+    await waitFor(() => expect(hook.result.current.ready).toBe(true));
+    await act(async () => { await hook.result.current.withImmediateLayoutWrite(async () => { hook.ownChange(); return "result"; }); });
+    await act(async () => { await hook.result.current.save(draft); });
+    await act(async () => { await hook.result.current.save(draft); });
+    const posts = hook.fetcher.mock.calls.filter(([, options]) => options?.method === "POST");
+    expect(JSON.parse(posts[0][1]!.body as string).expectedRevision).toBe("own-write");
+    expect(hook.result.current.isStale).toBe(false);
+    hook.unmount(); hook.client.clear();
+  });
+  it("does not bless a foreign change before an immediate write: the next Save still gets 409", async () => {
+    const hook = setup();
+    await waitFor(() => expect(hook.result.current.ready).toBe(true));
+    hook.changeElsewhere();
+    let wrote = false;
+    await act(async () => { await expect(hook.result.current.withImmediateLayoutWrite(async () => { wrote = true; hook.ownChange(); })).rejects.toThrow(STALE_LAYOUT_MESSAGE); });
+    expect(wrote).toBe(false);
+    await act(async () => { await expect(hook.result.current.save(draft)).rejects.toThrow(STALE_LAYOUT_MESSAGE); });
+    const post = hook.fetcher.mock.calls.find(([, options]) => options?.method === "POST")!;
+    expect(JSON.parse(post[1]!.body as string).expectedRevision).toBe("r1");
+    expect(hook.result.current.isStale).toBe(true);
+    hook.unmount(); hook.client.clear();
+  });
+  it("does not advance the baseline when an immediate write fails", async () => {
+    const hook = setup();
+    await waitFor(() => expect(hook.result.current.ready).toBe(true));
+    await act(async () => { await expect(hook.result.current.withImmediateLayoutWrite(async () => { throw new Error("write failed"); })).rejects.toThrow("write failed"); });
+    await act(async () => { await hook.result.current.save(draft); });
+    const post = hook.fetcher.mock.calls.find(([, options]) => options?.method === "POST")!;
+    expect(JSON.parse(post[1]!.body as string).expectedRevision).toBe("r1");
+    hook.unmount(); hook.client.clear();
+  });
   it("Fix A: sends one atomic POST, waits for refresh, and supports two saves in a row", async () => {
     const hook = setup();
     await waitFor(() => expect(hook.result.current.ready).toBe(true));

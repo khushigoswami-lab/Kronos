@@ -71,6 +71,48 @@ export function useSlideLayoutSave(chapterId: string | null) {
     return () => { generation.current += 1; };
   }, [chapterId, reload]);
 
+  const withImmediateLayoutWrite = useCallback(async <T,>(write: () => Promise<T>): Promise<T> => {
+    if (!chapterId || busy.current) throw new Error("Layout is busy");
+    const expected = baseline.current;
+    const token = ++generation.current;
+    busy.current = true;
+    setState(previous => ({ ...previous, isPending: true }));
+    try {
+      const before = await readRevision();
+      if (token !== generation.current || currentChapter.current !== chapterId) throw new Error("Chapter changed before writing layout");
+      if (expected?.chapterId !== chapterId) throw new Error("Reload the slide layout before saving.");
+      if (before !== expected.revision) {
+        // Preserve the held baseline and the user's draft. The immediate
+        // writer cannot safely proceed; the next Save still receives 409.
+        setState(previous => ({ ...previous, error: STALE_LAYOUT_MESSAGE }));
+        throw new Error(STALE_LAYOUT_MESSAGE);
+      }
+      const result = await write();
+      const after = await readRevision().catch(() => null);
+      if (token === generation.current && currentChapter.current === chapterId) {
+        // Never bless a foreign change already visible before our write. The
+        // unchanged baseline makes the next atomic Save reject that draft.
+        if (expected?.chapterId === chapterId && before === expected.revision) {
+          // Legacy immediate endpoints do not return a revision under their
+          // lock. A foreign write between this pre-check and post-fetch can
+          // still be absorbed, especially between our write and the post-fetch.
+          // This narrow window needs server-side expectedRevision on those
+          // writers to close; do not claim these three requests are atomic.
+          baseline.current = after ? { chapterId, revision: after } : null;
+          if (!after) setState(previous => ({ ...previous, ready: false, error: "Change saved, but revision refresh failed. Reload to see the latest layout." }));
+        }
+      }
+      // A failed revision refresh must never make an already committed toggle
+      // look like a failed write or roll its optimistic value back.
+      return result;
+    } finally {
+      if (token === generation.current && currentChapter.current === chapterId) {
+        busy.current = false;
+        setState(previous => ({ ...previous, isPending: false }));
+      }
+    }
+  }, [chapterId, readRevision]);
+
   const save = useCallback(async (changes: LayoutChange[], sections?: string[]) => {
     const expected = baseline.current;
     if (!chapterId || expected?.chapterId !== chapterId || busy.current || !state.ready || state.isStale) {
@@ -110,5 +152,5 @@ export function useSlideLayoutSave(chapterId: string | null) {
   }, [chapterId, loadBaseline, state.ready, state.isStale]);
 
   const matchingChapter = state.chapterId === chapterId;
-  return { ...state, ready: matchingChapter && state.ready, isPending: matchingChapter && state.isPending, save, reload };
+  return { ...state, ready: matchingChapter && state.ready, isPending: matchingChapter && state.isPending, save, reload, withImmediateLayoutWrite };
 }

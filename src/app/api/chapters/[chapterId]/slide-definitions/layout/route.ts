@@ -24,7 +24,7 @@ async function readLayout(tx: Prisma.TransactionClient, chapterId: string) {
   if (!chapter) return null;
   const definitions = await tx.slideDefinition.findMany({
     where: { chapterId, isArchived: false },
-    select: { id: true, updatedAt: true, displayOrder: true, isEnabled: true, section: true },
+    select: { id: true, displayOrder: true, isEnabled: true, section: true },
   });
   const settings = chapter.settings && typeof chapter.settings === "object" && !Array.isArray(chapter.settings)
     ? chapter.settings : {};

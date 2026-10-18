@@ -34,6 +34,7 @@ import { collectOverflowRows } from "@/lib/slide-manager/collect-overflow-rows";
 import { EditHistoryBadge } from "@/components/slide-manager/EditHistoryBadge";
 import { countSlideChanges } from "@/lib/slide-manager/count-slide-changes";
 import { groupSlidesBySection } from "@/lib/slide-manager/group-slides-by-section";
+import { flattenIntoSectionBlocks } from "@/lib/slide-manager/section-flatten";
 import { useSlideLayoutSave } from "@/hooks/useSlideLayoutSave";
 import {
   buildHandleSectionBlockDragEnd,
@@ -862,6 +863,7 @@ export default function SlideManagerPage() {
   }, [configuredSections]);
 
   const handleMoveSection = async (sectionName: string, direction: "up" | "down") => {
+    if (isPending) return;
     const idx = allSections.indexOf(sectionName);
     if (idx === -1) return;
     const targetIdx = direction === "up" ? idx - 1 : idx + 1;
@@ -872,7 +874,16 @@ export default function SlideManagerPage() {
     next[idx] = next[targetIdx];
     next[targetIdx] = temp;
 
-    await reorderSections(next);
+    await layoutSave.withImmediateLayoutWrite(async () => {
+      const result = await reorderSections(next);
+      // Keep a toggle/drag draft aligned with our successful section write.
+      // Reordering the blocks preserves its unsaved order within each block.
+      if (currentChapter.current === selectedChapterId) {
+        setLocalSlides(current => current ? flattenIntoSectionBlocks(current, next)
+          .map((slide, index) => ({ ...slide, displayOrder: index + 1 })) : null);
+      }
+      return result;
+    });
   };
 
   const [localSlides, setLocalSlides] = useState<SlideDefinition[] | null>(null);
@@ -1019,11 +1030,11 @@ export default function SlideManagerPage() {
   const handleToggle = buildSlideToggleHandler({
     slides: localSlides ?? serverSlides ?? null,
     setSlides: setLocalSlides,
-    updateSlideAsync: (args) => updateSlide.mutateAsync(args),
+    updateSlideAsync: (args) => layoutSave.withImmediateLayoutWrite(() => updateSlide.mutateAsync(args)),
   });
 
   const handleRestore = async (slideIds: string[], before?: SlideDefinition[]) => {
-    const result = await restoreSlides.mutateAsync(slideIds);
+    const result = await layoutSave.withImmediateLayoutWrite(() => restoreSlides.mutateAsync(slideIds));
     if (currentChapter.current !== selectedChapterId) return;
     const restored = new Set(result.restoredSlideIds);
     // A local toggle/drag draft masks the query cache. Reinsert restored rows
@@ -1068,7 +1079,7 @@ export default function SlideManagerPage() {
     }
 
     try {
-      const result = await deleteSlide.mutateAsync(slideId);
+      const result = await layoutSave.withImmediateLayoutWrite(() => deleteSlide.mutateAsync(slideId));
       const deletedIds: string[] = result?.deletedSlideIds || [slideId];
       setLocalSlides(current => current?.filter(slide => !deletedIds.includes(slide.id)) ?? null);
       toast.success(`Deleted slide "${targetSlide?.label || 'Slide'}".`, {
@@ -1104,7 +1115,7 @@ export default function SlideManagerPage() {
     const { id: slideId, label, copies } = deletingWithCopiesSlide;
     const before = localSlides ?? serverSlides ?? [];
     try {
-      const result = await deleteSlide.mutateAsync({ slideId, deleteAllCopies: true });
+      const result = await layoutSave.withImmediateLayoutWrite(() => deleteSlide.mutateAsync({ slideId, deleteAllCopies: true }));
       const deletedIds: string[] = result?.deletedSlideIds || [slideId, ...copies.map((c) => c.id)];
       setLocalSlides(current => current?.filter(slide => !deletedIds.includes(slide.id)) ?? null);
       setDeletingWithCopiesSlide(null);
@@ -1179,7 +1190,7 @@ export default function SlideManagerPage() {
     } | null;
   }) => {
     const { pendingUpload, ...createPayload } = slideData;
-    const created = (await createSlide.mutateAsync(createPayload)) as {
+    const created = (await layoutSave.withImmediateLayoutWrite(() => createSlide.mutateAsync(createPayload))) as {
       data?: { id?: string };
     };
     const newSlideId = created?.data?.id;
@@ -1232,7 +1243,7 @@ export default function SlideManagerPage() {
 
   const handleClone = async (slideId: string) => {
     try {
-      await cloneSlide.mutateAsync(slideId);
+      await layoutSave.withImmediateLayoutWrite(() => cloneSlide.mutateAsync(slideId));
       // Same race as handleAddSlide above — wait for the refetch so the
       // cloned row appears without a manual page reload.
       await queryClient.refetchQueries({
@@ -1498,7 +1509,7 @@ export default function SlideManagerPage() {
         onClose={() => setAddDialogOpen(false)}
         onAdd={handleAddSlide}
         sections={allSections}
-        isPending={createSlide.isPending}
+        isPending={isPending || createSlide.isPending}
         slides={slides}
       />
 
@@ -1508,9 +1519,9 @@ export default function SlideManagerPage() {
         onClose={() => setShowAddSection(false)}
         existingSections={allSections}
         onAdd={async (name, insertAfter) => {
-          await addSection({ name, insertAfter });
+          await layoutSave.withImmediateLayoutWrite(() => addSection({ name, insertAfter }));
         }}
-        isPending={isAddingSection}
+        isPending={isPending || isAddingSection}
       />
 
       {renamingSection && (
@@ -1519,9 +1530,16 @@ export default function SlideManagerPage() {
           onClose={() => setRenamingSection(null)}
           currentName={renamingSection}
           onRename={async (oldName, newName) => {
-            await renameSection({ oldName, newName });
+            await layoutSave.withImmediateLayoutWrite(async () => {
+              const result = await renameSection({ oldName, newName });
+              // A held draft must not send the old assignment back on Save.
+              if (currentChapter.current === selectedChapterId) {
+                setLocalSlides(current => current?.map(slide => slide.section === oldName ? { ...slide, section: newName } : slide) ?? null);
+              }
+              return result;
+            });
           }}
-          isPending={isRenamingSection}
+          isPending={isPending || isRenamingSection}
         />
       )}
 
@@ -1532,9 +1550,9 @@ export default function SlideManagerPage() {
           sectionName={deletingSectionData.name}
           slidesCount={deletingSectionData.slidesCount}
           onDelete={async (name) => {
-            await deleteSection(name);
+            await layoutSave.withImmediateLayoutWrite(() => deleteSection(name));
           }}
-          isPending={isDeletingSection}
+          isPending={isPending || isDeletingSection}
         />
       )}
 
@@ -1790,7 +1808,7 @@ export default function SlideManagerPage() {
               <Button
                 variant="destructive"
                 onClick={handleConfirmDeleteAllCopies}
-                disabled={deleteSlide.isPending}
+                disabled={isPending || deleteSlide.isPending}
               >
                 {deleteSlide.isPending ? "Deleting..." : "Delete Slide & All Copies"}
               </Button>

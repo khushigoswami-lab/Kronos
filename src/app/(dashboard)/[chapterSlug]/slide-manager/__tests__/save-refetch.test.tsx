@@ -7,7 +7,10 @@ import { useSlideDefinitions, useUpdateSlide, type SlideDefinition } from "@/hoo
 // Keep the page, sortable rows, handlers and query/mutation hooks real.
 // Only the transport and unrelated panels are replaced. Drive the same
 // drag-end callback DndContext receives; physical dragging belongs to Playwright.
-const harness = vi.hoisted(() => ({ dragEnd: undefined as ((event: DragEndEvent) => void) | undefined }));
+const harness = vi.hoisted(() => ({
+  dragEnd: undefined as ((event: DragEndEvent) => void) | undefined,
+  addSlide: undefined as ((data: { slideKey: string; label: string; slideType: string; section: string; templateKey: string }) => Promise<void>) | undefined,
+}));
 const feedback = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn() }));
 vi.mock("sonner", () => ({ toast: feedback }));
 vi.mock("@dnd-kit/core", async importOriginal => {
@@ -24,7 +27,7 @@ vi.mock("../SlideContentPanel", () => ({ SlideContentPanel: () => null }));
 vi.mock("../SlidePreviewPanel", () => ({ SlidePreviewPanel: () => null }));
 vi.mock("../SequencesPanel", () => ({ SequencesPanel: () => null }));
 vi.mock("@/components/ppt/GenerateDeckPanel", () => ({ GenerateDeckPanel: () => null }));
-vi.mock("@/components/slide-manager/AddSlideDialog", () => ({ AddSlideDialog: () => null }));
+vi.mock("@/components/slide-manager/AddSlideDialog", () => ({ AddSlideDialog: (props: { onAdd: NonNullable<typeof harness.addSlide> }) => { harness.addSlide = props.onAdd; return null; } }));
 import SlideManagerPage from "../page";
 
 function slide(id: string, section: string, displayOrder: number): SlideDefinition {
@@ -37,8 +40,9 @@ function deferred<T>() {
   const promise = new Promise<T>(done => { resolve = done; });
   return { promise, resolve };
 }
-const sections = ["Closing", "Opening"];
+let sections = ["Closing", "Opening"];
 let rows: SlideDefinition[];
+let archives: SlideDefinition[];
 let hold: ReturnType<typeof deferred<void>> | undefined;
 let sectionHold: ReturnType<typeof deferred<void>> | undefined;
 let failRefetch: boolean;
@@ -52,6 +56,7 @@ let layoutVersion: number;
 beforeEach(() => {
   window.history.replaceState({}, "", "/kronos/slide-manager");
   rows = [slide("c1", "Closing", 1), slide("o1", "Opening", 2), slide("o2", "Opening", 3), slide("o3", "Opening", 4), slide("o4", "Opening", 5)];
+  sections = ["Closing", "Opening"]; archives = [];
   reads = 0; reorders = []; hold = undefined; sectionHold = undefined; failRefetch = false; failedPutId = undefined;
   failReorder = false;
   layoutVersion = 0;
@@ -59,7 +64,17 @@ beforeEach(() => {
   client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity }, mutations: { retry: false } } });
   vi.stubGlobal("fetch", async (input: string | URL | Request, init?: RequestInit) => {
     const url = String(input);
-    if (url.endsWith("slide-sections")) return { ok: true, json: async () => ({ sections }) };
+    if (url.endsWith("slide-sections")) {
+      if (init?.method) {
+        const body = JSON.parse(String(init.body));
+        if (init.method === "POST") sections = [...sections, body.name];
+        if (init.method === "DELETE") sections = sections.filter(s => s !== body.name);
+        if (body.action === "rename") { sections = sections.map(s => s === body.oldName ? body.newName : s); rows = rows.map(s => s.section === body.oldName ? { ...s, section: body.newName } : s); }
+        if (body.action === "reorder") { sections = body.orderedSections; rows = [...rows].sort((a, b) => sections.indexOf(a.section) - sections.indexOf(b.section) || a.displayOrder - b.displayOrder).map((s, i) => ({ ...s, displayOrder: i + 1 })); }
+        layoutVersion += 1;
+      }
+      return { ok: true, json: async () => ({ sections }) };
+    }
     if (url.endsWith("/layout")) {
       if (init?.method === "POST") {
         const body = JSON.parse(String(init.body));
@@ -72,6 +87,35 @@ beforeEach(() => {
       }
       return { ok: true, status: 200, json: async () => ({ revision: `revision-${layoutVersion}` }) };
     }
+    if (init?.method === "POST") {
+      let created: SlideDefinition | undefined;
+      if (url.endsWith("/clone")) {
+        const original = rows.find(s => url.endsWith(`/${s.id}/clone`))!;
+        created = { ...original, id: "copy", slideKey: "copy", label: "copy" };
+        rows = [...rows, created].map((s, i) => ({ ...s, displayOrder: i + 1 }));
+      } else if (url.endsWith("/restore")) {
+        const { slideIds } = JSON.parse(String(init.body));
+        const restored = archives.filter(s => slideIds.includes(s.id)).map(s => ({ ...s, isArchived: false }));
+        rows = [...rows, ...restored].sort((a, b) => a.displayOrder - b.displayOrder).map((s, i) => ({ ...s, displayOrder: i + 1 }));
+        archives = archives.filter(s => !slideIds.includes(s.id));
+        layoutVersion += 1;
+        return { ok: true, json: async () => ({ restoredSlideIds: slideIds, data: restored }) };
+      } else if (url.endsWith("/slide-definitions")) {
+        const body = JSON.parse(String(init.body));
+        created = { ...slide(body.slideKey, body.section, rows.length + 1), ...body };
+        rows = [...rows, created!];
+      }
+      if (!created) throw new Error(`Unexpected fixture POST: ${url}`);
+      layoutVersion += 1;
+      return { ok: true, json: async () => ({ data: created }) };
+    }
+    if (init?.method === "DELETE") {
+      const archived = rows.find(s => url.endsWith(`/${s.id}`))!;
+      archives.push({ ...archived, isArchived: true });
+      rows = rows.filter(s => s.id !== archived.id).map((s, i) => ({ ...s, displayOrder: i + 1 }));
+      layoutVersion += 1;
+      return { ok: true, json: async () => ({ deletedSlideIds: [archived.id] }) };
+    }
     if (init?.method === "PUT") {
       const body = JSON.parse(String(init.body));
       if (sectionHold && url.endsWith("/o1")) await sectionHold.promise;
@@ -82,13 +126,15 @@ beforeEach(() => {
         rows = body.orderedIds.map((id: string, i: number) => ({ ...rows.find(s => s.id === id)!, displayOrder: i + 1 }));
       } else {
         rows = rows.map(s => url.endsWith(`/${s.id}`) ? { ...s, ...body } : s);
+        if ("isEnabled" in body || "section" in body) layoutVersion += 1;
       }
       return { ok: true, json: async () => ({ success: true }) };
     }
     if (url.includes("slide-definitions?")) {
       reads += 1;
       if (hold) await hold.promise;
-      return { ok: !failRefetch, json: async () => ({ data: rows.map(s => ({ ...s })), sections }) };
+      const inventory = url.includes("includeArchived=true") ? [...rows, ...archives] : rows;
+      return { ok: !failRefetch, json: async () => ({ data: inventory.map(s => ({ ...s })), sections }) };
     }
     throw new Error(`Unexpected fixture request: ${url}`);
   });
@@ -112,6 +158,103 @@ function save() { fireEvent.click(screen.getByRole("button", { name: /^Save Chan
 
 // Shared CI runner load can push page rendering and save/refetch flows past Vitest's 5s default.
 describe("02A real page and query hooks", { timeout: 15_000 }, () => {
+  async function twoSaves() {
+    await waitFor(() => expect(within(document.getElementById("slide-o1")!).getByRole("switch")).toBeEnabled());
+    drag("o2", "o1"); save();
+    await waitFor(() => expect(reorders).toHaveLength(1));
+    await waitFor(() => expect(screen.queryByRole("status", { name: "Unsaved changes" })).not.toBeInTheDocument());
+    drag("o4", "o3"); save();
+    await waitFor(() => expect(reorders).toHaveLength(2));
+    await waitFor(() => expect(screen.queryByRole("status", { name: "Unsaved changes" })).not.toBeInTheDocument());
+    expect(order()).toEqual(rows.map(s => s.label));
+    expect(screen.queryByText("Slide Manager changed elsewhere. Reload to see the latest, then redo your change.")).not.toBeInTheDocument();
+  }
+  it("toggle then drag then two Saves succeeds without a false self-conflict", async () => {
+    await open();
+    const toggle = within(document.getElementById("slide-o1")!).getByRole("switch");
+    fireEvent.click(toggle);
+    await waitFor(() => expect(toggle).not.toBeChecked());
+    await twoSaves();
+    expect(rows.find(s => s.id === "o1")!.isEnabled).toBe(false);
+  });
+  it.each(["rename", "reorder"])("own section %s preserves an existing toggle and drag draft through two Saves", async action => {
+    await open();
+    const toggle = within(document.getElementById("slide-o3")!).getByRole("switch");
+    fireEvent.click(toggle);
+    await waitFor(() => expect(toggle).toBeEnabled());
+    await waitFor(() => expect(rows.find(s => s.id === "o3")!.isEnabled).toBe(false));
+    drag("o2", "o1");
+    expect(order()).toEqual(["c1", "o2", "o1", "o3", "o4"]);
+    fireEvent.keyDown(screen.getAllByTitle("Section Options")[0], { key: "Enter" });
+    fireEvent.click(await screen.findByRole("menuitem", { name: action === "rename" ? "Rename Section" : "Move Down in Flow" }));
+    if (action === "rename") {
+      fireEvent.change(screen.getByLabelText("New Section Name"), { target: { value: "Renamed" } });
+      fireEvent.submit(screen.getByLabelText("New Section Name").closest("form")!);
+      await waitFor(() => expect(sections).toContain("Renamed"));
+      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    } else await waitFor(() => expect(sections).toEqual(["Opening", "Closing"]));
+    await waitFor(() => expect(screen.getByRole("button", { name: /^Save Changes/ })).toBeEnabled());
+    save();
+    await waitFor(() => expect(reorders).toHaveLength(1));
+    await waitFor(() => expect(screen.queryByRole("status", { name: "Unsaved changes" })).not.toBeInTheDocument());
+    const expected = action === "rename" ? ["c1", "o2", "o1", "o3", "o4"] : ["o2", "o1", "o3", "o4", "c1"];
+    expect(rows.map(s => s.id)).toEqual(expected);
+    expect(rows.find(s => s.id === "c1")!.section).toBe(action === "rename" ? "Renamed" : "Closing");
+    expect(order()).toEqual(expected);
+    drag("o4", "o3"); save();
+    await waitFor(() => expect(reorders).toHaveLength(2));
+    await waitFor(() => expect(screen.queryByRole("status", { name: "Unsaved changes" })).not.toBeInTheDocument());
+    expect(rows.find(s => s.id === "o3")!.isEnabled).toBe(false);
+    expect(rows.find(s => s.id === "c1")!.section).toBe(action === "rename" ? "Renamed" : "Closing");
+    expect(rows.findIndex(s => s.id === "o2")).toBeLessThan(rows.findIndex(s => s.id === "o1"));
+    expect(order()).toEqual(rows.map(s => s.id));
+  });
+  it.each(["create", "clone", "archive", "restore", "section add", "section rename", "section reorder", "section delete", "content edit"])("%s keeps page Save working", async action => {
+    if (action === "section delete") sections.push("Empty");
+    await open();
+    if (action === "create") await act(async () => { await harness.addSlide!({ slideKey: "created", label: "created", slideType: "STATIC", templateKey: "blank", section: "Opening" }); });
+    if (action === "clone") { fireEvent.click(within(document.getElementById("slide-o4")!).getByRole("button", { name: "Use This Slide Again" })); await screen.findByRole("button", { name: "Preview copy" }); }
+    if (action === "archive" || action === "restore") {
+      vi.stubGlobal("confirm", () => true);
+      fireEvent.click(screen.getByRole("button", { name: "Delete c1" }));
+      await waitFor(() => expect(screen.queryByRole("button", { name: "Preview c1" })).not.toBeInTheDocument());
+      await waitFor(() => expect(within(document.getElementById("slide-o1")!).getByRole("switch")).toBeEnabled());
+      if (action === "restore") {
+        const undo = feedback.success.mock.calls.find(([, options]) => options?.action?.label === "Undo")![1].action.onClick;
+        await act(async () => { await undo(); });
+        await screen.findByRole("button", { name: "Preview c1" });
+      }
+    }
+    if (action === "section add") {
+      fireEvent.click(screen.getByRole("button", { name: "Add Section" }));
+      fireEvent.change(screen.getByLabelText("Section Name"), { target: { value: "Extra" } });
+      fireEvent.submit(screen.getByLabelText("Section Name").closest("form")!);
+      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    }
+    if (["section rename", "section reorder", "section delete"].includes(action)) {
+      const trigger = screen.getAllByTitle("Section Options")[action === "section delete" ? 2 : 0];
+      fireEvent.keyDown(trigger, { key: "Enter" });
+      const name = action === "section rename" ? "Rename Section" : action === "section reorder" ? "Move Down in Flow" : "Delete Section";
+      fireEvent.click(await screen.findByRole("menuitem", { name }));
+      if (action === "section rename") {
+        fireEvent.change(screen.getByLabelText("New Section Name"), { target: { value: "Renamed" } });
+        fireEvent.submit(screen.getByLabelText("New Section Name").closest("form")!);
+        await waitFor(() => expect(sections).toContain("Renamed"));
+      }
+      if (action === "section delete") {
+        fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Delete Section" }));
+        await waitFor(() => expect(sections).not.toContain("Empty"));
+      }
+      if (action === "section reorder") await waitFor(() => expect(sections).toEqual(["Opening", "Closing"]));
+      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    }
+    if (action === "content edit") {
+      rows = rows.map(s => s.id === "o3" ? { ...s, config: { text: "Other tab content" } } : s);
+      // Content doesn't bump the layout revision (real route proof is in PG).
+    }
+    await twoSaves();
+    if (action === "content edit") expect(rows.find(s => s.id === "o3")!.config).toEqual({ text: "Other tab content" });
+  });
   it("02E stale tab keeps edits visible until explicit Reload replaces them with the winner", async () => {
     await open();
     drag("o2", "o1");
