@@ -7,6 +7,7 @@ import { canonicalHash } from './clone-conversion-core.mjs';
 import { writeDurableJson } from './clone-conversion-store.ts';
 import { databaseIdentity } from './convert-clones-to-linked.ts';
 import { buildTidyPlan, parseTidyArgs, tidySummary } from './tidy-saved-decks-core.mjs';
+import { guardDbTarget, parseDbTargetFlags } from './db-target-guard.mjs';
 
 type Db = PrismaClient | Prisma.TransactionClient;
 const wire = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
@@ -92,9 +93,13 @@ export async function undoTidy(db: PrismaClient, slug: string, identity: string,
   }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 45_000 });
 }
 export async function main(argv: string[]) {
-  const args = parseTidyArgs(argv);
+  const targetFlags = parseDbTargetFlags(argv, process.env.EXPECT_DB_HOST);
+  const args = parseTidyArgs(targetFlags.argv);
   const url = process.env.DATABASE_URL;
   if (!url) throw Error('Explicit DATABASE_URL required; .env is never loaded');
+  const target = guardDbTarget(url, { mode: args.mode, expectHost: targetFlags.expectHost });
+  if (!target.allow) throw Error(target.reason);
+  if (args.mode === 'dry-run') console.log(JSON.stringify({ host: target.host, database: target.database }));
   const identity = databaseIdentity(url);
   const db = new PrismaClient({ datasources: { db: { url } } });
   try {

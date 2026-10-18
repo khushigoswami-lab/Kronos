@@ -5,6 +5,7 @@ import { mkdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { canonicalHash, conversionMarkdown, parseConversionArgs } from './clone-conversion-core.mjs';
+import { guardDbTarget, parseDbTargetFlags } from './db-target-guard.mjs';
 import { applyConversionReport, createConversionReport, rollbackConversion, writeDurableJson, type ConversionReport } from './clone-conversion-store.ts';
 
 export function databaseIdentity(databaseUrl: string) {
@@ -22,9 +23,13 @@ export function readMeetingCatalog() {
 }
 
 export async function main(argv: string[]) {
-  const args = parseConversionArgs(argv);
+  const targetFlags = parseDbTargetFlags(argv, process.env.EXPECT_DB_HOST);
+  const args = parseConversionArgs(targetFlags.argv);
   const url = process.env.DATABASE_URL;
   if (!url) throw Error('Explicit DATABASE_URL is required. This tool never reads .env.');
+  const target = guardDbTarget(url, { mode: args.mode, expectHost: targetFlags.expectHost });
+  if (!target.allow) throw Error(target.reason);
+  if (args.mode === 'report' || args.mode === 'dry-run') console.log(JSON.stringify({ host: target.host, database: target.database }));
   const identity = databaseIdentity(url);
   const db = new PrismaClient({ datasources: { db: { url } } });
   try {
