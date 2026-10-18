@@ -43,7 +43,11 @@ function sourceMime(asset: { mimeType: string; originalName: string }): string {
  */
 export async function POST(request: NextRequest, { params }: RouteParams) {
   const { chapterId } = await params;
-  const authorization = await authorizeChapterAction(await auth(), chapterId, "chapter.manage");
+  const session = await auth();
+  let authorization = await authorizeChapterAction(session, chapterId, "chapter.manage");
+  if (!authorization.ok && authorization.response.status === 403) {
+    authorization = await authorizeChapterAction(session, chapterId, "ppt.edit");
+  }
   if (!authorization.ok) return authorization.response;
 
   const parsed = requestSchema.safeParse(await request.json().catch(() => null));

@@ -298,8 +298,10 @@ async function resolveChapterActionAuthority(
         )
         .sort()
         .join(",");
-      const isShowrunner = designations.some(
-        (designation) => designation.roleDefinition.isActive && designation.roleDefinition.slug === "showrunner",
+      const isShowrunner = sharedHasShowrunnerGrant(
+        user.allowedPages,
+        designations.filter((designation) => designation.roleDefinition.isActive)
+          .map((designation) => designation.roleDefinition.slug),
       );
       isPresident = designations.some(
         (designation) => designation.roleDefinition.isActive && designation.roleDefinition.slug === "president",

@@ -49,8 +49,8 @@ import { HeaderToolbar } from "@/contexts/HeaderToolbarContext";
 import { toast } from "sonner";
 import {
   buildPublicScoreboardShareMessage,
-  extractPublicPin,
-  fetchChapterPublicPin,
+  fetchPublicScoreboardShare,
+  type PublicScoreboardShare,
   whatsAppShareUrl,
 } from "@/lib/public-scoreboard-share";
 
@@ -78,47 +78,44 @@ function TrafficLightsContent() {
   const [shareDialogOpen, setShareDialogOpen] = useState(false);
   const [shareDraftMessage, setShareDraftMessage] = useState("");
   const [shareDraftLoading, setShareDraftLoading] = useState(false);
-  const [resolvedPublicPin, setResolvedPublicPin] = useState<string | null>(null);
+  const [shareData, setShareData] = useState<{ chapterId: string; data: PublicScoreboardShare } | null>(null);
+  const currentShare = shareData?.chapterId === selectedChapterId ? shareData.data : null;
 
   const publicScoreboardUrl = useMemo(() => {
     if (typeof window === "undefined") return "";
-    const slug = selectedChapter?.slug;
-    if (!slug) return "";
-    return `${window.location.origin}/public/${slug}`;
-  }, [selectedChapter?.slug]);
+    if (!currentShare) return "";
+    return `${window.location.origin}${currentShare.publicPath}`;
+  }, [currentShare]);
 
-  const publicPin = useMemo(
-    () => resolvedPublicPin ?? extractPublicPin(selectedChapter?.settings),
-    [resolvedPublicPin, selectedChapter?.settings],
-  );
+  const publicPin = currentShare?.publicPin ?? null;
 
-  // Always load PIN from settings API so the WhatsApp draft matches what admins configured.
+  // Share fields have their own Traffic Lights permission; never read raw settings.
   useEffect(() => {
-    if (!selectedChapterId) {
-      setResolvedPublicPin(null);
-      return;
-    }
+    setShareData(null);
+    setShareDraftMessage("");
+    setShareDialogOpen(false);
+    if (!selectedChapterId) return;
     let cancelled = false;
-    fetchChapterPublicPin(selectedChapterId)
-      .then((pin) => {
-        if (!cancelled) setResolvedPublicPin(pin);
+    fetchPublicScoreboardShare(selectedChapterId)
+      .then((data) => {
+        if (!cancelled) setShareData(data ? { chapterId: selectedChapterId, data } : null);
       })
       .catch(() => {
-        if (!cancelled) setResolvedPublicPin(extractPublicPin(selectedChapter?.settings));
+        if (!cancelled) setShareData(null);
       });
     return () => {
       cancelled = true;
     };
-  }, [selectedChapterId, selectedChapter?.settings]);
+  }, [selectedChapterId]);
 
   const sharePreviewMessage = useMemo(() => {
     if (!publicScoreboardUrl) return "";
     return buildPublicScoreboardShareMessage({
-      chapterName: selectedChapter?.name,
+      chapterName: currentShare?.chapterName,
       publicUrl: publicScoreboardUrl,
       publicPin,
     });
-  }, [publicScoreboardUrl, selectedChapter?.name, publicPin]);
+  }, [publicScoreboardUrl, currentShare?.chapterName, publicPin]);
 
   // R15 MR-D — meeting-day-aware "current period" (NOT naive calendar month).
   const currentPeriodMonth = useMemo(() => {
@@ -210,28 +207,28 @@ function TrafficLightsContent() {
   };
 
   async function openShareDialog() {
-    if (!publicScoreboardUrl || !selectedChapterId) {
+    if (!selectedChapterId) {
       toast.error("Public scoreboard link is not available yet.");
       return;
     }
     setShareDialogOpen(true);
     setShareDraftLoading(true);
-    setShareDraftMessage(sharePreviewMessage);
+    setShareDraftMessage("");
     try {
-      const pin =
-        (await fetchChapterPublicPin(selectedChapterId)) ??
-        extractPublicPin(selectedChapter?.settings);
-      if (pin !== resolvedPublicPin) {
-        setResolvedPublicPin(pin);
-      }
+      const data = await fetchPublicScoreboardShare(selectedChapterId);
+      if (!data) throw new Error("Share unavailable");
+      setShareData({ chapterId: selectedChapterId, data });
       const message = buildPublicScoreboardShareMessage({
-        chapterName: selectedChapter?.name,
-        publicUrl: publicScoreboardUrl,
-        publicPin: pin,
+        chapterName: data.chapterName,
+        publicUrl: `${window.location.origin}${data.publicPath}`,
+        publicPin: data.publicPin,
       });
       setShareDraftMessage(message);
     } catch {
-      setShareDraftMessage(sharePreviewMessage);
+      setShareData(null);
+      setShareDraftMessage("");
+      setShareDialogOpen(false);
+      toast.error("Public scoreboard link is not available yet.");
     } finally {
       setShareDraftLoading(false);
     }

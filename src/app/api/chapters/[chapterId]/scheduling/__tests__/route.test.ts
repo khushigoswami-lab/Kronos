@@ -26,7 +26,7 @@ vi.mock("@/lib/authorization/chapter-action", () => ({
   authorizeChapterAction: vi.fn(async (session: { user?: { id: string; role: string } } | null, chapterId: string) => {
     if (!session?.user) return { ok: false, response: Response.json({ error: "Unauthorized" }, { status: 401 }) };
     if (session.user.role !== "SUPER_ADMIN" && !(await mockMayAccess(session.user, chapterId))) return { ok: false, response: Response.json({ error: "Forbidden" }, { status: 403 }) };
-    return { ok: true, actor: { userId: session.user.id, chapterId } };
+    return { ok: true, actor: { userId: session.user.id, chapterId, capabilities: ["member.read", "settings.manage", "chapter.manage"] } };
   }),
 }));
 

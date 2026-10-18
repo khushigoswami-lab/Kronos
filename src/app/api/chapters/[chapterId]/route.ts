@@ -10,7 +10,6 @@ import {
 } from "@/lib/email";
 import { archivedSlugForSoftDelete } from "@/lib/chapter-access";
 import {
-  assertChapterRouteAccess,
   resolveChapterFromRouteParam,
 } from "@/lib/chapter-api-access";
 import { authorizeChapterAction } from "@/lib/authorization/chapter-action";
@@ -112,9 +111,14 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
       return NextResponse.json({ error: "Chapter not found" }, { status: 404 });
     }
 
-    const access = await assertChapterRouteAccess(session.user, chapter.id);
-    if (access instanceof NextResponse) {
-      return access;
+    const access = await authorizeChapterAction(session, chapter.id, "member.read");
+    if (!access.ok) return access.response;
+    if (!access.actor.capabilities.includes("settings.manage")) {
+      // Chapter readers need metadata, never accounts or raw settings.
+      const { id, name, slug, status, tagline, timezone, meetingDay, slipCutoffTimeOfDay, activeMasterLayoutId,
+        activeLayoutSnapshot, pptLayoutOption, preferredDeckType, pptSetupCompletedAt, isReferenceChapter } = chapter;
+      return NextResponse.json({ data: { id, name, slug, status, tagline, timezone, meetingDay, slipCutoffTimeOfDay,
+        activeMasterLayoutId, activeLayoutSnapshot, pptLayoutOption, preferredDeckType, pptSetupCompletedAt, isReferenceChapter } });
     }
 
     return NextResponse.json({ data: chapterDisplayCopy(chapter) });
