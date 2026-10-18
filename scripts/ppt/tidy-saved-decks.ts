@@ -38,12 +38,14 @@ export async function dryRunTidy(db: PrismaClient, slug: string) {
     return tidySummary(buildTidyPlan(await loadTidyState(tx, chapter.id)));
   }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead, timeout: 30_000 });
 }
-export async function applyTidy(db: PrismaClient, slug: string, identity: string, backupFile: string) {
+export async function applyTidy(db: PrismaClient, slug: string, identity: string, backupFile: string, planHash: string) {
+  if (!/^[a-f0-9]{64}$/.test(planHash ?? '')) throw Error('APPLY requires --plan-hash from the reviewed dry run');
   return db.$transaction(async tx => {
     const chapter = await chapterFor(tx, slug);
     await lockTidy(tx, chapter.id);
     const before = await loadTidyState(tx, chapter.id);
     const plan = buildTidyPlan(before);
+    if (plan.planHash !== planHash) throw Error('Reviewed plan hash differs from current state; run and review a fresh dry run before APPLY');
     const changed = plan.decks.filter(deck => deck.changed);
     if (!changed.length) throw Error('Second APPLY refused: all saved decks are already in order; nothing to write');
     const after = wire(before);
@@ -61,7 +63,7 @@ export async function applyTidy(db: PrismaClient, slug: string, identity: string
       } });
     }
     if (canonicalHash(await loadTidyState(tx, chapter.id)) !== backup.afterHash) throw Error('Post-APPLY state differs from the planned rewrite; transaction rolled back');
-    return { updated: changed.length, total: plan.decks.length, beforeHash: backup.beforeHash, afterHash: backup.afterHash, backupHash: backup.backupHash };
+    return { updated: changed.length, total: plan.decks.length, planHash: plan.planHash, beforeHash: backup.beforeHash, afterHash: backup.afterHash, backupHash: backup.backupHash };
   }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable, timeout: 45_000 });
 }
 function validateBackup(backup: Backup, slug: string, identity: string) {
@@ -94,16 +96,18 @@ export async function undoTidy(db: PrismaClient, slug: string, identity: string,
 }
 export async function main(argv: string[]) {
   const targetFlags = parseDbTargetFlags(argv, process.env.EXPECT_DB_HOST);
-  const args = parseTidyArgs(targetFlags.argv);
+  // Preserve target-guard precedence; validate APPLY's hash before DB creation.
+  const args = parseTidyArgs(targetFlags.argv, { requirePlanHash: false });
   const url = process.env.DATABASE_URL;
   if (!url) throw Error('Explicit DATABASE_URL required; .env is never loaded');
   const target = guardDbTarget(url, { mode: args.mode, expectHost: targetFlags.expectHost });
   if (!target.allow) throw Error(target.reason);
+  if (args.mode === 'apply') parseTidyArgs(targetFlags.argv);
   if (args.mode === 'dry-run') console.log(JSON.stringify({ host: target.host, database: target.database }));
   const identity = databaseIdentity(url);
   const db = new PrismaClient({ datasources: { db: { url } } });
   try {
-    if (args.mode === 'apply') console.log(JSON.stringify(await applyTidy(db, args.chapter, identity, path.resolve(args.backup!)), null, 2));
+    if (args.mode === 'apply') console.log(JSON.stringify(await applyTidy(db, args.chapter, identity, path.resolve(args.backup!), args.planHash!), null, 2));
     else if (args.mode === 'undo') console.log(JSON.stringify(await undoTidy(db, args.chapter, identity, path.resolve(args.undo!)), null, 2));
     else console.log(JSON.stringify(await dryRunTidy(db, args.chapter), null, 2));
   } finally { await db.$disconnect(); }

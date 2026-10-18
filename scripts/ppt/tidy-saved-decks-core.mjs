@@ -1,3 +1,5 @@
+import { canonicalHash } from './clone-conversion-core.mjs';
+
 /** Read-only planning: saved membership and dormant ids are immutable. */
 export function buildTidyPlan(state) {
   const chapterId = state.chapter.id;
@@ -20,26 +22,34 @@ export function buildTidyPlan(state) {
       changed: beforeOrder.some((id, i) => id !== afterOrder[i]),
       counts: { stored: beforeOrder.length, live: sorted.length, dormant: beforeOrder.length - sorted.length } };
   });
-  return { decks };
+  // Bind the reviewed rewrite to its complete input, including chapter identity,
+  // Slide Manager order, every deck and membership-sensitive timestamps.
+  return { decks, planHash: canonicalHash({ version: 1, kind: 'saved-deck-tidy-plan', state, decks }) };
 }
 
 export function tidySummary(plan) {
-  return { total: plan.decks.length, changed: plan.decks.filter(deck => deck.changed).length,
+  return { planHash: plan.planHash, total: plan.decks.length, changed: plan.decks.filter(deck => deck.changed).length,
     decks: plan.decks.map(({ id, name, beforeOrder, afterOrder, counts }) => ({ id, name, beforeOrder, afterOrder, counts })) };
 }
 
-export function parseTidyArgs(argv) {
+export function parseTidyArgs(argv, { requirePlanHash = true } = {}) {
   const args = { mode: 'dry-run' }; let modes = 0;
   for (let i = 0; i < argv.length; i++) {
     const key = argv[i];
     if (key === '--apply' || key === '--dry-run') { args.mode = key.slice(2); modes++; continue; }
-    if (!['--chapter', '--backup', '--undo', '--output'].includes(key)) throw Error('Unknown option; no force mode');
+    if (!['--chapter', '--backup', '--undo', '--output', '--plan-hash'].includes(key)) throw Error('Unknown option; no force mode');
     const value = argv[++i]; if (!value || value.startsWith('--')) throw Error('Value required');
     if (key === '--undo') { args.mode = 'undo'; args.undo = value; modes++; }
-    else args[key.slice(2)] = value;
+    else {
+      const field = key === '--plan-hash' ? 'planHash' : key.slice(2);
+      if (field === 'planHash' && Object.hasOwn(args, field)) throw Error('Duplicate --plan-hash option');
+      args[field] = value;
+    }
   }
   if (!args.chapter || modes > 1) throw Error('Exact --chapter and one mode required');
   if (args.mode === 'apply' && !args.backup) throw Error('APPLY requires --backup');
+  if (args.mode === 'apply' && requirePlanHash && !/^[a-f0-9]{64}$/.test(args.planHash ?? '')) throw Error('APPLY requires --plan-hash <64 lowercase hex characters> from the reviewed dry run');
+  if (args.mode !== 'apply' && args.planHash) throw Error('--plan-hash is available only for APPLY');
   if (args.output || (args.mode !== 'apply' && args.backup)) throw Error('Read-only dry run writes nothing; output/backup unavailable in this mode');
   return args;
 }

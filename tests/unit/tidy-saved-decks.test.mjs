@@ -37,9 +37,10 @@ test('ties, malformed ids, duplicates and foreign rows refuse instead of guessin
   assert.throws(() => buildTidyPlan(foreign), /chapter|scope/i);
 });
 
-test('summary exposes only deck id, name, before/after order and counts', () => {
+test('summary adds a plan hash to deck id, name, before/after order and counts', () => {
   const summary = tidySummary(buildTidyPlan(state()));
-  assert.deepEqual(Object.keys(summary).sort(), ['changed', 'decks', 'total']);
+  assert.deepEqual(Object.keys(summary).sort(), ['changed', 'decks', 'planHash', 'total']);
+  assert.match(summary.planHash, /^[a-f0-9]{64}$/);
   assert.equal(summary.total, 3); assert.equal(summary.changed, 1);
   assert.doesNotMatch(JSON.stringify(summary), /unchanged|updatedAt|config|chapterId/);
   assert.deepEqual(Object.keys(summary.decks[0]).sort(), ['afterOrder', 'beforeOrder', 'counts', 'id', 'name']);
@@ -52,6 +53,26 @@ test('read-only default; apply and undo require durable artifact paths, no force
   assert.throws(() => parseTidyArgs(['--chapter', 'fixture', '--dry-run', '--output', 'write.json']), /read.only|writes|output/i);
   assert.throws(() => parseTidyArgs(['--chapter', 'fixture', '--force']), /unknown/i);
   assert.throws(() => parseTidyArgs(['--chapter', 'fixture', '--prepare', 'report.json']), /unknown/i);
-  assert.equal(parseTidyArgs(['--chapter', 'fixture', '--apply', '--backup', 'backup.json']).mode, 'apply');
+  assert.throws(() => parseTidyArgs(['--chapter', 'fixture', '--apply', '--backup', 'backup.json']), /plan.hash/i);
+  const hash = 'a'.repeat(64);
+  assert.equal(parseTidyArgs(['--chapter', 'fixture', '--apply', '--backup', 'backup.json', '--plan-hash', hash]).planHash, hash);
+  assert.throws(() => parseTidyArgs(['--chapter', 'fixture', '--apply', '--backup', 'backup.json', '--plan-hash', hash, '--plan-hash', hash]), /duplicate.*plan.hash/i);
+  for (const value of ['bad', 'a'.repeat(63), 'g'.repeat(64)]) assert.throws(() => parseTidyArgs(['--chapter', 'fixture', '--apply', '--backup', 'backup.json', '--plan-hash', value]), /plan.hash/i);
+  assert.throws(() => parseTidyArgs(['--chapter', 'fixture', '--plan-hash', hash]), /plan.hash|apply/i);
   assert.equal(parseTidyArgs(['--chapter', 'fixture', '--undo', 'backup.json']).mode, 'undo');
+});
+
+test('reviewed plan hash is stable across JSON and changes with Slide Manager order, stored order or an added deck', () => {
+  const snapshot = state(); const hash = buildTidyPlan(snapshot).planHash;
+  assert.match(hash, /^[a-f0-9]{64}$/);
+  assert.equal(buildTidyPlan(JSON.parse(JSON.stringify(snapshot))).planHash, hash);
+  for (const change of [
+    s => { s.definitions[0].displayOrder = 99; },
+    s => { s.sequences[0].orderedSlideDefinitionIds.reverse(); },
+    s => { s.sequences.push({ id: 'new', chapterId: 'chapter', name: 'New Deck', orderedSlideDefinitionIds: [] }); },
+    s => { s.chapter.id = 'other'; s.definitions.forEach(r => { r.chapterId = 'other'; }); s.sequences.forEach(r => { r.chapterId = 'other'; }); },
+  ]) {
+    const changed = structuredClone(snapshot); change(changed);
+    assert.notEqual(buildTidyPlan(changed).planHash, hash);
+  }
 });

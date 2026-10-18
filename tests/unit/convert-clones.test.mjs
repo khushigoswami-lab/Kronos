@@ -179,16 +179,30 @@ test('apply rejects explicit report-generation flags even if they match the pinn
 });
 
 test('all six owner groups enumerate built-ins and nested provenance, including Silver and VP', () => {
-  for (const name of ['president', 'welcome-visitors', 'gold-sponsor', 'silver-sponsors', 'title-sponsor', 'vp-report']) {
+  const expectedGroups = {
+    president: ['slide_04_president_announcement_1', 'slide_10_president_announcement_2', 'slide_16_president_announcement_3',
+      'slide_24_president_announcement_4', 'slide_27_president_announcement_5', 'slide_36_president_announcement_6',
+      'slide_38_president_announcement_7', 'slide_41_president_announcement_8', 'slide_48_president_announcement_9',
+      'slide_64_president_announcement_10', 'slide_68_president_announcement_11', 'slide_75_president_announcement_12', 'slide_91_president_announcement_13'],
+    'welcome-visitors': ['slide_51_welcome_visitors', 'slide_69_welcome_visitors_2'],
+    'gold-sponsor': ['slide_06_gold_sponsor', 'slide_39_gold_sponsor_2'],
+    'silver-sponsors': ['slide_07_silver_sponsors', 'slide_49_silver_sponsor_announce', 'slide_49b_silver_sponsor_video'],
+    'title-sponsor': ['slide_05_title_sponsor', 'slide_25_title_sponsor_2'],
+    'vp-report': ['slide_52_vp_report_title', 'slide_82_vp_report_2'],
+  };
+  for (const [name, keys] of Object.entries(expectedGroups)) {
     const group = COPY_GROUPS.find(g => g.name === name);
     assert.ok(group, `missing explicit ${name}`);
-    const defs = group.keys.map((id, i) => ({ id, template: 'title_only', fields: [{ key: 'title', default: 'Same' }] }));
+    assert.deepEqual(group.keys, keys, `wrong built-in membership for ${name}`);
+    const defs = keys.map(id => ({ id, template: 'title_only', fields: [{ key: 'title', default: 'Same' }] }));
     const snapshot = state();
-    snapshot.definitions = group.keys.map((key, i) => ({ ...row(`id-${i}`, key, i + 1, { title: 'Same' }), templateKey: 'title_only' }));
-    snapshot.definitions.push({ ...snapshot.definitions[0], id: 'clone', slideKey: group.keys[0] + '__clone_3__clone_4', isCustom: true, displayOrder: 99 });
+    snapshot.definitions = keys.map((key, i) => ({ ...row(`id-${i}`, key, i + 1, { title: 'Same' }), templateKey: 'title_only' }));
+    const cloneKey = keys[0] + '__clone_3__clone_4';
+    snapshot.definitions.push({ ...snapshot.definitions[0], id: 'clone', slideKey: cloneKey, isCustom: true, displayOrder: 99 });
     const plan = buildConversionPlan(snapshot, defs);
     assert.equal(plan.groups.find(g => g.name === name).count, snapshot.definitions.length);
     assert.equal(plan.candidates.length, snapshot.definitions.length - 1);
+    assert.deepEqual(plan.candidates.map(c => c.copyKey).sort(), [...keys.slice(1), cloneKey].sort());
     assert.ok(plan.candidates.every(c => c.group === name && ['identical', 'different', 'ambiguous'].includes(c.status)));
   }
 });
