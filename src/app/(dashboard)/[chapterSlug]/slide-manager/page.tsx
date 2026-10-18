@@ -828,9 +828,7 @@ export default function SlideManagerPage() {
   const [deletingWithCopiesSlide, setDeletingWithCopiesSlide] = useState<{ id: string; label: string; copies: Array<{ id: string; label: string }> } | null>(null);
   const cloneSlide = useCloneSlide(selectedChapterId);
   const [isSavingOrder, setIsSavingOrder] = useState(false);
-  const [isSectionWritePending, setSectionWritePending] = useState(false);
-  const sectionWriteBusy = useRef(false);
-  const isPending = isSavingOrder || isSectionWritePending || layoutSave.isPending || (!layoutSave.ready && !layoutSave.error) || updateSlide.isPending || reorderSlides.isPending || deleteSlide.isPending || restoreSlides.isPending;
+  const isPending = isSavingOrder || layoutSave.isPending || (!layoutSave.ready && !layoutSave.error) || updateSlide.isPending || reorderSlides.isPending || deleteSlide.isPending || restoreSlides.isPending;
   const isSaving = isSavingOrder || layoutSave.isPending || updateSlide.isPending || reorderSlides.isPending;
 
   const healthBySlide = useMemo(
@@ -849,6 +847,11 @@ export default function SlideManagerPage() {
   const [typeFilter, setTypeFilter] = useState<string>("all");
   const [showDisabled, setShowDisabled] = useState(true);
   const [addDialogOpen, setAddDialogOpen] = useState(false);
+  // Dialog instances and close callbacks belong to the chapter visit in
+  // which they rendered, including when the user returns A -> B -> A.
+  const sectionDialogScope = useMemo(() => ({ chapterId: selectedChapterId }), [selectedChapterId]);
+  const currentSectionDialogScope = useRef(sectionDialogScope);
+  currentSectionDialogScope.current = sectionDialogScope;
   const [showAddSection, setShowAddSection] = useState(false);
   const [renamingSection, setRenamingSection] = useState<string | null>(null);
   const [deletingSectionData, setDeletingSectionData] = useState<{ name: string; slidesCount: number } | null>(null);
@@ -883,21 +886,12 @@ export default function SlideManagerPage() {
     return result;
   };
 
-  const withSectionLayoutWrite = async <T,>(write: () => Promise<T>): Promise<T> => {
+  const withSectionLayoutWrite = async (write: () => Promise<{ isCurrent: () => boolean } | null>) => {
     if (dirtyLayout.current) throw new Error("Save or discard your layout changes first");
-    if (sectionWriteBusy.current) throw new Error("Layout is busy");
-    // The section hook adopts its locked write receipt. Refreshing the layout
-    // baseline here could absorb a foreign write made after that receipt.
-    sectionWriteBusy.current = true;
-    setSectionWritePending(true);
-    try {
-      const result = await write();
-      if (currentChapter.current === selectedChapterId) setLocalSlides(null);
-      return result;
-    } finally {
-      sectionWriteBusy.current = false;
-      setSectionWritePending(false);
-    }
+    // The hook holds pending through the paired refresh. Stale completions
+    // cannot clear a draft belonging to a new chapter or editor generation.
+    const completion = await write();
+    if (completion?.isCurrent()) setLocalSlides(null);
   };
 
   const handleMoveSection = async (sectionName: string, direction: "up" | "down") => {
@@ -1519,8 +1513,9 @@ export default function SlideManagerPage() {
 
       {/* Configurable Section Dialogs */}
       <AddSectionDialog
+        key={`add-section-${selectedChapterId}`}
         open={showAddSection}
-        onClose={() => setShowAddSection(false)}
+        onClose={() => { if (currentSectionDialogScope.current === sectionDialogScope) setShowAddSection(false); }}
         existingSections={allSections}
         onAdd={async (name, insertAfter) => {
           await withSectionLayoutWrite(() => addSection({ name, insertAfter }));
@@ -1530,8 +1525,9 @@ export default function SlideManagerPage() {
 
       {renamingSection && (
         <RenameSectionDialog
+          key={`rename-section-${selectedChapterId}`}
           open={Boolean(renamingSection)}
-          onClose={() => setRenamingSection(null)}
+          onClose={() => { if (currentSectionDialogScope.current === sectionDialogScope) setRenamingSection(null); }}
           currentName={renamingSection}
           onRename={async (oldName, newName) => {
             await withSectionLayoutWrite(() => renameSection({ oldName, newName }));
@@ -1542,8 +1538,9 @@ export default function SlideManagerPage() {
 
       {deletingSectionData && (
         <DeleteSectionDialog
+          key={`delete-section-${selectedChapterId}`}
           open={Boolean(deletingSectionData)}
-          onClose={() => setDeletingSectionData(null)}
+          onClose={() => { if (currentSectionDialogScope.current === sectionDialogScope) setDeletingSectionData(null); }}
           sectionName={deletingSectionData.name}
           slidesCount={deletingSectionData.slidesCount}
           onDelete={async (name) => {

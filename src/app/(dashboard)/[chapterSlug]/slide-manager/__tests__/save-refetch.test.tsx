@@ -8,6 +8,7 @@ import { useSlideDefinitions, useUpdateSlide, type SlideDefinition } from "@/hoo
 // Only the transport and unrelated panels are replaced. Drive the same
 // drag-end callback DndContext receives; physical dragging belongs to Playwright.
 const harness = vi.hoisted(() => ({
+  chapter: "chapter",
   dragEnd: undefined as ((event: DragEndEvent) => void) | undefined,
   addSlide: undefined as ((data: { slideKey: string; label: string; slideType: string; section: string; templateKey: string }) => Promise<void>) | undefined,
 }));
@@ -20,7 +21,7 @@ vi.mock("@dnd-kit/core", async importOriginal => {
     return <real.DndContext {...props} />;
   } };
 });
-vi.mock("@/contexts/ChapterContext", () => ({ useChapterContext: () => ({ selectedChapterId: "chapter" }) }));
+vi.mock("@/contexts/ChapterContext", () => ({ useChapterContext: () => ({ selectedChapterId: harness.chapter }) }));
 vi.mock("next-auth/react", () => ({ useSession: () => ({ data: { user: { role: "CHAPTER_ADMIN" } } }) }));
 vi.mock("@/hooks/useSlideHealth", () => ({ useSlideHealth: () => ({ data: { rows: [] } }) }));
 vi.mock("../SlideContentPanel", () => ({ SlideContentPanel: () => null }));
@@ -56,6 +57,7 @@ let foreignBeforeToggle: boolean;
 let foreignAfterSection: boolean;
 
 beforeEach(() => {
+  harness.chapter = "chapter";
   window.history.replaceState({}, "", "/kronos/slide-manager");
   rows = [slide("c1", "Closing", 1), slide("o1", "Opening", 2), slide("o2", "Opening", 3), slide("o3", "Opening", 4), slide("o4", "Opening", 5)];
   sections = ["Closing", "Opening"]; archives = [];
@@ -159,11 +161,12 @@ function order() {
   return screen.getAllByRole("button", { name: /^Preview / }).map(b => b.getAttribute("aria-label")!.replace("Preview ", ""));
 }
 async function open() {
-  render(<QueryClientProvider client={client}><SlideManagerPage /></QueryClientProvider>);
+  const rendered = render(<QueryClientProvider client={client}><SlideManagerPage /></QueryClientProvider>);
   await screen.findByRole("button", { name: "Preview o4" });
   await waitFor(() => expect(order()).toEqual(["c1", "o1", "o2", "o3", "o4"]));
   await waitFor(() => expect(within(document.getElementById("slide-o1")!).getByRole("switch")).toBeEnabled());
   reads = 1; // Baseline acquisition has completed; count subsequent refreshes.
+  return rendered;
 }
 function drag(activeId: string, overId: string) {
   act(() => harness.dragEnd!({ active: { id: activeId }, over: { id: overId } } as DragEndEvent));
@@ -220,7 +223,7 @@ describe("02A real page and query hooks", { timeout: 15_000 }, () => {
     await waitFor(() => expect(screen.getByRole("button", { name: "Add Section" })).toBeEnabled());
     expect(order()).toEqual(["o1", "o2", "o3", "o4", "c1"]);
   });
-  it("a foreign write after section commit is not adopted by the next drag Save", async () => {
+  it("a section refresh displays a foreign write with its revision so the next drag Save preserves it", async () => {
     await open();
     foreignAfterSection = true;
     fireEvent.keyDown(screen.getAllByTitle("Section Options")[0], { key: "Enter" });
@@ -229,11 +232,69 @@ describe("02A real page and query hooks", { timeout: 15_000 }, () => {
     await waitFor(() => expect(order()).toEqual(["o1", "o2", "o3", "o4", "c1"]));
     drag("o2", "o1");
     save();
-    await screen.findByText("Slide Manager changed elsewhere. Reload to see the latest, then redo your change.");
-    expect(reorders).toHaveLength(0);
+    await waitFor(() => expect(reorders).toHaveLength(1));
+    await waitFor(() => expect(screen.queryByRole("status", { name: "Unsaved changes" })).not.toBeInTheDocument());
     expect(order()).toEqual(["o2", "o1", "o3", "o4", "c1"]);
     expect(rows.find(s => s.id === "o4")!.isEnabled).toBe(false);
+    expect(feedback.error).not.toHaveBeenCalled();
+  });
+  it.each(["A->B", "A->B->A"])("late section success after %s cannot clear the current page draft", async transition => {
+    const mounted = await open();
+    const transport = fetch;
+    const started = deferred<void>();
+    const response = deferred<void>();
+    vi.stubGlobal("fetch", async (input: string | URL | Request, init?: RequestInit) => {
+      const result = await transport(input, init);
+      if (String(input).endsWith("slide-sections") && init?.method === "PATCH") {
+        started.resolve(); await response.promise;
+      }
+      return result;
+    });
+    fireEvent.keyDown(screen.getAllByTitle("Section Options")[0], { key: "Enter" });
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Move Down in Flow" }));
+    await act(async () => { await started.promise; });
+    harness.chapter = "other";
+    mounted.rerender(<QueryClientProvider client={client}><SlideManagerPage /></QueryClientProvider>);
+    await waitFor(() => expect(screen.getByRole("button", { name: "Add Section" })).toBeEnabled());
+    if (transition === "A->B->A") {
+      harness.chapter = "chapter";
+      mounted.rerender(<QueryClientProvider client={client}><SlideManagerPage /></QueryClientProvider>);
+      await waitFor(() => expect(screen.getByRole("button", { name: "Add Section" })).toBeEnabled());
+    }
+    drag("o2", "o1");
+    const draft = order();
+    feedback.success.mockClear(); feedback.error.mockClear();
+    await act(async () => { response.resolve(); });
+    expect(order(), "stale section completion must leave the current page draft visible").toEqual(draft);
     expect(screen.getByRole("status", { name: "Unsaved changes" })).toBeVisible();
+    expect(feedback.success).not.toHaveBeenCalled();
+    expect(feedback.error).not.toHaveBeenCalled();
+  });
+  it("late section creation after A->B cannot close or clear B's section dialog draft", async () => {
+    const mounted = await open();
+    const transport = fetch;
+    const started = deferred<void>();
+    const response = deferred<void>();
+    vi.stubGlobal("fetch", async (input: string | URL | Request, init?: RequestInit) => {
+      const result = await transport(input, init);
+      if (String(input).endsWith("slide-sections") && init?.method === "POST") {
+        started.resolve(); await response.promise;
+      }
+      return result;
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Add Section" }));
+    fireEvent.change(screen.getByLabelText("Section Name"), { target: { value: "Three" } });
+    fireEvent.submit(screen.getByLabelText("Section Name").closest("form")!);
+    await act(async () => { await started.promise; });
+    harness.chapter = "other";
+    mounted.rerender(<QueryClientProvider client={client}><SlideManagerPage /></QueryClientProvider>);
+    await waitFor(() => expect(document.getElementById("slide-o1")!.querySelector('[role="switch"]')).toBeEnabled());
+    fireEvent.change(screen.getByLabelText("Section Name"), { target: { value: "Draft for B" } });
+    feedback.success.mockClear(); feedback.error.mockClear();
+    await act(async () => { response.resolve(); });
+    expect(screen.queryByLabelText("Section Name"), "stale section success must keep B's dialog draft open").toHaveValue("Draft for B");
+    expect(feedback.success).not.toHaveBeenCalled();
+    expect(feedback.error).not.toHaveBeenCalled();
   });
   it("dirty draft disables structural operations with a save/discard tooltip", async () => {
     await open(); drag("o2", "o1");
