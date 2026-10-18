@@ -3,6 +3,7 @@ import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { SLIDE_SECTIONS } from "@/lib/ppt-slides";
 import { flattenIntoSectionBlocks } from "@/lib/slide-manager/section-flatten";
+import { computeLayoutRevision } from "@/lib/slide-manager/layout-revision";
 import { authorizePptChapterAction, pptAuthErrorResponse } from "@/lib/ppt/jobs/authorization";
 import { z } from "zod";
 import { Prisma } from "@prisma/client";
@@ -58,7 +59,8 @@ async function withLockedChapter(
     // Use the same namespace lock as layout Save, reorder, archive and restore.
     // Read settings and slides only AFTER the lock; no precomputed positions or
     // old settings may be written over a Save that just committed.
-    await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "Chapter" WHERE "id" = ${chapterId} FOR UPDATE`);
+    // Chapter first, then SlideDefinition. Allow history FK KEY SHARE locks.
+    await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "Chapter" WHERE "id" = ${chapterId} FOR NO KEY UPDATE`);
     const chapter = await tx.chapter.findUnique({ where: { id: chapterId }, select: { id: true, settings: true } });
     if (!chapter) return NextResponse.json({ error: "Chapter not found" }, { status: 404 });
     return write(tx, chapter);
@@ -139,6 +141,8 @@ const patchSectionSchema = z.discriminatedUnion("action", [
   z.object({
     action: z.literal("reorder"),
     orderedSections: z.array(z.string().trim().min(1)).min(1),
+    expectedRevision: z.string().optional(),
+    baseOrder: z.array(z.string().min(1)).optional(),
   }),
 ]);
 
@@ -152,6 +156,17 @@ export async function PATCH(req: NextRequest, { params }: RouteParams): Promise<
   const parsed = patchSectionSchema.safeParse(body);
   if (!parsed.success) {
     return NextResponse.json({ error: "Invalid request payload" }, { status: 400 });
+  }
+
+  if (parsed.data.action === "reorder") {
+    const seen = new Set<string>();
+    for (const name of parsed.data.orderedSections) {
+      const normalized = name.toLowerCase(); // schema has already trimmed it
+      if (seen.has(normalized)) {
+        return NextResponse.json({ error: `Duplicate section name: "${name}"` }, { status: 400 });
+      }
+      seen.add(normalized);
+    }
   }
 
   return withLockedChapter(chapterId, async (tx, chapter) => {
@@ -196,7 +211,7 @@ export async function PATCH(req: NextRequest, { params }: RouteParams): Promise<
     }
 
     if (parsed.data.action === "reorder") {
-      const { orderedSections } = parsed.data;
+      const { orderedSections, expectedRevision, baseOrder } = parsed.data;
 
       // K1.1 SC4: the deck is generated in SlideDefinition.displayOrder, so a
       // section move must renumber the slides too, not only the settings list.
@@ -206,8 +221,21 @@ export async function PATCH(req: NextRequest, { params }: RouteParams): Promise<
       const slideRows = await tx.slideDefinition.findMany({
         where: { chapterId, isArchived: false },
         orderBy: { displayOrder: "asc" },
-        select: { id: true, section: true, displayOrder: true },
+        select: { id: true, section: true, displayOrder: true, isEnabled: true },
       });
+      // The live section hook sends neither guard today. Keep that compatible,
+      // but enforce any supplied snapshot before changing settings or slides.
+      // baseOrder is the complete live slide-ID order observed by the caller;
+      // expectedRevision additionally covers enabled flags/sections/settings.
+      if (expectedRevision !== undefined || baseOrder !== undefined) {
+        const currentRevision = computeLayoutRevision(slideRows,
+          currentSections.map((name, order) => ({ id: name, name, order })));
+        if ((expectedRevision !== undefined && expectedRevision !== currentRevision) ||
+            (baseOrder !== undefined && (baseOrder.length !== slideRows.length ||
+              slideRows.some((slide, i) => slide.id !== baseOrder[i])))) {
+          return NextResponse.json({ code: "STALE_LAYOUT", currentRevision }, { status: 409 });
+        }
+      }
       const flattened = flattenIntoSectionBlocks(slideRows, orderedSections);
       await tx.chapter.update({
         where: { id: chapterId },

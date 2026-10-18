@@ -14,6 +14,7 @@ interface RouteParams {
 const reorderSchema = z.object({
   orderedIds: z.array(z.string().min(1)),
   expectedRevision: z.string().optional(),
+  baseOrder: z.array(z.string().min(1)).optional(),
 });
 
 async function readRevision(tx: Prisma.TransactionClient, chapterId: string) {
@@ -30,14 +31,14 @@ const stale = (currentRevision: string) => NextResponse.json({ code: "STALE_LAYO
 // PUT /api/chapters/:chapterId/slide-definitions/reorder
 export async function PUT(request: NextRequest, { params }: RouteParams) {
   const { chapterId } = await params;
-  let hasExpectedRevision = false;
+  let hasRevisionGuard = false;
   try {
     const authorization = await authorizeChapterAction(await auth(), chapterId, "ppt.edit");
     if (!authorization.ok) return authorization.response;
 
     const body = await request.json();
-    const { orderedIds, expectedRevision } = reorderSchema.parse(body);
-    hasExpectedRevision = expectedRevision !== undefined;
+    const { orderedIds, expectedRevision, baseOrder } = reorderSchema.parse(body);
+    hasRevisionGuard = expectedRevision !== undefined || baseOrder !== undefined;
 
     if (new Set(orderedIds).size !== orderedIds.length) {
       return NextResponse.json(
@@ -49,7 +50,9 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
     return await prisma.$transaction(async tx => {
       // Share the order namespace with archive/restore/clone. Read membership
       // only after acquiring their chapter lock, within the same snapshot/write.
-      await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "Chapter" WHERE "id" = ${chapterId} FOR UPDATE`);
+      // Chapter first, then SlideDefinition. NO KEY UPDATE permits the KEY
+      // SHARE lock taken by K6.1 history foreign keys while serializing writers.
+      await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "Chapter" WHERE "id" = ${chapterId} FOR NO KEY UPDATE`);
       const definitions = await tx.slideDefinition.findMany({
         where: { chapterId }, select: { id: true, isArchived: true },
       });
@@ -59,11 +62,20 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
           { error: "One or more slide IDs do not belong to this chapter" }, { status: 400 }
         );
       }
-      // Optional for legacy callers, mandatory when supplied. Compare only
-      // after the shared lock so identical-membership stale orders cannot win.
+      // Legacy hooks send neither guard yet; retain compatibility for those
+      // callers. baseOrder is the complete live ID order the client SAW, never
+      // the requested destination order. Compare only under the shared lock.
       if (expectedRevision !== undefined) {
         const currentRevision = await readRevision(tx, chapterId);
         if (expectedRevision !== currentRevision) return stale(currentRevision);
+      }
+      if (baseOrder !== undefined) {
+        const current = await tx.slideDefinition.findMany({
+          where: { chapterId, isArchived: false }, orderBy: { displayOrder: "asc" }, select: { id: true },
+        });
+        if (baseOrder.length !== current.length || current.some((slide, i) => slide.id !== baseOrder[i])) {
+          return stale(await readRevision(tx, chapterId));
+        }
       }
       // Slide Manager submits every live row, including disabled slides.
       // A restored/created row omitted by a stale draft must never retain a
@@ -85,7 +97,7 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError &&
         (error.code === "P2034" || (error.code === "P2010" && ["40001", "40P01"].includes(String(error.meta?.code))))) {
-      if (hasExpectedRevision) {
+      if (hasRevisionGuard) {
         return stale(await prisma.$transaction(tx => readRevision(tx, chapterId), {
           isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead,
         }));

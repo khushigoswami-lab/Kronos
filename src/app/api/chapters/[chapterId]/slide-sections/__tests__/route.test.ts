@@ -177,6 +177,26 @@ describe("API /api/chapters/[chapterId]/slide-sections", () => {
       expect(prisma.$transaction).toHaveBeenCalledTimes(1);
     });
 
+    it.each([["Opening", "Opening", "Closing"], [" Opening ", "oPeNiNg", "Closing"]])("rejects duplicate section names %j before all writes", async (...orderedSections) => {
+      const res = await PATCH(makeReq("PATCH", { action: "reorder", orderedSections }), params());
+      expect(res.status).toBe(400);
+      expect((await res.json()).error).toMatch(/duplicate.*opening/i);
+      expect(prisma.chapter.update).not.toHaveBeenCalled();
+      expect(prisma.slideDefinition.update).not.toHaveBeenCalled();
+      expect(prisma.slideDefinition.updateMany).not.toHaveBeenCalled();
+    });
+
+    it("refuses a stale baseOrder without changing settings or positions", async () => {
+      const res = await PATCH(makeReq("PATCH", {
+        action: "reorder", orderedSections: ["Closing", "Opening", "Networking"],
+        baseOrder: ["s2", "s1", "s3", "s4"],
+      }), params());
+      expect(res.status).toBe(409);
+      expect(await res.json()).toMatchObject({ code: "STALE_LAYOUT" });
+      expect(prisma.chapter.update).not.toHaveBeenCalled();
+      expect(prisma.slideDefinition.update).not.toHaveBeenCalled();
+    });
+
     it("writes no slide rows when the section order already matches displayOrder", async () => {
       const res = await PATCH(
         makeReq("PATCH", { action: "reorder", orderedSections: ["Opening", "Networking", "Closing"] }),
