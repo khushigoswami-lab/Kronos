@@ -94,9 +94,7 @@ describe("K62 privileged server routes", () => {
   for (const actor of actors) {
     for (const [file, methods] of endpoints) {
       for (const method of methods) {
-        const legacySchedulingRead = file === "chapters/[chapterId]/scheduling" && method === "GET"
-          && ["plain LT", "revoked designation", "inactive member"].includes(actor);
-        it(`${actor}: ${method} /api/${file} ${legacySchedulingRead ? "preserves legacy read" : "refuses privileged access"}`, async () => {
+        it(`${actor}: ${method} /api/${file} refuses privileged access`, async () => {
           const pages = actor === "restricted-grant LT" ? ["/showrunner"] : [];
           const slugs = actor === "showrunner+extended-lt" ? ["showrunner", "extended-lt"]
             : ["showrunner", "inactive user", "inactive member"].includes(actor) ? ["showrunner"] : [];
@@ -109,12 +107,12 @@ describe("K62 privileged server routes", () => {
             : file === "public/signup/verify" ? { reference_id: "k62-reference" } : {};
           const request = new NextRequest(`http://localhost/api/${file.replace("[chapterId]", chapterId)}`, { method, ...(method === "GET" ? {} : { body: JSON.stringify(body), headers: { "Content-Type": "application/json" } }) });
           const response = await routes[file][method](request, { params: Promise.resolve({ chapterId, userId: "k62-target", id: "k62-target", roleId: "k62-role", subFeatureId: "k62-feature" }) });
-          expect(response.status).toBe(actor === "anonymous" ? 401 : legacySchedulingRead ? 200 : 403);
+          expect(response.status).toBe(actor === "anonymous" ? 401 : 403);
           expect(mocks.db.$transaction).not.toHaveBeenCalled();
           expect(mocks.db.user.create).not.toHaveBeenCalled();
           expect(mocks.db.user.update).not.toHaveBeenCalled();
           expect(mocks.db.user.delete).not.toHaveBeenCalled();
-          console.info("K62_ROUTE_RESULT " + JSON.stringify({ actor, method, path: `/api/${file}`, status: response.status, test: `${actor}: ${method} /api/${file} ${legacySchedulingRead ? "preserves legacy read" : "refuses privileged access"}` }));
+          console.info("K62_ROUTE_RESULT " + JSON.stringify({ actor, method, path: `/api/${file}`, status: response.status, test: `${actor}: ${method} /api/${file} refuses privileged access` }));
         });
       }
     }

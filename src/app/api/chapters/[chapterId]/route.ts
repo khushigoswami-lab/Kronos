@@ -113,11 +113,11 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
 
     const access = await authorizeChapterAction(session, chapter.id, "member.read");
     if (!access.ok) return access.response;
-    if (access.actor.capabilities.includes("ppt.edit") && !access.actor.capabilities.includes("roles.manage")) {
-      // Presentation clients need layout identity, never accounts or raw settings.
-      const { id, name, slug, status, tagline, timezone, meetingDay, activeMasterLayoutId,
+    if (!access.actor.capabilities.includes("settings.manage")) {
+      // Chapter readers need metadata, never accounts or raw settings.
+      const { id, name, slug, status, tagline, timezone, meetingDay, slipCutoffTimeOfDay, activeMasterLayoutId,
         activeLayoutSnapshot, pptLayoutOption, preferredDeckType, pptSetupCompletedAt, isReferenceChapter } = chapter;
-      return NextResponse.json({ data: { id, name, slug, status, tagline, timezone, meetingDay,
+      return NextResponse.json({ data: { id, name, slug, status, tagline, timezone, meetingDay, slipCutoffTimeOfDay,
         activeMasterLayoutId, activeLayoutSnapshot, pptLayoutOption, preferredDeckType, pptSetupCompletedAt, isReferenceChapter } });
     }
 

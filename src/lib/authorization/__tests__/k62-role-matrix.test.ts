@@ -111,4 +111,10 @@ describe("K62 live role matrix", () => {
     db.user.findUnique.mockResolvedValue({ id: "k62-actor", role: "LT_MEMBER", chapterId: "foreign-chapter", memberId: "k62-member", status: "ACTIVE", activationPending: false, allowedPages: ["/showrunner"], updatedAt: stamp });
     expect(await status(await authorizeChapterAction(session, chapterId, "ppt.edit"))).toBe(403);
   });
+
+  it("an independent /showrunner page grant without a designation permits meeting.build.edit but never settings.manage", async () => {
+    const session = setup(cases[2]);
+    expect(await status(await authorizeChapterAction(session, chapterId, "meeting.build.edit"))).toBe(200);
+    expect(await status(await authorizeChapterAction(session, chapterId, "settings.manage"))).toBe(403);
+  });
 });

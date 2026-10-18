@@ -274,8 +274,9 @@ export const authConfig: NextAuthConfig = {
       if (isBillingPath) return auth?.user?.role === "SUPER_ADMIN" || auth?.user?.role === "CHAPTER_ADMIN";
       if (auth?.user?.role === "LT_MEMBER" &&
         hasShowrunnerGrant(auth.user.allowedPages, auth.user.designations) &&
-        /^\/[^/]+\/settings(?:\/|$)/.test(pathname)) {
-        return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+        (/^\/[^/]+\/settings(?:\/|$)/.test(pathname) || /^\/api\/chapters\/[^/]+\/settings(?:\/|$)/.test(pathname))) {
+        if (pathname.startsWith("/api/")) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+        return Response.redirect(new URL("/login?error=AccessDenied", request.nextUrl), 307);
       }
       const pagePlanMap = auth?.user?.pagePlanMap as Record<string, import("@/lib/plans").PagePlanValue> | undefined;
 

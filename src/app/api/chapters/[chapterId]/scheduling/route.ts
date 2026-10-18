@@ -26,11 +26,8 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    const access = await authorizeChapterAction(session, chapterId, "member.read");
+    const access = await authorizeChapterAction(session, chapterId, "settings.manage");
     if (!access.ok) return access.response;
-    if (access.actor.capabilities.includes("ppt.edit") && !access.actor.capabilities.includes("settings.manage")) {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    }
 
     const chapter = await prisma.chapter.findUnique({
       where: { id: chapterId },

@@ -40,13 +40,15 @@ describe("K62 CURRENT self-service profile behavior given a session", () => {
         mocks.auth.mockResolvedValue(actor.name === "anonymous" ? null : { user: {
           id: "k62-self", role: actor.role, designations: actor.slugs, allowedPages: "pages" in actor ? actor.pages : [],
         } });
-        const user = { id: "k62-self", role: actor.role, firstName: "Before", status: actor.name === "inactive user" ? "INACTIVE" : "ACTIVE" };
+        const user = { id: "k62-self", role: actor.role, firstName: "Before", status: actor.name === "inactive user" ? "INACTIVE" : "ACTIVE", passwordHash: storedHash };
+        const project = (row: typeof user, select?: Record<string, unknown>) => select
+          ? Object.fromEntries(Object.entries(row).filter(([key]) => select[key] === true)) : row;
         // Honor the real select projection so GET can detect password leakage.
         mocks.user.findUnique.mockImplementation(async ({ where, select }) => {
           if (where.id !== "k62-self") throw new Error("Unexpected account scope");
-          return select ? user : { ...user, passwordHash: storedHash };
+          return project(user, select);
         });
-        mocks.user.update.mockImplementation(async ({ where, data }) => ({ ...user, id: where.id, firstName: data.firstName ?? user.firstName }));
+        mocks.user.update.mockImplementation(async ({ where, data, select }) => project({ ...user, ...data, id: where.id }, select));
         const body = operation === "rename" ? { firstName: "After", id: "k62-other", role: "SUPER_ADMIN" }
           : operation === "wrong password" ? { currentPassword: "K62 incorrect synthetic password", newPassword }
           : operation === "missing current password" ? { newPassword }
@@ -54,8 +56,9 @@ describe("K62 CURRENT self-service profile behavior given a session", () => {
         const response = operation === "read" ? await GET() : await PUT(request(body));
         const expected = actor.name === "anonymous" ? 401 : ["wrong password", "missing current password"].includes(operation) ? 400 : 200;
         expect(response.status).toBe(expected);
+        const result = await response.json();
+        expect(JSON.stringify(result)).not.toContain(storedHash);
         if (expected === 200) {
-          const result = await response.json();
           expect(result.data.id).toBe("k62-self");
           expect(result.data).not.toHaveProperty("passwordHash");
           if (operation === "rename") {
