@@ -5,9 +5,8 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { canonicalHash } from './clone-conversion-core.mjs';
 import { writeDurableJson } from './clone-conversion-store.ts';
-import { databaseIdentity } from './convert-clones-to-linked.ts';
 import { buildTidyPlan, parseTidyArgs, tidySummary } from './tidy-saved-decks-core.mjs';
-import { guardDbTarget, parseDbTargetFlags } from './db-target-guard.mjs';
+import { assertDbIdentity, dbIdentitySummary, guardDbTarget, parseDbTargetFlags, readDbIdentity } from './db-target-guard.mjs';
 
 type Db = PrismaClient | Prisma.TransactionClient;
 const wire = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
@@ -32,10 +31,10 @@ async function lockTidy(tx: Prisma.TransactionClient, chapterId: string) {
   await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "SlideDefinition" WHERE "chapterId" = ${chapterId} ORDER BY "id" FOR SHARE`);
   await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "PptSequence" WHERE "chapterId" = ${chapterId} ORDER BY "id" FOR UPDATE`);
 }
-export async function dryRunTidy(db: PrismaClient, slug: string) {
+export async function dryRunTidy(db: PrismaClient, slug: string, identity: string) {
   return db.$transaction(async tx => {
     const chapter = await chapterFor(tx, slug);
-    return tidySummary(buildTidyPlan(await loadTidyState(tx, chapter.id)));
+    return tidySummary(buildTidyPlan(await loadTidyState(tx, chapter.id), identity));
   }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead, timeout: 30_000 });
 }
 export async function applyTidy(db: PrismaClient, slug: string, identity: string, backupFile: string, planHash: string) {
@@ -44,7 +43,7 @@ export async function applyTidy(db: PrismaClient, slug: string, identity: string
     const chapter = await chapterFor(tx, slug);
     await lockTidy(tx, chapter.id);
     const before = await loadTidyState(tx, chapter.id);
-    const plan = buildTidyPlan(before);
+    const plan = buildTidyPlan(before, identity);
     if (plan.planHash !== planHash) throw Error('Reviewed plan hash differs from current state; run and review a fresh dry run before APPLY');
     const changed = plan.decks.filter(deck => deck.changed);
     if (!changed.length) throw Error('Second APPLY refused: all saved decks are already in order; nothing to write');
@@ -71,7 +70,7 @@ function validateBackup(backup: Backup, slug: string, identity: string) {
       || backup.before?.chapter?.slug !== slug || canonicalHash(unsigned(backup)) !== backup.backupHash
       || canonicalHash(backup.before) !== backup.beforeHash || canonicalHash(backup.after) !== backup.afterHash) throw Error('Backup identity/integrity mismatch');
   const expected = wire(backup.before);
-  const plan = buildTidyPlan(expected);
+  const plan = buildTidyPlan(expected, identity);
   for (const deck of plan.decks) expected.sequences.find(row => row.id === deck.id)!.orderedSlideDefinitionIds = deck.afterOrder;
   if (canonicalHash(expected) !== backup.afterHash) throw Error('Backup projection mismatch');
 }
@@ -97,19 +96,23 @@ export async function undoTidy(db: PrismaClient, slug: string, identity: string,
 export async function main(argv: string[]) {
   const targetFlags = parseDbTargetFlags(argv, process.env.EXPECT_DB_HOST);
   // Preserve target-guard precedence; validate APPLY's hash before DB creation.
-  const args = parseTidyArgs(targetFlags.argv, { requirePlanHash: false });
+  const args = targetFlags.identityOnly ? { mode: 'identity', chapter: '' } : parseTidyArgs(targetFlags.argv, { requirePlanHash: false });
   const url = process.env.DATABASE_URL;
   if (!url) throw Error('Explicit DATABASE_URL required; .env is never loaded');
   const target = guardDbTarget(url, { mode: args.mode, expectHost: targetFlags.expectHost });
   if (!target.allow) throw Error(target.reason);
   if (args.mode === 'apply') parseTidyArgs(targetFlags.argv);
-  if (args.mode === 'dry-run') console.log(JSON.stringify({ host: target.host, database: target.database }));
-  const identity = databaseIdentity(url);
+  if (!targetFlags.identityOnly && !targetFlags.expectDbIdentity) throw Error('Operation requires --expect-db-identity <hash> recorded on STAGING with --identity.');
   const db = new PrismaClient({ datasources: { db: { url } } });
   try {
+    const actual = await readDbIdentity(db);
+    console.log(JSON.stringify(dbIdentitySummary(actual)));
+    assertDbIdentity(actual, targetFlags.expectDbIdentity, args.mode);
+    if (targetFlags.identityOnly) return;
+    const identity = actual.dbIdentity;
     if (args.mode === 'apply') console.log(JSON.stringify(await applyTidy(db, args.chapter, identity, path.resolve(args.backup!), args.planHash!), null, 2));
     else if (args.mode === 'undo') console.log(JSON.stringify(await undoTidy(db, args.chapter, identity, path.resolve(args.undo!)), null, 2));
-    else console.log(JSON.stringify(await dryRunTidy(db, args.chapter), null, 2));
+    else console.log(JSON.stringify(await dryRunTidy(db, args.chapter, identity), null, 2));
   } finally { await db.$disconnect(); }
 }
 if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url) {

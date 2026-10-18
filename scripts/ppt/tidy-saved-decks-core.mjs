@@ -1,7 +1,8 @@
 import { canonicalHash } from './clone-conversion-core.mjs';
 
 /** Read-only planning: saved membership and dormant ids are immutable. */
-export function buildTidyPlan(state) {
+export function buildTidyPlan(state, dbIdentity) {
+  if (!/^[a-f0-9]{64}$/.test(dbIdentity ?? '')) throw Error('A valid database identity hash is required to build a plan');
   const chapterId = state.chapter.id;
   if ([...state.definitions, ...state.sequences].some(row => row.chapterId !== chapterId)) throw Error('Cross-chapter scope');
   const active = state.definitions.filter(row => !row.isArchived);
@@ -22,9 +23,9 @@ export function buildTidyPlan(state) {
       changed: beforeOrder.some((id, i) => id !== afterOrder[i]),
       counts: { stored: beforeOrder.length, live: sorted.length, dormant: beforeOrder.length - sorted.length } };
   });
-  // Bind the reviewed rewrite to its complete input, including chapter identity,
+  // Bind the reviewed rewrite to the attested database and complete input, including chapter identity,
   // Slide Manager order, every deck and membership-sensitive timestamps.
-  return { decks, planHash: canonicalHash({ version: 1, kind: 'saved-deck-tidy-plan', state, decks }) };
+  return { decks, planHash: canonicalHash({ version: 2, dbIdentity, kind: 'saved-deck-tidy-plan', state, decks }) };
 }
 
 export function tidySummary(plan) {

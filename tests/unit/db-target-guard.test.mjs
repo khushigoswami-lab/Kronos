@@ -5,6 +5,7 @@ import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import * as identityGuard from '../../scripts/ppt/db-target-guard.mjs';
 import { guardDbTarget, parseDbTargetFlags } from '../../scripts/ppt/db-target-guard.mjs';
 
 const password = 'fixture-password-never-print';
@@ -72,9 +73,9 @@ test('host comparison uses DNS case and final-dot normalization', () => {
 test('flag extraction preserves other CLI arguments and supports explicit or environment host', () => {
   const argv = ['--chapter', 'fixture', '--expect-host', 'staging-db.invalid', '--apply'];
   const before = [...argv];
-  assert.deepEqual(parseDbTargetFlags(argv, 'other.invalid'), { argv: ['--chapter', 'fixture', '--apply'], expectHost: 'staging-db.invalid' });
+  assert.deepEqual(parseDbTargetFlags(argv, 'other.invalid'), { argv: ['--chapter', 'fixture', '--apply'], expectHost: 'staging-db.invalid', expectDbIdentity: undefined, identityOnly: false });
   assert.deepEqual(argv, before);
-  assert.deepEqual(parseDbTargetFlags(['--dry-run'], 'staging-db.invalid'), { argv: ['--dry-run'], expectHost: 'staging-db.invalid' });
+  assert.deepEqual(parseDbTargetFlags(['--dry-run'], 'staging-db.invalid'), { argv: ['--dry-run'], expectHost: 'staging-db.invalid', expectDbIdentity: undefined, identityOnly: false });
   for (const flags of [['--expect-host'], ['--expect-host', '--apply'], ['--expect-host', 'a', '--expect-host', 'b']]) {
     assert.throws(() => parseDbTargetFlags(flags), /expect-host/);
   }
@@ -106,20 +107,47 @@ for (const tool of ['convert-clones-to-linked', 'tidy-saved-decks']) {
         assert.equal(production.status, 1);
         assert.match(production.stderr, /production/i);
       }
-      // A matching env host advances to reading the missing UNDO file, without connecting.
+      // A matching env host still cannot authorize an operation without a recorded identity.
       const accepted = run(['--undo', backup], { EXPECT_DB_HOST: 'staging-db.invalid' });
       assert.equal(accepted.status, 1);
-      assert.match(accepted.stderr, /ENOENT/);
+      assert.match(accepted.stderr, /expect-db-identity/);
       assert.equal(existsSync(backup), false);
       assert.deepEqual(readdirSync(directory), []);
     } finally { rmSync(directory, { recursive: true, force: true }); }
   });
-  test(`${tool} prints host and database first in dry run`, () => {
-    const result = spawnSync(process.execPath, ['--experimental-strip-types', path.join(root, `scripts/ppt/${tool}.ts`), '--chapter', 'fixture', '--dry-run'], {
-      cwd: root, env: { ...process.env, DATABASE_URL: `postgresql://fixture:${password}@127.0.0.1:1/rehearsal?connect_timeout=1`, EXPECT_DB_HOST: '' },
-      encoding: 'utf8', timeout: 20_000,
+  test(`${tool} does not attest a configured URL when the database cannot be reached`, () => {
+    const result = spawnSync(process.execPath, ['--experimental-strip-types', path.join(root, `scripts/ppt/${tool}.ts`), '--identity'], {
+      cwd: root, env: { ...process.env, DATABASE_URL: `postgresql://fixture:${password}@127.0.0.1:1/rehearsal?connect_timeout=1` }, encoding: 'utf8', timeout: 20_000,
     });
-    assert.deepEqual(JSON.parse(result.stdout.split('\n')[0]), { host: '127.0.0.1', database: 'rehearsal' });
-    assert.equal(result.stdout.includes(password), false);
+    assert.equal(result.status, 1);
+    assert.equal(result.stdout, '');
+    assert.equal(result.stderr.includes(password), false);
+    assert.equal(result.stderr.includes('127.0.0.1'), false);
   });
 }
+
+test('IPv4-mapped IPv6 production addresses are blocked in dotted and hexadecimal forms', () => {
+  for (const host of ['[::ffff:192.168.10.61]', '[::ffff:c0a8:a3d]']) {
+    const result = guardDbTarget(`postgresql://fixture:${password}@${host}/rehearsal`, { mode: 'apply', expectHost: host });
+    assert.equal(result.allow, false);
+    assert.match(result.reason, /production/i);
+  }
+});
+
+test('database identity matching is mandatory and rejects mismatch for both read plans and mutations', () => {
+  for (const mode of ['apply', 'undo', 'rollback', 'dry-run', 'report']) {
+    const actual = { dbIdentity: 'a'.repeat(64), database: 'fixture', productionTarget: false };
+    assert.throws(() => identityGuard.assertDbIdentity(actual, undefined, mode), /expect-db-identity/);
+    assert.throws(() => identityGuard.assertDbIdentity(actual, 'b'.repeat(64), mode), /identity.*match/i);
+    assert.doesNotThrow(() => identityGuard.assertDbIdentity(actual, actual.dbIdentity, mode));
+  }
+});
+
+test('identity flag parsing removes shared flags and refuses duplicates or malformed identities', () => {
+  assert.deepEqual(parseDbTargetFlags(['--identity']), { argv: [], expectHost: undefined, identityOnly: true, expectDbIdentity: undefined });
+  const hash = 'a'.repeat(64);
+  assert.equal(parseDbTargetFlags(['--expect-db-identity', hash, '--dry-run']).expectDbIdentity, hash);
+  for (const args of [['--expect-db-identity'], ['--expect-db-identity', 'bad'], ['--expect-db-identity', hash, '--expect-db-identity', hash]]) {
+    assert.throws(() => parseDbTargetFlags(args), /expect-db-identity/);
+  }
+});

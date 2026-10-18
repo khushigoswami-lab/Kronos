@@ -4,16 +4,10 @@ import { execFileSync } from 'node:child_process';
 import { mkdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { canonicalHash, conversionMarkdown, parseConversionArgs } from './clone-conversion-core.mjs';
-import { guardDbTarget, parseDbTargetFlags } from './db-target-guard.mjs';
+import { conversionMarkdown, parseConversionArgs } from './clone-conversion-core.mjs';
+import { assertDbIdentity, dbIdentitySummary, guardDbTarget, parseDbTargetFlags, readDbIdentity } from './db-target-guard.mjs';
 import { applyConversionReport, createConversionReport, rollbackConversion, writeDurableJson, type ConversionReport } from './clone-conversion-store.ts';
 
-export function databaseIdentity(databaseUrl: string) {
-  const url = new URL(databaseUrl);
-  if (!['postgres:', 'postgresql:'].includes(url.protocol) || !url.hostname || !url.pathname || url.pathname === '/') throw Error('An explicit PostgreSQL database identity is required.');
-  // Passwords and DSNs never enter artifacts or stdout.
-  return canonicalHash({ protocol: 'postgresql', hostname: url.hostname, port: url.port || '5432', database: url.pathname, schema: url.searchParams.get('schema') || 'public', user: url.username });
-}
 export function readMeetingCatalog() {
   const directory = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../ppt-service');
   const bytes = execFileSync(process.env.PPT_COPY_PYTHON || 'python', ['-B', '-c', 'import json; from meeting_config import MEETING_SLIDES; print(json.dumps(MEETING_SLIDES))'], { cwd: directory, encoding: 'utf8', maxBuffer: 2 * 1024 * 1024 });
@@ -24,15 +18,19 @@ export function readMeetingCatalog() {
 
 export async function main(argv: string[]) {
   const targetFlags = parseDbTargetFlags(argv, process.env.EXPECT_DB_HOST);
-  const args = parseConversionArgs(targetFlags.argv);
+  const args = targetFlags.identityOnly ? { mode: 'identity', chapter: '' } : parseConversionArgs(targetFlags.argv);
   const url = process.env.DATABASE_URL;
   if (!url) throw Error('Explicit DATABASE_URL is required. This tool never reads .env.');
   const target = guardDbTarget(url, { mode: args.mode, expectHost: targetFlags.expectHost });
   if (!target.allow) throw Error(target.reason);
-  if (args.mode === 'report' || args.mode === 'dry-run') console.log(JSON.stringify({ host: target.host, database: target.database }));
-  const identity = databaseIdentity(url);
+  if (!targetFlags.identityOnly && !targetFlags.expectDbIdentity) throw Error('Operation requires --expect-db-identity <hash> recorded on STAGING with --identity.');
   const db = new PrismaClient({ datasources: { db: { url } } });
   try {
+    const actual = await readDbIdentity(db);
+    console.log(JSON.stringify(dbIdentitySummary(actual)));
+    assertDbIdentity(actual, targetFlags.expectDbIdentity, args.mode);
+    if (targetFlags.identityOnly) return;
+    const identity = actual.dbIdentity;
     if (args.mode === 'rollback') {
       console.log(JSON.stringify(await rollbackConversion(db, path.resolve(args.rollback!), args.chapter, identity), null, 2));
       return;

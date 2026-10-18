@@ -1,12 +1,14 @@
 // @vitest-environment node
+import { readDbIdentity } from '../../../../scripts/ppt/db-target-guard.mjs';
 import { randomUUID } from 'node:crypto';
-import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { tmpdir } from 'node:os';
 import { Prisma, PrismaClient } from '@prisma/client';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { applyConversionReport, createConversionReport, rollbackConversion, loadConversionState, writeDurableJson } from '../../../../scripts/ppt/clone-conversion-store';
 import { canonicalHash } from '../../../../scripts/ppt/clone-conversion-core.mjs';
-import { databaseIdentity, main, readMeetingCatalog } from '../../../../scripts/ppt/convert-clones-to-linked';
+import { main, readMeetingCatalog } from '../../../../scripts/ppt/convert-clones-to-linked';
 import { applyCopiesFollowOriginal, buildCopyIndex } from '../copy-follows-original.mjs';
 import { getPptLayoutPresetDocument } from '../layout-options';
 import { resolveChapterSlideLayouts } from '../chapter-layout-injection';
@@ -15,7 +17,7 @@ import type { MasterLayoutDocument } from '../master-layout';
 const url = process.env.PPT_LIVE_GUARD_TEST_DATABASE_URL;
 const db = new PrismaClient({ datasources: { db: { url } } });
 const chapters: string[] = [];
-const identity = 'synthetic-local-fixture-identity';
+let identity: string;
 let directory: string;
 const catalog = [
   { id: 'slide_04_president_announcement_1', template: 'single_person', recurring_group: 'president', section: 'Opening', fields: [{ key: 'title', default: 'President Announcement' }] },
@@ -40,10 +42,22 @@ describe.sequential('conversion real DB backup, drift and exact inverse', () => 
     if (!url) throw Error('Critical conversion tests require PPT_LIVE_GUARD_TEST_DATABASE_URL; never silently skip.');
     const target = new URL(url);
     if (!['postgres:', 'postgresql:'].includes(target.protocol) || target.hostname !== '127.0.0.1' || target.pathname !== '/attempt_fixture' || process.env.DATABASE_URL !== url) throw Error('Critical conversion tests require exact controller loopback fixture.');
-    await mkdir(path.resolve('.ui-evidence/fixtures'), { recursive: true });
-    directory = await mkdtemp(path.resolve('.ui-evidence/fixtures/conversion-'));
+    identity = (await readDbIdentity(db)).dbIdentity;
+    directory = await mkdtemp(path.join(tmpdir(), 'a4-conversion-'));
   });
   afterAll(async () => { for (const chapterId of chapters) { await db.slideDefinition.deleteMany({ where: { chapterId, copyOfSlideId: { not: null } } }); await db.chapter.delete({ where: { id: chapterId } }); } await db.$disconnect(); });
+  it.each(['apply', 'undo', 'dry-run'])('K04 CLI %s enforces the recorded database identity before artifacts or writes', async mode => {
+    const f = await fixture(); const actual = await readDbIdentity(db);
+    const before = canonicalHash(await loadConversionState(db, f.chapter.id));
+    const backup = path.join(directory, `a4-${mode}.json`);
+    const operation = mode === 'apply' ? ['--apply', '--report-file', backup, '--backup', backup] : mode === 'undo' ? ['--undo', backup] : ['--dry-run'];
+    const argv = ['--chapter', f.chapter.slug, '--expect-host', '127.0.0.1', ...operation];
+    await expect(main(argv)).rejects.toThrow(/expect-db-identity/);
+    await expect(main([...argv, '--expect-db-identity', '0'.repeat(64)])).rejects.toThrow(/identity.*match/i);
+    await expect(readFile(backup)).rejects.toMatchObject({ code: 'ENOENT' });
+    expect(canonicalHash(await loadConversionState(db, f.chapter.id))).toBe(before);
+    if (mode === 'undo') await expect(main([...argv, '--expect-db-identity', actual.dbIdentity])).rejects.toThrow(/ENOENT/);
+  });
   it('D1 renderer preset P differs from original explicit D despite active snapshot D; APPLY excludes the pair', async () => {
     const f = await fixture();
     const documentD = getPptLayoutPresetDocument('CHAPTER_SUMMARY')!;
@@ -148,7 +162,7 @@ describe.sequential('conversion real DB backup, drift and exact inverse', () => 
   ])('CLI apply rejects report-generation flag %s before any DB mutation or backup', async (flag, value) => {
     // Argument validation precedes catalog I/O; the fixture catalog is sufficient.
     const f = await fixture(); const actualCatalog = catalog;
-    const report = await createConversionReport(db, f.chapter.slug, actualCatalog, databaseIdentity(url!));
+    const report = await createConversionReport(db, f.chapter.slug, actualCatalog, (await readDbIdentity(db)).dbIdentity);
     expect(report.plan.candidates.some(row => row.status === 'identical')).toBe(true);
     const beforeHash = canonicalHash(await loadConversionState(db, f.chapter.id));
     const reportFile = path.join(directory, `${flag.slice(2)}-report.json`);
