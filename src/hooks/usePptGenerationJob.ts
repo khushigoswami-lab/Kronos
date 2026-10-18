@@ -40,6 +40,8 @@ export interface GenerateProgress {
   errorCode?: string | null;
   diagnosticId?: string | null;
   canResume?: boolean;
+  retryAfterSeconds?: number;
+  retryAvailableAtMs?: number;
 }
 
 export interface SubmitPptGenerationJob {
@@ -97,7 +99,7 @@ const INITIAL_PROGRESS: GenerateProgress = {
 };
 
 class PublicPptError extends Error {
-  constructor(message: string, readonly code?: string) { super(message); }
+  constructor(message: string, readonly code?: string, readonly retryAfterSeconds?: number) { super(message); }
 }
 class InvalidPptResponseError extends Error {}
 
@@ -234,7 +236,13 @@ function retryAfterMessage(response: Response): string {
 }
 
 function responseError(response: Response): PublicPptError {
-  if (response.status === 429) return new PublicPptError(retryAfterMessage(response));
+  if (response.status === 429) {
+    const value = response.headers.get("Retry-After")?.trim();
+    const parsed = value && /^\d+$/.test(value) ? Number(value)
+      : value ? Math.ceil((Date.parse(value) - Date.now()) / 1000) : NaN;
+    const seconds = Number.isFinite(parsed) ? Math.max(0, parsed) : 60;
+    return new PublicPptError(retryAfterMessage(response), "HTTP_429", seconds);
+  }
   if (response.status === 400) return new PublicPptError("PPT generation request was rejected.");
   if (response.status === 401) return new PublicPptError("Your session has expired. Please sign in again.");
   if (response.status === 403) return new PublicPptError("You do not have access to this PPT job.");
@@ -249,11 +257,11 @@ function responseError(response: Response): PublicPptError {
       "EXPIRED",
     );
   }
-  if (response.status === 507) return new PublicPptError("PPT job storage is unavailable. Please try again later.");
+  if (response.status === 507) return new PublicPptError("PPT job storage is unavailable. Please try again later.", "STORAGE_PRESSURE");
   if ([502, 503, 504, 522, 523, 524].includes(response.status)) {
-    return new PublicPptError("PPT service is temporarily unavailable. Please try again.");
+    return new PublicPptError("PPT service is temporarily unavailable. Please try again.", [502, 503, 504].includes(response.status) ? `HTTP_${response.status}` : undefined);
   }
-  return new PublicPptError(`PPT service returned an unexpected response (HTTP ${response.status}).`);
+  return new PublicPptError(`PPT service returned an unexpected response (HTTP ${response.status}).`, `HTTP_${response.status}`);
 }
 
 function visiblePhase(job: PublicPptJob): Pick<GenerateProgress, "phase" | "phaseLabel"> {
@@ -400,7 +408,7 @@ export function usePptGenerationJob(options: UsePptGenerationJobOptions = {}) {
     }
   }, []);
 
-  const setError = useCallback((message: string, operation: number, code?: string) => {
+  const setError = useCallback((message: string, operation: number, code?: string, retryAfterSeconds?: number) => {
     if (!isCurrent(operation)) return;
     setProgress((previous) => ({
       ...previous,
@@ -408,6 +416,8 @@ export function usePptGenerationJob(options: UsePptGenerationJobOptions = {}) {
       phaseLabel: "Error",
       error: message,
       errorCode: code,
+      retryAfterSeconds,
+      retryAvailableAtMs: retryAfterSeconds === undefined ? undefined : Date.now() + retryAfterSeconds * 1000,
       isPreparing: false,
       isResuming: false,
     }));
@@ -516,7 +526,7 @@ export function usePptGenerationJob(options: UsePptGenerationJobOptions = {}) {
       : error instanceof InvalidPptResponseError
         ? "PPT service returned an invalid response. Please try again."
         : "Unable to reach the PPT service. Please try again.";
-    setError(message, operation, error instanceof PublicPptError ? error.code : undefined);
+    setError(message, operation, error instanceof PublicPptError ? error.code : undefined, error instanceof PublicPptError ? error.retryAfterSeconds : undefined);
     throw new PublicPptError(message);
   }, [requireCurrent, setError]);
 

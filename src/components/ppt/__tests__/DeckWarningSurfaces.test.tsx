@@ -12,7 +12,9 @@ const omission: PptJobWarning = { code: "SLIDE_OMITTED", slideKey: "test_slide",
 function progress() {
   return { phase: "done", phaseLabel: "Ready", warnings: mocks.warnings,
     downloadUrl: "/api/ppt/jobs/fixture/download?chapterId=fixture", filename: "fixture.zip",
-    slidesCount: 2, error: null, jobId: "fixture", statusUrl: "/api/ppt/jobs/fixture" };
+    slidesCount: 2, error: null, jobId: "fixture", statusUrl: "/api/ppt/jobs/fixture",
+    startedAt: "2026-10-18T10:00:00Z", completedAt: "2026-10-18T10:00:42Z",
+    artifactSize: 163_000_000, expiresAt: "2026-10-19T10:00:42Z", canResume: true };
 }
 vi.mock("next/navigation", () => ({ usePathname: () => "/fixture/showrunner", useParams: () => ({ chapterSlug: "fixture" }) }));
 vi.mock("next-auth/react", () => ({ useSession: () => ({
@@ -51,6 +53,9 @@ beforeEach(() => {
 });
 
 function assertWarning(visible: boolean) {
+  // loader-spec.md 3.2 Ready: "{N} slides . {size} . built in {mm:ss}. Available until {expiry}."
+  expect(screen.getByTestId("generate-status-line")).toHaveTextContent("Your Deck Is Ready");
+  expect(screen.getByText(`2 slides . 163 MB . built in 0:42. Available until ${new Date("2026-10-19T10:00:42Z").toLocaleString()}.`)).toBeInTheDocument();
   if (visible) {
     expect(screen.getByText("Test Broken Slide")).toBeInTheDocument();
     expect(screen.getByText(/Its layout is missing\./)).toBeInTheDocument();

@@ -80,16 +80,23 @@ describe("PptDownloadHeaderButton", () => {
 
   afterEach(() => vi.restoreAllMocks());
 
-  it.each([["queued", "Queued"], ["rendering", "Building Your Slides"], ["packaging", "Saving Your File"]])("shows indeterminate %s work without invented percentages", (phase, headline) => {
+  it.each([["queued", "You're Next in Line"], ["rendering", "Building Your Slides"], ["packaging", "Saving Your File"]])("shows indeterminate %s work without invented percentages", (phase, headline) => {
     mockUseSession.mockReturnValue({ data: { user: { role: "SUPER_ADMIN", planKeys: ["ppt"] } } });
     mockUsePptAutoGenerate.mockReturnValue({
-      generate: vi.fn(), isGenerating: true, progress: { phase, phaseLabel: phase },
+      generate: vi.fn(), isGenerating: true, progress: {
+        phase, phaseLabel: phase, queuePosition: phase === "queued" ? 1 : null,
+        startedAt: new Date(Date.now() - 65_100).toISOString(), slidesCount: 8,
+        canResume: true,
+      },
     });
     render(<PptDownloadHeaderButton />);
     fireEvent.click(screen.getByTitle("Download Chapter Meeting PPT"));
     const dialog = screen.getByRole("dialog");
     const status = within(dialog).getByRole("status");
     expect(status).toHaveTextContent(headline);
+    expect(dialog).toHaveTextContent("Elapsed 1:05");
+    // loader-spec.md 3.2 Saving: "Checking the file and adding linked PowerPoint files. {N} slides."
+    if (phase === "packaging") expect(dialog).toHaveTextContent("Checking the file and adding linked PowerPoint files. 8 slides.");
     expect(dialog).toHaveTextContent("Usually takes about 3 to 4 minutes.");
     expect(dialog.querySelector('[style*="%"]')).toBeNull();
     expect(dialog.textContent).not.toMatch(/\d+\s*%|time (?:left|remaining)/i);
@@ -135,6 +142,16 @@ describe("PptDownloadHeaderButton", () => {
       expect(alert).toHaveTextContent("Reference: 22222222. Quote this if you ask for help.");
     }
     expect(alert).not.toHaveTextContent(/private backend|\/srv\/|secret=/);
+    if (failure === "queue") {
+      const retry = within(dialog).getByRole("button", { name: "Try Again" });
+      expect(retry).toBeDisabled();
+      fireEvent.click(retry);
+      expect(submissions).toBe(1);
+      // Let the real component timer observe an expired server deadline;
+      // the full matrix checks the exact 6999ms/7000ms boundary with fake timers.
+      vi.spyOn(Date, "now").mockReturnValue(Date.now() + 7_000);
+      await waitFor(() => expect(retry).toBeEnabled(), { timeout: 2_000 });
+    }
     fireEvent.click(within(dialog).getByRole("button", { name: "Try Again" }));
     expect(await within(dialog).findByRole("link", { name: "Download Deck (ZIP)" })).toHaveAttribute("download", "meeting.zip");
     expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument();

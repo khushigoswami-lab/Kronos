@@ -61,8 +61,16 @@ const FAILURE_COPY: Readonly<Record<string, { reason: string; action: string }>>
 };
 
 function failureDetail(view: GenerationView): string {
+  // Legacy consumers supply the hook's already-sanitized public error without
+  // a code. Server diagnostics are never used to construct that public field.
   if (!view.errorCode) return view.error || "Something went wrong while building your deck. Try Again.";
-  const copy = FAILURE_COPY[view.errorCode] ?? {
+  if (view.errorCode === "HTTP_429") {
+    return `Three decks are already waiting. Try again in ${view.retryAfterSeconds ?? 60} seconds (button enables itself).`;
+  }
+  if (["HTTP_502", "HTTP_503", "HTTP_504"].includes(view.errorCode ?? "")) {
+    return "The deck service is temporarily unavailable. Try Again in a minute.";
+  }
+  const copy = FAILURE_COPY[view.errorCode ?? ""] ?? {
     reason: "Something went wrong while building your deck.",
     action: "Try Again.",
   };
@@ -72,7 +80,8 @@ function failureDetail(view: GenerationView): string {
   return `${copy.reason} ${copy.action}${reference}`;
 }
 
-export function describeGeneration(view: GenerationView, elapsedMs: number) {
+// Spec 4.2 default range: 180s to 250s. No measured history is exposed here.
+export function describeGeneration(view: GenerationView, elapsedMs: number, upperEstimateMs = 250_000) {
   if (view.phase === "error") {
     if (view.errorCode === "EXPIRED") return {
       headline: "This Deck Is No Longer Stored",
@@ -91,7 +100,7 @@ export function describeGeneration(view: GenerationView, elapsedMs: number) {
     headline: "Checking Your Deck",
     detail: "Getting the latest status and build time from the server.",
   };
-  if (elapsedMs > 360_000) return {
+  if (elapsedMs > 1.3 * upperEstimateMs || elapsedMs > 360_000) return {
     headline: "Taking Longer Than Usual",
     detail: "Your deck is still being built. You can keep waiting or leave this page.",
   };

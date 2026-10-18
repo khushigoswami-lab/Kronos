@@ -39,6 +39,7 @@ export function PptGenerationProgress({
   }));
   const elapsedMs = generationElapsed(progress, clock.now, clock.observedAt);
   const showElapsed = isWorking && !progress.isResuming;
+  const retryDisabled = progress.phase === "error" && (progress.retryAvailableAtMs ?? 0) > clock.now;
 
   useEffect(() => {
     // A terminal card may stay mounted for hours. Observe new work immediately,
@@ -48,19 +49,20 @@ export function PptGenerationProgress({
       observedAt: previous.lifecycleKey !== lifecycleKey || (!previous.isWorking && isWorking)
         ? now : previous.observedAt,
     }));
-    if (!isWorking) return;
+    if (!isWorking && (!progress.retryAvailableAtMs || progress.retryAvailableAtMs <= now)) return;
     const interval = window.setInterval(() => {
       setClock((previous) => ({ ...previous, now: Date.now() }));
+      if (!isWorking && Date.now() >= (progress.retryAvailableAtMs ?? 0)) window.clearInterval(interval);
     }, 1000);
     return () => window.clearInterval(interval);
-  }, [isWorking, lifecycleKey]);
+  }, [isWorking, lifecycleKey, progress.retryAvailableAtMs]);
 
   const stageInfo = describeGeneration(progress, elapsedMs);
   const readyDetails = [
     progress.slidesCount ? `${progress.slidesCount} slides` : "",
     progress.artifactSize ? `${Math.round(progress.artifactSize / (progress.artifactSize >= 1_000_000 ? 1_000_000 : 1_000))} ${progress.artifactSize >= 1_000_000 ? "MB" : "KB"}` : "",
     progress.completedAt && (progress.startedAt || progress.createdAt) ? `built in ${formatElapsed(elapsedMs)}` : "",
-  ].filter(Boolean).join(" · ");
+  ].filter(Boolean).join(" . ");
   const detail = progress.phase === "done"
     ? `${readyDetails || "Your presentation file is ready to download"}.${progress.expiresAt ? ` Available until ${new Date(progress.expiresAt).toLocaleString()}.` : ""}`
     : stageInfo.detail;
@@ -68,7 +70,7 @@ export function PptGenerationProgress({
     ? "Keep this page open until your deck is queued on the server."
     : progress.canResume === false
     ? "Your deck keeps building on the server, but this browser couldn't save a link. Keep this page open to download it."
-    : "You can leave this page. Your deck keeps building on the server. Come back to this page on this computer and pick the same meeting date to check its progress or download it if it is still stored.");
+    : `You can leave this page. Your deck keeps building on the server. Come back to this page on this computer and pick the same meeting date; the Download button will be here until ${progress.expiresAt ? new Date(progress.expiresAt).toLocaleString() : "the expiry shown on the ready card"}.`);
 
   if (progress.phase === "idle" && !progress.error && !progress.downloadUrl) {
     return null;
@@ -86,7 +88,7 @@ export function PptGenerationProgress({
             <Loader2 className="h-3.5 w-3.5 motion-safe:animate-spin text-primary shrink-0" aria-hidden="true" />
             )}
             {progress.phase === "done" && <CheckCircle2 className="h-4 w-4 text-status-success-text shrink-0" aria-hidden="true" />}
-            <span id={headlineId} data-testid="generate-status-line" role={progress.phase === "error" ? undefined : "status"} aria-live={progress.phase === "error" ? undefined : "polite"} aria-atomic="true" className="font-medium text-foreground">
+            <span id={headlineId} data-testid="generate-status-line" role={progress.phase === "error" ? undefined : "status"} aria-live={progress.phase === "error" ? undefined : "polite"} aria-atomic="true" className="text-base font-medium text-foreground">
               {stageInfo.headline}
             </span>
             {showElapsed && (
@@ -109,6 +111,12 @@ export function PptGenerationProgress({
               {downloadLabel}
             </a>
         )}
+        {progress.phase === "done" && progress.downloadUrl && (
+          <>
+            <p className="text-muted-foreground">Unzip the file, then open main.pptx. Keep the presentations folder next to it.</p>
+            <p className="text-muted-foreground">Your browser downloads the file next. Large files can take a minute.</p>
+          </>
+        )}
         {progress.phase === "error" && (
           <div className="flex flex-wrap items-center gap-2 rounded-md border border-status-error-border bg-status-error p-2 text-status-error-text">
             <AlertCircle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
@@ -119,6 +127,7 @@ export function PptGenerationProgress({
                 variant="outline"
                 size="sm"
                 onClick={onRetry}
+                disabled={retryDisabled}
                 className="min-h-11 text-sm shrink-0"
               >
                 <RotateCcw className="h-3 w-3 mr-1" /> Try Again
@@ -193,12 +202,15 @@ export function PptGenerationProgress({
           <p className="text-sm text-muted-foreground">
             Unzip the file, then open main.pptx. Keep the presentations folder next to it.
           </p>
+          <p className="text-sm text-muted-foreground">
+            Your browser downloads the file next. Large files can take a minute.
+          </p>
         </div>
       )}
 
       {progress.phase === "error" && onRetry && (
         <div className="pt-1 border-t flex justify-end">
-          <Button type="button" variant="outline" size="sm" onClick={onRetry} className="min-h-11 text-sm gap-1.5">
+          <Button type="button" variant="outline" size="sm" onClick={onRetry} disabled={retryDisabled} className="min-h-11 text-sm gap-1.5">
             <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
             Try Again
           </Button>
