@@ -132,19 +132,31 @@ def fit_template_text(shape, max_pt, *, bold=False, italic=False, font_family="A
     return size
 
 
+def _normalize_stats_text(text):
+    return text.replace("\r\n", "\n").replace("\r", "\n")
+
+
 def _stats_text_supported(text):
     return all(ord(c) == 10 or 0x20 <= ord(c) <= 0x7e or
                (0xa0 <= ord(c) <= 0xff and ord(c) != 0xad) or
                ord(c) in (0x2013, 0x2014, 0x2018, 0x2019, 0x201c, 0x201d, 0x2022, 0x2026, 0x20b9)
-               for c in text)
+               for c in _normalize_stats_text(text))
 
 
 def register_stats_text(slide, shape, field, text):
-    """Retain the exact literal source through layout and the final theme pass."""
-    if not isinstance(text, str) or not _stats_text_supported(text):
+    """Retain normalized literal source through layout and the final theme pass."""
+    if not isinstance(text, str):
         raise ValueError(f"Stats unsupported glyph/text in {field}")
+    normalized = _normalize_stats_text(text)
+    if not _stats_text_supported(normalized):
+        raise ValueError(f"Stats unsupported glyph/text in {field}")
+    if normalized != text:
+        # Stats builders use one paragraph with paragraph-level typography.
+        # Replace from source: python-pptx has already escaped CR as _x000D_.
+        # Replacing that escape in rendered text would damage literal input.
+        shape.text_frame.paragraphs[0].text = normalized
     fields = getattr(slide.part, "_k61_stats_fields", {})
-    fields[shape.shape_id] = (field, text)
+    fields[shape.shape_id] = (field, normalized)
     slide.part._k61_stats_fields = fields
 
 

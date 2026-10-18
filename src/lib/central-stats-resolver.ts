@@ -45,14 +45,15 @@ export function statsCardsWarning(definitions: readonly { slideKey: string; conf
 // Renderer contract: printable ASCII, Latin-1 letters/symbols, typographic dashes,
 // curly quotes, bullet, ellipsis and rupee. No combining/shaping/variation sequences.
 // Newlines are literal hard breaks. The renderer checks actual installed face coverage.
+const normalizeStatsText = (value: string): string => value.replace(/\r\n?/g, '\n');
 export function isSupportedStatsText(value: string): boolean {
-  return [...value].every(c => {
+  return [...normalizeStatsText(value)].every(c => {
     const n = c.codePointAt(0)!;
     return n === 10 || (n >= 0x20 && n <= 0x7e) || (n >= 0xa0 && n <= 0xff && n !== 0xad) ||
       [0x2013, 0x2014, 0x2018, 0x2019, 0x201c, 0x201d, 0x2022, 0x2026, 0x20b9].includes(n);
   });
 }
-const text = (max: number) => z.string().refine(v => [...v].length >= 1 && [...v].length <= max && v.trim().length > 0 && isSupportedStatsText(v), 'Invalid or unsupported stats text');
+const text = (max: number) => z.string().transform(normalizeStatsText).refine(v => [...v].length >= 1 && [...v].length <= max && v.trim().length > 0 && isSupportedStatsText(v), 'Invalid or unsupported stats text');
 export const centralStatItemSchema = z.object({ value: text(64), label: text(120), icon: z.enum(STATS_ICONS).optional() }).strict();
 export const statsGroupSchema = z.array(centralStatItemSchema).min(1).max(10);
 export const statsTitleSchema = text(160);
@@ -76,8 +77,8 @@ function readableRows(raw: unknown): raw is Array<Record<string, unknown> & { va
 function renderRows(raw: Array<Record<string, unknown> & { value: string; label: string }>, diagnostics: string[]): CentralStatItem[] {
   return raw.map(row => {
     const known = typeof row.icon === 'string' && (STATS_ICONS as readonly string[]).includes(row.icon);
-    if (row.icon !== undefined && !known) diagnostics.push('STATS_ICON_IGNORED');
-    return { value: row.value, label: row.label, ...(known ? { icon: row.icon as string } : {}) };
+    if (row.icon !== undefined && !known && !diagnostics.includes('STATS_ICON_IGNORED')) diagnostics.push('STATS_ICON_IGNORED');
+    return { value: normalizeStatsText(row.value), label: normalizeStatsText(row.label), ...(known ? { icon: row.icon as string } : {}) };
   });
 }
 
@@ -98,7 +99,7 @@ export function resolveEffectiveStatsSlideConfig(slideKey: string, chapterConfig
   }
   if (Object.hasOwn(config, 'title') && config.title != null && typeof config.title !== 'string') return invalid();
   // Empty legacy titles are retained. A missing/null title uses the canonical heading.
-  const title = typeof config.title === 'string' ? config.title : defaultTitle;
+  const title = typeof config.title === 'string' ? normalizeStatsText(config.title) : defaultTitle;
   if (!explicitCentral && readableRows(config.stats)) {
     const rows = renderRows(config.stats, diagnostics);
     return { ok: true, source: 'CHAPTER', outcome: 'O', sourceRevision: chapterRevision, diagnostics, title, rows, config: { ...config, hasOverride: true, title, stats: rows } };

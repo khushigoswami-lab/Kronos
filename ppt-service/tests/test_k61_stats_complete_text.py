@@ -110,3 +110,30 @@ def test_nonbreaking_spaces_fit_as_one_complete_span():
     assert face.getlength(text)/20/72 <= .8
     assert run.font.size.pt < 32
     assert shape.text_frame.text == text
+
+
+@pytest.mark.parametrize('newline', ['\r\n', '\r', '\n'])
+def test_stats_line_endings_normalize_before_validation_and_final_fit(tmp_path, newline):
+    from template_text import _stats_text_supported
+    assert _stats_text_supported('First' + newline + 'Last')
+    for control in ['\x00', '\t', '\v', '\f', '\x1f', '\x7f', '\x85']:
+        assert not _stats_text_supported('First' + newline + control + 'Last')
+        with pytest.raises(ValueError, match='Stats unsupported glyph/text'):
+            build_stats_slide(presentation(), {'_k61_complete_stats': True, 'title': 'Stats',
+                                               'stats': [{'value': '1' + newline + control, 'label': 'Label'}]})
+    data = {'_k61_complete_stats': True, 'title': 'Stats' + newline + 'Title',
+            'stats': [{'value': '1' + newline + '2', 'label': '_x000D_' + newline + 'Last'}]}
+    prs = presentation()
+    slide = build_stats_slide(prs, data)
+    apply_theme_palette(prs, {'id': 'k61', 'name': 'k61', 'chromeMode': 'BASE_LAYOUT', 'fontFamily': 'Arial'})
+    fit_slide_text(slide, marked_only=True)
+    expected = ['Stats\nTitle', '1\n2', '_x000D_\nLast']
+    for text in expected:
+        assert text in texts(slide)
+    assert [text for _, text in slide.part._k61_stats_fields.values()] == expected
+    target = tmp_path / 'line-endings.pptx'
+    prs.save(target)
+    restored = Presentation(target).slides[-1]
+    for text in expected:
+        assert text in texts(restored)
+    assert data['stats'][0]['value'] == '1' + newline + '2'
