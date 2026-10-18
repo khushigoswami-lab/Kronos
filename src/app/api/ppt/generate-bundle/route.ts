@@ -206,14 +206,12 @@ export async function POST(request: NextRequest) {
     // Resolve manual/draft stats through the same pure contract as preview/export.
     const inputSlides = (payload.slides ?? {}) as Record<string, Record<string, unknown>>;
     const statsEnabled = (payload.enabled ?? {}) as Record<string, boolean>;
-    const statsKeys = new Set([...slideDefinitions.map(d => d.slideKey), ...Object.keys(inputSlides)].filter(isStatsSlideKey));
-    const statsDefinitions = [...statsKeys].filter(key => statsEnabled[key] !== false).map(slideKey => {
-      const stored = slideDefinitions.find(d => d.slideKey === slideKey)?.config;
-      const incoming = inputSlides[slideKey];
-      const config = incoming && typeof incoming === 'object' && !Array.isArray(incoming)
-        ? { ...(stored && typeof stored === 'object' && !Array.isArray(stored) ? stored : {}), ...incoming } : stored;
-      return { slideKey, config };
-    });
+    // The base route rendered the submitted snapshot, without saved config or
+    // override flags. Resolve roots from that same snapshot: merging definitions
+    // can inject saved _cards before C+ detection or create unsubmitted slides.
+    const statsDefinitions = Object.keys(inputSlides)
+      .filter(key => isStatsSlideKey(key) && statsEnabled[key] !== false)
+      .map(slideKey => ({ slideKey, config: inputSlides[slideKey] }));
     if (statsDefinitions.length) {
       try {
         applyGeneratedSlideDefinitionConfig(inputSlides, statsDefinitions, { centralStats: await getPlatformCentralStats() });

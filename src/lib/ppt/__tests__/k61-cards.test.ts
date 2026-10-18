@@ -4,19 +4,8 @@ import { applyGeneratedSlideDefinitionConfig } from '../build-chapter-generated-
 import * as resolver from '@/lib/central-stats-resolver';
 
 describe('K61 C+ contract', () => {
-  it('cards_baseline', () => {
-    for (const key of ['slide_28_global_stats','slide_29_india_stats__clone_2']) {
-      for (const cards of [[{stats:'[{"value":" 01,002 ","label":"EXACT"}]'}], [], null, {}, 'malformed']) {
-        const config = { _cards: cards, hasOverride: true, stats: 'invalid root' };
-        const original = structuredClone(config);
-        const slides = {};
-        expect(() => applyGeneratedSlideDefinitionConfig(slides,[{slideKey:key,config}],{centralStats:{available:false}})).not.toThrow();
-        expect(slides).toHaveProperty(key);
-        expect((slides as Record<string, typeof config>)[key]._cards).toEqual(cards);
-        expect(config).toEqual(original);
-      }
-    }
-  });
+  // cards_baseline is exercised through the real generate-bundle POST and its
+  // renderer submission in generate-bundle/__tests__/k61-cards-baseline.test.ts.
   it('cards_privacy', () => {
     const warning = resolver.statsCardsWarning([
       {slideKey:'slide_28_global_stats',config:{_cards:[{stats:'PRIVATE STAT TEXT'}]}},
