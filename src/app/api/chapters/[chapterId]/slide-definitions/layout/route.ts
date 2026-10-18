@@ -74,42 +74,55 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       return NextResponse.json({ error: "Layout IDs, positions and section names must be unique" }, { status: 400 });
     }
 
-    return await prisma.$transaction(async tx => {
-      // Chapter first, then SlideDefinition writes. Previously FOR UPDATE;
-      // FOR NO KEY UPDATE still serializes layout writers but allows KEY SHARE
-      // from K6.1 history-row foreign keys, avoiding a Chapter/slide deadlock.
-      // Serializable also detects uncooperating writers.
-      await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "Chapter" WHERE "id" = ${chapterId} FOR NO KEY UPDATE`);
-      const layout = await readLayout(tx, chapterId);
-      if (!layout) return missingChapter();
-      const byId = new Map(layout.definitions.map(s => [s.id, s]));
-      if (changes.some(s => !byId.has(s.id))) {
-        return NextResponse.json({ error: "Slide IDs must be live definitions of this chapter" }, { status: 400 });
+    // A stats-only commit can invalidate the Serializable snapshot without
+    // changing the layout. Retry only serialization failures, at most 3 attempts.
+    // Each attempt starts at the Chapter lock and re-checks expectedRevision,
+    // so a genuinely stale save still returns 409 with zero writes.
+    for (let attempt = 1; ; attempt++) {
+      try {
+        return await prisma.$transaction(async tx => {
+          // Chapter first, then SlideDefinition writes. Previously FOR UPDATE;
+          // FOR NO KEY UPDATE still serializes layout writers but allows KEY SHARE
+          // from K6.1 history-row foreign keys, avoiding a Chapter/slide deadlock.
+          // Serializable also detects uncooperating writers.
+          await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "Chapter" WHERE "id" = ${chapterId} FOR NO KEY UPDATE`);
+          const layout = await readLayout(tx, chapterId);
+          if (!layout) return missingChapter();
+          const byId = new Map(layout.definitions.map(s => [s.id, s]));
+          if (changes.some(s => !byId.has(s.id))) {
+            return NextResponse.json({ error: "Slide IDs must be live definitions of this chapter" }, { status: 400 });
+          }
+          if (!expectedRevision || expectedRevision !== layout.revision) return stale(layout.revision);
+          if (fullLayout && changes.length !== layout.definitions.length) {
+            return NextResponse.json({ error: "Every live slide must be included" }, { status: 400 });
+          }
+          if (sections) {
+            await tx.chapter.update({ where: { id: chapterId }, data: {
+              settings: { ...layout.settings, slideSections: sections } as Prisma.InputJsonValue,
+            } });
+          }
+          for (const { id, ...change } of changes) {
+            const updated = await tx.slideDefinition.updateMany({
+              where: { id, chapterId, isArchived: false },
+              data: { ...change, updatedBy: authorization.actor.userId },
+            });
+            if (updated.count !== 1) throw new Error("Slide changed during layout save");
+          }
+          const saved = await readLayout(tx, chapterId);
+          return NextResponse.json({ success: true, revision: saved!.revision });
+        }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+      } catch (error) {
+        const serializationFailure = error instanceof Prisma.PrismaClientKnownRequestError &&
+          (error.code === "P2034" || (error.code === "P2010" && error.meta?.code === "40001"));
+        if (!serializationFailure || attempt >= 3) throw error;
+        await new Promise(resolve => setTimeout(resolve, 25 * attempt));
       }
-      if (!expectedRevision || expectedRevision !== layout.revision) return stale(layout.revision);
-      if (fullLayout && changes.length !== layout.definitions.length) {
-        return NextResponse.json({ error: "Every live slide must be included" }, { status: 400 });
-      }
-      if (sections) {
-        await tx.chapter.update({ where: { id: chapterId }, data: {
-          settings: { ...layout.settings, slideSections: sections } as Prisma.InputJsonValue,
-        } });
-      }
-      for (const { id, ...change } of changes) {
-        const updated = await tx.slideDefinition.updateMany({
-          where: { id, chapterId, isArchived: false },
-          data: { ...change, updatedBy: authorization.actor.userId },
-        });
-        if (updated.count !== 1) throw new Error("Slide changed during layout save");
-      }
-      const saved = await readLayout(tx, chapterId);
-      return NextResponse.json({ success: true, revision: saved!.revision });
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    }
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError &&
         (error.code === "P2034" || (error.code === "P2010" && ["40001", "40P01"].includes(String(error.meta?.code))))) {
       // The failed transaction has rolled back. Obtain the winner's revision
-      // from a fresh snapshot; never turn a serialization failure into a retry/write.
+      // from a fresh snapshot after retries are exhausted (deadlocks are not retried).
       const current = await prisma.$transaction(tx => readLayout(tx, chapterId), {
         isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead,
       });
