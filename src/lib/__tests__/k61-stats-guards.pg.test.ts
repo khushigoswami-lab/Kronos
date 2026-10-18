@@ -1,15 +1,21 @@
 import { randomUUID } from 'node:crypto';
-import { Prisma, PrismaClient } from '@prisma/client';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { Prisma } from '@prisma/client';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+const fixture = await vi.hoisted(async () => {
+  const { createK61PgFixture } = await import('./k61-pg-fixture');
+  return process.env.K61_DB_URL ? createK61PgFixture('guards') : null;
+});
+vi.mock('@/lib/prisma', async importOriginal => fixture ? { prisma: fixture.runtime } : importOriginal());
+
 import { prisma as db } from '../prisma';
 import { hashStatsSnapshot, readStatsSnapshot, saveCentralStats, updateChapterStats, writeStatsChangeHistory } from '../stats-change-history';
 
-// Run with DATABASE_URL/K61_DB_URL using k61_t2_runtime; setup alone uses the
-// owned scratch database's k61 administrator. Never use a deployed database.
+// K61_DB_URL points to a quiescent migrated scratch template; the shared helper
+// supplies a separate nonowner database and owner setup client for this file.
 const url = process.env.K61_DB_URL;
 const rows = (value: string) => [{ value, label: 'Guard fixture', icon: 'chapters' as const }];
 const keys = ['slide_28_global_stats', 'slide_29_india_stats', 'slide_28_global_stats__2', 'slide_29_india_stats__clone_3__2'];
-let admin: PrismaClient;
+const admin = fixture?.owner;
 const snapshot = async () => ({
   slides: await db.slideDefinition.findMany({ where: { chapterId: { in: ['k61-t2-a', 'k61-t2-b'] } }, orderBy: { id: 'asc' } }),
   central: await db.platformSettings.findMany({ orderBy: { id: 'asc' } }),
@@ -30,22 +36,14 @@ const refused = async (action: (tx: Prisma.TransactionClient) => Promise<unknown
 
 describe.skipIf(!url)('K61 nonowner database bypass regressions', () => {
   beforeAll(async () => {
-    const parsed = new URL(url!);
-    if (parsed.hostname !== '127.0.0.1' || !parsed.pathname.startsWith('/k61_') || parsed.username !== 'k61_t2_runtime') throw new Error('Owned local nonowner fixture required');
-    parsed.username = 'k61';
-    admin = new PrismaClient({ datasources: { db: { url: parsed.toString() } } });
-    if (!(await admin.$queryRaw<Array<{ exists: number }>>`SELECT 1 AS exists FROM pg_roles WHERE rolname = 'k61_t2_runtime'`).length) {
-      await admin.$executeRawUnsafe('CREATE ROLE k61_t2_runtime LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT');
-    }
-    await admin.$executeRawUnsafe('GRANT USAGE ON SCHEMA public TO k61_t2_runtime');
-    await admin.$executeRawUnsafe('GRANT SELECT, INSERT, UPDATE, DELETE, TRUNCATE ON ALL TABLES IN SCHEMA public TO k61_t2_runtime');
-    await admin.user.create({ data: { id: 'k61-t2-super', email: ['guard', 'k61.invalid'].join('@'), passwordHash: 'disabled-fixture', firstName: 'Fixture', lastName: 'Guard', role: 'SUPER_ADMIN' } });
-    for (const suffix of ['a', 'b']) await admin.chapter.create({ data: { id: `k61-t2-${suffix}`, slug: `k61-t2-${suffix}`, name: 'Guard fixture' } });
-    for (const [index, slideKey] of [...keys, 'unrelated'].entries()) await admin.slideDefinition.create({ data: {
+    await fixture!.setup();
+    await admin!.user.create({ data: { id: 'k61-t2-super', email: ['guard', 'k61.invalid'].join('@'), passwordHash: 'disabled-fixture', firstName: 'Fixture', lastName: 'Guard', role: 'SUPER_ADMIN' } });
+    for (const suffix of ['a', 'b']) await admin!.chapter.create({ data: { id: `k61-t2-${suffix}`, slug: `k61-t2-${suffix}`, name: 'Guard fixture' } });
+    for (const [index, slideKey] of [...keys, 'unrelated'].entries()) await admin!.slideDefinition.create({ data: {
       id: `k61-t2-slide-${index}`, chapterId: 'k61-t2-a', slideKey, label: 'Guard fixture', slideType: 'DATA_DRIVEN', section: 'Stats', templateKey: 'stats', config: {},
     } });
-  });
-  afterAll(async () => { await db.$disconnect(); await admin?.$disconnect(); });
+  }, 15000);
+  afterAll(async () => { await fixture!.cleanup(); }, 15000);
 
   it('runs as a nonowner without superuser privileges', async () => {
     const [role] = await db.$queryRaw<Array<{ superuser: boolean; owns: boolean }>>`SELECT r.rolsuper AS superuser, c.relowner = r.oid AS owns FROM pg_roles r CROSS JOIN pg_class c WHERE r.rolname = current_user AND c.oid = '"SlideDefinition"'::regclass`;
@@ -120,7 +118,7 @@ describe.skipIf(!url)('K61 nonowner database bypass regressions', () => {
     const id = randomUUID();
     const revision = central ? (await db.platformSettings.findUniqueOrThrow({ where: { id: 'singleton' } })).centralStatsVersion! : 0;
     const value = await db.$transaction(tx => readStatsSnapshot(tx, central ? 'singleton' : 'k61-t2-slide-1', central));
-    await admin.$transaction(async tx => {
+    await admin!.$transaction(async tx => {
       await tx.$executeRawUnsafe('ALTER TABLE "StatsChangeHistory" DISABLE TRIGGER USER');
       const hash = hashStatsSnapshot(value);
       await tx.statsChangeHistory.create({ data: { id, schemaVersion: 1, scopeKind: scope, scopeKey: central ? 'CENTRAL:singleton' : 'CHAPTER:k61-t2-a:k61-t2-slide-1', chapterId: central ? null : 'k61-t2-a', slideDefinitionId: central ? null : 'k61-t2-slide-1', actorKind: 'USER', actorRef: 'fixture', operationRef: id, beforeRevision: revision, afterRevision: revision + 1, beforeSnapshot: JSON.parse(value), afterSnapshot: JSON.parse(value), beforeHash: hash, afterHash: hash, changedGroups: [central ? 'GLOBAL' : 'CHAPTER_STATS'] } });
