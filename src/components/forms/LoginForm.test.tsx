@@ -13,6 +13,7 @@ class ResizeObserverStub {
 
 describe("LoginForm", () => {
   beforeEach(() => {
+    window.history.replaceState(null, "", "/login");
     vi.stubGlobal("ResizeObserver", ResizeObserverStub);
   });
 
@@ -27,5 +28,17 @@ describe("LoginForm", () => {
       "href",
       "/forgot-password",
     );
+  });
+
+  it("explains AccessDenied when a protected page redirects to sign in", () => {
+    window.history.replaceState(null, "", "/login?error=AccessDenied");
+    render(<LoginForm />);
+    expect(screen.getByText("You do not have access to that page. Sign in with an account that does, or ask your chapter admin.")).toBeVisible();
+  });
+
+  it.each(["", "error=OtherError"])("does not show the AccessDenied message for query %s", (query) => {
+    window.history.replaceState(null, "", `/login?${query}`);
+    render(<LoginForm />);
+    expect(screen.queryByText(/You do not have access to that page/)).not.toBeInTheDocument();
   });
 });

@@ -7,12 +7,18 @@ export function extractPublicPin(settings: unknown): string | null {
   return pin || null;
 }
 
-/** Load the configured PIN for share (server settings blob). */
-export async function fetchChapterPublicPin(chapterId: string): Promise<string | null> {
-  const response = await fetch(`/api/chapters/${chapterId}/settings`);
+export type PublicScoreboardShare = {
+  chapterName: string;
+  publicPath: string;
+  publicPin: string | null;
+};
+
+/** Load only the public share fields under Traffic Lights read authority. */
+export async function fetchPublicScoreboardShare(chapterId: string): Promise<PublicScoreboardShare | null> {
+  const response = await fetch(`/api/chapters/${chapterId}/public-scoreboard-share`);
   if (!response.ok) return null;
-  const body = (await response.json()) as { data?: unknown };
-  return extractPublicPin(body.data);
+  const body = (await response.json()) as { data: PublicScoreboardShare };
+  return body.data;
 }
 
 /** Pre-filled message for sharing the public Traffic Lights scoreboard. */

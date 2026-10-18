@@ -113,8 +113,9 @@ describe("K62 changed routes: positive responses and secondary guards", () => {
       const payload = { slides: { welcome: { image: `/api/chapters/${chapterId}/ppt-assets/${assetId}` } }, enabled: { welcome: true } };
       const response = await putDraft(request("ppt-draft", "PUT", { revision: 2, payload }), context());
       expect(response.status).toBe(200);
-      // K6.1 adds warnings; preserve the draft contract while allowing additive keys.
-      expect(await response.json()).toMatchObject({ revision: 3, payload });
+      // K6.1 adds top-level warnings; payload and every other response key stay exact.
+      const draft = await response.json();
+      expect(draft).toEqual({ revision: 3, payload, ...("warnings" in draft ? { warnings: draft.warnings } : {}) });
       expect(mocks.db.layoutAsset.findMany).toHaveBeenCalledWith({ where: { chapterId, id: { in: [assetId] } }, select: { id: true } });
       expect(mocks.db.chapterPptDraft.updateMany).toHaveBeenCalledWith(expect.objectContaining({ where: { chapterId, revision: 2 }, data: expect.objectContaining({ updatedByUserId: "k62-actor", payloadJson: payload }) }));
       record(actor.name, "PUT", "ppt-draft", response.status, "owned-asset positive");

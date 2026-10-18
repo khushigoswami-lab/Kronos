@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { signIn } from "next-auth/react";
@@ -27,6 +27,11 @@ export function LoginForm() {
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showPassword, setShowPassword] = useState(false);
+  const [accessDenied, setAccessDenied] = useState(false);
+
+  useEffect(() => {
+    setAccessDenied(new URLSearchParams(window.location.search).get("error") === "AccessDenied");
+  }, []);
 
   const {
     register,
@@ -79,6 +84,11 @@ export function LoginForm() {
       </CardHeader>
       <form onSubmit={handleSubmit(onSubmit)}>
         <CardContent className="space-y-3">
+          {accessDenied && (
+            <p role="alert" className="text-sm text-destructive">
+              You do not have access to that page. Sign in with an account that does, or ask your chapter admin.
+            </p>
+          )}
           {error && (
             <div className="p-3 text-sm text-white bg-destructive rounded-md">
               {error}
