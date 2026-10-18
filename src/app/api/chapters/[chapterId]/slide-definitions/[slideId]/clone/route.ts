@@ -17,7 +17,7 @@ export async function POST(_request: NextRequest, { params }: RouteParams) {
 
     return await prisma.$transaction(async tx => {
       // Serialize the shared order namespace and coordinate with original deletion.
-      await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "Chapter" WHERE "id" = ${chapterId} FOR UPDATE`);
+      await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "Chapter" WHERE "id" = ${chapterId} FOR NO KEY UPDATE`);
       const definitions = await tx.slideDefinition.findMany({ where: { chapterId } });
       const source = definitions.find(def => def.id === slideId);
       if (!source) return NextResponse.json({ error: 'Slide definition not found' }, { status: 404 });

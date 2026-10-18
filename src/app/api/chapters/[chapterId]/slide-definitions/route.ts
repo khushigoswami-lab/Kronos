@@ -308,7 +308,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     //       insert just after the last canonical predecessor's last slide.
     //       Default 1 if no predecessor exists.
     const slide = await prisma.$transaction(async (tx) => {
-      await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "Chapter" WHERE "id" = ${chapterId} FOR UPDATE`);
+      await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "Chapter" WHERE "id" = ${chapterId} FOR NO KEY UPDATE`);
       let newDisplayOrder: number;
       if (validated.displayOrder !== undefined) {
         newDisplayOrder = validated.displayOrder;

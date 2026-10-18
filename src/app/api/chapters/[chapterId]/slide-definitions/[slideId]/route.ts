@@ -207,7 +207,7 @@ export async function DELETE(request: NextRequest, { params }: RouteParams) {
     return await prisma.$transaction(async tx => {
       // Clone uses this same chapter lock. Read only after acquiring it so a
       // concurrent archive cannot be overwritten or have its retention restarted.
-      await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "Chapter" WHERE "id" = ${chapterId} FOR UPDATE`);
+      await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "Chapter" WHERE "id" = ${chapterId} FOR NO KEY UPDATE`);
       const existing = await tx.slideDefinition.findFirst({ where: { id: slideId, chapterId } });
       if (!existing) return NextResponse.json({ error: "Slide definition not found" }, { status: 404 });
       if (existing.isArchived) return NextResponse.json({ code: 'SLIDE_ARCHIVED', error: 'This slide is already archived. Restore it from Deleted slides.' }, { status: 409 });

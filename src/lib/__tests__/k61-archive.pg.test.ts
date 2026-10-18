@@ -45,6 +45,46 @@ describe.skipIf(!process.env.K61_DB_URL)('K61 F4b real archive and recovery unde
   }, 15000);
   afterAll(async () => { await fixture!.cleanup(); }, 15000);
 
+  // FOR UPDATE on Chapter blocks these real handlers behind FK KEY SHARE locks.
+  it.each(['archive', 'restore'] as const)('completes stats %s within two seconds while Chapter KEY SHARE remains held', async action => {
+    const target = await slide(true, action === 'restore');
+    let ready!: () => void;
+    let release!: () => void;
+    let rejectReady!: (reason: unknown) => void;
+    const held = new Promise<void>((resolve, reject) => { ready = resolve; rejectReady = reject; });
+    const released = new Promise<void>(resolve => { release = resolve; });
+    const holder = db.$transaction(async tx => {
+      await tx.$queryRaw`SELECT "id" FROM "Chapter" WHERE "id" = ${chapterId} FOR KEY SHARE`;
+      ready();
+      await released;
+    }, { timeout: 8000 });
+    void holder.catch(rejectReady);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let pending: Promise<Response> | undefined;
+    try {
+      await held;
+      const start = performance.now();
+      pending = action === 'archive' ? archive(target.id) : restore([target.id]);
+      const response = await Promise.race([
+        pending,
+        new Promise<null>(resolve => { timer = setTimeout(() => resolve(null), 2000); }),
+      ]);
+      if (!response) throw new Error(`${action} waited two seconds behind Chapter KEY SHARE`);
+      const elapsed = performance.now() - start;
+      console.log('Chapter KEY SHARE held:', action, response.status, elapsed, 'ms');
+      expect(elapsed).toBeLessThan(2000);
+      expect(response.status).toBe(200);
+      expect(await stored(target.id)).toMatchObject({ isArchived: action === 'archive', statsConfigVersion: 1 });
+      expect(await history(target.id)).toMatchObject([
+        { actorKind: 'USER', actorRef: session.user.id, beforeRevision: 0, afterRevision: 1 },
+      ]);
+    } finally {
+      clearTimeout(timer);
+      release();
+      await Promise.allSettled([holder, ...(pending ? [pending] : [])]);
+    }
+  }, 12000);
+
   // Omitting the archive history INSERT makes the real guard roll back this request.
   it('archives then restores stats with one actor-attributed revision per change and no collateral writes', async () => {
     session.user.id = 'k61-f4b-super';

@@ -30,7 +30,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     return await prisma.$transaction(async tx => {
       // Serialize restore with archive/copy creation; validate the entire set
       // under the lock before changing any row.
-      await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "Chapter" WHERE "id" = ${chapterId} FOR UPDATE`);
+      await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "Chapter" WHERE "id" = ${chapterId} FOR NO KEY UPDATE`);
       // Recovery validation and copy metadata need identity/order, not every
       // chapter config and saved layout inside the interactive transaction.
       const definitions = await tx.slideDefinition.findMany({ where: { chapterId }, select: {
