@@ -177,6 +177,22 @@ export function useSlideLayoutSave(chapterId: string | null) {
     }
   }, [chapterId, loadBaseline, state.ready, state.isStale]);
 
+  // Guarded section routes use this editor's held baseline, never a fresh GET.
+  // These adapters deliberately do not run the separate refresh algorithm.
+  const getHeldRevision = useCallback(() => {
+    const held = baseline.current;
+    if (!chapterId || currentChapter.current !== chapterId || held?.chapterId !== chapterId || busy.current || !state.ready || state.isStale) {
+      throw new Error(state.isStale ? STALE_LAYOUT_MESSAGE : "Reload the slide layout before saving.");
+    }
+    return held.revision;
+  }, [chapterId, state.ready, state.isStale]);
+
+  const adoptServerRevision = useCallback((revision: string) => {
+    if (!chapterId || currentChapter.current !== chapterId) throw new Error("Chapter changed while saving sections");
+    if (typeof revision !== "string" || !revision.trim()) throw new Error("Change saved, but revision missing. Reload to see the latest layout.");
+    baseline.current = { chapterId, revision };
+  }, [chapterId]);
+
   const matchingChapter = state.chapterId === chapterId;
-  return { ...state, ready: matchingChapter && state.ready, isPending: matchingChapter && state.isPending, save, reload, toggle, withStructuralLayoutWrite };
+  return { ...state, ready: matchingChapter && state.ready, isPending: matchingChapter && state.isPending, save, reload, toggle, withStructuralLayoutWrite, getHeldRevision, adoptServerRevision };
 }

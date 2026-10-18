@@ -103,9 +103,9 @@ async function withChapterBarrier(first: () => Promise<Response>, second: () => 
     for (const [i, id] of ids.entries()) await db().slideDefinition.update({ where: { id }, data: { displayOrder: i + 1, section: i === 2 ? "Two" : "One", isEnabled: true } });
   });
   afterAll(async () => { await db().$disconnect(); });
-  const legacy = (route: string, guard: object) => route === "slides"
+  const legacy = async (route: string, guard: object) => route === "slides"
     ? PUT(req({ orderedIds: ids, ...guard }), params())
-    : PATCH(req({ action: "reorder", orderedSections: ["Two", "One"], ...guard }), params());
+    : PATCH(req({ action: "reorder", orderedSections: ["Two", "One"], expectedRevision: await revision(), ...guard }), params());
   it.each(["slides", "sections"])("stale %s baseOrder after committed Save refuses with zero writes", async route => {
     expect((await POST(req({ expectedRevision: await revision(), changes: positions([ids[1], ids[0], ids[2]]) }), params())).status).toBe(200);
     const before = await snapshot();
@@ -125,13 +125,13 @@ async function withChapterBarrier(first: () => Promise<Response>, second: () => 
   });
   it.each([["One", "One", "Two"], [" One ", "oNe", "Two"]])("duplicate sections %j return 400 and zero writes", async (...orderedSections) => {
     const before = await snapshot();
-    const response = await PATCH(req({ action: "reorder", orderedSections }), params());
+    const response = await PATCH(req({ action: "reorder", orderedSections, expectedRevision: await revision() }), params());
     expect(await snapshot(), "duplicate sections must leave zero writes").toEqual(before);
     expect(response.status).toBe(400);
     expect((await response.json()).error).toMatch(/duplicate.*one/i);
   });
   it("valid section reorder emits each slide once in contiguous positions", async () => {
-    expect((await PATCH(req({ action: "reorder", orderedSections: ["Two", "One"], baseOrder: ids }), params())).status).toBe(200);
+    expect((await PATCH(req({ action: "reorder", orderedSections: ["Two", "One"], expectedRevision: await revision(), baseOrder: ids }), params())).status).toBe(200);
     expect(await liveOrder()).toEqual(positions([ids[2], ids[0], ids[1]]));
   });
   it.each(["slides", "sections"])("%s Chapter lock permits history FK KEY SHARE before slide writes", async route => {
@@ -160,9 +160,11 @@ async function withChapterBarrier(first: () => Promise<Response>, second: () => 
       await monitor.$disconnect();
     }
   });
-  it.each(["slides", "sections"])("unversioned %s compatibility remains an explicit stale-caller limit", async route => {
+  it.each(["slides", "sections"])("unversioned %s compatibility or mandatory revision is enforced", async route => {
     expect((await POST(req({ expectedRevision: await revision(), changes: positions([...ids].reverse()) }), params())).status).toBe(200);
-    expect((await legacy(route, {})).status).toBe(200);
+    const response = route === "slides" ? await legacy(route, {}) : await PATCH(req({ action: "reorder", orderedSections: ["Two", "One"] }), params());
+    expect(response.status).toBe(route === "slides" ? 200 : 400);
+    if (route === "sections") expect(await response.json()).toMatchObject({ code: "EXPECTED_REVISION_REQUIRED" });
   });
   for (const route of ["slides", "sections"]) for (const guard of ["baseOrder", "expectedRevision"]) {
     it.each(["Save first", "legacy first"])(`barrier ${route} ${guard}: %s preserves winner with unique contiguous positions`, async order => {
@@ -171,7 +173,7 @@ async function withChapterBarrier(first: () => Promise<Response>, second: () => 
       const save = () => POST(req({ expectedRevision, changes: positions(saveOrder) }), params());
       const move = () => route === "slides"
         ? PUT(req({ orderedIds: [...ids].reverse(), ...(guard === "baseOrder" ? { baseOrder: ids } : { expectedRevision }) }), params())
-        : PATCH(req({ action: "reorder", orderedSections: ["Two", "One"], ...(guard === "baseOrder" ? { baseOrder: ids } : { expectedRevision }) }), params());
+        : PATCH(req({ action: "reorder", orderedSections: ["Two", "One"], expectedRevision, ...(guard === "baseOrder" ? { baseOrder: ids } : {}) }), params());
       const responses = await withChapterBarrier(order === "Save first" ? save : move, order === "Save first" ? move : save);
       expect(responses.map(r => r.status)).toEqual([200, 409]);
       expect(await responses[1].json()).toMatchObject({ code: "STALE_LAYOUT" });

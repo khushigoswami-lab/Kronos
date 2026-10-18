@@ -257,11 +257,11 @@ suite.sequential("02E real disposable PostgreSQL layout save", () => {
   it.each(["Save first", "sections first"])("barrier: Save vs section reorder, %s, preserves within-section moves and contiguous live positions", async order => {
     const expectedRevision = await revision();
     const save = () => POST(req({ expectedRevision, changes: positions([ids[1], ids[0], ids[2]]) }), params());
-    const section = () => sectionPatch(req({ action: "reorder", orderedSections: ["Two", "One"] }), params());
+    const section = () => sectionPatch(req({ action: "reorder", orderedSections: ["Two", "One"], expectedRevision }), params());
     const [first, second] = await withChapterBarrier(order === "Save first" ? save : section, order === "Save first" ? section : save);
     expect(first.status).toBe(200);
-    expect(second.status).toBe(order === "Save first" ? 200 : 409);
-    expect(await liveOrder()).toEqual(positions(order === "Save first" ? [ids[2], ids[1], ids[0]] : [ids[2], ids[0], ids[1]]));
+    expect(second.status).toBe(409);
+    expect(await liveOrder()).toEqual(positions(order === "Save first" ? [ids[1], ids[0], ids[2]] : [ids[2], ids[0], ids[1]]));
     expect((await db().slideDefinition.findUniqueOrThrow({ where: { id: archivedId } })).displayOrder).toBe(99);
   });
   it.each(["Save first", "reorder first"])("barrier: Save vs revision-aware legacy reorder, %s, rejects the stale loser", async order => {

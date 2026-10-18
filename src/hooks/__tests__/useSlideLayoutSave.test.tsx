@@ -25,6 +25,19 @@ function setup() {
 }
 
 describe("02E layout save hook", () => {
+  it("section adapter adopts a server revision without refreshing or blessing a foreign write", async () => {
+    const hook = setup();
+    await waitFor(() => expect(hook.result.current.ready).toBe(true));
+    expect(hook.result.current.getHeldRevision()).toBe("r1");
+    hook.ownChange();
+    act(() => { hook.result.current.adoptServerRevision("own-write"); });
+    expect(hook.refetch).toHaveBeenCalledTimes(1);
+    hook.changeElsewhere();
+    await act(async () => { await expect(hook.result.current.save(draft)).rejects.toThrow(STALE_LAYOUT_MESSAGE); });
+    const post = hook.fetcher.mock.calls.find(([, options]) => options?.method === "POST")!;
+    expect(JSON.parse(post[1]!.body as string).expectedRevision).toBe("own-write");
+    hook.unmount(); hook.client.clear();
+  });
   it("toggle adopts only the server-confirmed revision, then drag and two Saves succeed", async () => {
     const hook = setup();
     await waitFor(() => expect(hook.result.current.ready).toBe(true));

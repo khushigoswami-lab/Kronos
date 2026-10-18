@@ -53,6 +53,7 @@ function resolveConfiguredSections(settings: unknown): string[] {
 
 async function withLockedChapter(
   chapterId: string,
+  expectedRevision: string,
   write: (tx: Prisma.TransactionClient, chapter: AuthorizedSectionsChapter) => Promise<NextResponse>,
 ) {
   return prisma.$transaction(async tx => {
@@ -63,9 +64,36 @@ async function withLockedChapter(
     await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "Chapter" WHERE "id" = ${chapterId} FOR NO KEY UPDATE`);
     const chapter = await tx.chapter.findUnique({ where: { id: chapterId }, select: { id: true, settings: true } });
     if (!chapter) return NextResponse.json({ error: "Chapter not found" }, { status: 404 });
-    return write(tx, chapter);
+    const currentRevision = await readRevision(tx, chapter);
+    if (expectedRevision !== currentRevision) {
+      return NextResponse.json({ code: "STALE_LAYOUT", currentRevision }, { status: 409 });
+    }
+    const response = await write(tx, chapter);
+    if (!response.ok) return response;
+    // Compute the receipt while still holding the same Chapter lock. A GET
+    // after commit could absorb a foreign write and bless a stale client draft.
+    const savedChapter = await tx.chapter.findUnique({ where: { id: chapterId }, select: { id: true, settings: true } });
+    if (!savedChapter) throw new Error("Chapter disappeared during section write");
+    const revision = await readRevision(tx, savedChapter);
+    return NextResponse.json({ ...await response.json(), revision });
   }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
 }
+
+async function readRevision(tx: Prisma.TransactionClient, chapter: AuthorizedSectionsChapter) {
+  const slides = await tx.slideDefinition.findMany({
+    where: { chapterId: chapter.id, isArchived: false },
+    select: { id: true, displayOrder: true, isEnabled: true, section: true },
+  });
+  return computeLayoutRevision(slides, resolveConfiguredSections(chapter.settings)
+    .map((name, order) => ({ id: name, name, order })));
+}
+
+function hasExpectedRevision(body: unknown): body is { expectedRevision: string } {
+  return typeof body === "object" && body !== null && "expectedRevision" in body &&
+    typeof body.expectedRevision === "string" && body.expectedRevision.trim().length > 0;
+}
+
+const revisionRequired = () => NextResponse.json({ code: "EXPECTED_REVISION_REQUIRED" }, { status: 400 });
 
 // GET /api/chapters/[chapterId]/slide-sections
 export async function GET(req: NextRequest, { params }: RouteParams): Promise<NextResponse> {
@@ -90,13 +118,14 @@ export async function POST(req: NextRequest, { params }: RouteParams): Promise<N
   if (!("chapter" in authRes)) return authRes.response;
 
   const body = await req.json().catch(() => null);
+  if (!hasExpectedRevision(body)) return revisionRequired();
   const parsed = addSectionSchema.safeParse(body);
   if (!parsed.success) {
     return NextResponse.json({ error: "Invalid section data" }, { status: 400 });
   }
 
   const { name, insertAfter, insertIndex } = parsed.data;
-  return withLockedChapter(chapterId, async (tx, chapter) => {
+  return withLockedChapter(chapterId, body.expectedRevision, async (tx, chapter) => {
     const currentSections = resolveConfiguredSections(chapter.settings);
 
     if (currentSections.some((s) => s.toLowerCase() === name.toLowerCase())) {
@@ -141,7 +170,6 @@ const patchSectionSchema = z.discriminatedUnion("action", [
   z.object({
     action: z.literal("reorder"),
     orderedSections: z.array(z.string().trim().min(1)).min(1),
-    expectedRevision: z.string().optional(),
     baseOrder: z.array(z.string().min(1)).optional(),
   }),
 ]);
@@ -153,6 +181,7 @@ export async function PATCH(req: NextRequest, { params }: RouteParams): Promise<
   if (!("chapter" in authRes)) return authRes.response;
 
   const body = await req.json().catch(() => null);
+  if (!hasExpectedRevision(body)) return revisionRequired();
   const parsed = patchSectionSchema.safeParse(body);
   if (!parsed.success) {
     return NextResponse.json({ error: "Invalid request payload" }, { status: 400 });
@@ -169,7 +198,7 @@ export async function PATCH(req: NextRequest, { params }: RouteParams): Promise<
     }
   }
 
-  return withLockedChapter(chapterId, async (tx, chapter) => {
+  return withLockedChapter(chapterId, body.expectedRevision, async (tx, chapter) => {
     const currentSections = resolveConfiguredSections(chapter.settings);
     const currentSettings = (chapter.settings as Record<string, Prisma.JsonValue>) || {};
 
@@ -211,7 +240,7 @@ export async function PATCH(req: NextRequest, { params }: RouteParams): Promise<
     }
 
     if (parsed.data.action === "reorder") {
-      const { orderedSections, expectedRevision, baseOrder } = parsed.data;
+      const { orderedSections, baseOrder } = parsed.data;
 
       // K1.1 SC4: the deck is generated in SlideDefinition.displayOrder, so a
       // section move must renumber the slides too, not only the settings list.
@@ -223,16 +252,12 @@ export async function PATCH(req: NextRequest, { params }: RouteParams): Promise<
         orderBy: { displayOrder: "asc" },
         select: { id: true, section: true, displayOrder: true, isEnabled: true },
       });
-      // The live section hook sends neither guard today. Keep that compatible,
-      // but enforce any supplied snapshot before changing settings or slides.
-      // baseOrder is the complete live slide-ID order observed by the caller;
-      // expectedRevision additionally covers enabled flags/sections/settings.
-      if (expectedRevision !== undefined || baseOrder !== undefined) {
+      // Retain the optional prior-order guard in addition to the mandatory
+      // full layout revision comparison performed by withLockedChapter.
+      if (baseOrder !== undefined) {
         const currentRevision = computeLayoutRevision(slideRows,
           currentSections.map((name, order) => ({ id: name, name, order })));
-        if ((expectedRevision !== undefined && expectedRevision !== currentRevision) ||
-            (baseOrder !== undefined && (baseOrder.length !== slideRows.length ||
-              slideRows.some((slide, i) => slide.id !== baseOrder[i])))) {
+        if (baseOrder.length !== slideRows.length || slideRows.some((slide, i) => slide.id !== baseOrder[i])) {
           return NextResponse.json({ code: "STALE_LAYOUT", currentRevision }, { status: 409 });
         }
       }
@@ -270,13 +295,14 @@ export async function DELETE(req: NextRequest, { params }: RouteParams): Promise
   if (!("chapter" in authRes)) return authRes.response;
 
   const body = await req.json().catch(() => null);
+  if (!hasExpectedRevision(body)) return revisionRequired();
   const parsed = deleteSectionSchema.safeParse(body);
   if (!parsed.success) {
     return NextResponse.json({ error: "Invalid section name" }, { status: 400 });
   }
 
   const { name } = parsed.data;
-  return withLockedChapter(chapterId, async (tx, chapter) => {
+  return withLockedChapter(chapterId, body.expectedRevision, async (tx, chapter) => {
 
     // Archived rows are recoverable history, not members of the visible section.
     const slideCount = await tx.slideDefinition.count({

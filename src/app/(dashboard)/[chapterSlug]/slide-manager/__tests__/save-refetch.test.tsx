@@ -53,6 +53,7 @@ let reorders: string[][];
 let client: QueryClient;
 let layoutVersion: number;
 let foreignBeforeToggle: boolean;
+let foreignAfterSection: boolean;
 
 beforeEach(() => {
   window.history.replaceState({}, "", "/kronos/slide-manager");
@@ -61,6 +62,7 @@ beforeEach(() => {
   reads = 0; reorders = []; hold = undefined; sectionHold = undefined; failRefetch = false; failedPutId = undefined;
   failReorder = false;
   layoutVersion = 0; foreignBeforeToggle = false;
+  foreignAfterSection = false;
   feedback.error.mockClear(); feedback.success.mockClear();
   client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity }, mutations: { retry: false } } });
   vi.stubGlobal("fetch", async (input: string | URL | Request, init?: RequestInit) => {
@@ -68,13 +70,20 @@ beforeEach(() => {
     if (url.endsWith("slide-sections")) {
       if (init?.method) {
         const body = JSON.parse(String(init.body));
+        if (body.expectedRevision !== `revision-${layoutVersion}`) return { ok: false, status: 409, json: async () => ({ code: "STALE_LAYOUT", currentRevision: `revision-${layoutVersion}` }) };
         if (init.method === "POST") sections = [...sections, body.name];
         if (init.method === "DELETE") sections = sections.filter(s => s !== body.name);
         if (body.action === "rename") { sections = sections.map(s => s === body.oldName ? body.newName : s); rows = rows.map(s => s.section === body.oldName ? { ...s, section: body.newName } : s); }
         if (body.action === "reorder") { sections = body.orderedSections; rows = [...rows].sort((a, b) => sections.indexOf(a.section) - sections.indexOf(b.section) || a.displayOrder - b.displayOrder).map((s, i) => ({ ...s, displayOrder: i + 1 })); }
         layoutVersion += 1;
+        const revision = `revision-${layoutVersion}`;
+        if (foreignAfterSection) {
+          rows = rows.map(s => s.id === "o4" ? { ...s, isEnabled: false } : s);
+          layoutVersion += 1;
+        }
+        return { ok: true, status: 200, json: async () => ({ sections, revision }) };
       }
-      return { ok: true, json: async () => ({ sections }) };
+      return { ok: true, json: async () => ({ sections, revision: `revision-${layoutVersion}` }) };
     }
     if (url.endsWith("/layout")) {
       if (init?.method === "POST") {
@@ -181,6 +190,50 @@ describe("02A real page and query hooks", { timeout: 15_000 }, () => {
     await waitFor(() => expect(toggle).not.toBeChecked());
     await twoSaves();
     expect(rows.find(s => s.id === "o1")!.isEnabled).toBe(false);
+  });
+  it("stale Section Options move shows reload guidance and keeps the displayed layout", async () => {
+    await open();
+    const displayed = order();
+    const readsBefore = reads;
+    // Another tab has committed its Save, while this tab still holds revision 0.
+    layoutVersion += 1;
+    rows = [rows[0], rows[2], rows[1], rows[3], rows[4]].map((s, i) => ({ ...s, displayOrder: i + 1 }));
+    fireEvent.keyDown(screen.getAllByTitle("Section Options")[0], { key: "Enter" });
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Move Down in Flow" }));
+    await waitFor(() => expect(feedback.error).toHaveBeenCalledWith("Slide Manager changed elsewhere. Reload to see the latest, then redo your change."));
+    expect(order()).toEqual(displayed);
+    expect(sections).toEqual(["Closing", "Opening"]);
+    expect(rows.map(s => s.id)).toEqual(["c1", "o2", "o1", "o3", "o4"]);
+    expect(reads).toBe(readsBefore);
+  });
+  it("section moves hold drag and structural controls until definitions refresh", async () => {
+    await open();
+    hold = deferred<void>();
+    fireEvent.keyDown(screen.getAllByTitle("Section Options")[0], { key: "Enter" });
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Move Down in Flow" }));
+    await waitFor(() => expect(reads).toBe(2));
+    expect(screen.getByRole("button", { name: "Add Section" })).toBeDisabled();
+    const displayed = order();
+    drag("o2", "o1");
+    expect(order()).toEqual(displayed);
+    await act(async () => { hold!.resolve(); });
+    await waitFor(() => expect(screen.getByRole("button", { name: "Add Section" })).toBeEnabled());
+    expect(order()).toEqual(["o1", "o2", "o3", "o4", "c1"]);
+  });
+  it("a foreign write after section commit is not adopted by the next drag Save", async () => {
+    await open();
+    foreignAfterSection = true;
+    fireEvent.keyDown(screen.getAllByTitle("Section Options")[0], { key: "Enter" });
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Move Down in Flow" }));
+    await waitFor(() => expect(sections).toEqual(["Opening", "Closing"]));
+    await waitFor(() => expect(order()).toEqual(["o1", "o2", "o3", "o4", "c1"]));
+    drag("o2", "o1");
+    save();
+    await screen.findByText("Slide Manager changed elsewhere. Reload to see the latest, then redo your change.");
+    expect(reorders).toHaveLength(0);
+    expect(order()).toEqual(["o2", "o1", "o3", "o4", "c1"]);
+    expect(rows.find(s => s.id === "o4")!.isEnabled).toBe(false);
+    expect(screen.getByRole("status", { name: "Unsaved changes" })).toBeVisible();
   });
   it("dirty draft disables structural operations with a save/discard tooltip", async () => {
     await open(); drag("o2", "o1");

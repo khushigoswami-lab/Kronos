@@ -828,7 +828,9 @@ export default function SlideManagerPage() {
   const [deletingWithCopiesSlide, setDeletingWithCopiesSlide] = useState<{ id: string; label: string; copies: Array<{ id: string; label: string }> } | null>(null);
   const cloneSlide = useCloneSlide(selectedChapterId);
   const [isSavingOrder, setIsSavingOrder] = useState(false);
-  const isPending = isSavingOrder || layoutSave.isPending || (!layoutSave.ready && !layoutSave.error) || updateSlide.isPending || reorderSlides.isPending || deleteSlide.isPending || restoreSlides.isPending;
+  const [isSectionWritePending, setSectionWritePending] = useState(false);
+  const sectionWriteBusy = useRef(false);
+  const isPending = isSavingOrder || isSectionWritePending || layoutSave.isPending || (!layoutSave.ready && !layoutSave.error) || updateSlide.isPending || reorderSlides.isPending || deleteSlide.isPending || restoreSlides.isPending;
   const isSaving = isSavingOrder || layoutSave.isPending || updateSlide.isPending || reorderSlides.isPending;
 
   const healthBySlide = useMemo(
@@ -860,7 +862,7 @@ export default function SlideManagerPage() {
     reorderSections,
     deleteSection,
     isDeletingSection,
-  } = useSlideSections(selectedChapterId);
+  } = useSlideSections(selectedChapterId, layoutSave);
 
   const allSections = useMemo(() => {
     if (configuredSections && configuredSections.length > 0) {
@@ -880,6 +882,23 @@ export default function SlideManagerPage() {
     return result;
   };
 
+  const withSectionLayoutWrite = async <T,>(write: () => Promise<T>): Promise<T> => {
+    if (dirtyLayout.current) throw new Error("Save or discard your layout changes first");
+    if (sectionWriteBusy.current) throw new Error("Layout is busy");
+    // The section hook adopts its locked write receipt. Refreshing the layout
+    // baseline here could absorb a foreign write made after that receipt.
+    sectionWriteBusy.current = true;
+    setSectionWritePending(true);
+    try {
+      const result = await write();
+      if (currentChapter.current === selectedChapterId) setLocalSlides(null);
+      return result;
+    } finally {
+      sectionWriteBusy.current = false;
+      setSectionWritePending(false);
+    }
+  };
+
   const handleMoveSection = async (sectionName: string, direction: "up" | "down") => {
     if (isPending) return;
     const idx = allSections.indexOf(sectionName);
@@ -892,7 +911,12 @@ export default function SlideManagerPage() {
     next[idx] = next[targetIdx];
     next[targetIdx] = temp;
 
-    await withStructuralLayoutWrite(() => reorderSections(next));
+    try {
+      await withSectionLayoutWrite(() => reorderSections(next));
+    } catch {
+      // The section hook shows the error, including the stale-layout guidance.
+      // Leave the on-screen draft and held revision intact on failure.
+    }
   };
 
   const [contentSlide, setContentSlide] = useState<SlideDefinition | null>(null);
@@ -1489,7 +1513,7 @@ export default function SlideManagerPage() {
         onClose={() => setShowAddSection(false)}
         existingSections={allSections}
         onAdd={async (name, insertAfter) => {
-          await withStructuralLayoutWrite(() => addSection({ name, insertAfter }));
+          await withSectionLayoutWrite(() => addSection({ name, insertAfter }));
         }}
         isPending={isPending || hasUnsavedChanges || isAddingSection}
       />
@@ -1500,7 +1524,7 @@ export default function SlideManagerPage() {
           onClose={() => setRenamingSection(null)}
           currentName={renamingSection}
           onRename={async (oldName, newName) => {
-            await withStructuralLayoutWrite(() => renameSection({ oldName, newName }));
+            await withSectionLayoutWrite(() => renameSection({ oldName, newName }));
           }}
           isPending={isPending || hasUnsavedChanges || isRenamingSection}
         />
@@ -1513,7 +1537,7 @@ export default function SlideManagerPage() {
           sectionName={deletingSectionData.name}
           slidesCount={deletingSectionData.slidesCount}
           onDelete={async (name) => {
-            await withStructuralLayoutWrite(() => deleteSection(name));
+            await withSectionLayoutWrite(() => deleteSection(name));
           }}
           isPending={isPending || hasUnsavedChanges || isDeletingSection}
         />

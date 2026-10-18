@@ -27,23 +27,34 @@ vi.mock("@/lib/prisma", () => ({
 }));
 
 import { GET, POST, PATCH, DELETE } from "../route";
+import { computeLayoutRevision } from "@/lib/slide-manager/layout-revision";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 
+let fixtureRevision = () => "";
 function makeReq(method: string, body?: unknown): NextRequest {
   return new NextRequest("http://localhost/api/chapters/ch-1/slide-sections", {
     method,
-    body: body ? JSON.stringify(body) : undefined,
+    body: body ? JSON.stringify({ expectedRevision: fixtureRevision(), ...body as object }) : undefined,
     headers: { "Content-Type": "application/json" },
   });
 }
 
+function setChapter(chapter: unknown) {
+  const sections = (chapter as { settings: { slideSections?: string[] } }).settings.slideSections ?? [];
+  fixtureRevision = () => computeLayoutRevision(fixtureRows, sections.map((name, order) => ({ id: name, name, order })));
+  vi.mocked(prisma.chapter.findUnique).mockResolvedValue(chapter as never);
+}
+let fixtureRows: Array<{ id: string; section: string; displayOrder: number; isEnabled: boolean }> = [];
 function params(chapterId = "ch-1") {
   return { params: Promise.resolve({ chapterId }) };
 }
 
 describe("API /api/chapters/[chapterId]/slide-sections", () => {
   beforeEach(() => {
+    fixtureRows = [];
+    vi.mocked(prisma.slideDefinition.findMany).mockResolvedValue([]);
+    fixtureRevision = () => computeLayoutRevision([], [{ id: "Opening", name: "Opening", order: 0 }]);
     vi.mocked(prisma.$queryRaw).mockResolvedValue([]);
     vi.mocked(prisma.$transaction).mockImplementation((async (callback: (tx: typeof prisma) => unknown) => callback(prisma)) as never);
     mockAuthorize.mockResolvedValue({
@@ -59,7 +70,7 @@ describe("API /api/chapters/[chapterId]/slide-sections", () => {
 
   it('allows deletion of a section that contains only archived slides', async () => {
     vi.mocked(auth).mockResolvedValue({ user: { role: 'SUPER_ADMIN' } } as never);
-    vi.mocked(prisma.chapter.findUnique).mockResolvedValue({ id: 'ch-1', settings: { slideSections: ['Opening', 'Deleted section'] } } as never);
+    setChapter({ id: 'ch-1', settings: { slideSections: ['Opening', 'Deleted section'] } } as never);
     mockSlideCount.mockImplementation(async ({ where }) => where.isArchived === false ? 0 : 1);
     vi.mocked(prisma.chapter.update).mockResolvedValue({} as never);
     const response = await DELETE(makeReq('DELETE', { name: 'Deleted section' }), params());
@@ -67,9 +78,24 @@ describe("API /api/chapters/[chapterId]/slide-sections", () => {
     expect((await response.json()).sections).toEqual(['Opening']);
   });
 
+  it.each([
+    ["POST", POST, { name: "New" }],
+    ["PATCH rename", PATCH, { action: "rename", oldName: "One", newName: "First" }],
+    ["PATCH reorder", PATCH, { action: "reorder", orderedSections: ["Two", "One"] }],
+    ["DELETE", DELETE, { name: "Empty" }],
+  ] as const)("%s requires a revision before writes", async (label, handler, body) => {
+    setChapter({ id: "ch-1", settings: { slideSections: ["One", "Two"] } });
+    const response = await handler(makeReq(label.split(" ")[0], { ...body, expectedRevision: undefined }), params());
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ code: "EXPECTED_REVISION_REQUIRED" });
+    expect(prisma.chapter.update).not.toHaveBeenCalled();
+    expect(prisma.slideDefinition.update).not.toHaveBeenCalled();
+    expect(prisma.slideDefinition.updateMany).not.toHaveBeenCalled();
+  });
+
   it("GET returns default sections when none configured", async () => {
     vi.mocked(auth).mockResolvedValue({ user: { role: "SUPER_ADMIN" } } as never);
-    vi.mocked(prisma.chapter.findUnique).mockResolvedValue({ id: "ch-1", settings: {} } as never);
+    setChapter({ id: "ch-1", settings: {} } as never);
 
     const res = await GET(makeReq("GET"), params());
     expect(res.status).toBe(200);
@@ -81,7 +107,7 @@ describe("API /api/chapters/[chapterId]/slide-sections", () => {
 
   it("POST adds a new section", async () => {
     vi.mocked(auth).mockResolvedValue({ user: { role: "CHAPTER_ADMIN", chapterId: "ch-1" } } as never);
-    vi.mocked(prisma.chapter.findUnique).mockResolvedValue({
+    setChapter({
       id: "ch-1",
       settings: { slideSections: ["Opening", "Closing"] },
     } as never);
@@ -99,7 +125,7 @@ describe("API /api/chapters/[chapterId]/slide-sections", () => {
 
   it("POST rejects duplicate section name", async () => {
     vi.mocked(auth).mockResolvedValue({ user: { role: "CHAPTER_ADMIN", chapterId: "ch-1" } } as never);
-    vi.mocked(prisma.chapter.findUnique).mockResolvedValue({
+    setChapter({
       id: "ch-1",
       settings: { slideSections: ["Opening", "Closing"] },
     } as never);
@@ -112,7 +138,7 @@ describe("API /api/chapters/[chapterId]/slide-sections", () => {
 
   it("PATCH renames section and updates slide definitions", async () => {
     vi.mocked(auth).mockResolvedValue({ user: { role: "CHAPTER_ADMIN", chapterId: "ch-1" } } as never);
-    vi.mocked(prisma.chapter.findUnique).mockResolvedValue({
+    setChapter({
       id: "ch-1",
       settings: { slideSections: ["Opening", "Networking", "Closing"] },
     } as never);
@@ -134,19 +160,20 @@ describe("API /api/chapters/[chapterId]/slide-sections", () => {
 
   describe("PATCH reorder (K1.1 SC4)", () => {
     const rows = [
-      { id: "s1", section: "Opening", displayOrder: 1 },
-      { id: "s2", section: "Opening", displayOrder: 2 },
-      { id: "s3", section: "Networking", displayOrder: 3 },
-      { id: "s4", section: "Closing", displayOrder: 4 },
+      { id: "s1", isEnabled: true, section: "Opening", displayOrder: 1 },
+      { id: "s2", isEnabled: true, section: "Opening", displayOrder: 2 },
+      { id: "s3", isEnabled: true, section: "Networking", displayOrder: 3 },
+      { id: "s4", isEnabled: true, section: "Closing", displayOrder: 4 },
     ];
 
     beforeEach(() => {
       vi.mocked(auth).mockResolvedValue({ user: { role: "CHAPTER_ADMIN", chapterId: "ch-1" } } as never);
-      vi.mocked(prisma.chapter.findUnique).mockResolvedValue({
+      setChapter({
         id: "ch-1",
         settings: { slideSections: ["Opening", "Networking", "Closing"] },
       } as never);
       vi.mocked(prisma.chapter.update).mockResolvedValue({} as never);
+      fixtureRows = rows;
       vi.mocked(prisma.slideDefinition.findMany).mockResolvedValue(rows as never);
       vi.mocked(prisma.slideDefinition.update).mockImplementation(((args: unknown) => args) as never);
     });
@@ -211,7 +238,7 @@ describe("API /api/chapters/[chapterId]/slide-sections", () => {
 
   it("DELETE blocks deleting section if slides exist", async () => {
     vi.mocked(auth).mockResolvedValue({ user: { role: "CHAPTER_ADMIN", chapterId: "ch-1" } } as never);
-    vi.mocked(prisma.chapter.findUnique).mockResolvedValue({
+    setChapter({
       id: "ch-1",
       settings: { slideSections: ["Opening", "Speakers", "Closing"] },
     } as never);
@@ -228,7 +255,7 @@ describe("API /api/chapters/[chapterId]/slide-sections", () => {
 
   it("DELETE allows deleting section when slide count is 0", async () => {
     vi.mocked(auth).mockResolvedValue({ user: { role: "CHAPTER_ADMIN", chapterId: "ch-1" } } as never);
-    vi.mocked(prisma.chapter.findUnique).mockResolvedValue({
+    setChapter({
       id: "ch-1",
       settings: { slideSections: ["Opening", "Empty Awards", "Closing"] },
     } as never);
