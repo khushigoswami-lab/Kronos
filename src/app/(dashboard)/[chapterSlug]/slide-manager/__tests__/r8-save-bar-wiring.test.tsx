@@ -69,13 +69,13 @@ describe("R8 M28 — slide-manager page adopts UnsavedChangesBar", () => {
     expect(PAGE_SRC).toMatch(/toast\.error\(/);
   });
 
-  it("awaits the final reorder/refetch before clearing the saved local order", () => {
+  it("awaits the atomic layout save and refetch before clearing the saved local order", () => {
     const body = PAGE_SRC.match(/handleSave\s*=\s*useCallback\(\s*async[\s\S]*?\}\s*,\s*\[/)![0];
-    expect(body).toMatch(/await reorderSlides\.mutateAsync[\s\S]*setLocalSlides\(null\)/);
+    expect(body).toMatch(/await layoutSave\.save[\s\S]*setLocalSlides\(null\)/);
     expect(PAGE_SRC).not.toMatch(/if\s*\(!localSlides && serverSlides\)\s*\{\s*setLocalSlides/);
   });
 
-  // Section PUT/reorder ordering and failure draining are exercised through
+  // Atomic section/order save and refresh failures are exercised through
   // the actual page and query hooks in save-refetch.test.tsx.
 
   it("renders an inline Discard button only when hasUnsavedChanges is true", () => {

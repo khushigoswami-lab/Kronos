@@ -34,6 +34,7 @@ import { collectOverflowRows } from "@/lib/slide-manager/collect-overflow-rows";
 import { EditHistoryBadge } from "@/components/slide-manager/EditHistoryBadge";
 import { countSlideChanges } from "@/lib/slide-manager/count-slide-changes";
 import { groupSlidesBySection } from "@/lib/slide-manager/group-slides-by-section";
+import { useSlideLayoutSave } from "@/hooks/useSlideLayoutSave";
 import {
   buildHandleSectionBlockDragEnd,
   buildHandleMoveSlide,
@@ -812,14 +813,15 @@ export default function SlideManagerPage() {
   const { data: health } = useSlideHealth(selectedChapterId);
   const updateSlide = useUpdateSlide(selectedChapterId);
   const reorderSlides = useReorderSlides(selectedChapterId);
+  const layoutSave = useSlideLayoutSave(selectedChapterId);
   const createSlide = useCreateSlide(selectedChapterId);
   const deleteSlide = useDeleteSlide(selectedChapterId);
   const restoreSlides = useRestoreSlides(selectedChapterId);
   const [deletingWithCopiesSlide, setDeletingWithCopiesSlide] = useState<{ id: string; label: string; copies: Array<{ id: string; label: string }> } | null>(null);
   const cloneSlide = useCloneSlide(selectedChapterId);
   const [isSavingOrder, setIsSavingOrder] = useState(false);
-  const isPending = isSavingOrder || updateSlide.isPending || reorderSlides.isPending || deleteSlide.isPending || restoreSlides.isPending;
-  const isSaving = isSavingOrder || updateSlide.isPending || reorderSlides.isPending;
+  const isPending = isSavingOrder || layoutSave.isPending || (!layoutSave.ready && !layoutSave.error) || updateSlide.isPending || reorderSlides.isPending || deleteSlide.isPending || restoreSlides.isPending;
+  const isSaving = isSavingOrder || layoutSave.isPending || updateSlide.isPending || reorderSlides.isPending;
 
   const healthBySlide = useMemo(
     () => new Map((health?.rows ?? []).map((r) => [r.slideId, r])),
@@ -1126,42 +1128,18 @@ export default function SlideManagerPage() {
   };
 
   const handleSave = useCallback(async () => {
-    if (!localSlides || isPending) return;
-    // A mutation observer follows only its most recent PUT. Keep the entire
-    // multi-request save pending through all earlier PUTs and the refetch.
+    if (!localSlides || isPending || !layoutSave.ready || layoutSave.isStale) return;
+    const savingChapter = selectedChapterId;
     setIsSavingOrder(true);
 
     try {
-      // Update per-slide section/isEnabled BEFORE the bulk reorder. The
-      // reorder mutation's onSuccess invalidates the slide query, so running
-      // it last means the resulting refetch sees an authoritative server
-      // state — no brief window where a stale section is rendered.
-      const original = data?.data ?? [];
-      const originalMap = new Map(original.map((s) => [s.id, s]));
-      const updates = localSlides
-        .filter((s) => {
-          const orig = originalMap.get(s.id);
-          return orig && (orig.isEnabled !== s.isEnabled || orig.section !== s.section);
-        })
-        .map((s) =>
-          updateSlide.mutateAsync({
-            slideId: s.id,
-            isEnabled: s.isEnabled,
-            section: s.section,
-            deferInvalidation: true,
-          })
-        );
-
-      // A failed PUT must not unlock the page while other started writes
-      // still run. Drain the batch, then report failure without reordering.
-      const results = await Promise.allSettled(updates);
-      const failure = results.find((result) => result.status === "rejected");
-      if (failure?.status === "rejected") throw failure.reason;
-      await reorderSlides.mutateAsync(localSlides.map((s) => s.id));
+      await layoutSave.save(localSlides.map((s, index) => ({
+        id: s.id, displayOrder: index + 1, isEnabled: s.isEnabled, section: s.section,
+      })));
+      if (currentChapter.current !== savingChapter) return;
 
       setHasUnsavedChanges(false);
-      // mutateAsync awaits onSuccess's final refetch. Only now is the cache
-      // authoritative enough to replace the local order.
+      // The hook has paired a fresh revision with the authoritative cache.
       setLocalSlides(null);
       toast.success("Slide changes saved");
     } catch (err) {
@@ -1169,7 +1147,19 @@ export default function SlideManagerPage() {
     } finally {
       setIsSavingOrder(false);
     }
-  }, [localSlides, data, updateSlide, reorderSlides, isPending]);
+  }, [localSlides, layoutSave, isPending, selectedChapterId]);
+
+  const handleReloadLayout = async () => {
+    const reloadingChapter = selectedChapterId;
+    try {
+      await layoutSave.reload();
+      if (currentChapter.current !== reloadingChapter) return;
+      setLocalSlides(null);
+      setHasUnsavedChanges(false);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Failed to reload slide layout");
+    }
+  };
 
   const handleDiscard = () => {
     setLocalSlides(null);
@@ -1279,9 +1269,18 @@ export default function SlideManagerPage() {
         hasChanges={hasUnsavedChanges}
         changeCount={changeCount}
         isSaving={isSaving}
-        canSave={true}
+        canSave={layoutSave.ready && !layoutSave.isStale}
         onSave={handleSave}
       />
+
+      {layoutSave.error && (
+        <div role="alert" className="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm">
+          <p>{layoutSave.error}</p>
+          <Button variant="outline" className="mt-2 min-h-11" disabled={isSaving} onClick={handleReloadLayout}>
+            Reload
+          </Button>
+        </div>
+      )}
 
       {definitionsRefreshFailed && updateSlide.isSuccess && !updateSlide.variables?.deferInvalidation && (
         <div role="alert" className="rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm">

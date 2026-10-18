@@ -47,17 +47,31 @@ let failReorder: boolean;
 let reads: number;
 let reorders: string[][];
 let client: QueryClient;
+let layoutVersion: number;
 
 beforeEach(() => {
   window.history.replaceState({}, "", "/kronos/slide-manager");
   rows = [slide("c1", "Closing", 1), slide("o1", "Opening", 2), slide("o2", "Opening", 3), slide("o3", "Opening", 4), slide("o4", "Opening", 5)];
   reads = 0; reorders = []; hold = undefined; sectionHold = undefined; failRefetch = false; failedPutId = undefined;
   failReorder = false;
+  layoutVersion = 0;
   feedback.error.mockClear(); feedback.success.mockClear();
   client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity }, mutations: { retry: false } } });
   vi.stubGlobal("fetch", async (input: string | URL | Request, init?: RequestInit) => {
     const url = String(input);
     if (url.endsWith("slide-sections")) return { ok: true, json: async () => ({ sections }) };
+    if (url.endsWith("/layout")) {
+      if (init?.method === "POST") {
+        const body = JSON.parse(String(init.body));
+        if (sectionHold) await sectionHold.promise;
+        if (failReorder || body.expectedRevision !== `revision-${layoutVersion}`) return { ok: false, status: 409, json: async () => ({ code: "STALE_LAYOUT", currentRevision: `revision-${layoutVersion}` }) };
+        if (failedPutId) return { ok: false, status: 500, json: async () => ({ error: "Layout save failed" }) };
+        rows = body.changes.map((change: Partial<SlideDefinition>) => ({ ...rows.find(s => s.id === change.id)!, ...change }));
+        reorders.push(rows.map(s => s.id));
+        layoutVersion += 1;
+      }
+      return { ok: true, status: 200, json: async () => ({ revision: `revision-${layoutVersion}` }) };
+    }
     if (init?.method === "PUT") {
       const body = JSON.parse(String(init.body));
       if (sectionHold && url.endsWith("/o1")) await sectionHold.promise;
@@ -88,6 +102,8 @@ async function open() {
   render(<QueryClientProvider client={client}><SlideManagerPage /></QueryClientProvider>);
   await screen.findByRole("button", { name: "Preview o4" });
   await waitFor(() => expect(order()).toEqual(["c1", "o1", "o2", "o3", "o4"]));
+  await waitFor(() => expect(within(document.getElementById("slide-o1")!).getByRole("switch")).toBeEnabled());
+  reads = 1; // Baseline acquisition has completed; count subsequent refreshes.
 }
 function drag(activeId: string, overId: string) {
   act(() => harness.dragEnd!({ active: { id: activeId }, over: { id: overId } } as DragEndEvent));
@@ -96,14 +112,31 @@ function save() { fireEvent.click(screen.getByRole("button", { name: /^Save Chan
 
 // Shared CI runner load can push page rendering and save/refetch flows past Vitest's 5s default.
 describe("02A real page and query hooks", { timeout: 15_000 }, () => {
+  it("02E stale tab keeps edits visible until explicit Reload replaces them with the winner", async () => {
+    await open();
+    drag("o2", "o1");
+    rows = [rows[0], rows[1], rows[2], rows[4], rows[3]].map((s, i) => ({ ...s, displayOrder: i + 1 }));
+    layoutVersion += 1;
+    const winner = rows.map(s => s.id);
+    save();
+    await screen.findByText("Slide Manager changed elsewhere. Reload to see the latest, then redo your change.");
+    expect(order()).toEqual(["c1", "o2", "o1", "o3", "o4"]);
+    expect(rows.map(s => s.id)).toEqual(winner);
+    expect(screen.getByRole("status", { name: "Unsaved changes" })).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Reload" }));
+    await waitFor(() => expect(order()).toEqual(winner));
+    expect(screen.queryByRole("status", { name: "Unsaved changes" })).not.toBeInTheDocument();
+    expect(screen.queryByText("Slide Manager changed elsewhere. Reload to see the latest, then redo your change.")).not.toBeInTheDocument();
+  });
   it("retains an unsaved order draft and server positions when reorder rejects a stale list with 409", async () => {
     await open(); const before = rows.map(s => ({ ...s }));
     drag("o2", "o1"); failReorder = true; save();
-    await waitFor(() => expect(feedback.error).toHaveBeenCalledWith("Failed to reorder slides"));
+    await waitFor(() => expect(feedback.error).toHaveBeenCalledWith("Slide Manager changed elsewhere. Reload to see the latest, then redo your change."));
     expect(rows).toEqual(before);
     expect(order()).toEqual(["c1", "o2", "o1", "o3", "o4"]);
     expect(screen.getByRole("status", { name: "Unsaved changes" })).toBeVisible();
-    expect(screen.getByRole("button", { name: /^Save Changes/ })).toBeEnabled();
+    expect(screen.getByRole("button", { name: /^Save Changes/ })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Reload" })).toBeEnabled();
     expect(feedback.success).not.toHaveBeenCalled();
   });
   it("keeps a same-section saved order visible until delayed cache refresh completes", async () => {
@@ -151,12 +184,13 @@ describe("02A real page and query hooks", { timeout: 15_000 }, () => {
     await waitFor(() => expect(reads).toBe(2));
     failRefetch = true;
     await act(async () => { hold!.resolve(); });
-    await waitFor(() => expect(screen.getByRole("button", { name: /^Save Changes/ })).toBeEnabled());
+    await waitFor(() => expect(screen.getByRole("button", { name: "Reload" })).toBeEnabled());
+    expect(screen.getByRole("button", { name: /^Save Changes/ })).toBeDisabled();
     expect(order()).toEqual(["c1", "o2", "o1", "o3", "o4"]);
     expect(screen.getByRole("status", { name: "Unsaved changes" })).toBeVisible();
   });
 
-  it("refetches definitions once after all cross-section PUTs and the reorder", async () => {
+  it("refetches definitions once after the atomic cross-section layout save", async () => {
     await open();
     drag("o1", "c1");
     drag("o2", "c1");
@@ -170,18 +204,18 @@ describe("02A real page and query hooks", { timeout: 15_000 }, () => {
     ]);
   });
 
-  it("keeps Save disabled while an earlier section PUT is still pending", async () => {
+  it("keeps Save disabled while the atomic section and order save is still pending", async () => {
     await open();
     drag("o1", "c1");
     drag("o2", "c1");
     sectionHold = deferred<void>();
     save();
-    await waitFor(() => expect(rows.find(s => s.id === "o2")!.section).toBe("Closing"));
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 50)); });
     expect(screen.getByRole("button", { name: /^Save Changes/ })).toBeDisabled();
     expect(reorders).toHaveLength(0);
     expect(reads).toBe(1);
     expect(rows.find(s => s.id === "o1")!.section).toBe("Opening");
+    expect(rows.find(s => s.id === "o2")!.section).toBe("Opening");
     drag("o4", "o3");
     expect(order()).toEqual(["o1", "o2", "c1", "o3", "o4"]);
     await act(async () => { sectionHold!.resolve(); });
@@ -190,18 +224,14 @@ describe("02A real page and query hooks", { timeout: 15_000 }, () => {
     expect(reads).toBe(2);
   });
 
-  it("drains an earlier held PUT after a later PUT fails before unlocking Save, Discard and drag", async () => {
+  it("holds Save, Discard and drag until an atomic save fails without partial writes", async () => {
     await open();
     drag("o1", "c1");
     drag("o2", "c1");
     sectionHold = deferred<void>();
     failedPutId = "o2";
     save();
-    // Wait for the actual later mutation to reject, rather than assuming a
-    // request delay. Its observer no longer supplies the page's pending state.
-    await waitFor(() => expect(client.getMutationCache().getAll().some(mutation =>
-      (mutation.state.variables as { slideId?: string })?.slideId === "o2" && mutation.state.status === "error"
-    )).toBe(true));
+    await waitFor(() => expect(screen.getByRole("button", { name: /^Save Changes/ })).toBeDisabled());
     expect(screen.getByRole("button", { name: /^Save Changes/ })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Discard" })).toBeDisabled();
     fireEvent.click(screen.getByRole("button", { name: "Discard" }));
@@ -216,11 +246,10 @@ describe("02A real page and query hooks", { timeout: 15_000 }, () => {
     expect(screen.getByRole("button", { name: "Discard" })).toBeEnabled();
     expect(order()).toEqual(["o1", "o2", "c1", "o3", "o4"]);
     expect(screen.getByRole("status", { name: "Unsaved changes" })).toBeVisible();
-    expect(feedback.error).toHaveBeenCalledWith("Section PUT failed");
+    expect(feedback.error).toHaveBeenCalledWith("Layout save failed");
     expect(reorders).toHaveLength(0);
     expect(reads).toBe(1);
-    // The first PUT did persist: the multi-request operation is not atomic.
-    expect(rows.find(s => s.id === "o1")!.section).toBe("Closing");
+    expect(rows.find(s => s.id === "o1")!.section).toBe("Opening");
     expect(rows.find(s => s.id === "o2")!.section).toBe("Opening");
   });
 
