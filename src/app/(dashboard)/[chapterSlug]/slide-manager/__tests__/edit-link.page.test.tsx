@@ -7,7 +7,7 @@ const state = vi.hoisted(() => ({
   definitions: undefined as SlideDefinitionsResponse | undefined,
   chapterId: "chapter",
 }));
-const queryClient = { invalidateQueries: vi.fn(), refetchQueries: vi.fn().mockResolvedValue(undefined), getQueryData: vi.fn() };
+const queryClient = { invalidateQueries: vi.fn(), refetchQueries: vi.fn().mockResolvedValue(undefined), getQueryData: vi.fn(() => (state.definitions ?? { data: [] })) };
 const mutation = { mutateAsync: vi.fn().mockResolvedValue({}), mutate: vi.fn(), isPending: false };
 const committed = new Map<string,{config:Record<string,unknown>;revision:number}>();
 vi.mock("@/hooks/useSlideDefinitions", () => ({

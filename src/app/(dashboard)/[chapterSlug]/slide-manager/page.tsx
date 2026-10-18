@@ -828,7 +828,7 @@ export default function SlideManagerPage() {
   const [deletingWithCopiesSlide, setDeletingWithCopiesSlide] = useState<{ id: string; label: string; copies: Array<{ id: string; label: string }> } | null>(null);
   const cloneSlide = useCloneSlide(selectedChapterId);
   const [isSavingOrder, setIsSavingOrder] = useState(false);
-  const isPending = isSavingOrder || layoutSave.isPending || (!layoutSave.ready && !layoutSave.error) || updateSlide.isPending || reorderSlides.isPending || deleteSlide.isPending || restoreSlides.isPending;
+  const isPending = isSavingOrder || layoutSave.isPending || !layoutSave.ready || updateSlide.isPending || reorderSlides.isPending || deleteSlide.isPending || restoreSlides.isPending;
   const isSaving = isSavingOrder || layoutSave.isPending || updateSlide.isPending || reorderSlides.isPending;
 
   const healthBySlide = useMemo(
@@ -945,15 +945,15 @@ export default function SlideManagerPage() {
 
   // Use local state for drag-and-drop (save on explicit action)
   const serverSlides = useMemo(() => {
-    if (!layoutSave.layout) return data?.data;
+    if (!layoutSave.layout || !layoutSave.ready) return data?.data;
     // Membership and every editable layout field come from the same snapshot
     // as the held revision. Separate/background reads supply metadata only.
-    const metadata = new Map((data?.data ?? []).map(slide => [slide.id, slide]));
-    return layoutSave.layout.definitions.flatMap(layout => {
-      const slide = metadata.get(layout.id);
-      return slide ? [{ ...slide, ...layout }] : [];
-    }).sort((a, b) => a.displayOrder - b.displayOrder);
-  }, [data?.data, layoutSave.layout]);
+    // Retain the validated metadata for this snapshot if a later background
+    // read is older or incomplete. Snapshot members must never disappear.
+    const metadata = new Map([...(layoutSave.metadata ?? []), ...(data?.data ?? [])].map(slide => [slide.id, slide]));
+    return layoutSave.layout.definitions.map(layout => ({ ...metadata.get(layout.id)!, ...layout }))
+      .sort((a, b) => a.displayOrder - b.displayOrder);
+  }, [data?.data, layoutSave.layout, layoutSave.metadata, layoutSave.ready]);
   const slides = localSlides ?? serverSlides ?? [];
   const sections = layoutSave.layout?.sections.map(section => section.name) ?? data?.sections ?? [];
   const numbering = data?.numbering ?? {};
@@ -1075,49 +1075,28 @@ export default function SlideManagerPage() {
   };
 
   const withArchiveWrite = async <T,>(write: () => Promise<T>): Promise<T> => {
-    if (dirtyLayout.current) return layoutSave.withStructuralLayoutWrite(write, true);
-    return withStructuralLayoutWrite(write);
+    if (!dirtyLayout.current) return withStructuralLayoutWrite(write);
+    // Keep only the live draft. Restored membership and new rows come from
+    // the paired GET; an archive toast never owns a copy of draft fields.
+    return layoutSave.withStructuralLayoutWrite(write, true, snapshot => {
+      const metadata = queryClient.getQueryData<{ data: SlideDefinition[] }>(["slide-definitions", selectedChapterId, false, false]);
+      const byId = new Map((metadata?.data ?? []).map(slide => [slide.id, slide]));
+      const fresh = snapshot.definitions.map(layout => ({ ...byId.get(layout.id)!, ...layout })).sort((a, b) => a.displayOrder - b.displayOrder);
+      setLocalSlides(current => {
+        if (!current || !dirtyLayout.current) return null;
+        const included = new Set(snapshot.definitions.map(slide => slide.id));
+        const surviving = current.filter(slide => included.has(slide.id));
+        const held = new Set(surviving.map(slide => slide.id));
+        return [...surviving, ...fresh.filter(slide => !held.has(slide.id))];
+      });
+    });
   };
 
-  const handleRestore = async (slideIds: string[], before?: SlideDefinition[]) => {
-    let receipt: Awaited<ReturnType<typeof restoreSlides.mutateAsync>> | undefined;
-    try {
-      await withArchiveWrite(async () => { receipt = await restoreSlides.mutateAsync(slideIds); return receipt; });
-    } finally {
-      // The committed restore is authoritative even if metadata/layout GET fails.
-      // Reinsert into the surviving draft without rebasing its held revision.
-      if (receipt && currentChapter.current === selectedChapterId) {
-        const result = receipt;
-        const restored = new Set(result.restoredSlideIds);
-        setLocalSlides(current => {
-          const visible = current ?? serverSlides ?? [];
-          const rows = new Map(visible.map(slide => [slide.id, slide]));
-          const beforeById = new Map((before ?? []).map(slide => [slide.id, slide]));
-          for (const slide of result.data ?? []) {
-            if (!restored.has(slide.id)) continue;
-            const draft = beforeById.get(slide.id);
-            rows.set(slide.id, { ...slide, ...(draft ? { section: draft.section, displayOrder: draft.displayOrder, isEnabled: draft.isEnabled } : {}) });
-          }
-          if (before) {
-            const ordered = visible.map(slide => rows.get(slide.id)!);
-            for (const [position, slide] of before.entries()) {
-              if (!restored.has(slide.id) || ordered.some(row => row.id === slide.id) || !rows.has(slide.id)) continue;
-              const next = before.slice(position + 1).find(row => ordered.some(item => item.id === row.id));
-              const previous = before.slice(0, position).reverse().find(row => ordered.some(item => item.id === row.id));
-              const index = next ? ordered.findIndex(row => row.id === next.id) : previous ? ordered.findIndex(row => row.id === previous.id) + 1 : ordered.length;
-              ordered.splice(index, 0, rows.get(slide.id)!);
-            }
-            const included = new Set(ordered.map(slide => slide.id));
-            return [...ordered, ...[...rows.values()].filter(slide => !included.has(slide.id))];
-          }
-          return [...rows.values()].sort((a, b) => a.displayOrder - b.displayOrder);
-        });
-      }
-    }
+  const handleRestore = async (slideIds: string[]) => {
+    await withArchiveWrite(() => restoreSlides.mutateAsync(slideIds));
   };
 
   const handleDelete = async (slideId: string) => {
-    const before = localSlides ?? serverSlides ?? [];
     const targetSlide = (localSlides ?? serverSlides)?.find((s) => s.id === slideId);
     if (dirtyLayout.current && !targetSlide?.isCustom) return;
     if (targetSlide?.copies && targetSlide.copies.length > 0) {
@@ -1138,7 +1117,7 @@ export default function SlideManagerPage() {
           label: "Undo",
           onClick: async () => {
             try {
-              await handleRestore(deletedIds, before);
+              await handleRestore(deletedIds);
               toast.success(`Restored slide "${targetSlide?.label || 'Slide'}".`);
             } catch {
               toast.error("Failed to restore slide.");
@@ -1163,7 +1142,6 @@ export default function SlideManagerPage() {
 
   const handleConfirmDeleteAllCopies = async () => {
     if (!deletingWithCopiesSlide) return;
-    const before = localSlides ?? serverSlides ?? [];
     const { id: slideId, label, copies } = deletingWithCopiesSlide;
     try {
       const result = await withArchiveWrite(() => deleteSlide.mutateAsync({ slideId, deleteAllCopies: true }));
@@ -1175,7 +1153,7 @@ export default function SlideManagerPage() {
           label: "Undo",
           onClick: async () => {
             try {
-              await handleRestore(deletedIds, before);
+              await handleRestore(deletedIds);
               toast.success(`Restored "${label}" and its copies.`);
             } catch {
               toast.error("Failed to restore slides.");

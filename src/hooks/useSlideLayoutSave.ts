@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
+import type { SlideDefinition } from "./useSlideDefinitions";
 
 export const STALE_LAYOUT_MESSAGE = "Slide Manager changed elsewhere. Reload to see the latest, then redo your change.";
 type LayoutChange = { id: string; displayOrder: number; isEnabled?: boolean; section?: string };
@@ -10,7 +11,7 @@ export type LayoutSnapshot = {
   definitions: { id: string; displayOrder: number; isEnabled: boolean; section: string }[];
   sections: { id: string; order: number; name: string }[];
 };
-type SaveState = { chapterId: string | null; layout: LayoutSnapshot | null; ready: boolean; isPending: boolean; isStale: boolean; error: string | null };
+type SaveState = { chapterId: string | null; layout: LayoutSnapshot | null; metadata?: SlideDefinition[]; ready: boolean; isPending: boolean; isStale: boolean; error: string | null };
 
 /** A draft's revision is private to this editor, never a background query's
  * latest revision. In particular a 409 must not rebase the draft automatically.
@@ -24,15 +25,15 @@ export function useSlideLayoutSave(chapterId: string | null) {
   const busy = useRef(false);
   const [state, setState] = useState<SaveState>({ chapterId, layout: null, ready: false, isPending: false, isStale: false, error: null });
 
-  const loadBaseline = useCallback(async (token: number, refreshMetadata = true) => {
+  const loadBaseline = useCallback(async (token: number, refreshMetadata = true, preserveBaseline = false) => {
     // Metadata (labels, content, numbering) has a separate read path. Its layout
     // fields are never a baseline: content hashes can return A -> B -> A.
     await queryClient.refetchQueries({
       // Mount already has a metadata observer. Do not supersede its read (or
       // a shared READY refresh) just to acquire the independent layout baseline.
       predicate: query => query.queryKey[0] === "slide-definitions" && query.queryKey[1] === chapterId &&
-        (refreshMetadata || (query.state.data === undefined && query.state.fetchStatus === "idle")),
-    }, { throwOnError: true });
+        (refreshMetadata || query.state.data === undefined || query.state.fetchStatus === "fetching"),
+    }, { throwOnError: true, cancelRefetch: false });
     const response = await fetch(`/api/chapters/${encodeURIComponent(chapterId!)}/slide-definitions/layout`, { cache: "no-store" });
     const body = await response.json();
     if (!response.ok || typeof body.revision !== "string" || !Array.isArray(body.definitions) || !Array.isArray(body.sections)) {
@@ -41,12 +42,26 @@ export function useSlideLayoutSave(chapterId: string | null) {
     if (token !== generation.current || currentChapter.current !== chapterId) throw new Error("Chapter changed while loading layout");
     // A concurrently created slide may be absent from the earlier metadata
     // response. Never enable Save with a partially rendered layout.
-    const metadata = queryClient.getQueryData<{ data: { id: string }[] }>(["slide-definitions", chapterId, false, false]);
-    if (metadata && body.definitions.some((row: { id: string }) => !metadata.data.some(slide => slide.id === row.id))) {
-      throw new Error("Slide list changed while loading. Reload to see the latest layout.");
+    const metadataKey = ["slide-definitions", chapterId, false, false];
+    const readMetadata = () => queryClient.fetchQuery<{ data: { id: string }[] }>({
+      queryKey: metadataKey,
+      queryFn: async () => {
+        const response = await fetch(`/api/chapters/${encodeURIComponent(chapterId!)}/slide-definitions?enabledOnly=false&includeArchived=false`);
+        if (!response.ok) throw new Error("Failed to fetch slide definitions");
+        return response.json();
+      },
+      staleTime: 0, retry: false,
+    });
+    let metadata = queryClient.getQueryData<{ data: { id: string }[] }>(metadataKey) ?? await readMetadata();
+    for (let attempt = 0; ; attempt++) {
+      if (Array.isArray(metadata?.data) && body.definitions.every((row: { id: string }) => metadata.data.some(slide => slide.id === row.id))) break;
+      if (attempt === 2) throw new Error("Slide list changed while loading. Reload to see the latest layout.");
+      metadata = await readMetadata();
     }
-    baseline.current = { chapterId: chapterId!, revision: body.revision };
-    setState({ chapterId, layout: body, ready: true, isPending: false, isStale: false, error: null });
+    if (token !== generation.current || currentChapter.current !== chapterId) throw new Error("Chapter changed while loading layout");
+    if (!preserveBaseline) baseline.current = { chapterId: chapterId!, revision: body.revision };
+    setState({ chapterId, layout: body, metadata: metadata.data as SlideDefinition[], ready: true, isPending: false, isStale: false, error: null });
+    return body as LayoutSnapshot;
   }, [chapterId, queryClient]);
 
   const reload = useCallback(async (refreshMetadata = true) => {
@@ -78,7 +93,7 @@ export function useSlideLayoutSave(chapterId: string | null) {
   // Structural routes cannot revision-check a held draft. Normally pair fresh
   // layout data with a new revision; reversible archive/Undo can retain a draft
   // only by retaining its old revision too, so a later Save still checks it.
-  const withStructuralLayoutWrite = useCallback(async <T,>(write: () => Promise<T>, preserveDraft = false): Promise<T> => {
+  const withStructuralLayoutWrite = useCallback(async <T,>(write: () => Promise<T>, preserveDraft = false, consume?: (snapshot: LayoutSnapshot) => void): Promise<T> => {
     if (!chapterId || busy.current) throw new Error("Layout is busy");
     const token = ++generation.current;
     busy.current = true;
@@ -89,7 +104,8 @@ export function useSlideLayoutSave(chapterId: string | null) {
       committed = true;
       // Reversible archive/Undo may run over a held custom-slide draft. Keep
       // its revision: a fresh GET must never bless an unrelated foreign write.
-      if (!preserveDraft) await loadBaseline(token);
+      const snapshot = await loadBaseline(token, true, preserveDraft);
+      if (token === generation.current && currentChapter.current === chapterId) consume?.(snapshot);
       return result;
     } catch (error) {
       if (token === generation.current && currentChapter.current === chapterId && committed) {

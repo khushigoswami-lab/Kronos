@@ -5,7 +5,7 @@ import { layoutFixture } from "./layout-fixture";
 import type { SlideHealthRow } from "@/lib/ppt/slide-health";
 
 const state = vi.hoisted(() => ({ slides: [] as SlideDefinition[], health: [] as SlideHealthRow[] }));
-const queryClient = { invalidateQueries: vi.fn(), refetchQueries: vi.fn().mockResolvedValue(undefined), getQueryData: vi.fn() };
+const queryClient = { invalidateQueries: vi.fn(), refetchQueries: vi.fn().mockResolvedValue(undefined), getQueryData: vi.fn(() => ({ data: state.slides })) };
 const mutation = { mutateAsync: vi.fn(), mutate: vi.fn(), isPending: false };
 vi.mock("@/hooks/useSlideDefinitions", () => ({
   useSlideDefinitions: () => ({ data: { data: state.slides, sections: ["Opening"] }, isLoading: false }),

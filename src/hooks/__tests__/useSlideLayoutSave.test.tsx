@@ -18,6 +18,7 @@ function setup() {
   });
   vi.stubGlobal("fetch", fetcher);
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+  client.setQueryData(["slide-definitions", "chapter", false, false], { data: draft });
   vi.spyOn(client, "refetchQueries").mockImplementation(refetch);
   const wrapper = ({ children }: { children: React.ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>;
   const hook = renderHook(({ chapterId }) => useSlideLayoutSave(chapterId), { initialProps: { chapterId: "chapter" }, wrapper });
@@ -37,6 +38,7 @@ describe("02E layout save hook", () => {
     let captured!: () => void;
     const reading = new Promise<void>(done => { captured = done; });
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  client.setQueryData(["slide-definitions", "chapter", false, false], { data: draft });
     // A -> B during the independent metadata refresh, B -> A before it ends.
     // The old before/after hash algorithm therefore blessed B metadata under A.
     vi.spyOn(client, "refetchQueries").mockImplementation(async () => {

@@ -12,8 +12,59 @@ vi.mock("../SequencesPanel", () => ({ SequencesPanel: () => null }));
 vi.mock("@/components/ppt/GenerateDeckPanel", () => ({ GenerateDeckPanel: () => null }));
 vi.mock("@/components/slide-manager/AddSlideDialog", () => ({ AddSlideDialog: () => null }));
 import SlideManagerPage from "../page";
+import { layoutFixture } from './layout-fixture';
+import type { SlideDefinition } from '@/hooks/useSlideDefinitions';
 
 afterEach(() => vi.unstubAllGlobals());
+
+it.each([true, false])('cold load awaits metadata and retries incomplete inventory boundedly (recovers=%s)', async recovers => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
+  const rows = ['old', 'new'].map((id, index) => ({ id, chapterId: 'chapter', slideKey: id, label: id,
+    section: 'Opening', displayOrder: index + 1, slideType: 'STATIC', templateKey: 'blank',
+    isCustom: true, isEnabled: true, config: {}, masterLayoutId: null } as SlideDefinition));
+  let reads = 0;
+  let layoutReads = 0;
+  let release!: () => void;
+  const hold = new Promise<void>(resolve => { release = resolve; });
+  let retryRelease!: () => void;
+  const retryHold = new Promise<void>(resolve => { retryRelease = resolve; });
+  vi.stubGlobal('fetch', async (input: string | URL | Request) => {
+    const url = String(input);
+    if (url.endsWith('/layout')) { layoutReads++; return Response.json(layoutFixture(rows, ['Opening'])); }
+    if (url.endsWith('slide-sections')) return Response.json({ sections: ['Opening'] });
+    if (url.includes('slide-definitions?')) {
+      reads++;
+      if (reads === 1) await hold;
+      else await retryHold;
+      return Response.json({ data: recovers && reads > 1 ? rows : rows.slice(0, 1), sections: ['Opening'] });
+    }
+    throw new Error(`Unexpected fixture request: ${url}`);
+  });
+  const view = render(<QueryClientProvider client={client}><SlideManagerPage /></QueryClientProvider>);
+  try {
+    await act(async () => { await Promise.resolve(); });
+    expect(layoutReads).toBe(0);
+    await act(async () => { release(); });
+    expect(screen.getByRole('button', { name: 'Add Slide' })).toBeDisabled();
+    await waitFor(() => expect(reads).toBe(2));
+    expect(screen.getByRole('button', { name: 'Preview old' })).toBeDisabled();
+    await act(async () => { retryRelease(); });
+    if (recovers) {
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Preview new' })).toBeEnabled());
+      expect(screen.getByRole('button', { name: 'Preview old' })).toBeEnabled();
+      expect(reads).toBe(2);
+      await act(async () => { client.setQueryData(['slide-definitions', 'chapter', false, false], { data: rows.slice(0, 1), sections: ['Opening'] }); });
+      expect(screen.getByRole('button', { name: 'Preview new' })).toBeEnabled();
+    } else {
+      await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Slide list changed while loading'));
+      expect(reads).toBe(3);
+      expect(screen.getByRole('button', { name: 'Preview old' })).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Add Slide' })).toBeDisabled();
+      for (let i = 0; i < 3; i++) await act(async () => { view.rerender(<QueryClientProvider client={client}><SlideManagerPage /></QueryClientProvider>); });
+      expect(reads).toBe(3);
+    }
+  } finally { release(); retryRelease(); view.unmount(); client.clear(); }
+});
 
 it("initial layout acquisition does not cancel or duplicate an in-flight metadata read", async () => {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
