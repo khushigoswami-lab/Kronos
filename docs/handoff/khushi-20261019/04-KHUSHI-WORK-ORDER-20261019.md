@@ -20,11 +20,11 @@ Run **Part B** of the checklist (26 cards, K1.1 to S7.1). Everything in Part B i
 
 ## Step 2 - Merge last night's work into `next` (one merge request)
 
-The agents pushed the combined branch `integration/staging-candidate-20261018` (head `dea2127b`) to GitLab and opened **MR !481** into `next`: https://gitlab.letsdoitsmartly.com/tds/kronos/-/merge_requests/481 . Nothing is merged. You do the merge.
+The agents pushed the combined branch `integration/staging-candidate-20261018` (head `2982cee2` (dea2127b plus one CI test fix)) to GitLab and opened **MR !481** into `next`: https://gitlab.letsdoitsmartly.com/tds/kronos/-/merge_requests/481 . Nothing is merged. You do the merge.
 
 One merge request, not five: several fixes exist only on the combined branch, and merging the lanes one by one would leave `next` in states whose tests fail (the CI build for staging would then stop).
 
-1. Open MR !481. Check the head commit is `dea2127b` and the target is `next`.
+1. Open MR !481. Check the head commit is `2982cee2` (or newer, if the agents tell you they pushed another fix) and the target is `next`.
 2. Wait for its pipeline to pass. **If any job fails, do not merge**: send Sasha the job name and the last 30 lines of its log.
 3. Read the description (what changes for users; one additive database migration).
 4. Merge in a merge window (first 10 minutes of the hour, 09:00-22:00 IST). Do not delete the source branch.
