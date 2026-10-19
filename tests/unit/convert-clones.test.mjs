@@ -62,8 +62,14 @@ test('D4 undefined object properties and array elements hash as their JSON wire 
   assert.notEqual(canonicalHash({ retained: null }), canonicalHash({}));
 });
 
-test('D4 real Silver catalog entries keep plan integrity through JSON round trip', () => {
-  const realCatalog = JSON.parse(execFileSync(process.env.PPT_COPY_PYTHON || 'python', ['-B', '-c', 'import json; from meeting_config import MEETING_SLIDES; print(json.dumps(MEETING_SLIDES))'], { cwd: new URL('../../ppt-service/', import.meta.url), encoding: 'utf8' }));
+// The Node CI image has no Python; the real-catalog check runs wherever Python exists and is mandatory when PPT_COPY_PYTHON is set.
+const copyPython = process.env.PPT_COPY_PYTHON || 'python';
+const pythonMissing = !process.env.PPT_COPY_PYTHON && (() => {
+  try { execFileSync(copyPython, ['--version'], { stdio: 'ignore' }); return false; } catch (error) { return error.code === 'ENOENT'; }
+})();
+
+test('D4 real Silver catalog entries keep plan integrity through JSON round trip', { skip: pythonMissing && 'python is not installed in this environment' }, () => {
+  const realCatalog = JSON.parse(execFileSync(copyPython, ['-B', '-c', 'import json; from meeting_config import MEETING_SLIDES; print(json.dumps(MEETING_SLIDES))'], { cwd: new URL('../../ppt-service/', import.meta.url), encoding: 'utf8' }));
   const keys = ['slide_07_silver_sponsors', 'slide_49_silver_sponsor_announce', 'slide_49b_silver_sponsor_video'];
   const silver = keys.map(key => realCatalog.find(def => def.id === key));
   assert.ok(silver.every(Boolean));
