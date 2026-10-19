@@ -1,9 +1,18 @@
-﻿import { NextRequest, NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { auth } from "@/lib/auth";
 import { authorizeChapterAction } from "@/lib/authorization/chapter-action";
 import { prisma } from "@/lib/prisma";
+
+import { statsCardsWarning } from '@/lib/central-stats-resolver';
+
+function draftWarnings(payload: unknown) {
+  const slides = (payload as { slides?: Record<string, unknown> } | null)?.slides ?? {};
+  const warning = statsCardsWarning(Object.entries(slides).map(([slideKey,config]) => ({slideKey,config})));
+  if (warning) console.warn(warning);
+  return warning ? [warning] : [];
+}
 
 export const runtime = "nodejs";
 
@@ -68,13 +77,16 @@ async function validateOwnedAssets(payload: z.infer<typeof payloadSchema>, chapt
   return assets.length === ids.size;
 }
 
-async function authorizeDraft(chapterId: string) {
-  return authorizeChapterAction(await auth(), chapterId, "chapter.manage");
+async function authorizeDraft(chapterId: string, capability: "ppt.read" | "ppt.edit") {
+  const session = await auth();
+  const manager = await authorizeChapterAction(session, chapterId, "chapter.manage");
+  if (manager.ok || manager.response.status !== 403) return manager;
+  return authorizeChapterAction(session, chapterId, capability);
 }
 
 export async function GET(_request: NextRequest, { params }: RouteParams) {
   const { chapterId } = await params;
-  const authorization = await authorizeDraft(chapterId);
+  const authorization = await authorizeDraft(chapterId, "ppt.read");
   if (!authorization.ok) return authorization.response;
 
   const draft = await prisma.chapterPptDraft.findUnique({
@@ -83,6 +95,7 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
   });
   return NextResponse.json({
     payload: draft?.payloadJson ?? emptyPayload,
+    warnings: draftWarnings(draft?.payloadJson),
     revision: draft?.revision ?? 0,
     updatedAt: draft?.updatedAt?.toISOString() ?? null,
   });
@@ -90,7 +103,7 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
 
 export async function PUT(request: NextRequest, { params }: RouteParams) {
   const { chapterId } = await params;
-  const authorization = await authorizeDraft(chapterId);
+  const authorization = await authorizeDraft(chapterId, "ppt.edit");
   if (!authorization.ok) return authorization.response;
 
   const parsed = putSchema.safeParse(await request.json().catch(() => null));
@@ -110,6 +123,7 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
   if (update.count === 1) {
     return NextResponse.json({
       payload: parsed.data.payload,
+      warnings: draftWarnings(parsed.data.payload),
       revision: parsed.data.revision + 1,
     });
   }
@@ -130,6 +144,7 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
     });
     return NextResponse.json({
       payload: draft.payloadJson,
+      warnings: draftWarnings(draft.payloadJson),
       revision: draft.revision,
       updatedAt: draft.updatedAt.toISOString(),
     });

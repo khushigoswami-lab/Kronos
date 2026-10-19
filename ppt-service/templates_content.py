@@ -21,7 +21,7 @@ from theme import (
     _add_video_with_black_bg, _add_pptx_hyperlink, fit_font_size, photo_rect_mode,
 )
 from templates_weekly import _fit_member_size
-from template_text import fit_template_text, fit_template_builder_text
+from template_text import fit_template_text, fit_template_builder_text, register_stats_text
 from linked_bindings import bind_new_shapes, register_shape
 from reference_member_cards import reference_card_geometry
 from standard_people import LT20_PEOPLE_BBOX, render_standard_people_slide
@@ -299,7 +299,13 @@ def build_stats_slide(prs, data=None):
 
     title = data.get('title', 'Global Stats')
     title_shape = _add_title(slide, title, font_size=38, color=RED, top=0.15)
+    complete_stats = data.get('_k61_complete_stats') is True
+    if complete_stats:
+        title_shape.text_frame.paragraphs[0].font.name = "Arial"
     register_shape(slide, "title", title_shape)
+    if complete_stats:
+        slide.part._k61_stats_page = (prs.slide_width, prs.slide_height)
+        register_stats_text(slide, title_shape, "title", title)
 
     stats = data.get('stats', [])
     if isinstance(stats, str):
@@ -368,6 +374,8 @@ def build_stats_slide(prs, data=None):
         p = tf.paragraphs[0]
         p.text = value_text
         p.font.size = Pt(pos['value_pt'])
+        if complete_stats:
+            p.font.name = 'Arial'
         p.font.color.rgb = RED
         p.font.bold = True
         p.alignment = PP_ALIGN.LEFT
@@ -381,9 +389,14 @@ def build_stats_slide(prs, data=None):
         p2 = tf2.paragraphs[0]
         p2.text = label_text
         p2.font.size = Pt(pos['label_pt'])
+        if complete_stats:
+            p2.font.name = 'Arial'
         p2.font.color.rgb = BLACK
         p2.font.bold = True
         p2.alignment = PP_ALIGN.LEFT
+        if complete_stats:
+            register_stats_text(slide, val_box, f"stats[{idx}].value", value_text)
+            register_stats_text(slide, lbl_box, f"stats[{idx}].label", label_text)
         bind_new_shapes(slide, "stats", stat_start)
 
     return slide

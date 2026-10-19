@@ -55,7 +55,7 @@ export interface PptFutureWarning {
   label?: string;
 }
 
-export type PptJobWarning = PptChampionWarning | PptSlideWarning | PptFutureWarning;
+export type PptJobWarning = PptChampionWarning | PptSlideWarning | PptFutureWarning | import('@/lib/central-stats-resolver').StatsCardsWarning;
 
 export interface PptJobStatus {
   jobId: string;
@@ -221,6 +221,11 @@ function parseWarnings(value: unknown): PptJobWarning[] {
   return value.map((warning, index) => {
     const record = requireRecord(warning);
     const code = requireString(record.code, `warnings[${index}].code`);
+    if (code === 'STATS_CARDS_PRESENT') {
+      requireExactKeys(record, ['code', 'slideCount', 'cardCount']);
+      return { code, slideCount: requirePositiveInteger(record.slideCount, 'slideCount'),
+        cardCount: requireNonNegativeInteger(record.cardCount, 'cardCount') };
+    }
     if (PPT_SLIDE_WARNING_CODES.has(code)) {
       requireExactKeys(record, ["code", "slideKey", "label", "reason",
         ...(Object.hasOwn(record, "cutoffDate") ? ["cutoffDate"] : [])]);

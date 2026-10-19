@@ -49,6 +49,10 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("@/lib/auth", () => ({ auth: mocks.auth }));
+vi.mock('@/lib/central-stats', async (original) => ({
+  ...await original<typeof import('@/lib/central-stats')>(),
+  getPlatformCentralStats: vi.fn(async () => ({ available: true, revision: 4, globalStats: [{ value: '999', label: 'Central' }] })),
+}));
 vi.mock("@/lib/ppt/jobs/authorization", () => ({
   authorizePptChapterAction: mocks.authorizePptChapterAction,
 }));
@@ -361,6 +365,21 @@ describe("POST /api/ppt/auto-generate layout linkage", () => {
     mocks.resolveAssetPathsDeep.mockImplementation((value) => value);
     mocks.collectExternalAttachments.mockResolvedValue([]);
     mocks.submitPptJob.mockResolvedValue(queuedSubmission());
+  });
+
+  it('cards_warning_paths auto generation carries counts only beside existing warnings', async () => {
+    const key = 'slide_28_global_stats';
+    const config = { _cards: [{ stats: 'PRIVATE' }], stats: 'malformed root' };
+    mocks.prisma.slideDefinition.findMany.mockResolvedValue([{ ...definitions()[0], slideKey: key, templateKey: 'stats', config }]);
+    mocks.buildChapterGeneratedSlides.mockResolvedValue({ slides: { [key]: config }, warnings: [] });
+    const log = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      expect((await POST(validRequest())).status).toBe(202);
+      const warnings = mocks.submitPptJob.mock.calls[0][0].payload.warnings;
+      expect(warnings).toContainEqual({ code: 'STATS_CARDS_PRESENT', slideCount: 1, cardCount: 1 });
+      expect(log.mock.calls).toContainEqual([{ code: 'STATS_CARDS_PRESENT', slideCount: 1, cardCount: 1 }]);
+      expect(JSON.stringify(warnings)).not.toContain('PRIVATE');
+    } finally { log.mockRestore(); }
   });
 
   it("keeps an unselected flag-false chapter payload free of inventory layouts", async () => {

@@ -13,10 +13,14 @@ import {
   CANONICAL_GLOBAL_STATS,
   CANONICAL_INDIA_STATS,
   type CentralStatItem,
-} from "@/lib/central-stats";
+  updateCentralStatsSchema,
+} from "@/lib/central-stats-resolver";
 
 export default function CentralStatsAdminPage() {
   const [loading, setLoading] = useState(true);
+  const [revision, setRevision] = useState<number | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [diagnostics, setDiagnostics] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
   const [globalStats, setGlobalStats] = useState<CentralStatItem[]>([]);
   const [indiaStats, setIndiaStats] = useState<CentralStatItem[]>([]);
@@ -27,36 +31,46 @@ export default function CentralStatsAdminPage() {
 
   async function fetchStats() {
     setLoading(true);
+    setRevision(null);
+    setLoadError(null);
     try {
       const res = await fetch("/api/admin/central-stats");
       if (!res.ok) throw new Error("Failed to load central stats");
       const json = await res.json();
-      setGlobalStats(json.data?.globalStats ?? [...CANONICAL_GLOBAL_STATS]);
-      setIndiaStats(json.data?.indiaStats ?? [...CANONICAL_INDIA_STATS]);
+      if (!Number.isInteger(json.data?.revision)) throw new Error('Stats revision is missing');
+      setGlobalStats(json.data.effectiveGlobalStats);
+      setIndiaStats(json.data.effectiveIndiaStats);
+      setRevision(json.data.revision);
+      setDiagnostics(json.data.diagnostics ?? []);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Error loading central stats");
-      setGlobalStats([...CANONICAL_GLOBAL_STATS]);
-      setIndiaStats([...CANONICAL_INDIA_STATS]);
+      setLoadError('Central stats could not be loaded. Reload before saving.');
     } finally {
       setLoading(false);
     }
   }
 
   async function handleSave() {
+    if (revision === null || !updateCentralStatsSchema.safeParse({ expectedRevision: revision, globalStats, indiaStats }).success) return;
     setSaving(true);
     try {
       const res = await fetch("/api/admin/central-stats", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          expectedRevision: revision,
           globalStats,
           indiaStats,
         }),
       });
       if (!res.ok) {
         const err = await res.json();
-        throw new Error(err.error || "Save failed");
+        if (res.status === 409) setRevision(null);
+        throw new Error(err.code === 'STATS_VERSION_CONFLICT' ? 'Stats changed. Your draft is retained; reload before saving.' : err.error || "Save failed");
       }
+      const committed = await res.json();
+      setRevision(committed.data.revision);
+      setDiagnostics([]);
       toast.success("Platform central stats saved successfully");
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Failed to save central stats");
@@ -75,12 +89,14 @@ export default function CentralStatsAdminPage() {
       setGlobalStats((prev) => {
         const next = [...prev];
         next[index] = { ...next[index], [field]: value };
+        if (field === "icon" && value === "") delete next[index].icon;
         return next;
       });
     } else {
       setIndiaStats((prev) => {
         const next = [...prev];
         next[index] = { ...next[index], [field]: value };
+        if (field === "icon" && value === "") delete next[index].icon;
         return next;
       });
     }
@@ -103,7 +119,7 @@ export default function CentralStatsAdminPage() {
   }
 
   function addItem(type: "global" | "india") {
-    const newItem: CentralStatItem = { value: "", label: "", icon: "" };
+    const newItem: CentralStatItem = { value: "", label: "" };
     if (type === "global") {
       if (globalStats.length >= 10) {
         toast.error("Maximum 10 stats allowed");
@@ -158,7 +174,7 @@ export default function CentralStatsAdminPage() {
           </div>
         </div>
 
-        <Button onClick={handleSave} disabled={saving} className="gap-2">
+        <Button onClick={handleSave} disabled={saving || revision === null || !updateCentralStatsSchema.safeParse({ expectedRevision: revision, globalStats, indiaStats }).success} className="gap-2">
           {saving ? (
             <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
           ) : (
@@ -168,6 +184,9 @@ export default function CentralStatsAdminPage() {
         </Button>
       </div>
 
+      {loadError && <p role="alert">{loadError}</p>}
+      {diagnostics.length > 0 && <p role="status">{diagnostics.join(', ')}. Fallback values are shown; review before saving.</p>}
+      {revision === null && <Button onClick={fetchStats} disabled={loading || saving}>Reload current stats (discards draft)</Button>}
       <Tabs defaultValue="global" className="space-y-4">
         <TabsList className="grid w-full grid-cols-2 max-w-md">
           <TabsTrigger value="global">Global Stats (Slide 28)</TabsTrigger>

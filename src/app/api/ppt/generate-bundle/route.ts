@@ -1,3 +1,5 @@
+import { getPlatformCentralStats, StatsConfigError, isStatsSlideKey, statsCardsWarning } from '@/lib/central-stats';
+import { applyGeneratedSlideDefinitionConfig } from '@/lib/ppt/build-chapter-generated-slides';
 /**
  * POST /api/ppt/generate-bundle
  *
@@ -53,6 +55,7 @@ type SlideDefinition = {
   isArchived: boolean;
   templateKey: string | null;
   config: unknown;
+  statsConfigVersion?: number | null;
   label?: string | null;
   masterLayoutId?: string | null;
   appliedLayoutSnapshot?: unknown;
@@ -154,6 +157,7 @@ export async function POST(request: NextRequest) {
           isArchived: true,
           templateKey: true,
           config: true,
+          statsConfigVersion: true,
           label: true,
           masterLayoutId: true,
           appliedLayoutSnapshot: true,
@@ -200,6 +204,31 @@ export async function POST(request: NextRequest) {
     } catch (error) {
       console.warn("[generate-bundle] enabled-dict enrichment skipped:", error);
     }
+
+    // Resolve manual/draft stats through the same pure contract as preview/export.
+    const inputSlides = (payload.slides ?? {}) as Record<string, Record<string, unknown>>;
+    const statsEnabled = (payload.enabled ?? {}) as Record<string, boolean>;
+    // The base route rendered the submitted snapshot, without saved config or
+    // override flags. Resolve roots from that same snapshot: merging definitions
+    // can inject saved _cards before C+ detection or create unsubmitted slides.
+    const statsDefinitions = Object.keys(inputSlides)
+      .filter(key => isStatsSlideKey(key) && statsEnabled[key] !== false)
+      .map(slideKey => {
+        const stored = slideDefinitions.find(def => def.slideKey === slideKey);
+        return { slideKey, config: inputSlides[slideKey], statsConfigVersion: stored?.statsConfigVersion };
+      });
+    if (statsDefinitions.length) {
+      try {
+        applyGeneratedSlideDefinitionConfig(inputSlides, statsDefinitions, { centralStats: await getPlatformCentralStats() });
+        payload.slides = inputSlides;
+      } catch (error) {
+        if (error instanceof StatsConfigError) return NextResponse.json({ code: error.code, error: error.code }, { status: error.status });
+        return NextResponse.json({ code: 'STATS_SOURCE_UNAVAILABLE', error: 'Stats could not be loaded' }, { status: 503 });
+      }
+    }
+
+    const cardsWarning = statsCardsWarning(Object.entries(inputSlides).map(([slideKey, config]) => ({slideKey, config})));
+    if (cardsWarning) { generationWarnings.push(cardsWarning); console.warn(cardsWarning); }
 
     // A manually-entered private route is not a renderer input. Resolve its
     // identity against the authorized chapter, materialize/hash-verify its

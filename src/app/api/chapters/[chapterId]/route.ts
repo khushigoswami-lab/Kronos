@@ -10,7 +10,6 @@ import {
 } from "@/lib/email";
 import { archivedSlugForSoftDelete } from "@/lib/chapter-access";
 import {
-  assertChapterRouteAccess,
   resolveChapterFromRouteParam,
 } from "@/lib/chapter-api-access";
 import { authorizeChapterAction } from "@/lib/authorization/chapter-action";
@@ -112,9 +111,14 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
       return NextResponse.json({ error: "Chapter not found" }, { status: 404 });
     }
 
-    const access = await assertChapterRouteAccess(session.user, chapter.id);
-    if (access instanceof NextResponse) {
-      return access;
+    const access = await authorizeChapterAction(session, chapter.id, "member.read");
+    if (!access.ok) return access.response;
+    if (!access.actor.capabilities.includes("settings.manage")) {
+      // Chapter readers need metadata, never accounts or raw settings.
+      const { id, name, slug, status, tagline, timezone, meetingDay, slipCutoffTimeOfDay, activeMasterLayoutId,
+        activeLayoutSnapshot, pptLayoutOption, preferredDeckType, pptSetupCompletedAt, isReferenceChapter } = chapter;
+      return NextResponse.json({ data: { id, name, slug, status, tagline, timezone, meetingDay, slipCutoffTimeOfDay,
+        activeMasterLayoutId, activeLayoutSnapshot, pptLayoutOption, preferredDeckType, pptSetupCompletedAt, isReferenceChapter } });
     }
 
     return NextResponse.json({ data: chapterDisplayCopy(chapter) });
@@ -357,6 +361,10 @@ export async function DELETE(request: NextRequest, { params }: RouteParams) {
       data: { id: chapterId, slug: existingChapter.slug, hardDeleted: true },
     });
   } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2003' &&
+        typeof error.meta?.field_name === 'string' && error.meta.field_name.startsWith('StatsChangeHistory_')) {
+      return NextResponse.json({ code: 'STATS_HISTORY_RETAINED', error: 'Chapter cannot be permanently deleted while retained stats history exists' }, { status: 409 });
+    }
     if (isRetainedPermissionAuditConstraint(error)) {
       return NextResponse.json(
         { error: "Chapter cannot be permanently deleted while retained permission audit history exists" },

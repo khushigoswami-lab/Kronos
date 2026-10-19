@@ -9,6 +9,9 @@ import { extractSponsorReportHtml } from "../browser/report-download";
 const binding = {generation:"synthetic-go", chapterName:"Fixture Chapter", dateFrom:"01/01/2000", dateTo:"15/10/2026"};
 
 describe("FIX4 native Chromium details extraction", () => {
+  // Collapsed iframe tables intentionally consume a 4s visibility wait before
+  // diagnostic extraction; CI browser overhead can exceed the 5s default.
+  const nativeExtractionTimeoutMs = 10_000;
   let browser: Browser;
   beforeAll(async () => { browser = await launchOfflineChromium(); });
   afterAll(async () => { await browser?.close(); });
@@ -39,7 +42,7 @@ describe("FIX4 native Chromium details extraction", () => {
           expect(parseHtmlSponsorReport(extracted).authority?.groups).toEqual([{sponsorName:"Fake Sponsor", total:1, complete:true}]);
         } else await expect(extractSponsorReportHtml(page, binding)).rejects.toHaveProperty('diagnosticHtml');
       } finally { await page.context().close(); }
-    });
+    }, nativeExtractionTimeoutMs);
   }
   it.each(hiddenNativeFields)("rejects collapsed $name within an otherwise visible report", async ({source}) => {
     const page = await offlinePage(browser);

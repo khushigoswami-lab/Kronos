@@ -1,3 +1,5 @@
+import { initialChapterStats } from '@/lib/stats-change-history';
+import { isStatsSlideKey, readStatsJson, StatsConfigError, expectedStatsRevisionSchema } from '@/lib/central-stats-resolver';
 import { NextRequest, NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
 import { auth } from "@/lib/auth";
@@ -70,6 +72,7 @@ interface RouteParams {
 const SLIDE_TYPES = ["STATIC", "DATA_DRIVEN", "DESIGNATION", "RULES_BASED"] as const;
 
 const createSlideSchema = z.object({
+  expectedRevision: expectedStatsRevisionSchema.optional(),
   slideKey: z.string().min(1).max(100).optional(), // auto-generated if not provided
   label: z.string().min(1).max(200),
   slideType: z.enum(SLIDE_TYPES),
@@ -271,13 +274,17 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
 
 // POST /api/chapters/:chapterId/slide-definitions — add a custom slide
 export async function POST(request: NextRequest, { params }: RouteParams) {
+  let statsWrite = false;
   try {
     const { chapterId } = await params;
     const authorization = await authorizeChapterAction(await auth(), chapterId, "ppt.edit");
     if (!authorization.ok) return authorization.response;
 
-    const body = await request.json();
-    const validated = createSlideSchema.parse(body);
+    const statsRequest = request.clone();
+    const body = await request.json().catch(() => { throw new StatsConfigError('BAD_JSON',400); });
+    statsWrite = isStatsSlideKey(body?.slideKey ?? '');
+    if (statsWrite) await readStatsJson(statsRequest);
+    const validated = (statsWrite ? createSlideSchema.strict() : createSlideSchema).parse(body);
 
     // R11 / M34 — capture the mutating admin so /slide-manager can show
     // "Updated <time> by <name>" on this row going forward.
@@ -301,7 +308,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     //       insert just after the last canonical predecessor's last slide.
     //       Default 1 if no predecessor exists.
     const slide = await prisma.$transaction(async (tx) => {
-      await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "Chapter" WHERE "id" = ${chapterId} FOR UPDATE`);
+      await tx.$queryRaw(Prisma.sql`SELECT "id" FROM "Chapter" WHERE "id" = ${chapterId} FOR NO KEY UPDATE`);
       let newDisplayOrder: number;
       if (validated.displayOrder !== undefined) {
         newDisplayOrder = validated.displayOrder;
@@ -331,7 +338,9 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
         data: { displayOrder: { increment: 1 } },
       });
 
-      return tx.slideDefinition.create({
+      if (isStatsSlideKey(slideKey) && !(await authorizeChapterAction(await auth(),chapterId,'ppt.edit')).ok) throw new StatsConfigError('FORBIDDEN',403);
+      return initialChapterStats(tx, { slideKey, config: validated.config ?? {}, expectedRevision: validated.expectedRevision,
+        actorRef: authorization.actor.userId, create: revision => tx.slideDefinition.create({
         data: {
           chapterId,
           slideKey,
@@ -343,13 +352,15 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
           isEnabled: validated.isEnabled ?? true,
           isCustom: true,
           config: validated.config ?? ({} as Record<string, unknown>),
+          ...(revision > 0 ? { statsConfigVersion: revision } : {}),
           updatedBy: authorization.actor.userId,
         },
-      });
+      }) });
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
 
     return NextResponse.json({ data: slide }, { status: 201 });
   } catch (error) {
+    if (error instanceof StatsConfigError) return NextResponse.json({ code: error.code, error: error.code }, { status: error.status });
     if ((error instanceof Prisma.PrismaClientKnownRequestError &&
         (error.code === 'P2034' || (error.code === 'P2010' && ['40001', '40P01'].includes(String(error.meta?.code))))) ||
         // Prisma 5 can surface native PostgreSQL deadlocks as connector errors.
@@ -360,6 +371,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       return NextResponse.json({ code: 'SLIDE_KEY_CONFLICT', error: 'A slide with this key already exists, including Deleted slides. Restore it or choose a different key.' }, { status: 409 });
     }
     if (error instanceof z.ZodError) {
+      if (statsWrite) return NextResponse.json({ code: 'STATS_CONFIG_INVALID', error: 'Invalid stats configuration' }, { status: 422 });
       return NextResponse.json({ error: "Validation error", details: error.flatten() }, { status: 400 });
     }
     console.error("Error creating slide definition:", error);

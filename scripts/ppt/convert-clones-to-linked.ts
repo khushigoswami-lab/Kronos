@@ -4,30 +4,33 @@ import { execFileSync } from 'node:child_process';
 import { mkdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { canonicalHash, conversionMarkdown, parseConversionArgs } from './clone-conversion-core.mjs';
+import { conversionMarkdown, parseConversionArgs } from './clone-conversion-core.mjs';
+import { assertDbIdentity, dbIdentitySummary, guardDbTarget, parseDbTargetFlags, readDbIdentity } from './db-target-guard.mjs';
 import { applyConversionReport, createConversionReport, rollbackConversion, writeDurableJson, type ConversionReport } from './clone-conversion-store.ts';
 
-export function databaseIdentity(databaseUrl: string) {
-  const url = new URL(databaseUrl);
-  if (!['postgres:', 'postgresql:'].includes(url.protocol) || !url.hostname || !url.pathname || url.pathname === '/') throw Error('An explicit PostgreSQL database identity is required.');
-  // Passwords and DSNs never enter artifacts or stdout.
-  return canonicalHash({ protocol: 'postgresql', hostname: url.hostname, port: url.port || '5432', database: url.pathname, schema: url.searchParams.get('schema') || 'public', user: url.username });
-}
 export function readMeetingCatalog() {
   const directory = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../ppt-service');
-  const bytes = execFileSync(process.env.PPT_COPY_PYTHON || 'python', ['-c', 'import json; from meeting_config import MEETING_SLIDES; print(json.dumps(MEETING_SLIDES))'], { cwd: directory, encoding: 'utf8', maxBuffer: 2 * 1024 * 1024 });
+  const bytes = execFileSync(process.env.PPT_COPY_PYTHON || 'python', ['-B', '-c', 'import json; from meeting_config import MEETING_SLIDES; print(json.dumps(MEETING_SLIDES))'], { cwd: directory, encoding: 'utf8', maxBuffer: 2 * 1024 * 1024 });
   const catalog: unknown = JSON.parse(bytes);
   if (!Array.isArray(catalog)) throw Error('Meeting catalog is invalid.');
   return catalog;
 }
 
 export async function main(argv: string[]) {
-  const args = parseConversionArgs(argv);
+  const targetFlags = parseDbTargetFlags(argv, process.env.EXPECT_DB_HOST);
+  const args = targetFlags.identityOnly ? { mode: 'identity', chapter: '' } : parseConversionArgs(targetFlags.argv);
   const url = process.env.DATABASE_URL;
   if (!url) throw Error('Explicit DATABASE_URL is required. This tool never reads .env.');
-  const identity = databaseIdentity(url);
+  const target = guardDbTarget(url, { mode: args.mode, expectHost: targetFlags.expectHost });
+  if (!target.allow) throw Error(target.reason);
+  if (!targetFlags.identityOnly && !targetFlags.expectDbIdentity) throw Error('Operation requires --expect-db-identity <hash> recorded on STAGING with --identity.');
   const db = new PrismaClient({ datasources: { db: { url } } });
   try {
+    const actual = await readDbIdentity(db);
+    console.log(JSON.stringify(dbIdentitySummary(actual)));
+    assertDbIdentity(actual, targetFlags.expectDbIdentity, args.mode);
+    if (targetFlags.identityOnly) return;
+    const identity = actual.dbIdentity;
     if (args.mode === 'rollback') {
       console.log(JSON.stringify(await rollbackConversion(db, path.resolve(args.rollback!), args.chapter, identity), null, 2));
       return;
@@ -53,7 +56,12 @@ export async function main(argv: string[]) {
     const handle = await open(markdownFilename, 'wx', 0o600);
     try { await handle.writeFile(conversionMarkdown(report), 'utf8'); await handle.sync(); } finally { await handle.close(); }
     console.log(JSON.stringify({ mode: args.mode, reportFile: filename, markdownFile: markdownFilename, stateHash: report.stateHash, reportHash: report.reportHash,
-      identical: report.plan.candidates.filter(candidate => candidate.status === 'identical').length, unchanged: report.plan.candidates.filter(candidate => candidate.status !== 'identical').length }, null, 2));
+      eligible: report.plan.candidates.filter(candidate => candidate.eligible).length,
+      unchanged: report.plan.candidates.filter(candidate => !candidate.eligible).length,
+      groups: report.plan.groups.map(({ name, count }) => ({ name, count })),
+      pairs: report.plan.candidates.map(({ copyId, copyKey, rootId, rootKey, group, status, eligible, differences }) =>
+        ({ copyId, copyKey, rootId, rootKey, group, status, eligible, differenceCount: differences.length })),
+    }, null, 2));
   } finally { await db.$disconnect(); }
 }
 if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url) {

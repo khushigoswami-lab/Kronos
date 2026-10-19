@@ -298,8 +298,10 @@ async function resolveChapterActionAuthority(
         )
         .sort()
         .join(",");
-      const isShowrunner = designations.some(
-        (designation) => designation.roleDefinition.isActive && designation.roleDefinition.slug === "showrunner",
+      const isShowrunner = sharedHasShowrunnerGrant(
+        user.allowedPages,
+        designations.filter((designation) => designation.roleDefinition.isActive)
+          .map((designation) => designation.roleDefinition.slug),
       );
       isPresident = designations.some(
         (designation) => designation.roleDefinition.isActive && designation.roleDefinition.slug === "president",
@@ -707,4 +709,9 @@ export async function authorizeChapterAction(
   const result = await resolveChapterActionAuthority(session, chapterId, capability);
   if (!result.ok) return result;
   return enforceChapterModulePolicy(result.actor, capability);
+}
+
+/** Public presentation stats only; shares the live presentation-editor boundary. */
+export async function authorizeChapterStatsRead(session: SessionLike, chapterId: string): Promise<AuthorizationResult> {
+  return authorizeChapterAction(session, chapterId, "ppt.edit");
 }

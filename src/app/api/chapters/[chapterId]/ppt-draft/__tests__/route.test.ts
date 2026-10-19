@@ -70,7 +70,7 @@ describe("chapter PPT draft", () => {
     );
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toEqual({
-      payload: { slides: {}, enabled: {} }, revision: 0, updatedAt: null,
+      payload: { slides: {}, enabled: {} }, warnings: [], revision: 0, updatedAt: null,
     });
     expect(mocks.draftCreate).not.toHaveBeenCalled();
   });

@@ -10,7 +10,35 @@ const base: GenerateProgress = {
 };
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 
+it.each(["default", "compact"] as const)("matches the exact Ready detail punctuation in %s", (variant) => {
+  const expiresAt = "2026-10-19T04:00:42Z";
+  render(<PptGenerationProgress variant={variant} progress={{
+    ...base, phase: "done", phaseLabel: "Ready", slidesCount: 8,
+    artifactSize: 163_000_000, startedAt: "2026-10-18T04:00:00Z",
+    completedAt: "2026-10-18T04:00:42Z", expiresAt,
+  }} />);
+  // loader-spec.md 3.2 Ready: "{N} slides . {size} . built in {mm:ss}. Available until {expiry}."
+  expect(screen.getByText(`8 slides . 163 MB . built in 0:42. Available until ${new Date(expiresAt).toLocaleString()}.`)).toBeInTheDocument();
+});
+
+it.each(["default", "compact"] as const)("explains the browser download step on the %s Ready card", (variant) => {
+  render(<PptGenerationProgress variant={variant} progress={{ ...base, phase: "done", phaseLabel: "Ready", downloadUrl: "/deck.zip", filename: "deck.zip" }} />);
+  // loader-spec.md 3.2 Ready card: "Your browser downloads the file next. Large files can take a minute."
+  expect(screen.getByText("Your browser downloads the file next. Large files can take a minute.")).toBeInTheDocument();
+});
+
+it("keeps compact Ready guidance when Meeting Build supplies the download control outside the card", () => {
+  render(<PptGenerationProgress variant="compact" showDownload={false} progress={{ ...base, phase: "done", phaseLabel: "Ready", downloadUrl: "/deck.zip" }} />);
+  expect(screen.queryByRole("link")).not.toBeInTheDocument();
+  expect(screen.getByText("Your browser downloads the file next. Large files can take a minute.")).toBeInTheDocument();
+  expect(screen.getByText("Unzip the file, then open main.pptx. Keep the presentations folder next to it.")).toBeInTheDocument();
+});
+
 describe.each(["default", "compact"] as const)("shared loader %s", (variant) => {
+  it("uses the spec 3.2 16px headline size", () => {
+    render(<PptGenerationProgress variant={variant} progress={base} />);
+    expect(screen.getByTestId("generate-status-line")).toHaveClass("text-base");
+  });
   it("waits for authoritative resume metadata without showing a fresh zero or stale elapsed", () => {
     render(<PptGenerationProgress variant={variant} progress={{ ...base, phase: "rendering", isResuming: true }} />);
     expect(screen.getByTestId("generate-status-line")).toHaveTextContent("Checking Your Deck");
@@ -114,6 +142,12 @@ describe.each(["default", "compact"] as const)("shared loader %s", (variant) => 
     render(<PptGenerationProgress variant={variant} progress={{ ...base, phase: "rendering", canResume: false }} />);
     expect(screen.getByText(/this browser couldn't save a link/i)).toBeInTheDocument();
     expect(screen.queryByText(/Come back to this page/)).not.toBeInTheDocument();
+  });
+  it("uses the exact resume note and a supplied retention timestamp", () => {
+    const expiry = "2026-10-19T10:00:00Z";
+    render(<PptGenerationProgress variant={variant} progress={{ ...base, phase: "rendering", expiresAt: expiry }} />);
+    // loader-spec 3.2 line 171 (Header also resumes, L1+ b).
+    expect(screen.getByText(`You can leave this page. Your deck keeps building on the server. Come back to this page on this computer and pick the same meeting date; the Download button will be here until ${new Date(expiry).toLocaleString()}.`)).toBeInTheDocument();
   });
 });
 

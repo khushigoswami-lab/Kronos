@@ -3,6 +3,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DragEndEvent } from '@dnd-kit/core';
 import type { SlideDefinition } from '@/hooks/useSlideDefinitions';
+import userEvent from '@testing-library/user-event';
+import { layoutFixture } from './layout-fixture';
 
 // Real page, rows, drag handler, queries and mutations; mock only transport/panels.
 const harness = vi.hoisted(() => ({ dragEnd: undefined as ((event: DragEndEvent) => void) | undefined }));
@@ -32,7 +34,9 @@ let rows: SlideDefinition[];
 let client: QueryClient;
 let failRestore: boolean;
 let failReads: boolean;
+let failLayoutReads: boolean;
 let serverExtraCopy: boolean;
+let posts: Array<{ expectedRevision: string; changes: Array<{ id: string; isEnabled: boolean; section: string }> }>;
 const sections = ['Opening'];
 beforeEach(() => {
   vi.stubGlobal('confirm', vi.fn(() => true));
@@ -40,11 +44,23 @@ beforeEach(() => {
   rows = [slide('root', 1, { copies: [{ id: 'copy', slideKey: 'copy', label: 'copy', section: 'Opening', displayOrder: 2 }] }),
     slide('copy', 2, { copyOfSlideId: 'root', copyOf: { id: 'root', slideKey: 'root', label: 'root', section: 'Opening', displayOrder: 1 }, isEnabled: false }),
     slide('unrelated', 3)];
-  failRestore = false; failReads = false; serverExtraCopy = false;
+  failRestore = false; failReads = false; failLayoutReads = false; serverExtraCopy = false;
+  posts = [];
   feedback.success.mockClear(); feedback.error.mockClear();
   client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity }, mutations: { retry: false } } });
   vi.stubGlobal('fetch', async (input: string | URL | Request, init?: RequestInit) => {
     const url = String(input);
+    if (url.endsWith('/layout')) {
+      const revision = layoutFixture(rows, sections).revision;
+      if (init?.method === 'POST') {
+        const { changes, expectedRevision } = JSON.parse(String(init.body));
+        posts.push({ changes, expectedRevision });
+        if (expectedRevision !== revision) return Response.json({ code: 'STALE_LAYOUT' }, { status: 409 });
+        rows = rows.map(row => ({ ...row, ...changes.find((change: { id: string }) => change.id === row.id) }));
+      }
+      if (failLayoutReads) return Response.json({ error: 'Unavailable' }, { status: 500 });
+      return Response.json(layoutFixture(rows, sections));
+    }
     if (url.endsWith('slide-sections')) return { ok: true, json: async () => ({ sections }) };
     if (init?.method === 'PUT') {
       const body = JSON.parse(String(init.body));
@@ -75,11 +91,15 @@ afterEach(() => { client.clear(); vi.unstubAllGlobals(); });
 const order = () => screen.getAllByRole('button', { name: /^Preview / }).map(button => button.getAttribute('aria-label')!.replace('Preview ', ''));
 async function open() {
   const view = render(<QueryClientProvider client={client}><SlideManagerPage /></QueryClientProvider>);
-  await screen.findByRole('button', { name: 'Preview unrelated' }); return view;
+  await screen.findByRole('button', { name: 'Preview unrelated' });
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Preview unrelated' })).toBeEnabled()); return view;
 }
 async function deleteAll() {
   fireEvent.click(screen.getByRole('button', { name: 'Delete root' }));
   fireEvent.click(await screen.findByRole('button', { name: 'Delete Slide & All Copies' }));
+  // The modal hides background rows before the asynchronous archive commits.
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  await waitFor(() => expect(feedback.success.mock.calls.some(([, options]) => options?.action?.label === 'Undo')).toBe(true));
   await waitFor(() => expect(screen.queryByRole('button', { name: 'Preview root' })).not.toBeInTheDocument());
 }
 async function undo() {
@@ -88,6 +108,55 @@ async function undo() {
 }
 
 describe('K1.4 local draft and persistent recovery', () => {
+  it('clean Undo preserves the foreign snapshot fields and sends its revision on later Save', async () => {
+    await open(); await deleteAll();
+    rows = rows.map(row => row.id === 'unrelated' ? { ...row, isEnabled: false } : row.id === 'root' ? { ...row, section: 'Foreign', isEnabled: false } : row);
+    await undo();
+    const revision = layoutFixture(rows, sections).revision;
+    expect(within(document.getElementById('slide-unrelated')!).getByRole('switch')).not.toBeChecked();
+    expect(within(document.getElementById('slide-root')!).getByRole('switch')).not.toBeChecked();
+    expect(screen.getByRole('button', { name: /^Foreign/ }).parentElement!.parentElement).toContainElement(document.getElementById('slide-root'));
+    act(() => harness.dragEnd!({ active: { id: 'unrelated' }, over: { id: 'copy' } } as DragEndEvent));
+    fireEvent.click(screen.getByRole('button', { name: /^Save Changes/ }));
+    await waitFor(() => expect(posts).toHaveLength(1));
+    expect(posts[0].expectedRevision).toBe(revision);
+    expect(posts[0].changes.find(row => row.id === 'unrelated')!.isEnabled).toBe(false);
+    expect(posts[0].changes.find(row => row.id === 'root')).toMatchObject({ section: 'Foreign', isEnabled: false });
+    await waitFor(() => expect(screen.queryByRole('status', { name: 'Unsaved changes' })).not.toBeInTheDocument());
+  });
+  it('dirty archive then Discard then Undo never resurrects discarded section edits', async () => {
+    rows.push(slide('closing', 4, { section: 'Closing' }));
+    await open();
+    // The real move handler creates an unsaved section edit.
+    await userEvent.click(screen.getByRole('button', { name: 'Move root to a different section' }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Closing' }));
+    expect(screen.getByRole('status', { name: 'Unsaved changes' })).toBeVisible();
+    await deleteAll();
+    fireEvent.click(screen.getByRole('button', { name: /Discard/ }));
+    await undo();
+    expect(screen.getByRole('button', { name: /^Opening/ }).parentElement!.parentElement).toContainElement(document.getElementById('slide-root'));
+    expect(screen.queryByRole('status', { name: 'Unsaved changes' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Add Slide' })).toBeEnabled();
+  });
+  it('custom archive and Undo keep a dirty order without absorbing a foreign revision', async () => {
+    await open();
+    act(() => harness.dragEnd!({ active: { id: 'unrelated' }, over: { id: 'root' } } as DragEndEvent));
+    const before = order();
+    rows = rows.map(row => row.id === 'unrelated' ? { ...row, isEnabled: false } : row);
+    await deleteAll(); await undo();
+    await waitFor(() => expect(order()).toEqual(before));
+    fireEvent.click(screen.getByRole('button', { name: /^Save Changes/ }));
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Slide Manager changed elsewhere'));
+    expect(rows.find(row => row.id === 'unrelated')!.isEnabled).toBe(false);
+    expect(order()).toEqual(before);
+  }, 15_000);
+  it('the restore receipt stays visible when the layout refresh fails', async () => {
+    await open(); await deleteAll(); failLayoutReads = true; await undo();
+    expect(await screen.findByRole('button', { name: 'Preview root' })).toBeVisible();
+    expect(screen.getByRole('alert')).toHaveTextContent('Change saved, but refresh failed');
+    expect(screen.getByRole('button', { name: 'Add Slide' })).toBeDisabled();
+    expect(posts).toHaveLength(0);
+  }, 15_000);
   it('toggle plus drag then delete-all/Undo restores local order, flags and unrelated draft without reload', async () => {
     await open();
     const toggle = within(document.getElementById('slide-root')!).getByRole('switch');

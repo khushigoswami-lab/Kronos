@@ -1,16 +1,35 @@
 "use client";
 
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useMutation } from "@tanstack/react-query";
 import { toast } from "sonner";
+import { STALE_LAYOUT_MESSAGE, useSlideLayoutSave } from "./useSlideLayoutSave";
 
 interface SlideSectionsResponse {
   sections: string[];
 }
 
-export function useSlideSections(chapterId?: string | null) {
-  const queryClient = useQueryClient();
+type LayoutRevisionAdapter = Pick<ReturnType<typeof useSlideLayoutSave>, "withSectionLayoutWrite">;
+
+export function useSlideSections(chapterId: string | null | undefined, layout: LayoutRevisionAdapter) {
+  const readMutationResponse = async (res: Response, fallback: string) => {
+    const body = await res.json();
+    if (res.status === 409 && body.code === "STALE_LAYOUT") throw new Error(STALE_LAYOUT_MESSAGE);
+    if (!res.ok) throw new Error(body.error || fallback);
+    return body;
+  };
 
   const queryKey = ["slide-sections", chapterId];
+  // Keep completion handling inside the operation captured by mutationFn;
+  // React Query may replace observer callbacks after a chapter switch.
+  const mutateSection = (method: string, payload: object, success: string, fallback: string) =>
+    layout.withSectionLayoutWrite(async expectedRevision => {
+      if (!chapterId) throw new Error("No chapter selected");
+      const res = await fetch(`/api/chapters/${encodeURIComponent(chapterId)}/slide-sections`, {
+        method, headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...payload, expectedRevision }),
+      });
+      return readMutationResponse(res, fallback);
+    }, () => toast.success(success), error => toast.error(error instanceof Error ? error.message : fallback));
 
   const { data, isLoading, error } = useQuery<SlideSectionsResponse>({
     queryKey,
@@ -27,99 +46,23 @@ export function useSlideSections(chapterId?: string | null) {
   });
 
   const addSectionMutation = useMutation({
-    mutationFn: async ({ name, insertAfter }: { name: string; insertAfter?: string }) => {
-      if (!chapterId) throw new Error("No chapter selected");
-      const res = await fetch(`/api/chapters/${encodeURIComponent(chapterId)}/slide-sections`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, insertAfter }),
-      });
-      const body = await res.json();
-      if (!res.ok) {
-        throw new Error(body.error || "Failed to add section");
-      }
-      return body;
-    },
-    onSuccess: (_, vars) => {
-      toast.success(`Section "${vars.name}" created`);
-      queryClient.invalidateQueries({ queryKey });
-      queryClient.invalidateQueries({ queryKey: ["slide-definitions", chapterId] });
-    },
-    onError: (err: any) => {
-      toast.error(err.message || "Failed to add section");
-    },
+    mutationFn: ({ name, insertAfter }: { name: string; insertAfter?: string }) =>
+      mutateSection("POST", { name, insertAfter }, `Section "${name}" created`, "Failed to add section"),
   });
 
   const renameSectionMutation = useMutation({
-    mutationFn: async ({ oldName, newName }: { oldName: string; newName: string }) => {
-      if (!chapterId) throw new Error("No chapter selected");
-      const res = await fetch(`/api/chapters/${encodeURIComponent(chapterId)}/slide-sections`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "rename", oldName, newName }),
-      });
-      const body = await res.json();
-      if (!res.ok) {
-        throw new Error(body.error || "Failed to rename section");
-      }
-      return body;
-    },
-    onSuccess: (_, vars) => {
-      toast.success(`Renamed to "${vars.newName}"`);
-      queryClient.invalidateQueries({ queryKey });
-      queryClient.invalidateQueries({ queryKey: ["slide-definitions", chapterId] });
-    },
-    onError: (err: any) => {
-      toast.error(err.message || "Failed to rename section");
-    },
+    mutationFn: ({ oldName, newName }: { oldName: string; newName: string }) =>
+      mutateSection("PATCH", { action: "rename", oldName, newName }, `Renamed to "${newName}"`, "Failed to rename section"),
   });
 
   const reorderSectionsMutation = useMutation({
-    mutationFn: async (orderedSections: string[]) => {
-      if (!chapterId) throw new Error("No chapter selected");
-      const res = await fetch(`/api/chapters/${encodeURIComponent(chapterId)}/slide-sections`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "reorder", orderedSections }),
-      });
-      const body = await res.json();
-      if (!res.ok) {
-        throw new Error(body.error || "Failed to reorder sections");
-      }
-      return body;
-    },
-    onSuccess: () => {
-      toast.success("Section flow updated");
-      queryClient.invalidateQueries({ queryKey });
-      queryClient.invalidateQueries({ queryKey: ["slide-definitions", chapterId] });
-    },
-    onError: (err: any) => {
-      toast.error(err.message || "Failed to reorder sections");
-    },
+    mutationFn: (orderedSections: string[]) =>
+      mutateSection("PATCH", { action: "reorder", orderedSections }, "Section flow updated", "Failed to reorder sections"),
   });
 
   const deleteSectionMutation = useMutation({
-    mutationFn: async (name: string) => {
-      if (!chapterId) throw new Error("No chapter selected");
-      const res = await fetch(`/api/chapters/${encodeURIComponent(chapterId)}/slide-sections`, {
-        method: "DELETE",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name }),
-      });
-      const body = await res.json();
-      if (!res.ok) {
-        throw new Error(body.error || "Failed to delete section");
-      }
-      return body;
-    },
-    onSuccess: (_, name) => {
-      toast.success(`Section "${name}" deleted`);
-      queryClient.invalidateQueries({ queryKey });
-      queryClient.invalidateQueries({ queryKey: ["slide-definitions", chapterId] });
-    },
-    onError: (err: any) => {
-      toast.error(err.message || "Failed to delete section");
-    },
+    mutationFn: (name: string) =>
+      mutateSection("DELETE", { name }, `Section "${name}" deleted`, "Failed to delete section"),
   });
 
   return {

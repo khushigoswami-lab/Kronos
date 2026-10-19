@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { DeckWarnings } from "@/components/ppt/DeckWarnings";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
+import * as generatedSlides from "@/lib/ppt/build-chapter-generated-slides";
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
@@ -41,6 +42,10 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("@/lib/auth", () => ({ auth: mocks.auth }));
+vi.mock('@/lib/central-stats', async (original) => ({
+  ...await original<typeof import('@/lib/central-stats')>(),
+  getPlatformCentralStats: vi.fn(async () => ({ available: true, revision: 4, globalStats: [{ value: '999', label: 'Central' }] })),
+}));
 vi.mock("@/lib/ppt/jobs/authorization", () => ({
   authorizePptChapterAction: mocks.authorizePptChapterAction,
 }));
@@ -346,6 +351,57 @@ describe("POST /api/ppt/generate-bundle job submission", () => {
     mocks.collectExternalAttachments.mockResolvedValue(ATTACHMENTS);
     mocks.submitPptJob.mockResolvedValue(queuedSubmission());
     vi.stubGlobal("fetch", vi.fn());
+  });
+
+  it("forwards each stored stats config version to the generator definitions", async () => {
+    const globalKey = "slide_28_global_stats";
+    const indiaKey = "slide_29_india_stats";
+    const globalConfig = { hasOverride: true, stats: [{ value: "123", label: "Global" }] };
+    const indiaConfig = { hasOverride: true, stats: [{ value: "456", label: "India" }] };
+    mocks.prisma.slideDefinition.findMany.mockResolvedValue([
+      { ...definitions()[0], slideKey: indiaKey, config: {}, statsConfigVersion: 11 },
+      { ...definitions()[0], slideKey: globalKey, config: {}, statsConfigVersion: 7 },
+    ]);
+    mocks.prepareExternalPptxPayload.mockReturnValue({});
+    const applyConfig = vi.spyOn(generatedSlides, "applyGeneratedSlideDefinitionConfig");
+    try {
+      const response = await POST(manualRequest({
+        slides: { [globalKey]: globalConfig, [indiaKey]: indiaConfig },
+      }));
+
+      expect(response.status).toBe(202);
+      expect(applyConfig).toHaveBeenCalledWith(expect.any(Object), [
+        { slideKey: globalKey, config: globalConfig, statsConfigVersion: 7 },
+        { slideKey: indiaKey, config: indiaConfig, statsConfigVersion: 11 },
+      ], expect.any(Object));
+      expect(mocks.prisma.slideDefinition.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { chapterId: CHAPTER_ID },
+          select: expect.objectContaining({ statsConfigVersion: true }),
+        }),
+      );
+      expect(mocks.submitPptJob.mock.calls[0][0].payload.slides).toMatchObject({
+        [globalKey]: { stats: globalConfig.stats, _k61_complete_stats: true },
+        [indiaKey]: { stats: indiaConfig.stats, _k61_complete_stats: true },
+      });
+    } finally {
+      applyConfig.mockRestore();
+    }
+  });
+
+  it('cards_warning_paths manual generation preserves card content and emits counts only', async () => {
+    const key = 'slide_28_global_stats', config = { _cards: [{ stats: 'PRIVATE' }], stats: 'bad root' };
+    mocks.prisma.slideDefinition.findMany.mockResolvedValue([{ ...definitions()[0], slideKey: key, templateKey: 'stats', config }]);
+    mocks.prepareExternalPptxPayload.mockReturnValue({});
+    const log = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      expect((await POST(manualRequest({ slides: { [key]: config } }))).status).toBe(202);
+      const payload = mocks.submitPptJob.mock.calls[0][0].payload;
+      expect(payload.slides[key]._cards).toEqual(config._cards);
+      expect(payload.warnings).toContainEqual({ code: 'STATS_CARDS_PRESENT', slideCount: 1, cardCount: 1 });
+      expect(log.mock.calls).toContainEqual([{ code: 'STATS_CARDS_PRESENT', slideCount: 1, cardCount: 1 }]);
+      expect(JSON.stringify(payload.warnings)).not.toContain('PRIVATE');
+    } finally { log.mockRestore(); }
   });
 
   it("submits the enriched manual payload and always requests a ZIP", async () => {

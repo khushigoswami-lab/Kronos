@@ -234,7 +234,7 @@ describe("R9 M29 — POST places slide at end of chosen section block", () => {
       isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
     });
     const lock = vi.mocked(prisma.$queryRaw).mock.calls[0]?.[0] as Prisma.Sql;
-    expect(lock?.sql).toBe('SELECT "id" FROM "Chapter" WHERE "id" = ? FOR UPDATE');
+    expect(lock?.sql).toBe('SELECT "id" FROM "Chapter" WHERE "id" = ? FOR NO KEY UPDATE');
     expect(lock?.values).toEqual([CHAPTER_ID]);
     expect(vi.mocked(prisma.$queryRaw).mock.invocationCallOrder[0]).toBeLessThan(
       vi.mocked(prisma.slideDefinition.findFirst).mock.invocationCallOrder[0],

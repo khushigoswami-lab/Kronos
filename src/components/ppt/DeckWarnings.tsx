@@ -54,7 +54,9 @@ export function DeckWarnings({
             const tenureReason = membershipTenureWarningReason(warning);
             return (
               <li key={`${warning.code}:${warning.slideKey}:${index}`}>
-                {warning.code === "CHAMPION_PAGE_CAP_EXCEEDED" && "requiredPages" in warning ? (
+                {warning.code === 'STATS_CARDS_PRESENT' && 'slideCount' in warning ? (
+                  <>STATS_CARDS_PRESENT: {warning.slideCount} stats slides contain {warning.cardCount} PPT Builder cards. Their saved card values are used; Use Central Values does not change those decks.</>
+                ) : warning.code === "CHAMPION_PAGE_CAP_EXCEEDED" && "requiredPages" in warning ? (
                   <>Champion recognition will include all {warning.requiredPages} required pages; the chapter advisory limit is {warning.configuredCap}.</>
                 ) : warning.code === "ATTACHMENT_MISSING" && "reason" in warning ? (
                   <><span className="font-medium">{publicText("label" in warning ? warning.label : undefined, publicText(warning.slideKey, "Presentation"))}</span>: {publicText(warning.reason, "No presentation uploaded.")}</>

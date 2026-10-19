@@ -1,0 +1,8 @@
+-- Documentation only: never execute a destructive down migration.
+-- Retain revisions and protected history. Roll back only to an image supporting
+-- preservation, CAS and exact stats history. If unavailable, refuse stats writes.
+-- No ALTER/DROP/DELETE statements are intentionally provided.
+-- Keep the identity/archive guard, singleton DELETE/TRUNCATE refusal and
+-- transaction-bound history INSERT guard when rolling application code back.
+-- Owners/superusers can disable triggers or replace functions; use a nonowner
+-- runtime role without schema CREATE or table ownership for these protections.

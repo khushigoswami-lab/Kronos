@@ -1,4 +1,5 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
+vi.mock('@/lib/prisma', () => ({ prisma: {} }));
 import { applyGeneratedSlideDefinitionConfig } from "../build-chapter-generated-slides";
 import {
   CANONICAL_GLOBAL_STATS,
@@ -74,10 +75,11 @@ describe("applyGeneratedSlideDefinitionConfig with Central Stats (K6.1)", () => 
     expect(slides["slide_28_global_stats"]).toBeDefined();
     expect(slides["slide_28_global_stats"].hasOverride).toBe(true);
     expect(slides["slide_28_global_stats"].title).toBe("Customized Global Stats");
-    expect(slides["slide_28_global_stats"].stats).toEqual(customStats);
+    expect(slides["slide_28_global_stats"].stats).toEqual([{ value: '100', label: 'Chapter Exclusive Stat' }]);
+    expect(customStats[0].icon).toBe('custom');
   });
 
-  it("falls back to canonical defaults if options.centralStats is omitted", () => {
+  it("refuses an unavailable source rather than assuming missing central data", () => {
     const slides: Record<string, any> = {};
     const definitions = [
       {
@@ -86,8 +88,6 @@ describe("applyGeneratedSlideDefinitionConfig with Central Stats (K6.1)", () => 
       },
     ];
 
-    applyGeneratedSlideDefinitionConfig(slides, definitions);
-
-    expect(slides["slide_28_global_stats"].stats).toEqual(CANONICAL_GLOBAL_STATS);
+    expect(() => applyGeneratedSlideDefinitionConfig(slides, definitions)).toThrow('STATS_SOURCE_UNAVAILABLE');
   });
 });

@@ -6,7 +6,7 @@ import {
   applyGeneratedSlideDefinitionConfig,
   buildChapterGeneratedSlides,
 } from "@/lib/ppt/build-chapter-generated-slides";
-import { getPlatformCentralStats } from "@/lib/central-stats";
+import { getPlatformCentralStats, StatsConfigError, isStatsSlideKey, statsCardsWarning } from "@/lib/central-stats";
 import { loadPublishedSeatingMembers } from "@/lib/ppt/seating-members";
 import {
   prepareExternalPptxPayload,
@@ -456,7 +456,7 @@ export async function POST(request: NextRequest) {
     const slideDefsWithContent = await prisma.slideDefinition.findMany({
       // A disabled original still supplies an enabled copy. Copies never own content.
       where: { chapterId, copyOfSlideId: null, isArchived: false },
-      select: { slideKey: true, config: true },
+      select: { slideKey: true, config: true, statsConfigVersion: true },
     });
     markAutoGenerateStep("slideDefs-content", {
       count: slideDefsWithContent.length,
@@ -566,7 +566,7 @@ export async function POST(request: NextRequest) {
     const centralStats = await getPlatformCentralStats();
     applyGeneratedSlideDefinitionConfig(
       slides,
-      slideDefsWithContent.filter(def => requiredContentKeys.has(def.slideKey)),
+      slideDefsWithContent.filter(def => requiredContentKeys.has(def.slideKey) && !isStatsSlideKey(def.slideKey)),
       { centralStats },
     );
 
@@ -610,8 +610,24 @@ export async function POST(request: NextRequest) {
       }
     }
 
+    // Stats resolve AFTER manual overrides so no raw request can bypass the contract.
+    const statsKeys = new Set([
+      ...slideDefsWithContent.filter(def => requiredContentKeys.has(def.slideKey) && isStatsSlideKey(def.slideKey)).map(def => def.slideKey),
+      ...Object.keys(manualSlides).filter(isStatsSlideKey),
+    ]);
+    applyGeneratedSlideDefinitionConfig(slides, [...statsKeys].map(slideKey => {
+      const stored = slideDefsWithContent.find(def => def.slideKey === slideKey);
+      const incoming = manualSlides[slideKey];
+      const config = incoming === undefined ? stored?.config
+        : incoming && typeof incoming === 'object' && !Array.isArray(incoming)
+          ? { ...(stored?.config && typeof stored.config === 'object' && !Array.isArray(stored.config) ? stored.config : {}), ...incoming } : incoming;
+      return { slideKey, config, statsConfigVersion: stored?.statsConfigVersion };
+    }), { centralStats });
+
     // After ALL original content overrides: callers cannot supply stale copy data.
     applyCopiesFollowOriginal(slides, slideCopies.map(copy => ({ copyKey: copy.id, rootKey: copy.copy_of })));
+    const cardsWarning = statsCardsWarning(Object.entries(slides).map(([slideKey, config]) => ({slideKey, config})));
+    if (cardsWarning) { generationWarnings.push(cardsWarning); console.warn(cardsWarning); }
     slideOrder = includeCopySlideOrder(slideOrder, allSlideDefs, copyIndex, sequenceKeySet ?? deckSlideIds);
     // Snapshot the selected definition inputs BEFORE empty-role/media/other
     // data-dependent omissions. These are separate from physical page origins.
@@ -927,6 +943,7 @@ export async function POST(request: NextRequest) {
       return jobSubmissionErrorResponse(error);
     }
   } catch (e) {
+    if (e instanceof StatsConfigError) return NextResponse.json({ code: e.code, error: e.code }, { status: e.status });
     console.error("[auto-generate] prepare failed:", e);
     return errorResponse("Failed to prepare PPT generation", 500);
   }

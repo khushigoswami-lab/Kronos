@@ -190,12 +190,14 @@ class JobWarning:
     """Tagged warning union; each code owns an exact serialized schema."""
 
     code: str
-    slide_key: str
+    slide_key: str | None = None
     configured_cap: int | None = None
     required_pages: int | None = None
     label: str | None = None
     reason: str | None = None
     cutoff_date: str | None = None
+    slide_count: int | None = None
+    card_count: int | None = None
 
     SLIDE_CODES: ClassVar[frozenset[str]] = frozenset({
         "SLIDE_OMITTED", "SLIDE_SKIPPED_MISSING_MEDIA",
@@ -205,6 +207,17 @@ class JobWarning:
 
     def __post_init__(self) -> None:
         _require_string(self.code, "warning code")
+        if self.code == "STATS_CARDS_PRESENT":
+            if any(value is not None for value in (
+                self.slide_key, self.configured_cap, self.required_pages,
+                self.label, self.reason, self.cutoff_date,
+            )):
+                raise ValueError("stats cards warning has an invalid schema")
+            _require_non_negative_int(self.slide_count, "warning slideCount")
+            _require_non_negative_int(self.card_count, "warning cardCount")
+            return
+        if self.slide_count is not None or self.card_count is not None:
+            raise ValueError("legacy warning has an invalid schema")
         _require_string(self.slide_key, "warning slide_key")
         if self.code in self.SLIDE_CODES:
             _require_string(self.label, "warning label")
@@ -227,6 +240,8 @@ class JobWarning:
 
     def to_dict(self) -> dict[str, Any]:
         self.__post_init__()
+        if self.code == "STATS_CARDS_PRESENT":
+            return {"code": self.code, "slideCount": self.slide_count, "cardCount": self.card_count}
         if self.code in self.SLIDE_CODES:
             res: dict[str, Any] = {
                 "code": self.code, "slide_key": self.slide_key,
@@ -244,6 +259,8 @@ class JobWarning:
 
     def to_public_dict(self) -> dict[str, Any]:
         self.__post_init__()
+        if self.code == "STATS_CARDS_PRESENT":
+            return {"code": self.code, "slideCount": self.slide_count, "cardCount": self.card_count}
         if self.code in self.SLIDE_CODES:
             res: dict[str, Any] = {
                 "code": self.code, "slideKey": self.slide_key,
@@ -264,6 +281,9 @@ class JobWarning:
         if not isinstance(value, dict):
             raise ValueError("warning must be an object")
         _require_string(value.get("code"), "warning code")
+        if value["code"] == "STATS_CARDS_PRESENT":
+            _require_keys(value, {"code", "slideCount", "cardCount"}, "warning")
+            return cls(code=value["code"], slide_count=value["slideCount"], card_count=value["cardCount"])
         if value.get("code") in cls.SLIDE_CODES:
             actual = set(value)
             if not (actual == {"code", "slide_key", "label", "reason"} or actual == {"code", "slide_key", "label", "reason", "cutoff_date"}):
@@ -277,6 +297,9 @@ class JobWarning:
         if not isinstance(value, dict):
             raise ValueError("public warning must be an object")
         _require_string(value.get("code"), "warning code")
+        if value["code"] == "STATS_CARDS_PRESENT":
+            _require_keys(value, {"code", "slideCount", "cardCount"}, "public warning")
+            return cls(code=value["code"], slide_count=value["slideCount"], card_count=value["cardCount"])
         if value.get("code") in cls.SLIDE_CODES:
             actual = set(value)
             if not (actual == {"code", "slideKey", "label", "reason"} or actual == {"code", "slideKey", "label", "reason", "cutoffDate"}):

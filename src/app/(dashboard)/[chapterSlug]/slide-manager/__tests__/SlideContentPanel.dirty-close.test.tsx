@@ -55,7 +55,8 @@ function mount() {
   }
   return { ...render(<Editor />), closed, saved };
 }
-function change(value = "11,708") {
+async function change(value = "11,708") {
+  await waitFor(() => expect(screen.getByLabelText("Stat 1 value")).toBeEnabled());
   fireEvent.change(screen.getByLabelText("Stat 1 value"), { target: { value } });
 }
 async function closeVia(path: string) {
@@ -68,7 +69,8 @@ async function closeVia(path: string) {
 
 beforeEach(() => {
   vi.stubGlobal("PointerEvent", MouseEvent);
-  persist.mockReset().mockResolvedValue({});
+  vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({data:{config:slide().config,statsConfigVersion:0,centralStats:{available:true,revision:0}}}))));
+  persist.mockReset().mockImplementation(async (payload: {expectedRevision?:number}) => ({data:{statsConfigVersion:(payload.expectedRevision ?? 0)+1}}));
   vi.spyOn(Date.prototype, "toLocaleTimeString").mockReturnValue("14:32");
 });
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
@@ -76,7 +78,7 @@ afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 describe("N04 actual Sheet close paths", () => {
   it.each(["Close", "Cancel", "backdrop", "Escape"])("dirty %s asks; Cancel retains draft; Discard closes", async (path) => {
     const { closed } = mount();
-    change();
+    await change();
     await closeVia(path);
     const dialog = await screen.findByRole("dialog", { name: "Discard your changes?" });
     expect(closed).not.toHaveBeenCalled();
@@ -99,7 +101,7 @@ describe("N04 actual Sheet close paths", () => {
 
   it("Escape dismisses only the discard dialog and keeps the editor draft", async () => {
     const { closed } = mount();
-    change();
+    await change();
     await closeVia("Escape");
     await screen.findByRole("dialog", { name: "Discard your changes?" });
     await userEvent.keyboard("{Escape}");
@@ -112,18 +114,18 @@ describe("N04 actual Sheet close paths", () => {
 describe("N04 saves", () => {
   it("stays open after save, shows persistent local time, then clears it on editing", async () => {
     const { closed, saved } = mount();
-    change();
+    await change();
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(await screen.findByText("Saved 14:32")).toBeVisible();
     expect(screen.getByRole("dialog", { name: "global stats" })).toBeVisible();
     expect(screen.queryByText("Unsaved")).not.toBeInTheDocument();
     expect(saved).toHaveBeenCalledWith({ id: "global", config: {
-      stats: [{ value: "11,708", label: "Chapters", _rowId: "stat-1" }], layout: "stats",
+      stats: [{ value: "11,708", label: "Chapters" }], hasOverride: true,
     } });
     expect(closed).not.toHaveBeenCalled();
     fireEvent.focus(screen.getByLabelText("Stat 1 value"));
     expect(screen.getByText("Saved 14:32")).toBeVisible();
-    change("11,709");
+    await change("11,709");
     expect(screen.queryByText("Saved 14:32")).not.toBeInTheDocument();
     expect(screen.getByText("Unsaved")).toBeVisible();
   });
@@ -132,12 +134,12 @@ describe("N04 saves", () => {
     const pending = deferred();
     persist.mockReturnValueOnce(pending.promise);
     const { closed, saved } = mount();
-    change();
+    await change();
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(screen.getByLabelText("Stat 1 value")).toBeEnabled();
     expect(screen.getByRole("button", { name: /Saving/ })).toBeDisabled();
-    change("11,709");
-    await act(async () => pending.resolve({}));
+    await change("11,709");
+    await act(async () => pending.resolve({data:{statsConfigVersion:1}}));
     expect(screen.getByLabelText("Stat 1 value")).toHaveValue("11,709");
     expect(screen.getByText("Unsaved")).toBeVisible();
     expect(screen.queryByText(/^Saved /)).not.toBeInTheDocument();
@@ -152,10 +154,10 @@ describe("N04 saves", () => {
     }) }));
   });
 
-  it("failure preserves the draft and shows the error for retry", async () => {
-    persist.mockRejectedValueOnce(new Error("Unable to save stats"));
+  it("validation failure preserves the draft and shows the error for retry", async () => {
+    persist.mockRejectedValueOnce(Object.assign(new Error("Unable to save stats"),{status:422}));
     const { closed } = mount();
-    change();
+    await change();
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(await screen.findByText("Unable to save stats")).toBeVisible();
     expect(screen.getByLabelText("Stat 1 value")).toHaveValue("11,708");
@@ -169,7 +171,7 @@ describe("N04 saves", () => {
   it("same-slide refetch preserves the draft and saved feedback", async () => {
     const props = { slide: slide(), chapterId: "chapter", open: true, onOpenChange: vi.fn() };
     const view = render(<SlideContentPanel {...props} />);
-    change();
+    await change();
     view.rerender(<SlideContentPanel {...props} slide={slide("global", "server value")} />);
     expect(screen.getByLabelText("Stat 1 value")).toHaveValue("11,708");
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
@@ -184,14 +186,14 @@ describe("N04 saves", () => {
     persist.mockReturnValueOnce(pending.promise);
     const props = { slide: slide(), chapterId: "chapter", open: true, onOpenChange: vi.fn(), onSaved: vi.fn() };
     const view = render(<SlideContentPanel {...props} />);
-    change();
+    await change();
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     if (transition === "reopen") view.rerender(<SlideContentPanel {...props} open={false} />);
     view.rerender(<SlideContentPanel {...props}
       slide={transition === "switch" ? slide("india", "53,882cr") : slide()}
       chapterId={transition === "chapter" ? "another-chapter" : "chapter"} />);
-    change("new session draft");
-    await act(async () => pending.resolve({}));
+    await change("new session draft");
+    await act(async () => pending.resolve({data:{statsConfigVersion:1}}));
     expect(screen.getByLabelText("Stat 1 value")).toHaveValue("new session draft");
     expect(screen.getByText("Unsaved")).toBeVisible();
     expect(screen.queryByText(/^Saved /)).not.toBeInTheDocument();
@@ -204,7 +206,7 @@ describe("N04 saves", () => {
     persist.mockReturnValueOnce(pending.promise);
     const props = { slide: slide(), chapterId: "chapter", open: true, onOpenChange: vi.fn() };
     const view = render(<SlideContentPanel {...props} />);
-    change();
+    await change();
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     view.rerender(<SlideContentPanel {...props} open={false} />);
     view.rerender(<SlideContentPanel {...props} />);

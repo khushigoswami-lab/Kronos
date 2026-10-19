@@ -24,6 +24,42 @@ NOW = datetime(2026, 8, 26, 8, 30, tzinfo=timezone.utc)
 JOB_ID = "11111111-1111-4111-8111-111111111111"
 
 
+def test_stats_cards_warning_survives_worker_and_http_status(tmp_path):
+    from full_generation import GenerationResult
+    from ppt_jobs.manager import PptJobManager
+    from ppt_jobs.models import JobRequest
+    from ppt_jobs.store import JobStore
+    from pptx import Presentation
+
+    counts = {"code": "STATS_CARDS_PRESENT", "slideCount": 1, "cardCount": 2}
+    champion = {"code": "CHAMPION_PAGE_CAP_EXCEEDED", "slideKey": "champions",
+                "configuredCap": 1, "requiredPages": 2}
+    omitted = {"slide_key": "bad", "label": "Test", "reason": "Missing layout."}
+    def render(payload, output_path):
+        prs = Presentation()
+        prs.slides.add_slide(prs.slide_layouts[6])
+        prs.save(output_path)
+        return GenerationResult(1, ["good"], [omitted])
+
+    store = JobStore(tmp_path / "jobs")
+    record, _ = store.create_or_get(JobRequest("d" * 64, "chapter", "deck.zip",
+                                              {"warnings": [counts, champion]}, []))
+    manager = PptJobManager(store, tmp_path / "downloads", renderer=render,
+                            allowed_attachment_roots=[], min_free_bytes=0)
+    manager._run_job(record.job_id)
+    assert store.load(record.job_id).status is JobStatus.READY
+    resumed = PptJobManager(JobStore(tmp_path / "jobs"), tmp_path / "downloads",
+                            allowed_attachment_roots=[], min_free_bytes=0)
+    app = Flask(__name__)
+    app.register_blueprint(create_jobs_blueprint(resumed))
+    with app.test_client() as client:
+        response = client.get(f"/jobs/{record.job_id}")
+        assert response.status_code == 200
+        assert response.json["warnings"] == [counts, champion, {
+            "code": "SLIDE_OMITTED", "slideKey": "bad", "label": "Test", "reason": "Missing layout.",
+        }]
+
+
 def valid_request(fingerprint="a" * 64):
     return {
         "fingerprint": fingerprint,

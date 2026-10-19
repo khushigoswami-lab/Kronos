@@ -1,4 +1,5 @@
 "use client";
+import { DeckWarnings } from "@/components/ppt/DeckWarnings";
 
 import { useState, useEffect, useCallback, useRef, useMemo, useContext } from "react";
 import { QueryClientContext } from "@tanstack/react-query";
@@ -134,6 +135,7 @@ export default function PPTBuilderPage() {
 
   const [meetingConfig, setMeetingConfig] = useState<SlideDef[]>([]);
   const [meetingData, setMeetingData] = useState<MeetingData>({ slides: {}, enabled: {} });
+  const [draftWarnings, setDraftWarnings] = useState<import("@/lib/ppt/jobs/types").PptJobWarning[]>([]);
   const [draftRevision, setDraftRevision] = useState(0);
   const [allNames, setAllNames] = useState<string[]>([]);
   const [membersList, setMembersList] = useState<any[]>([]);
@@ -229,11 +231,12 @@ export default function PPTBuilderPage() {
             if (!cancelled) setMode("auto");
             return;
           }
-          const draft = await draftResponse.json() as { payload?: MeetingData; revision?: number };
+          const draft = await draftResponse.json() as { payload?: MeetingData; revision?: number; warnings?: import("@/lib/ppt/jobs/types").PptJobWarning[] };
           const payload = draft.payload ?? { slides: {}, enabled: {} };
           if (!cancelled) {
             setMeetingData({ slides: payload.slides ?? {}, enabled: payload.enabled ?? {} });
             setDraftRevision(draft.revision ?? 0);
+            setDraftWarnings(draft.warnings ?? []);
           }
         }
       } catch {
@@ -254,13 +257,14 @@ export default function PPTBuilderPage() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ revision: draftRevision, payload }),
     });
-    const body = await response.json().catch(() => null) as { error?: string; payload?: MeetingData; revision?: number } | null;
+    const body = await response.json().catch(() => null) as { error?: string; payload?: MeetingData; revision?: number; warnings?: import("@/lib/ppt/jobs/types").PptJobWarning[] } | null;
     if (!response.ok || !body?.payload || typeof body.revision !== "number") {
       throw new Error(body?.error ?? "Unable to save PPT draft");
     }
     const saved = { slides: body.payload.slides ?? {}, enabled: body.payload.enabled ?? {} };
     setMeetingData(saved);
     setDraftRevision(body.revision);
+    setDraftWarnings(body.warnings ?? []);
     return saved;
   }, [draftRevision, selectedChapterId]);
   // ── Name selection ──
@@ -584,6 +588,7 @@ export default function PPTBuilderPage() {
 
   return (
     <div className="space-y-4 pb-20">
+      <DeckWarnings warnings={draftWarnings} />
       {/* R13 MR-A — Auto-Generate moved to /slide-manager.
           The page stays accessible (manual builder + form-based flows still
           work) but the primary auto-generate flow now lives on Slide
