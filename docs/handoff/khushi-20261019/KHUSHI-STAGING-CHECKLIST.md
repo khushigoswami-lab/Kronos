@@ -60,22 +60,22 @@ Part A cards only make sense after the combined merge request for last night's w
 
 **Reserve QA Test.** Cards that change QA Test (switches, order, stats, settings) must not run while anyone else generates a deck or edits QA Test. Tell Sasha the time you hold it. Every such card has a restore step with its own picture.
 
-**Questions only Sasha can answer.** A card that depends on one is BLOCKED until he answers.
+**Sasha's answers (19 Oct 2026).** Use these; no card is BLOCKED on a question any more, except the retired-chapter part of S5.5.
 
-| # | Question | Cards |
+| # | Answer | Cards |
 |---|---|---|
-| Q1 | What should the tenure line on a member slide show: which date field and which wording? | A6, K3.5 |
-| Q2 | Which slide is the circular ring slide, and what should it look like? | A5 |
-| Q3 | Confirm that an LT member may open "Share with your members" and see the PIN through the new share route (and not in the normal chapter record). | A21, K6.2 |
-| Q4 | Is there a way to make a QA Test member inactive and back, from the app? If not, who prepares one inactive role holder? | K3.1, K3.2 |
-| Q5 | Is the synthetic QA run for the R&T lock approved? Until yes, post-lock checks stay BLOCKED. | K4.2, K4.3 |
-| Q6 | Which are the chapter default roles QA Test should have? | S1.7 |
-| Q7 | Which member upload page did the earlier S4.3 proof use, and where are the four test files? | S4.3 |
-| Q8 | How is the "last chapter was retired" case set up, and what is the approved unknown-chapter address? | S5.5 |
-| Q9 | Which QA Test members were removed less than 30 days ago, more than 30 days ago, or are waiting? | S7.1 |
-| Q10 | The Showrunner meeting-build checks leave test rows (the app has no delete button for them). Is that acceptable on QA Test? | A20b |
-| Q11 | Which of Slide Manager and PPT Builder should each kind of Showrunner be able to open? (The login with only the Showrunner page cannot open Slide Manager; PPT Builder is marked Super Admin only in the menu.) | A20, K6.2 |
-| Q12 | Birthday slide order: Sasha deferred this to a later release (19 Oct). Do not test it. | none |
+| Q1 | The tenure line shows **whole years only**, from the member's **cumulative** BNI months (people who leave and rejoin keep their earlier time): "1 Year In BNI", "3 Years In BNI". Under 12 months shows **no line at all**. It does NOT come from the join date. | A6, K3.5 |
+| Q2 | The "ring" is the coloured frame around the member photo on **Weekly Presentation** and **Referrals & Testimonials** slides. Sasha wants a **thin ring outside the picture**; today it is a thick frame drawn over the photo edge. That is a NEW change for later, so A5 now only records how it looks today. | A5 |
+| Q3 | Yes: an LT member may open "Share with your members" and see the PIN there (never in the normal chapter details). | A21, K6.2 |
+| Q4 | Yes, in the app: **Members** page > the test member's **Edit** > **Status** > **Inactive** > **Save**. Restore the same way with **Active**. Use only a QA Test member, never Kronos. If the Edit form has no Status field, mark the card BLOCKED with a picture. | K3.1, K3.2, S7.1 |
+| Q5 | Yes, the synthetic R&T lock run is approved, on QA Test only. | K4.2, K4.3 |
+| Q6 | QA Test should have exactly these 27 default roles, each once: President; Vice President; Secretary / Treasurer; LVH; Visitor Host; Education Coordinator; Attendance Coordinator; Showrunner; Membership Committee; Extended LT; Mentor Coordinator; Mentor; Event Announcement; Announcement; Go Green Announcement; Silver Sponsor 1; Silver Sponsor 2; Silver Sponsor 3; Silver Sponsor A; Silver Sponsor B; Silver Sponsor C; Silver Sponsor D; Silver Sponsor E; Silver Sponsor F; Fastest Finger First; Champions of the Month; Success Story. Extra roles someone added by hand are fine; a missing or doubled default is NOT OK. | S1.7 |
+| Q7 | Use the member photo upload on a QA Test member's profile (Members > member > Profile > photo). Make the four files yourself: (1) a real JPEG photo, (2) a real PNG picture, (3) `test.svg`: open Notepad, type `<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"></svg>`, Save As with type "All files" and name `test.svg`; (4) copy `test.svg` and rename the copy `test-svg.jpg`. In the upload file picker, switch the file type to **All files** to see the SVG. | S4.3 |
+| Q8 | Skip the "last chapter was retired" and unknown-chapter parts: mark them BLOCKED (they need a special setup). Test the rest of S5.5. | S5.5 |
+| Q9 | Make your own example with Q4: set one QA Test member Inactive today. It must leave **Active Members** and appear in **Recently Removed (30d)**; restore it to Active afterwards. The ">30 days" archive and "waiting" cases cannot be created by hand; the automatic tests cover them, so do not test them. | S7.1 |
+| Q10 | Yes, the test rows left by the Showrunner build check are acceptable on QA Test. | A20b |
+| Q11 | Keep today's rules: **PPT Builder** is Super Admin only, and the Showrunner-page-only login cannot open **Slide Manager**. Being turned away from those pages is the CORRECT result: mark that row OK with a picture. | A18-A20, K6.2 |
+| Q12 | Birthday slide order: deferred to a later release. Do not test it. | none |
 
 
 
@@ -88,8 +88,8 @@ Part A cards only make sense after the combined merge request for last night's w
 | A3 | combined MR | Visitor slides keep every entry readable |
 | A4 | combined MR | Champions slides list members A to Z |
 | A4b | combined MR | Green Smiley Members slide lists members A to Z |
-| A5 | combined MR | The circular ring slide looks right |
-| A6 | combined MR | Tenure shown from join date |
+| A5 | combined MR | The photo ring on Weekly and R&T slides (record only) |
+| A6 | combined MR | "Years In BNI" shows whole cumulative years |
 | A7 | combined MR | Stats editor: Central and Customize behave as described |
 | A8 | combined MR | Two tabs saving different stats edits: the second is refused and keeps what was typed |
 | A9 | combined MR | Change central stats, see inheriting slides follow, then restore |
@@ -132,7 +132,7 @@ Part A cards only make sense after the combined merge request for last night's w
 | S4.3 | !464 | Member image uploads reject SVG files visibly |
 | S4.4 | !455 | A Showrunner-only login lands on the correct page |
 | S5.5 | !455 | Super Admin returns to an active chapter |
-| S7.1 | !479 | Member lists separate active, recently removed and archived people |
+| S7.1 | !479 | Member lists separate active and recently removed people |
 
 ## Part A: last night's work (do after the combined merge request is merged and staging shows its SHA)
 
@@ -261,61 +261,38 @@ Result: [ ] OK   [ ] NOT OK     Proof files: ______     Note (one sentence, only
 **If it is not as described:** NOT OK; also save `A4b_FAIL_green-smiley-order.png`; write which two names are the wrong way round.
 Result: [ ] OK   [ ] NOT OK     Proof files: ______     Note (one sentence, only if NOT OK): ______
 
-### A5 - The circular ring slide looks right
+### A5 - The photo ring on Weekly and R&T slides (record only)
 
-**Needs:** deck from A1; Sasha’s identification of the exact circular-ring slide and layout, including what intentional overlaps, if any, are expected.
+**Needs:** deck from A1.
 **Do:**
-1. Open `https://staging.letsdoitsmartly.com/qa-test/slide-manager`.
-2. Locate the slide identified for this check.
-3. Open the extracted `main.pptx` in PowerPoint.
-4. Press F5.
-5. Go to that exact slide.
+1. Open the extracted `main.pptx` in PowerPoint and press F5.
+2. Go to one **Weekly Presentation** slide of a member with a photo.
+3. Go to one **Referrals & Testimonials** slide of a member with a photo.
 
-Do not choose a different slide simply because it contains a circle. Missing identification means BLOCKED.
+**You should see (OK):** the photo has a coloured frame, the frame does not cover the face, and nothing else on the slide (number box, arrows, text) is cut. Sasha wants a thin ring OUTSIDE the photo later; that is a new change, so a thick frame today is NOT a failure.
 
-**You should see (OK):**
+**Take this proof:** `A5_weekly-ring_slideNN.png` and `A5_rnt-ring_slideNN.png`, each the full F5 slide.
 
-- The identified ring is round, without visibly flattened or stretched sides.
-- Photos sit in their intended places.
-- Captions remain readable and do not run into photos or neighbouring shapes.
-- The arrangement matches the supplied reference, including any explicitly approved overlap.
-
-**Take this proof:**
-
-- `A5_ring-slide-reference.png` — must show the identified slide row and layout information in QA Test, staging address bar, and Windows clock/date.
-- `A5_circular-ring_slideNN.png` — must show the complete identified F5 slide, including the ring, photos and captions.
-
-**If it is not as described:** Mark NOT OK; save `A5_FAIL_circular-ring.png` showing the actual result; write one sentence.
+**If it is not as described:** mark NOT OK; save `A5_FAIL_ring.png`; write one sentence.
 Result: [ ] OK   [ ] NOT OK     Proof files: ______     Note (one sentence, only if NOT OK): ______
 
-### A6 - Tenure shown from join date
+### A6 - "Years In BNI" shows whole cumulative years
 
-**Needs:** deck from A1; identified synthetic QA Test member; saved join date visible in the app; deck meeting date; Sasha’s confirmed calculation rule and exact expected tenure wording.
+**Needs:** a deck of the staging **Kronos** chapter (only generate it; change nothing in Kronos) and the `Length_of_Membership.csv` Sasha gives you. QA Test members have no BNI months, so they show no line. Pick from the CSV two members with 12 months or more and one with less than 12.
 **Do:**
-1. Open `https://staging.letsdoitsmartly.com/qa-test/members`.
-2. Open the identified test member’s saved details.
-3. Record the saved **Join Date**.
-4. Open the extracted `main.pptx` in PowerPoint.
-5. Press F5.
-6. Go to that member’s presentation slide.
-7. Compare the displayed tenure with the expected wording calculated for the recorded meeting date.
-
-Do not change the member’s dates for this card. A plausible-looking number, or Aster’s previously saved six-month value, does not prove that the join date was used.
+1. Open the extracted `main.pptx` in PowerPoint and press F5.
+2. Find the **Weekly Presentation** slides of the two members with 12 months or more.
+3. Find the same members' **Referrals & Testimonials** slides.
+4. Find the Weekly slide of the member with less than 12 months.
 
 **You should see (OK):**
+- Steps 2 and 3: one line reading "N Years In BNI" (or "1 Year In BNI"), where N = their months divided by 12, rounded down (30 months = "2 Years In BNI").
+- Step 4: no "In BNI" line at all.
+- The line is complete, readable and does not touch the photo or the countdown.
 
-- The slide belongs to the identified member.
-- The displayed tenure exactly matches the approved expectation for that join date and meeting date.
-- The tenure line is complete and readable.
+**Take this proof:** `A6_years-weekly_slideNN.png`, `A6_years-rnt_slideNN.png`, `A6_under-1-year_slideNN.png` (full F5 slides).
 
-Without the confirmed calculation rule and a suitable test member, mark BLOCKED.
-
-**Take this proof:**
-
-- `A6_join-date-reference.png` — must show the synthetic member’s name and saved **Join Date**, the recorded meeting date in the staging download dialog alongside, staging address bar, and Windows clock/date.
-- `A6_tenure_slideNN.png` — must show the member’s F5 slide with the name and complete tenure line.
-
-**If it is not as described:** Mark NOT OK; save `A6_FAIL_tenure.png` showing the actual result; write one sentence.
+**If it is not as described:** mark NOT OK; save `A6_FAIL_tenure.png`; write one sentence.
 Result: [ ] OK   [ ] NOT OK     Proof files: ______     Note (one sentence, only if NOT OK): ______
 
 ### A7 - Stats editor: Central and Customize behave as described
@@ -772,7 +749,7 @@ Before you start, take a picture of each original value and the existing protect
 | Protected President role | Same role editor | `President` in “Role Name”; leave slide selections unchanged | “Create Role” |
 | Protected VP role | Same role editor | `Vice President` in “Role Name”; leave slide selections unchanged | “Create Role” |
 
-If a login is turned away from Slide Manager or PPT Builder (a page saying you have no access, or a redirect), take one picture of what you see, write BLOCKED and the page name in the Note, and go on to the next row. This is expected for the login whose only allowed page is the Showrunner page; Sasha decides whether the other logins are meant to reach these pages (question Q11).
+If a login is turned away from PPT Builder, or the Showrunner-page-only login is turned away from Slide Manager (a page saying you have no access, or a redirect), that is CORRECT (Q11): take one picture of what you see, mark that row OK, and go on to the next row. This is expected for the login whose only allowed page is the Showrunner page; Sasha decides whether the other logins are meant to reach these pages (question Q11).
 
 For the first three rows, use all eight steps. For each protected-role row, use steps 1–3 only: a refusal must leave nothing to restore. Close the refused dialog before the next row. If a protected role is actually created, stop this card and record NOT OK.
 
@@ -1207,12 +1184,12 @@ Result: [ ] OK   [ ] NOT OK     Proof files: ______     Note (one sentence, only
 
 ### K3.1 (MR !454) - An inactive holder does not block Assignments
 
-**Needs:** one synthetic QA Test role holder; missing browser instructions for changing and restoring that member’s status; original status and assignment pictures.
+**Needs:** one synthetic QA Test role holder; the Q4 steps in section 3 for changing and restoring that member’s status; original status and assignment pictures.
 **Do:**
 
 1. Before you start, take pictures of the holder at `https://staging.letsdoitsmartly.com/qa-test/members` and their assignments at `https://staging.letsdoitsmartly.com/qa-test/assignments`.
 2. If the missing browser instructions have not been supplied, mark BLOCKED and stop this card.
-3. Set the holder inactive using those supplied instructions.
+3. Set the holder inactive using the Q4 steps in section 3.
 4. Open `https://staging.letsdoitsmartly.com/qa-test/assignments`.
 5. Change another ordinary assignment.
 6. Click **Save Changes**.
@@ -1236,7 +1213,7 @@ Result: [ ] OK   [ ] NOT OK     Proof files: ______     Note (one sentence, only
 
 ### K3.2 (MR !454) - Inactive members disappear from role and sponsor slides
 
-**Needs:** K3.1’s missing status-change/restoration instructions, a synthetic holder with known role and sponsor slides, and original pictures; use the deck from A1, or generate a new one while that holder is inactive.
+**Needs:** the Q4 steps in section 3, a synthetic holder with known role and sponsor slides, and original pictures; use the deck from A1, or generate a new one while that holder is inactive.
 **Do:**
 
 1. Before you start, take pictures of the member’s original status and assignments.
@@ -1527,12 +1504,12 @@ Result: [ ] OK   [ ] NOT OK     Proof files: ______     Note (one sentence, only
 
 ### S1.7 (MR !460) - QA Test has the expected chapter defaults
 
-**Needs:** missing exact expected default-role list from Sasha; existing QA Test chapter and staging Super Admin session.
+**Needs:** the 27-role list in Q6 (section 3); existing QA Test chapter and staging Super Admin session.
 **Do:**
 
 1. Open `https://staging.letsdoitsmartly.com/qa-test/roles`.
-2. If the expected default list is missing, mark BLOCKED; do not create another chapter to guess it.
-3. Compare the existing roles with the supplied list once available.
+2. Do not create another chapter.
+3. Compare the existing roles with the Q6 list.
 
 **You should see (OK):**
 
@@ -1549,10 +1526,10 @@ Result: [ ] OK   [ ] NOT OK     Proof files: ______     Note (one sentence, only
 
 ### S4.3 (MR !464) - Member image uploads reject SVG files visibly
 
-**Needs:** missing exact QA Test member-upload page from the earlier proof, four synthetic files—SVG, SVG renamed `.jpg`, real JPEG and PNG—and original profile/settings pictures.
+**Needs:** the page and the four files described in Q7 (section 3): four synthetic files—SVG, SVG renamed `.jpg`, real JPEG and PNG—and original profile/settings pictures.
 **Do:**
 
-1. If the exact existing upload page is unavailable, mark BLOCKED and stop this card.
+1. Open the Q7 page for a QA Test member.
 2. Before you start, take a picture of the original profile and relevant settings.
 3. Try uploading the synthetic SVG through that page’s image-upload control.
 4. Try uploading the SVG renamed `.jpg` through the same control.
@@ -1629,30 +1606,21 @@ Result: [ ] OK   [ ] NOT OK     Proof files: ______     Note (one sentence, only
 **If it is not as described:** mark NOT OK; save `S5.5_FAIL_chapter.png` showing the wrong destination or missing prerequisite; write one sentence.
 Result: [ ] OK   [ ] NOT OK     Proof files: ______     Note (one sentence, only if NOT OK): ______
 
-### S7.1 (MR !479) - Member lists separate active, recently removed and archived people
+### S7.1 (MR !479) - Member lists separate active and recently removed people
 
-**Needs:** named existing synthetic examples removed less than 30 days ago, removed more than 30 days ago, and waiting members; missing age examples or outstanding review fixes mean BLOCKED.
+**Needs:** one QA Test member you may switch (see Q4 in section 3).
 **Do:**
+1. Open `https://staging.letsdoitsmartly.com/qa-test/members`. In **Active Members**, find the member.
+2. Set the member **Inactive** (Q4 steps).
+3. Look at **Active Members** again.
+4. Select **Recently Removed (30d)**.
+5. Set the member back to **Active** and look at **Active Members** again.
 
-1. Open `https://staging.letsdoitsmartly.com/qa-test/members`.
-2. Inspect **Active Members**.
-3. Select **Recently Removed (30d)**.
-4. Select **Archived (>30d)**.
-5. Select **All Members** to inspect the supplied waiting examples.
-6. Open the older archived example’s details using its eye icon.
+**You should see (OK):** after step 2 the member is gone from Active Members and is listed in Recently Removed (30d); after step 5 the member is back in Active Members.
 
-**You should see (OK):**
+**Take this proof:** `S7.1_member-lists.mp4` showing the staging address bar, Windows clock/date and steps 1-5; keep phone numbers and emails out of view.
 
-- Inactive examples are absent from **Active Members**.
-- The recent-removal example appears in **Recently Removed (30d)**.
-- The older example appears in **Archived (>30d)** and its retained details remain available.
-- Waiting examples have not been archived.
-
-**Take this proof:**
-
-- `S7.1_member-lists.mp4` — must show the staging address bar, Windows clock/date, each selected filter, named examples and retained archived-member details; keep private member information out of view.
-
-**If it is not as described:** mark NOT OK; save `S7.1_FAIL_members.png` showing the wrong list or missing prerequisite; write one sentence.
+**If it is not as described:** mark NOT OK; save `S7.1_FAIL_members.png`; write one sentence.
 Result: [ ] OK   [ ] NOT OK     Proof files: ______     Note (one sentence, only if NOT OK): ______
 
 ## Part C: no action needed

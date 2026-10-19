@@ -59,6 +59,7 @@ Why: Ronak's and Deepak's details went to their inactive duplicate records, and 
 1. Settings > Automation > Fetch Reports offers Chapter Roster and Member Training as well as PALMS, Sponsor and Slips Audit.
 2. The profile fetch updates the ACTIVE member when an ACTIVE and an inactive/archived record share a name or email, and never writes to the inactive one.
 3. Membership length ("N Years In BNI") is filled from a BNI report or upload, not a hand-run CSV script.
+4. The photo frame on Weekly Presentation and R&T slides becomes a **thin ring outside the photo** (today a thick 6pt frame is drawn over the photo edge). It must not touch the number box or the arrows.
 
 **Done when:** it is merged into `next`, staging shows it, and a staging deck shows the right category, company and years for a member who has an inactive duplicate.
 
