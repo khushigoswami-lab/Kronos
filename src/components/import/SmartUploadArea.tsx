@@ -48,8 +48,6 @@ const REPORT_TYPE_LABELS: Record<BniReportType, string> = {
   PALMS: "PALMS Report",
   SLIPS_AUDIT: "Slips Audit Report",
   SPONSOR: "Sponsor Report",
-  CHAPTER_ROSTER: "Chapter Roster",
-  MEMBER_TRAINING: "Member Training",
   VISITOR: "Visitor Report",
 };
 
@@ -57,8 +55,6 @@ const REPORT_TYPE_COLORS: Record<BniReportType, string> = {
   PALMS: "bg-status-info text-status-info-text",
   SLIPS_AUDIT: "bg-status-info text-status-info-text",
   SPONSOR: "bg-status-success text-status-success-text",
-  CHAPTER_ROSTER: "bg-blue-100 text-blue-800",
-  MEMBER_TRAINING: "bg-amber-100 text-amber-800",
   VISITOR: "bg-purple-100 text-purple-800",
 };
 
