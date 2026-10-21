@@ -3,7 +3,7 @@ import { NextRequest } from "next/server";
 
 const { mockWithClaimedSubmission, mockAppendRevision, mockBuildEnvelope, mockTx } = vi.hoisted(() => {
   const mockTx = {
-    member: { findMany: vi.fn() },
+    member: { findMany: vi.fn(), update: vi.fn() },
     memberProfile: { findUnique: vi.fn(), upsert: vi.fn() },
     bniFetchHistory: { create: vi.fn() },
     profileDraft: { findUnique: vi.fn(), update: vi.fn() },
@@ -193,4 +193,82 @@ describe("POST /api/internal/bni-fetch/submit-profile — claimed canonical prof
     expect(mockTx.memberProfile.upsert).not.toHaveBeenCalled();
     expect(json).toMatchObject({ success: true, refreshed: 0, skippedAmbiguous: 1 });
   });
+
+  it("updates the ACTIVE member when an ACTIVE and an INACTIVE/ARCHIVED record share a name or email, never writing to the inactive one", async () => {
+    mockTx.member.findMany.mockResolvedValue([
+      {
+        id: "inactive-duplicate",
+        firstName: "Nikunj",
+        lastName: "Trivedi",
+        email: "nikunj@example.com",
+        bniConnectId: null,
+        status: "INACTIVE",
+        isArchived: true,
+        company: "Stale Inactive Co",
+        category: "Stale Category",
+        phone: "0000000000",
+        joinDate: new Date("2015-01-01Z"),
+        bniTotalMonths: null,
+      },
+      {
+        id: "active-member",
+        firstName: "Nikunj",
+        lastName: "Trivedi",
+        email: "nikunj@example.com",
+        bniConnectId: null,
+        status: "ACTIVE",
+        isArchived: false,
+        company: "Old Active Co",
+        category: "Old Category",
+        phone: "1111111111",
+        joinDate: new Date("2020-01-01Z"),
+        bniTotalMonths: null,
+      },
+    ]);
+
+    const response = await POST(buildRequest({ rosterHtml: ROSTER_HTML, trainingHtml: TRAINING_HTML }));
+    const json = await response.json();
+
+    expect(response.status).toBe(200);
+    // Profile updated for the active member only
+    expect(mockTx.memberProfile.upsert).toHaveBeenCalledWith(expect.objectContaining({
+      where: { memberId: "active-member" },
+      update: expect.objectContaining({
+        companyName: "TechnoDoc Solutions",
+        bniCategory: "IT Consultant",
+      }),
+    }));
+    // Member table updated for the active member only
+    expect(mockTx.member.update).toHaveBeenCalledWith(expect.objectContaining({
+      where: { id: "active-member" },
+      data: expect.objectContaining({
+        company: "TechnoDoc Solutions",
+        category: "IT Consultant",
+        phone: "9876543210",
+        bniTotalMonths: expect.any(Number),
+      }),
+    }));
+    // Inactive duplicate is never targeted
+    expect(mockTx.memberProfile.upsert).not.toHaveBeenCalledWith(expect.objectContaining({
+      where: { memberId: "inactive-duplicate" },
+    }));
+    expect(mockTx.member.update).not.toHaveBeenCalledWith(expect.objectContaining({
+      where: { id: "inactive-duplicate" },
+    }));
+    expect(json).toMatchObject({ success: true, refreshed: 1, skippedAmbiguous: 0, skippedUnknown: 0 });
+  });
+
+  describe("calculateTenureMonths", () => {
+    it("calculates tenure months correctly against a reportMonth", async () => {
+      const { calculateTenureMonths } = await import("../route");
+      // 2020-06-01 to 2026-10 => 6 years and 4 months = 76 months
+      expect(calculateTenureMonths(new Date("2020-06-01T00:00:00Z"), "2026-10")).toBe(76);
+      // 2025-10-15 to 2026-10 => 12 months
+      expect(calculateTenureMonths(new Date("2025-10-15T00:00:00Z"), "2026-10")).toBe(12);
+      // Future join date returns 0
+      expect(calculateTenureMonths(new Date("2027-01-01T00:00:00Z"), "2026-10")).toBe(0);
+    });
+  });
 });
+
+
