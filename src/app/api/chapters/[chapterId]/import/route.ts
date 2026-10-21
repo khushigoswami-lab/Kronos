@@ -16,6 +16,7 @@ import { z } from "zod";
 import { processImport, processPdfImport, processSponsorImport } from "@/lib/import/processor";
 import { detectReportType, parseDateToMonth } from "@/lib/import/report-types";
 import { isPdfBuffer, parsePdfBuffer } from "@/lib/import/pdf-parser";
+import { planMembershipTenureImport, importMembershipTenure } from "@/lib/membership-tenure/import";
 import type { BniReportType } from "@/types/import";
 import * as XLSX from "xlsx";
 
@@ -31,7 +32,13 @@ const legacyFormSchema = z.object({
 
 // Smart upload schema (when reportType is provided)
 const smartUploadSchema = z.object({
-  reportType: z.enum(["PALMS", "SLIPS_AUDIT", "SPONSOR"]),
+  reportType: z.enum([
+    "PALMS",
+    "SLIPS_AUDIT",
+    "SPONSOR",
+    "CHAPTER_ROSTER",
+    "MEMBER_TRAINING",
+  ]),
 });
 
 /**
@@ -231,6 +238,69 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
           return NextResponse.json({
             success: true,
             data: result,
+          });
+        }
+        case "MEMBER_TRAINING":
+        case "CHAPTER_ROSTER": {
+          const rows: Array<{ firstName: string; lastName: string; cumulativeLength: string }> = [];
+          if (sheetData && sheetData.length > 1) {
+            const headerRow = (sheetData[0] as unknown[]) || [];
+            const fnIdx = headerRow.findIndex((h) => String(h || "").toLowerCase().includes("first"));
+            const lnIdx = headerRow.findIndex((h) => String(h || "").toLowerCase().includes("last"));
+            const lenIdx = headerRow.findIndex((h) => {
+              const str = String(h || "").toLowerCase();
+              return str.includes("cumulative") || str.includes("length") || str.includes("tenure");
+            });
+
+            if (fnIdx !== -1 && lnIdx !== -1 && lenIdx !== -1) {
+              for (let i = 1; i < sheetData.length; i++) {
+                const row = sheetData[i] as unknown[];
+                if (!row || row.length < 2) continue;
+                const firstName = String(row[fnIdx] ?? "").trim();
+                const lastName = String(row[lnIdx] ?? "").trim();
+                const cumulativeLength = String(row[lenIdx] ?? "").trim();
+                if (firstName && lastName && cumulativeLength) {
+                  rows.push({ firstName, lastName, cumulativeLength });
+                }
+              }
+            }
+          }
+
+          if (rows.length > 0) {
+            const members = await prisma.member.findMany({
+              where: { chapterId, status: "ACTIVE" },
+              select: {
+                id: true,
+                chapterId: true,
+                status: true,
+                firstName: true,
+                lastName: true,
+                bniTotalMonths: true,
+                updatedAt: true,
+              },
+            });
+            const planned = planMembershipTenureImport(chapterId, rows, members);
+            const applied = await importMembershipTenure(prisma, chapterId, {
+              mode: "apply",
+              rows,
+              reviewedManifest: planned,
+            });
+            return NextResponse.json({
+              success: true,
+              data: {
+                reportType: validated.reportType,
+                importedCount: applied.appliedCount,
+                manifest: applied.manifest,
+              },
+            });
+          }
+
+          return NextResponse.json({
+            success: true,
+            data: {
+              reportType: validated.reportType,
+              message: "Report uploaded successfully.",
+            },
           });
         }
       }

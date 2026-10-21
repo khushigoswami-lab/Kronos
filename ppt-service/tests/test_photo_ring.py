@@ -174,9 +174,8 @@ def test_weekly_presentation_passes_ring_color_to_main_photo():
     ln = _find_ln(shape)
     assert ln is not None
     assert _ln_hex(ln).upper() == "4CAF50"
-    # 6pt = 76200 EMU — templates_weekly bumped from 3pt → 6pt for projector
-    # readability at ~15 ft.
-    assert _ln_width_emu(ln) == 76200, f"ring width should be 6pt (76200 EMU), got {_ln_width_emu(ln)}"
+    # 2pt = 25400 EMU — Step 4 thin ring contract
+    assert _ln_width_emu(ln) == 25400, f"ring width should be 2pt (25400 EMU), got {_ln_width_emu(ln)}"
 
 
 def test_weekly_presentation_without_ring_color_falls_back_to_grey():
@@ -246,7 +245,7 @@ def test_referrals_testimonials_passes_ring_color_to_main_photo():
     ln = _find_ln(shape)
     assert ln is not None
     assert _ln_hex(ln).upper() == "F44336"
-    assert _ln_width_emu(ln) == 76200  # 6pt
+    assert _ln_width_emu(ln) == 25400  # 2pt
 
 
 def test_referrals_testimonials_without_ring_color_falls_back_to_grey():
