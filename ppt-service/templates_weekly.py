@@ -32,8 +32,8 @@ _INTRO_CACHE_DIR = os.path.join(ASSETS_DIR, 'intro-media')
 
 
 def _status_ring_pt():
-    """Weekly/R&T status outlines are 6pt in every rendering path."""
-    return 6
+    """Weekly/R&T status outlines are 2pt thin ring outside the photo."""
+    return 2
 
 
 def _has_lt20_status_ring(data):

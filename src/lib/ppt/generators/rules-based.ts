@@ -21,6 +21,25 @@ import { formatMembershipTenure } from "@/lib/membership-tenure/formatter";
 import { designationRolePageSizes } from "../designation-slide-count.mjs";
 import { isEmptyDesignationSlide } from "./designation-core.mjs";
 
+function resolveTenureText(
+  member: MemberForSlide,
+  meetingDateStr?: string,
+): string {
+  if (member.bniTotalMonths != null && Number.isFinite(member.bniTotalMonths)) {
+    return formatMembershipTenure(member.bniTotalMonths);
+  }
+  const rawJoin = member.joinDate ?? member.profile?.joinDate;
+  if (!rawJoin) return "";
+  const joinDate = new Date(rawJoin);
+  if (isNaN(joinDate.getTime())) return "";
+  const refDate = meetingDateStr && !isNaN(new Date(meetingDateStr).getTime())
+    ? new Date(meetingDateStr)
+    : new Date();
+  const elapsed = (refDate.getFullYear() - joinDate.getFullYear()) * 12 +
+    (refDate.getMonth() - joinDate.getMonth());
+  return formatMembershipTenure(elapsed > 0 ? elapsed : 0);
+}
+
 // Comparison only: mirror the existing ppt-service/theme.py title_case name
 // pass. titleCaseName differs on commas, trailing dots and lower-case "dr",
 // so using it here would sort some names differently from the printed cards.
@@ -246,7 +265,7 @@ export async function buildRulesBasedSlides(
         show_timer: true,
         next_presenter: nextMemberName,
         photo_ring_color: ringColor,
-        membership_tenure_text: formatMembershipTenure(member.bniTotalMonths),
+        membership_tenure_text: resolveTenureText(member, body.meetingDate),
         audio_file: audioTrack?.filePath ?? null,
       });
     }
@@ -356,7 +375,7 @@ export async function buildRulesBasedSlides(
         one_to_ones: slips ? String(slips.oneToOnes) : "\u2014",
         ceus: slips ? String(slips.ceus) : "\u2014",
         photo_ring_color: ringColor,
-        membership_tenure_text: formatMembershipTenure(member.bniTotalMonths),
+        membership_tenure_text: resolveTenureText(member, body.meetingDate),
       });
     }
     // ── C19: Fastest Finger First interleave into R&T cards ──
