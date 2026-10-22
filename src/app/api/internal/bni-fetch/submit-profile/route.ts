@@ -258,10 +258,10 @@ export async function POST(request: NextRequest) {
           bniTotalMonths: true,
         },
       });
-      // Match against current members only (ACTIVE or ON_LEAVE, not archived).
-      // INACTIVE or archived records sharing a name or email are never matched or written to.
+      // Match against ACTIVE and non-archived members only.
+      // Inactive or archived records sharing a name or email are never matched or written to.
       const activeMembers = dbMembers.filter(
-        (m) => (m.status ?? "ACTIVE") !== "INACTIVE" && !m.isArchived,
+        (m) => (m.status ?? "ACTIVE") === "ACTIVE" && !m.isArchived,
       );
       const byEmail = new Map<string, typeof activeMembers[number]>();
       const byExactName = new Map<string, typeof activeMembers>();
@@ -278,11 +278,7 @@ export async function POST(request: NextRequest) {
       for (const [name, data] of merged) {
         const emailMatch = data.email ? byEmail.get(normalizeEmail(data.email)) : undefined;
         const nameMatches = byExactName.get(name) ?? [];
-        // If an ACTIVE and an ON_LEAVE record share a name, the single ACTIVE one wins.
-        const activeNameMatches = nameMatches.filter((m) => (m.status ?? "ACTIVE") === "ACTIVE");
-        const member = emailMatch ??
-          (nameMatches.length === 1 ? nameMatches[0]
-            : activeNameMatches.length === 1 ? activeNameMatches[0] : undefined);
+        const member = emailMatch ?? (nameMatches.length === 1 ? nameMatches[0] : undefined);
         if (!member) {
           if (nameMatches.length > 1) skippedAmbiguous++;
           else skippedUnknown++;
@@ -295,22 +291,23 @@ export async function POST(request: NextRequest) {
           continue;
         }
 
-        // Fill gaps on the Member record from the BNI report. Existing real values are
-        // never overwritten, and phone is never touched here.
-        const isBlank = (v: string | null | undefined) => !v || v.trim() === "" || v.trim().toUpperCase() === "TBD";
+        // Keep Member record synchronized with canonical BNI roster/training values
         const memberUpdate: {
           company?: string;
           category?: string;
+          phone?: string;
           joinDate?: Date;
           bniTotalMonths?: number;
         } = {};
-        if (data.company && isBlank(member.company)) memberUpdate.company = data.company;
-        if (data.category && isBlank(member.category)) memberUpdate.category = data.category;
+        if (data.company && data.company !== member.company) memberUpdate.company = data.company;
+        if (data.category && data.category !== member.category) memberUpdate.category = data.category;
+        if (data.phone && data.phone !== member.phone) memberUpdate.phone = data.phone;
         const parsedJoin = data.joinDate ? parseJoinDate(data.joinDate) : null;
         if (parsedJoin) {
-          if (!member.joinDate) memberUpdate.joinDate = parsedJoin;
+          memberUpdate.joinDate = parsedJoin;
           if (member.bniTotalMonths == null) {
-            memberUpdate.bniTotalMonths = calculateTenureMonths(parsedJoin, job.reportMonth);
+            const tenureMonths = calculateTenureMonths(parsedJoin, job.reportMonth);
+            if (tenureMonths != null) memberUpdate.bniTotalMonths = tenureMonths;
           }
         }
         if (Object.keys(memberUpdate).length > 0 && typeof tx.member?.update === "function") {

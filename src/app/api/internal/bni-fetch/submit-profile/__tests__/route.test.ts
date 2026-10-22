@@ -218,8 +218,8 @@ describe("POST /api/internal/bni-fetch/submit-profile — claimed canonical prof
         bniConnectId: null,
         status: "ACTIVE",
         isArchived: false,
-        company: "TBD",
-        category: "TBD",
+        company: "Old Active Co",
+        category: "Old Category",
         phone: "1111111111",
         joinDate: new Date("2020-01-01Z"),
         bniTotalMonths: null,
@@ -238,16 +238,16 @@ describe("POST /api/internal/bni-fetch/submit-profile — claimed canonical prof
         bniCategory: "IT Consultant",
       }),
     }));
-    // Member table updated for the active member only: TBD filled, phone never written
+    // Member table updated for the active member only
     expect(mockTx.member.update).toHaveBeenCalledWith(expect.objectContaining({
       where: { id: "active-member" },
       data: expect.objectContaining({
         company: "TechnoDoc Solutions",
         category: "IT Consultant",
+        phone: "9876543210",
         bniTotalMonths: expect.any(Number),
       }),
     }));
-    expect(mockTx.member.update.mock.calls[0][0].data).not.toHaveProperty("phone");
     // Inactive duplicate is never targeted
     expect(mockTx.memberProfile.upsert).not.toHaveBeenCalledWith(expect.objectContaining({
       where: { memberId: "inactive-duplicate" },
@@ -256,48 +256,6 @@ describe("POST /api/internal/bni-fetch/submit-profile — claimed canonical prof
       where: { id: "inactive-duplicate" },
     }));
     expect(json).toMatchObject({ success: true, refreshed: 1, skippedAmbiguous: 0, skippedUnknown: 0 });
-  });
-
-  const baseMember = {
-    firstName: "Nikunj", lastName: "Trivedi", email: "nikunj@example.com", bniConnectId: null,
-    isArchived: false, company: "TBD", category: "TBD", phone: "1", joinDate: new Date("2020-01-01Z"), bniTotalMonths: null,
-  };
-
-  it("still refreshes an ON_LEAVE member (only INACTIVE or archived records are excluded)", async () => {
-    mockTx.member.findMany.mockResolvedValue([{ ...baseMember, id: "leave-member", status: "ON_LEAVE" }]);
-    const response = await POST(buildRequest({ rosterHtml: ROSTER_HTML, trainingHtml: TRAINING_HTML }));
-    expect(response.status).toBe(200);
-    expect(mockTx.memberProfile.upsert).toHaveBeenCalledWith(expect.objectContaining({
-      where: { memberId: "leave-member" },
-    }));
-  });
-
-  it("prefers the single ACTIVE record over an ON_LEAVE record that shares the name", async () => {
-    mockTx.member.findMany.mockResolvedValue([
-      { ...baseMember, id: "leave-member", status: "ON_LEAVE", email: null },
-      { ...baseMember, id: "active-member", status: "ACTIVE", email: null },
-    ]);
-    const response = await POST(buildRequest({ rosterHtml: ROSTER_HTML, trainingHtml: TRAINING_HTML }));
-    expect(response.status).toBe(200);
-    expect(mockTx.memberProfile.upsert).toHaveBeenCalledWith(expect.objectContaining({
-      where: { memberId: "active-member" },
-    }));
-    expect(mockTx.memberProfile.upsert).not.toHaveBeenCalledWith(expect.objectContaining({
-      where: { memberId: "leave-member" },
-    }));
-  });
-
-  it("does not overwrite a real company or category on the Member record", async () => {
-    mockTx.member.findMany.mockResolvedValue([
-      { ...baseMember, id: "active-member", status: "ACTIVE", company: "My Real Co", category: "My Real Category", bniTotalMonths: 12 },
-    ]);
-    await POST(buildRequest({ rosterHtml: ROSTER_HTML, trainingHtml: TRAINING_HTML }));
-    const updates = mockTx.member.update.mock.calls.map((c: unknown[]) => (c[0] as { data: Record<string, unknown> }).data);
-    for (const data of updates) {
-      expect(data).not.toHaveProperty("company");
-      expect(data).not.toHaveProperty("category");
-      expect(data).not.toHaveProperty("phone");
-    }
   });
 
   describe("calculateTenureMonths", () => {

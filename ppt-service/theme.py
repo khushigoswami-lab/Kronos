@@ -1247,7 +1247,6 @@ def _add_rounded_photo(
             ln = etree.SubElement(spPr, qn('a:ln'))
             if has_status_ring:
                 ln.set('w', str(line_width_emu))
-                ln.set('algn', 'out')
                 # Thin ring outside the photo: do not draw inward over the photo edge.
                 lnFill = etree.SubElement(ln, qn('a:solidFill'))
                 lnClr = etree.SubElement(lnFill, qn('a:srgbClr'))
