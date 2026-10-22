@@ -235,7 +235,7 @@ ppt-service-pytest:
     - node node_modules/vitest/vitest.mjs --version
     - python scripts/ci/tests/test_ppt_node_runtime.py
     - git fetch --unshallow || true
-    - pip install --no-cache-dir pytest -r ppt-service/requirements.txt
+    - pip install --timeout 120 --retries 10 pytest -r ppt-service/requirements.txt || pip install --timeout 120 --retries 10 pytest -r ppt-service/requirements.txt
   script:
     - bash scripts/ci/check-deselect-growth.sh ppt-service/ci-deselect.txt
     - cd ppt-service && python -m pytest tests/ -q $(sed -n 's/^--deselect /--deselect /p' ci-deselect.txt)
