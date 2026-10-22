@@ -198,27 +198,19 @@ function detectByHeaders(sheetData: unknown[][]): ReportDetectionResult {
       };
     }
 
-    // Member Training / Tenure has First Name, Last Name, and Cumulative Length / Length of Membership
+    // Member Training / tenure: exact First Name + Last Name plus an explicit tenure column.
+    // No loose substring matching, so other reports are never misclassified.
     if (
-      (headers.includes("first name") || headers.some((h) => h.includes("first"))) &&
-      (headers.includes("last name") || headers.some((h) => h.includes("last"))) &&
-      (headers.some((h) => h.includes("cumulative") || h.includes("length") || h.includes("tenure") || h.includes("training")))
+      headers.includes("first name") &&
+      headers.includes("last name") &&
+      headers.some((h) =>
+        h === "cumulative length" ||
+        h === "length of membership" ||
+        h === "membership length" ||
+        h === "tenure")
     ) {
       return {
         type: "MEMBER_TRAINING",
-        confidence: "medium",
-        headerRow: i,
-        dataStartRow: i + 1,
-      };
-    }
-
-    // Chapter Roster has Classification, Company Name, Phone
-    if (
-      headers.some((h) => h.includes("classification")) &&
-      headers.some((h) => h.includes("company"))
-    ) {
-      return {
-        type: "CHAPTER_ROSTER",
         confidence: "medium",
         headerRow: i,
         dataStartRow: i + 1,
