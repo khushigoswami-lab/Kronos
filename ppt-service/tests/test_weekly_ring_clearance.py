@@ -65,8 +65,8 @@ def _geometry(shape):
 def _gap(photo, other):
     x, y, w, h = _geometry(photo)
     ox, oy, ow, oh = _geometry(other)
-    return max(ox - (x + w + 25400), x - 25400 - (ox + ow),
-               oy - (y + h + 25400), y - 25400 - (oy + oh))
+    return max(ox - (x + w + 76200), x - 76200 - (ox + ow),
+               oy - (y + h + 76200), y - 76200 - (oy + oh))
 
 
 def _rect_gap(first, second):
@@ -82,8 +82,8 @@ def _assert_member_slide_contract(prs, slide, photo, timer, colour):
     """Timer exact, ring 6 pt, orange artwork clear of ring, text and timer."""
     assert _geometry(timer) == TIMER
     assert _geometry(photo) == PHOTO
-    assert photo._element.spPr.find(qn("a:ln")).get("w") == "25400"
-    assert photo.line.width == 25400
+    assert photo._element.spPr.find(qn("a:ln")).get("w") == "76200"
+    assert photo.line.width == 76200
     assert str(photo.line.color.rgb) == colour[1:]
     shapes = list(slide.shapes)
     # Drawn after the photo, so the timer sits over the bottom of the ring.
@@ -206,7 +206,7 @@ def test_legacy_source_call_sites_use_six_point_status_outline(builder, no_photo
     ringed = [s for s in slide.shapes if s._element.find(".//" + qn("a:ln")) is not None
               and s.line.color.type is not None and str(s.line.color.rgb) == "FF9800"]
     assert len(ringed) == 1
-    assert ringed[0].line.width == 25400
+    assert ringed[0].line.width == 76200
 
 
 def test_partial_master_fallback_does_not_create_a_selected_slide(assets):
@@ -239,7 +239,7 @@ def test_linked_weekly_fourth_call_site_keeps_photo_and_clears_accents(no_photo,
             {"photo": "" if no_photo else assets["portrait"], "photo_ring_color": "#FF9800"},
             doc, assets)
     photo = next(s for s in slide.shapes if _geometry(s) == PHOTO)
-    assert photo.line.width == 25400
+    assert photo.line.width == 76200
     assert _geometry(photo) == PHOTO and doc == before
     assert all(_gap(photo, slide.shapes[i]) >= 45720 for i in range(2))
 
@@ -283,7 +283,7 @@ def test_full_generation_does_not_reapply_stored_timer_or_artwork_geometry(famil
     slide = deck.slides[0]
     photo = next(s for s in slide.shapes if _geometry(s) == PHOTO)
     timer = next(s for s in slide.shapes if (s.width, s.height) == TIMER[2:])
-    assert photo.line.width == 25400 and _geometry(timer) == TIMER
+    assert photo.line.width == 76200 and _geometry(timer) == TIMER
     assert all(_gap(photo, slide.shapes[i]) >= 45720 for i in range(2))
     assert doc == before
 

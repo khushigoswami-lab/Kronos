@@ -221,6 +221,9 @@ ppt-service-pytest:
     - if: $CI_COMMIT_BRANCH == "next"
     - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH =~ /^hotfix\/.+/'
   before_script:
+    # Use reliable mirrors if deb.debian.org is unreachable
+    - sed -i 's|deb.debian.org/debian-security|security.debian.org/debian-security|g' /etc/apt/sources.list.d/debian.sources /etc/apt/sources.list 2>/dev/null || true
+    - sed -i 's|deb.debian.org/debian|mirrors.kernel.org/debian|g' /etc/apt/sources.list.d/debian.sources /etc/apt/sources.list 2>/dev/null || true
     # Metric-compatible Arial/Calibri faces; matches the runtime Dockerfile.
     # Noto Sans: K6.1 stats fitting measures real glyph metrics; matches the runtime Dockerfile.
     - apt-get update && apt-get install -y --no-install-recommends ffmpeg git fonts-liberation fonts-crosextra-carlito fonts-noto-core npm
@@ -232,7 +235,7 @@ ppt-service-pytest:
     - node node_modules/vitest/vitest.mjs --version
     - python scripts/ci/tests/test_ppt_node_runtime.py
     - git fetch --unshallow || true
-    - pip install --no-cache-dir pytest -r ppt-service/requirements.txt
+    - pip install --timeout 120 --retries 10 pytest -r ppt-service/requirements.txt || pip install --timeout 120 --retries 10 pytest -r ppt-service/requirements.txt
   script:
     - bash scripts/ci/check-deselect-growth.sh ppt-service/ci-deselect.txt
     - cd ppt-service && python -m pytest tests/ -q $(sed -n 's/^--deselect /--deselect /p' ci-deselect.txt)
