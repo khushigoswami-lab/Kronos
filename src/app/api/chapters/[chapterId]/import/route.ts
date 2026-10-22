@@ -16,7 +16,7 @@ import { z } from "zod";
 import { processImport, processPdfImport, processSponsorImport } from "@/lib/import/processor";
 import { detectReportType, parseDateToMonth } from "@/lib/import/report-types";
 import { isPdfBuffer, parsePdfBuffer } from "@/lib/import/pdf-parser";
-import { planMembershipTenureImport, importMembershipTenure } from "@/lib/membership-tenure/import";
+import { importMembershipTenure } from "@/lib/membership-tenure/import";
 import type { BniReportType } from "@/types/import";
 import * as XLSX from "xlsx";
 
@@ -267,30 +267,20 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
           }
 
           if (rows.length > 0) {
-            const members = await prisma.member.findMany({
-              where: { chapterId, status: "ACTIVE" },
-              select: {
-                id: true,
-                chapterId: true,
-                status: true,
-                firstName: true,
-                lastName: true,
-                bniTotalMonths: true,
-                updatedAt: true,
-              },
-            });
-            const planned = planMembershipTenureImport(chapterId, rows, members);
-            const applied = await importMembershipTenure(prisma, chapterId, {
-              mode: "apply",
+            // Preview only. Applying tenure is a reviewed, admin-only step done through
+            // POST /api/chapters/:id/members/membership-tenure with this manifest.
+            const preview = await importMembershipTenure(prisma, chapterId, {
+              mode: "dryRun",
               rows,
-              reviewedManifest: planned,
             });
             return NextResponse.json({
               success: true,
               data: {
                 reportType: validated.reportType,
-                importedCount: applied.appliedCount,
-                manifest: applied.manifest,
+                importedCount: 0,
+                requiresReview: true,
+                manifest: preview.manifest,
+                message: "Tenure preview ready. Review the manifest and apply it from Membership Tenure.",
               },
             });
           }
