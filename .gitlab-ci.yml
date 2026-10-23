@@ -204,6 +204,7 @@ ppt-service-pytest:
   needs: []
   variables:
     GIT_DEPTH: "0"
+    IMAGEIO_FFMPEG_EXE: "/usr/bin/ffmpeg"
   rules:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
       changes:

@@ -11,7 +11,13 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 
-type ReportType = "PALMS" | "SPONSOR" | "SLIPS_AUDIT" | "VISITOR";
+type ReportType =
+  | "PALMS"
+  | "SPONSOR"
+  | "SLIPS_AUDIT"
+  | "CHAPTER_ROSTER"
+  | "MEMBER_TRAINING"
+  | "VISITOR";
 
 interface FetchStatus {
   activeJob: {
@@ -50,6 +56,8 @@ const REPORT_TYPE_LABELS: Record<ReportType, string> = {
   PALMS: "PALMS",
   SPONSOR: "Sponsor",
   SLIPS_AUDIT: "Slips Audit",
+  CHAPTER_ROSTER: "Chapter Roster",
+  MEMBER_TRAINING: "Member Training",
   VISITOR: "Visitor",
 };
 
