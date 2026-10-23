@@ -77,6 +77,14 @@ export const DEFAULT_ROLES = [
     ],
   },
   {
+    name: "Showrunner",
+    slug: "showrunner",
+    allowMultiple: false,
+    frequency: "TENURE",
+    displayMode: "ROLE_TITLE",
+    slideMappings: [],
+  },
+  {
     // C30 (2026-05-05): switch to sponsor_card template (photo left,
     // subtitle in BLACK top-right, red dash, member name in RED bottom-right).
     // Aligns LVH's solo-host slide with Title Sponsor's visual style.
@@ -106,14 +114,6 @@ export const DEFAULT_ROLES = [
   {
     name: "Attendance Coordinator",
     slug: "attendance-coordinator",
-    allowMultiple: false,
-    frequency: "TENURE",
-    displayMode: "ROLE_TITLE",
-    slideMappings: [],
-  },
-  {
-    name: "Showrunner",
-    slug: "showrunner",
     allowMultiple: false,
     frequency: "TENURE",
     displayMode: "ROLE_TITLE",
@@ -350,6 +350,62 @@ export const DEFAULT_ROLES = [
     slideMappings: [
       { slideId: "slide_03_success_story", displayOrder: 1, templateKey: "single_person" },
     ],
+  },
+  {
+    name: "Title Sponsor",
+    slug: "title-sponsor",
+    allowMultiple: true,
+    frequency: "TENURE",
+    displayMode: "COMPANY_INFO",
+    slideMappings: [{ slideId: "slide_05_title_sponsor", displayOrder: 1, templateKey: "sponsor_card" }],
+  },
+  {
+    name: "Gold Sponsor",
+    slug: "gold-sponsor",
+    allowMultiple: true,
+    frequency: "TENURE",
+    displayMode: "ROLE_TITLE",
+    slideMappings: [{ slideId: "slide_06_gold_sponsor", displayOrder: 1, templateKey: "multi_person" }],
+  },
+  {
+    name: "Chapter Partners",
+    slug: "chapter-partners",
+    allowMultiple: true,
+    frequency: "TENURE",
+    displayMode: "ROLE_TITLE",
+    slideMappings: [{ slideId: "slide_08_chapter_partners", displayOrder: 1, templateKey: "multi_person" }],
+  },
+  {
+    name: "Visitor Gifting Partners",
+    slug: "visitor-gifting-partners",
+    allowMultiple: true,
+    frequency: "TENURE",
+    displayMode: "COMPANY_INFO",
+    slideMappings: [{ slideId: "slide_09_visitor_gifting_partners", displayOrder: 1, templateKey: "single_person" }],
+  },
+  {
+    name: "Networking Education",
+    slug: "networking-education",
+    allowMultiple: false,
+    frequency: "WEEKLY",
+    displayMode: "COMPANY_INFO",
+    slideMappings: [{ slideId: "slide_35_networking_education", displayOrder: 1, templateKey: "multi_person" }],
+  },
+  {
+    name: "Feature Presentation",
+    slug: "feature-presentation",
+    allowMultiple: false,
+    frequency: "WEEKLY",
+    displayMode: "COMPANY_INFO",
+    slideMappings: [{ slideId: "slide_62_feature_presentor_1", displayOrder: 1, templateKey: "presenter_card" }],
+  },
+  {
+    name: "Training Announcement",
+    slug: "training-announcement",
+    allowMultiple: true,
+    frequency: "WEEKLY",
+    displayMode: "COMPANY_INFO",
+    slideMappings: [{ slideId: "slide_76_training_announcement", displayOrder: 1, templateKey: "multi_person" }],
   },
 ];
 

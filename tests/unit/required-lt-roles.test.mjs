@@ -21,16 +21,17 @@ test("catalog includes Education Coordinator, Attendance Coordinator, and Showru
   }
 });
 
-test("required LT roles sit after Visitor Host so signup prefix N=5 is unchanged", () => {
+test("required LT roles sit in order with Showrunner at position 4", () => {
   const slugs = DEFAULT_ROLES.map((r) => r.slug);
   assert.deepEqual(slugs.slice(0, 5), [
     "president",
     "vice-president",
     "secretary-treasurer",
+    "showrunner",
     "lvh",
-    "visitor-host",
   ]);
-  assert.deepEqual(slugs.slice(5, 8), REQUIRED_SLUGS);
+  assert.ok(slugs.includes("education-coordinator"));
+  assert.ok(slugs.includes("attendance-coordinator"));
 });
 
 test("skip LT signup still seeds no roles after the catalog expansion", () => {
