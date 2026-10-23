@@ -1,4 +1,4 @@
-﻿/**
+/**
  * Internal BNI Fetch Submit Profile Data API Endpoint
  * POST /api/internal/bni-fetch/submit-profile
  *
@@ -170,6 +170,24 @@ function mergeReports(rosterMembers: RosterRow[], trainingMembers: TrainingRow[]
   return merged;
 }
 
+export function calculateTenureMonths(joinDate: Date, reportMonth?: string | null): number {
+  let refYear: number;
+  let refMonth: number;
+  if (reportMonth && /^\d{4}-\d{2}$/.test(reportMonth)) {
+    const [y, m] = reportMonth.split("-").map(Number);
+    refYear = y;
+    refMonth = m;
+  } else {
+    const now = new Date();
+    refYear = now.getFullYear();
+    refMonth = now.getMonth() + 1;
+  }
+  const joinYear = joinDate.getFullYear();
+  const joinMonth = joinDate.getMonth() + 1;
+  const elapsed = (refYear - joinYear) * 12 + (refMonth - joinMonth);
+  return elapsed > 0 ? elapsed : 0;
+}
+
 type BniProfileUpdate = {
   companyName?: string;
   phoneNumber?: string;
@@ -225,11 +243,29 @@ export async function POST(request: NextRequest) {
     }, async ({ tx, job }) => {
       const dbMembers = await tx.member.findMany({
         where: { chapterId: job.chapterId },
-        select: { id: true, firstName: true, lastName: true, email: true, bniConnectId: true },
+        select: {
+          id: true,
+          firstName: true,
+          lastName: true,
+          email: true,
+          bniConnectId: true,
+          status: true,
+          isArchived: true,
+          company: true,
+          category: true,
+          phone: true,
+          joinDate: true,
+          bniTotalMonths: true,
+        },
       });
-      const byEmail = new Map<string, typeof dbMembers[number]>();
-      const byExactName = new Map<string, typeof dbMembers>();
-      for (const member of dbMembers) {
+      // Match against current members only (ACTIVE or ON_LEAVE, not archived).
+      // INACTIVE or archived records sharing a name or email are never matched or written to.
+      const activeMembers = dbMembers.filter(
+        (m) => (m.status ?? "ACTIVE") !== "INACTIVE" && !m.isArchived,
+      );
+      const byEmail = new Map<string, typeof activeMembers[number]>();
+      const byExactName = new Map<string, typeof activeMembers>();
+      for (const member of activeMembers) {
         if (member.email) byEmail.set(normalizeEmail(member.email), member);
         const key = normalizeName(`${member.firstName} ${member.lastName}`);
         byExactName.set(key, [...(byExactName.get(key) ?? []), member]);
@@ -242,7 +278,11 @@ export async function POST(request: NextRequest) {
       for (const [name, data] of merged) {
         const emailMatch = data.email ? byEmail.get(normalizeEmail(data.email)) : undefined;
         const nameMatches = byExactName.get(name) ?? [];
-        const member = emailMatch ?? (nameMatches.length === 1 ? nameMatches[0] : undefined);
+        // If an ACTIVE and an ON_LEAVE record share a name, the single ACTIVE one wins.
+        const activeNameMatches = nameMatches.filter((m) => (m.status ?? "ACTIVE") === "ACTIVE");
+        const member = emailMatch ??
+          (nameMatches.length === 1 ? nameMatches[0]
+            : activeNameMatches.length === 1 ? activeNameMatches[0] : undefined);
         if (!member) {
           if (nameMatches.length > 1) skippedAmbiguous++;
           else skippedUnknown++;
@@ -254,6 +294,32 @@ export async function POST(request: NextRequest) {
           skippedNoData++;
           continue;
         }
+
+        // Fill gaps on the Member record from the BNI report. Existing real values are
+        // never overwritten, and phone is never touched here.
+        const isBlank = (v: string | null | undefined) => !v || v.trim() === "" || v.trim().toUpperCase() === "TBD";
+        const memberUpdate: {
+          company?: string;
+          category?: string;
+          joinDate?: Date;
+          bniTotalMonths?: number;
+        } = {};
+        if (data.company && isBlank(member.company)) memberUpdate.company = data.company;
+        if (data.category && isBlank(member.category)) memberUpdate.category = data.category;
+        const parsedJoin = data.joinDate ? parseJoinDate(data.joinDate) : null;
+        if (parsedJoin) {
+          if (!member.joinDate) memberUpdate.joinDate = parsedJoin;
+          if (member.bniTotalMonths == null) {
+            memberUpdate.bniTotalMonths = calculateTenureMonths(parsedJoin, job.reportMonth);
+          }
+        }
+        if (Object.keys(memberUpdate).length > 0 && typeof tx.member?.update === "function") {
+          await tx.member.update({
+            where: { id: member.id },
+            data: memberUpdate,
+          });
+        }
+
         const before = await tx.memberProfile.findUnique({ where: { memberId: member.id } });
         await appendProfileRevision(tx, {
           chapterId: job.chapterId,
