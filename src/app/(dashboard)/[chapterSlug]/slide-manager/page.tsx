@@ -342,6 +342,17 @@ function SortableSlide({ slide, onToggle, onDelete, onClone, onEditContent, onPr
             </Badge>
           )}
         </div>
+        {Boolean((slide.config as Record<string, unknown> | null)?.description) && (
+          <span
+            className={cn(
+              "text-xs text-muted-foreground truncate",
+              !slide.isEnabled && "line-through text-muted-foreground/60"
+            )}
+            title={String((slide.config as Record<string, unknown>).description)}
+          >
+            {String((slide.config as Record<string, unknown>).description)}
+          </span>
+        )}
       </div>
 
       {/* InfoChip — auto-width chip slot, taking only required width */}
