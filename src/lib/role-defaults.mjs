@@ -77,6 +77,14 @@ export const DEFAULT_ROLES = [
     ],
   },
   {
+    name: "Showrunner",
+    slug: "showrunner",
+    allowMultiple: false,
+    frequency: "TENURE",
+    displayMode: "ROLE_TITLE",
+    slideMappings: [],
+  },
+  {
     // C30 (2026-05-05): switch to sponsor_card template (photo left,
     // subtitle in BLACK top-right, red dash, member name in RED bottom-right).
     // Aligns LVH's solo-host slide with Title Sponsor's visual style.
@@ -106,14 +114,6 @@ export const DEFAULT_ROLES = [
   {
     name: "Attendance Coordinator",
     slug: "attendance-coordinator",
-    allowMultiple: false,
-    frequency: "TENURE",
-    displayMode: "ROLE_TITLE",
-    slideMappings: [],
-  },
-  {
-    name: "Showrunner",
-    slug: "showrunner",
     allowMultiple: false,
     frequency: "TENURE",
     displayMode: "ROLE_TITLE",

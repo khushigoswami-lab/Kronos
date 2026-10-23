@@ -79,7 +79,7 @@ export const SLIDE_CATALOG: SlideSpec[] = [
   { id: "slide_16_president_announcement_3", label: "President Announcement", type: "DESIGNATION", section: "Extended LT" },
   { id: "slide_17_extended_lt", label: "Extended LT", type: "DESIGNATION", section: "Extended LT" },
   { id: "slide_17b_notable_networker", label: "Notable Networker", type: "DESIGNATION", section: "Extended LT" },
-  { id: "slide_17c_phones_on_silent", label: "Please Keep Phones on Silent", type: "DATA_DRIVEN", section: "Extended LT", templateKey: "image_slide" },
+  { id: "slide_17c_phones_on_silent", label: "Please Keep Phones on Silent", type: "DATA_DRIVEN", section: "Leadership Team", templateKey: "image_slide" },
 
   // ══════════════════════════════════════════════════════════════
   // Clubs & Recognition
@@ -154,12 +154,12 @@ export const SLIDE_CATALOG: SlideSpec[] = [
   { id: "slide_49_silver_sponsor_announce", label: "Silver Sponsor 2", type: "DESIGNATION", section: "Post-Weekly" },
   { id: "slide_49b_silver_sponsor_video", label: "Silver Sponsor 3", type: "DESIGNATION", section: "Post-Weekly" },
   { id: "slide_50_visitor_introductions", label: "Visitor Introductions", type: "DATA_DRIVEN", section: "Post-Weekly", templateKey: "image_slide" },
-  { id: "slide_51_welcome_visitors", label: "Welcome Visitors", type: "DATA_DRIVEN", section: "Post-Weekly", templateKey: "visitor_welcome" },
+  { id: "slide_51_welcome_visitors", label: "Welcome Visitors", type: "DATA_DRIVEN", section: "Leadership Team", templateKey: "visitor_welcome" },
 
   // ══════════════════════════════════════════════════════════════
   // VP Report
   // ══════════════════════════════════════════════════════════════
-  { id: "slide_52_vp_report_title", label: "Vice President\u2019s Report", type: "DATA_DRIVEN", section: "VP Report", templateKey: "title_only" },
+  { id: "slide_52_vp_report_title", label: "VP Report", type: "DATA_DRIVEN", section: "VP Report", templateKey: "title_only" },
   { id: "slide_53_referral_stats", label: "VP Report \u2014 Total Referrals", type: "DATA_DRIVEN", section: "VP Report", templateKey: "stats" },
   { id: "slide_54_tyfcb_stats", label: "VP Report \u2014 Total Business Done", type: "DATA_DRIVEN", section: "VP Report", templateKey: "stats" },
   { id: "slide_55_avg_value_referral", label: "VP Report \u2014 Avg Value Referral", type: "DATA_DRIVEN", section: "VP Report", templateKey: "stats" },
@@ -171,7 +171,7 @@ export const SLIDE_CATALOG: SlideSpec[] = [
   // ══════════════════════════════════════════════════════════════
   // ST Report & Speaker Rotation
   // ══════════════════════════════════════════════════════════════
-  { id: "slide_60_st_report", label: "Secretary Treasurer\u2019s Report", type: "DATA_DRIVEN", section: "ST Report", templateKey: "title_only" },
+  { id: "slide_60_st_report", label: "ST Report", type: "DATA_DRIVEN", section: "ST Report", templateKey: "title_only" },
   { id: "slide_61_speaker_rotation", label: "Speaker Rotation", type: "DATA_DRIVEN", section: "Speaker Rotation", templateKey: "speaker_rotation" },
   { id: "slide_62_feature_presentor_1", label: "Feature Presentation 1", type: "DESIGNATION", section: "Speaker Rotation" },
   { id: "slide_62b_presentation_1", label: "Presentation 1", type: "DATA_DRIVEN", section: "Speaker Rotation", templateKey: "external_pptx" },
@@ -203,7 +203,7 @@ export const SLIDE_CATALOG: SlideSpec[] = [
   // ══════════════════════════════════════════════════════════════
   // ST Report Details
   // ══════════════════════════════════════════════════════════════
-  { id: "slide_70_st_report_2", label: "Secretary Treasurer\u2019s Report", type: "DESIGNATION", section: "ST Report Details" },
+  { id: "slide_70_st_report_2", label: "ST Announcement — Fees & Renewals", type: "DESIGNATION", section: "ST Report Details" },
   { id: "slide_71_st_renewals", label: "Upcoming Renewals", type: "DATA_DRIVEN", section: "ST Report Details", templateKey: "renewal_columns" },
   { id: "slide_72_total_annual_investment", label: "Total Annual Investment", type: "DATA_DRIVEN", section: "ST Report Details", templateKey: "investment_card" },
   { id: "slide_73_inclusions", label: "Inclusions in Experience Fees", type: "DATA_DRIVEN", section: "ST Report Details", templateKey: "text_content" },
@@ -227,7 +227,7 @@ export const SLIDE_CATALOG: SlideSpec[] = [
   // ══════════════════════════════════════════════════════════════
   // Weekly Stats
   // ══════════════════════════════════════════════════════════════
-  { id: "slide_82_vp_report_2", label: "Vice President\u2019s Report", type: "DATA_DRIVEN", section: "Weekly Stats", templateKey: "title_only" },
+  { id: "slide_82_vp_report_2", label: "VP Announcement — Weekly Stats", type: "DATA_DRIVEN", section: "Weekly Stats", templateKey: "title_only" },
   { id: "slide_83_121_this_week", label: "Total 1-2-1s This Week", type: "RULES_BASED", section: "Weekly Stats", templateKey: "stats" },
   { id: "slide_84_referrals_this_week", label: "Total Referrals This Week", type: "RULES_BASED", section: "Weekly Stats", templateKey: "stats" },
   { id: "slide_85_tyfcb_this_week", label: "Total TYFCB This Week", type: "RULES_BASED", section: "Weekly Stats", templateKey: "stats" },
@@ -349,16 +349,86 @@ export const getSlidesBySection = (section: string) => SLIDE_CATALOG.filter((s) 
 /** Always in the catalog; enabled automatically when layout is TRAFFIC_LIGHT_FORMAT. */
 export const TRAFFIC_LIGHT_SLIDE_KEY = "slide_traffic_lights_board";
 
-export const DEFAULT_STARTER_SLIDE_KEYS: ReadonlySet<string> = new Set(
-  SLIDE_CATALOG
-    .filter(
-      (s) =>
-        s.id !== "slide_traffic_lights_board" &&
-        s.id !== "slide_99_blank_template" &&
-        (s.templateKey !== "video" || s.id === "slide_02_national_anthem")
-    )
-    .map((s) => s.id)
-);
+export const DEFAULT_STARTER_SLIDE_KEYS: ReadonlySet<string> = new Set([
+  "slide_01_welcome",
+  "slide_02_national_anthem",
+  "slide_03_success_story",
+  "slide_04_president_announcement_1",
+  "slide_05_title_sponsor",
+  "slide_06_gold_sponsor",
+  "slide_07_silver_sponsors",
+  "slide_07a_silver_sponsor_a",
+  "slide_07b_silver_sponsor_b",
+  "slide_07c_silver_sponsor_c",
+  "slide_07d_silver_sponsor_d",
+  "slide_08_chapter_partners",
+  "slide_36_president_announcement_6",
+  "slide_37_champions",
+  "slide_17c_phones_on_silent",
+  "slide_51_welcome_visitors",
+  "slide_10_president_announcement_2",
+  "slide_11_leadership_team",
+  "slide_12_membership_committee",
+  "slide_14_visitor_host_lead",
+  "slide_15_visitor_host_members",
+  "slide_16_president_announcement_3",
+  "slide_17_extended_lt",
+  "slide_27_president_announcement_5",
+  "slide_28_global_stats",
+  "slide_29_india_stats",
+  "slide_30_avg_value_seat",
+  "slide_32_purpose_overview",
+  "slide_34_education_slot",
+  "slide_35_networking_education",
+  "slide_35b_networking_education_slides",
+  "slide_45_weekly_presentation_title",
+  "slide_46_weekly_presentation",
+  "slide_46a_power_slots",
+  "slide_47_did_we_skip",
+  "slide_48_president_announcement_9",
+  "slide_49_silver_sponsor_announce",
+  "slide_49b_silver_sponsor_video",
+  "slide_50_visitor_introductions",
+  "slide_52_vp_report_title",
+  "slide_53_referral_stats",
+  "slide_54_tyfcb_stats",
+  "slide_55_avg_value_referral",
+  "slide_56_avg_3month_referrals",
+  "slide_57_total_visitors",
+  "slide_58_referral_last_month",
+  "slide_60_st_report",
+  "slide_61_speaker_rotation",
+  "slide_62_feature_presentor_1",
+  "slide_62b_presentation_1",
+  "slide_64_president_announcement_10",
+  "slide_65_i_have",
+  "slide_66_referrals_testimonials",
+  "slide_67_vp_announcement",
+  "slide_68_president_announcement_11",
+  "slide_69_welcome_visitors_2",
+  "slide_69b_visitor_experience",
+  "slide_70_st_report_2",
+  "slide_71_st_renewals",
+  "slide_72_total_annual_investment",
+  "slide_63c_announcement",
+  "slide_75_president_announcement_12",
+  "slide_76_training_announcement",
+  "slide_77_training_event_detail",
+  "slide_78_event_announcement",
+  "slide_79_event_detail",
+  "slide_82_vp_report_2",
+  "slide_83_121_this_week",
+  "slide_84_referrals_this_week",
+  "slide_85_tyfcb_this_week",
+  "slide_86_visitors_this_week",
+  "slide_87_membership_this_week",
+  "slide_88_door_prizes",
+  "slide_89_dress_to_impress",
+  "slide_90_golden_mic",
+  "slide_91_president_announcement_13",
+  "slide_92_positive_quote",
+  "slide_93_thank_you",
+]);
 
 /**
  * Canonical, exhaustive list of all PPT slide sections in the order they
@@ -378,14 +448,10 @@ export const DEFAULT_STARTER_SLIDE_KEYS: ReadonlySet<string> = new Set(
 export const SLIDE_SECTIONS = [
   "Opening",
   "Announcements & Sponsors",
-  "Leadership Team",
-  "Clubs & Recognition",
-  "Extended LT",
-  "Mentors",
-  "Sponsor Break",
-  "Stats & Education",
   "Champions",
-  "Closing",
+  "Leadership Team",
+  "Extended LT",
+  "Stats & Education",
   "Weekly Presentation",
   "Post-Weekly",
   "VP Report",
@@ -394,9 +460,13 @@ export const SLIDE_SECTIONS = [
   "Referrals & Testimonials",
   "Reports & Closing",
   "ST Report Details",
-  "Weekly Stats",
   "Announcements",
+  "Weekly Stats",
   "Final Closing",
+  "Clubs & Recognition",
+  "Mentors",
+  "Sponsor Break",
+  "Closing",
   "Templates",
 ] as const;
 

@@ -67,6 +67,14 @@ export const DEFAULT_ROLES: DefaultRole[] = [
     ],
   },
   {
+    name: "Showrunner",
+    slug: "showrunner",
+    allowMultiple: false,
+    frequency: "TENURE",
+    displayMode: "ROLE_TITLE",
+    slideMappings: [],
+  },
+  {
     name: "LVH",
     slug: "lvh",
     allowMultiple: true,
@@ -93,14 +101,6 @@ export const DEFAULT_ROLES: DefaultRole[] = [
   {
     name: "Attendance Coordinator",
     slug: "attendance-coordinator",
-    allowMultiple: false,
-    frequency: "TENURE",
-    displayMode: "ROLE_TITLE",
-    slideMappings: [],
-  },
-  {
-    name: "Showrunner",
-    slug: "showrunner",
     allowMultiple: false,
     frequency: "TENURE",
     displayMode: "ROLE_TITLE",

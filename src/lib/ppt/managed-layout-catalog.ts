@@ -286,7 +286,7 @@ export function createManagedLayoutDocument(id: string): MasterLayoutDocument {
   });
   const externalPresentation = choice.templateKey === "external_pptx";
   const contentBounds = preset ? MEMBER_CARD_SAFE_CONTENT_BOUNDS : FULL;
-  return { ...base, background: fullSlide ? { type: "color", value: "#000000" } : (preset || dailySlots) ? { type: "theme" } : { type: "color", value: "#FFFFFF" },
+  return { ...base, background: fullSlide ? { type: "color", value: "#000000" } : { type: "theme" },
     elements: fullSlide || preset ? [] : [{ id: "bni-title-accent", type: "rect", bbox: box(0.55, 1.025, 1.1, 0.055), fill: { type: "solid", color: "#CF2030" } }],
     slots, meta: { sourceStaticMode: externalPresentation ? "overlay" : "replace", managedLayout: { catalogId: choice.id, category: choice.category, variant: choice.variant, chromeMode: fullSlide ? "none" : "reserved", contentBounds: { ...contentBounds } } },
   };
