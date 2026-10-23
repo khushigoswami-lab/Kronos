@@ -80,6 +80,11 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import {
+  Popover,
+  PopoverTrigger,
+  PopoverContent,
+} from "@/components/ui/popover";
 import { useSlideSections } from "@/hooks/useSlideSections";
 import { buildSlideManagerLayoutHref } from "@/app/layouts/lib/slide-manager-context";
 import { NON_COPYABLE_SLIDE_KEYS } from '@/lib/ppt/copy-follows-original.mjs';
@@ -146,6 +151,7 @@ interface SortableSlideProps {
   onPreviewContent: (slide: SlideDefinition) => void;
   onMoveToSection: (slideId: string, targetSection: string) => void;
   onAddLayout: (slide: SlideDefinition) => void;
+  onUpdateDescription?: (slideId: string, description: string | null) => Promise<void>;
   allSections: string[];
   orphanSections: string[];
   isPending: boolean;
@@ -157,7 +163,38 @@ interface SortableSlideProps {
   chapterId: string;
 }
 
-function SortableSlide({ slide, onToggle, onDelete, onClone, onEditContent, onPreviewContent, onMoveToSection, onAddLayout, allSections, orphanSections, isPending, isCloning, structuralDisabled, health, range, numberingStale = false, chapterId }: SortableSlideProps) {
+function SortableSlide({ slide, onToggle, onDelete, onClone, onEditContent, onPreviewContent, onMoveToSection, onAddLayout, onUpdateDescription, allSections, orphanSections, isPending, isCloning, structuralDisabled, health, range, numberingStale = false, chapterId }: SortableSlideProps) {
+  const [descOpen, setDescOpen] = useState(false);
+  const description = ((slide.config as Record<string, unknown> | null)?.description as string | undefined)?.trim();
+  const [descDraft, setDescDraft] = useState(description ?? "");
+  const [isSavingDesc, setIsSavingDesc] = useState(false);
+
+  useEffect(() => {
+    setDescDraft(description ?? "");
+  }, [description]);
+
+  const handleSaveDesc = async () => {
+    if (!onUpdateDescription) return;
+    setIsSavingDesc(true);
+    try {
+      await onUpdateDescription(slide.id, descDraft.trim() || null);
+      setDescOpen(false);
+    } finally {
+      setIsSavingDesc(false);
+    }
+  };
+
+  const handleDeleteDesc = async () => {
+    if (!onUpdateDescription) return;
+    setIsSavingDesc(true);
+    try {
+      await onUpdateDescription(slide.id, null);
+      setDescDraft("");
+      setDescOpen(false);
+    } finally {
+      setIsSavingDesc(false);
+    }
+  };
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: slide.id,
     data: { section: slide.section },
@@ -304,7 +341,7 @@ function SortableSlide({ slide, onToggle, onDelete, onClone, onEditContent, onPr
         <TypeIcon className={cn("h-3.5 w-3.5", typeConfig.color)} />
       </div>
 
-      <div className="flex min-w-0 flex-1 flex-col">
+      <div className="flex min-w-0 flex-1 flex-col justify-center">
         <div className="flex items-center gap-2 min-w-0 flex-wrap">
           <span
             className={cn(
@@ -315,6 +352,65 @@ function SortableSlide({ slide, onToggle, onDelete, onClone, onEditContent, onPr
           >
             {slide.label}
           </span>
+          {!description && onUpdateDescription && !slide.copyOfSlideId && (
+            <Popover open={descOpen} onOpenChange={setDescOpen}>
+              <PopoverTrigger asChild>
+                <button
+                  type="button"
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setDescOpen(true);
+                  }}
+                  className="opacity-0 group-hover:opacity-70 hover:!opacity-100 p-0.5 text-muted-foreground hover:text-foreground rounded transition-opacity"
+                  title="Add note / description"
+                  aria-label={`Add note for ${slide.label}`}
+                >
+                  <Pencil className="h-3 w-3" />
+                </button>
+              </PopoverTrigger>
+              <PopoverContent className="w-80 p-3" align="start" onPointerDown={(e) => e.stopPropagation()}>
+                <div className="space-y-2.5">
+                  <div className="space-y-1">
+                    <h4 className="text-xs font-semibold">Slide Manager Note</h4>
+                    <p className="text-[11px] text-muted-foreground">
+                      Visible only in Slide Manager (e.g. &ldquo;VP&rdquo;, &ldquo;ST&rdquo;, or speaker note). Does not appear on the slide.
+                    </p>
+                  </div>
+                  <Input
+                    value={descDraft}
+                    onChange={(e) => setDescDraft(e.target.value)}
+                    placeholder="e.g. VP or ST"
+                    className="h-8 text-xs"
+                    autoFocus
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") handleSaveDesc();
+                    }}
+                  />
+                  <div className="flex items-center justify-end gap-1.5 pt-1">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="h-7 px-2.5 text-xs"
+                      onClick={() => setDescOpen(false)}
+                    >
+                      Cancel
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      className="h-7 px-2.5 text-xs"
+                      onClick={handleSaveDesc}
+                      disabled={isSavingDesc || !descDraft.trim()}
+                    >
+                      {isSavingDesc ? "Saving..." : "Save"}
+                    </Button>
+                  </div>
+                </div>
+              </PopoverContent>
+            </Popover>
+          )}
           {slide.copyOfSlideId && (
             <span className="text-xs text-muted-foreground">
               Follows {slide.copyOf?.label ?? 'Original'}{' '}
@@ -342,16 +438,90 @@ function SortableSlide({ slide, onToggle, onDelete, onClone, onEditContent, onPr
             </Badge>
           )}
         </div>
-        {Boolean((slide.config as Record<string, unknown> | null)?.description) && (
-          <span
-            className={cn(
-              "text-xs text-muted-foreground truncate",
-              !slide.isEnabled && "line-through text-muted-foreground/60"
+        {description && (
+          <div className="flex items-center gap-1.5 mt-0.5 min-w-0">
+            <span
+              className={cn(
+                "text-xs text-muted-foreground truncate",
+                !slide.isEnabled && "line-through text-muted-foreground/60"
+              )}
+              title={description}
+            >
+              {description}
+            </span>
+            {onUpdateDescription && !slide.copyOfSlideId && (
+              <Popover open={descOpen} onOpenChange={setDescOpen}>
+                <PopoverTrigger asChild>
+                  <button
+                    type="button"
+                    onPointerDown={(e) => e.stopPropagation()}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setDescOpen(true);
+                    }}
+                    className="p-0.5 shrink-0 text-muted-foreground hover:text-foreground rounded transition-colors"
+                    title="Edit description"
+                    aria-label={`Edit note for ${slide.label}`}
+                  >
+                    <Pencil className="h-2.5 w-2.5" />
+                  </button>
+                </PopoverTrigger>
+                <PopoverContent className="w-80 p-3" align="start" onPointerDown={(e) => e.stopPropagation()}>
+                  <div className="space-y-2.5">
+                    <div className="space-y-1">
+                      <h4 className="text-xs font-semibold">Slide Manager Note</h4>
+                      <p className="text-[11px] text-muted-foreground">
+                        Visible only in Slide Manager (e.g. &ldquo;VP&rdquo;, &ldquo;ST&rdquo;, or speaker note). Does not appear on the slide.
+                      </p>
+                    </div>
+                    <Input
+                      value={descDraft}
+                      onChange={(e) => setDescDraft(e.target.value)}
+                      placeholder="e.g. VP or ST"
+                      className="h-8 text-xs"
+                      autoFocus
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") handleSaveDesc();
+                      }}
+                    />
+                    <div className="flex items-center justify-between pt-1">
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        className="h-7 px-2 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive"
+                        onClick={handleDeleteDesc}
+                        disabled={isSavingDesc}
+                      >
+                        <Trash2 className="h-3 w-3 mr-1" />
+                        Delete
+                      </Button>
+                      <div className="flex items-center gap-1.5 ml-auto">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          className="h-7 px-2.5 text-xs"
+                          onClick={() => setDescOpen(false)}
+                        >
+                          Cancel
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          className="h-7 px-2.5 text-xs"
+                          onClick={handleSaveDesc}
+                          disabled={isSavingDesc}
+                        >
+                          {isSavingDesc ? "Saving..." : "Save"}
+                        </Button>
+                      </div>
+                    </div>
+                  </div>
+                </PopoverContent>
+              </Popover>
             )}
-            title={String((slide.config as Record<string, unknown>).description)}
-          >
-            {String((slide.config as Record<string, unknown>).description)}
-          </span>
+          </div>
         )}
       </div>
 
@@ -604,6 +774,7 @@ interface SectionGroupProps {
   onPreviewContent: (slide: SlideDefinition) => void;
   onMoveToSection: (slideId: string, targetSection: string) => void;
   onAddLayout: (slide: SlideDefinition) => void;
+  onUpdateDescription?: (slideId: string, description: string | null) => Promise<void>;
   onRenameSection: (section: string) => void;
   onDeleteSection: (section: string, count: number) => void;
   onMoveSectionUp?: () => void;
@@ -630,6 +801,7 @@ function SectionGroup({
   onPreviewContent,
   onMoveToSection,
   onAddLayout,
+  onUpdateDescription,
   onRenameSection,
   onDeleteSection,
   onMoveSectionUp,
@@ -755,6 +927,7 @@ function SectionGroup({
                       onPreviewContent={onPreviewContent}
                       onMoveToSection={onMoveToSection}
                       onAddLayout={onAddLayout}
+                      onUpdateDescription={onUpdateDescription}
                       allSections={allSections}
                       orphanSections={orphanSections}
                       isPending={isPending}
@@ -1082,6 +1255,44 @@ export default function SlideManagerPage() {
     } catch (error) {
       if (currentChapter.current === selectedChapterId) setLocalSlides(before);
       toast.error(error instanceof Error ? error.message : "Failed to toggle slide");
+    }
+  };
+
+  const handleUpdateDescription = async (slideId: string, description: string | null) => {
+    const target = (localSlides ?? serverSlides)?.find((s) => s.id === slideId);
+    if (!target) return;
+    const currentConfig = (target.config as Record<string, unknown> | null) ?? {};
+    const newConfig = { ...currentConfig };
+    if (description && description.trim()) {
+      newConfig.description = description.trim();
+    } else {
+      delete newConfig.description;
+    }
+
+    const before = localSlides ?? serverSlides ?? null;
+    if (before) {
+      setLocalSlides(before.map((s) => (s.id === slideId ? { ...s, config: newConfig } : s)));
+    }
+
+    try {
+      await updateSlide.mutateAsync({
+        slideId,
+        config: newConfig as Record<string, unknown>,
+      });
+      queryClient.setQueriesData<{ data: SlideDefinition[] }>(
+        { queryKey: ["slide-definitions", selectedChapterId] },
+        (cached) =>
+          cached
+            ? {
+                ...cached,
+                data: cached.data.map((s) => (s.id === slideId ? { ...s, config: newConfig } : s)),
+              }
+            : cached,
+      );
+      toast.success(description ? "Note updated" : "Note removed");
+    } catch (error) {
+      if (before) setLocalSlides(before);
+      toast.error(error instanceof Error ? error.message : "Failed to update note");
     }
   };
 
@@ -1505,6 +1716,7 @@ export default function SlideManagerPage() {
                   }}
                   onMoveToSection={handleMoveSlide}
                   onAddLayout={setLayoutPickerSlide}
+                  onUpdateDescription={handleUpdateDescription}
                   onRenameSection={(sec) => setRenamingSection(sec)}
                   onDeleteSection={(sec, count) => setDeletingSectionData({ name: sec, slidesCount: count })}
                   onMoveSectionUp={sIdx > 0 ? () => handleMoveSection(section, "up") : undefined}
