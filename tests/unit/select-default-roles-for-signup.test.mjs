@@ -23,11 +23,11 @@ test("skipLtSetup false with count 3 returns first three catalog roles in order"
   );
 });
 
-test("count 5 includes lvh and visitor-host as fourth and fifth roles", () => {
+test("count 5 includes showrunner and lvh as fourth and fifth roles", () => {
   const roles = selectDefaultRolesForSignup({ skipLtSetup: false, ltRoleCount: 5 });
   assert.deepEqual(
     roles.map((r) => r.slug),
-    ["president", "vice-president", "secretary-treasurer", "lvh", "visitor-host"],
+    ["president", "vice-president", "secretary-treasurer", "showrunner", "lvh"],
   );
 });
 
