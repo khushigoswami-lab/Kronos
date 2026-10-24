@@ -12,9 +12,27 @@ export async function mayReadUploadedMedia(request: NextRequest, segments: strin
   const canonical = segments.length >= 3 && /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(segments[0]);
   if (canonical) {
     const chapter = await prisma.chapter.findUnique({ where: { id: segments[0] }, select: { id: true, status: true, settings: true } });
-    if (chapter?.status === "ACTIVE" && canAccessPublicChapter(request, chapter) && await prisma.memberProfile.findFirst({
-      where: { memberId: segments[1], member: { chapterId: chapter.id }, OR: references }, select: { id: true },
-    })) return true;
+    if (chapter?.status === "ACTIVE" && canAccessPublicChapter(request, chapter)) {
+      if (await prisma.memberProfile.findFirst({
+        where: { memberId: segments[1], member: { chapterId: chapter.id }, OR: references }, select: { id: true },
+      })) return true;
+      if (await prisma.profileSubmission?.findFirst?.({
+        where: { memberId: segments[1], member: { chapterId: chapter.id }, status: "PENDING" },
+        select: { id: true, submittedData: true },
+      }).then(submission => {
+        if (!submission?.submittedData) return false;
+        const subStr = JSON.stringify(submission.submittedData);
+        return urls.some(url => subStr.includes(url));
+      })) return true;
+      if (await prisma.profileDraft?.findFirst?.({
+        where: { memberId: segments[1], member: { chapterId: chapter.id } },
+        select: { id: true, draftData: true },
+      }).then(draft => {
+        if (!draft?.draftData) return false;
+        const draftStr = JSON.stringify(draft.draftData);
+        return urls.some(url => draftStr.includes(url));
+      })) return true;
+    }
   }
   const scopes = new Set<string>();
   for (const cookie of request.cookies.getAll()) {
@@ -30,9 +48,9 @@ export async function mayReadUploadedMedia(request: NextRequest, segments: strin
     if (session?.user) {
       const platform = await authorizePlatformAction(session, "chapters.read");
       if (platform.ok) return true;
-      const id = session.user.chapterId;
+      const targetChapterId = canonical ? segments[0] : session.user.chapterId;
       if (segments[0] === "slide-content" && segments[1] && (await authorizeChapterAction(session, segments[1], "ppt.generate")).ok) return true;
-      if (id && (await authorizeChapterAction(session, id, "member.read")).ok) scopes.add(id);
+      if (targetChapterId && (await authorizeChapterAction(session, targetChapterId, "member.read")).ok) scopes.add(targetChapterId);
     }
   }
   if (segments.length >= 3 && scopes.has(segments[0])) {

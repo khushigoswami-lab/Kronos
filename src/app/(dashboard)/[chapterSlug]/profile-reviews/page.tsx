@@ -45,9 +45,9 @@ export default function ProfileReviewsPage() {
   const { data, isLoading, error } = useProfileSubmissions(chapterId ?? null, statusFilter);
 
   const publicSlug =
-    (selectedChapter as any)?.isReferenceChapter || selectedChapter?.slug === "test-kronos"
-      ? "kronos1"
-      : (selectedChapter?.slug ?? "kronos1");
+    selectedChapter?.slug ||
+    chapterSlug ||
+    "kronos";
   const publicPath = `/profile/${publicSlug}`;
 
   const copyPublicLink = () => {
