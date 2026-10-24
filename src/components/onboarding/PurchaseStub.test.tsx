@@ -1,4 +1,4 @@
-﻿import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 const update = vi.hoisted(() => vi.fn());
@@ -21,11 +21,16 @@ describe("server-quoted purchase UI", () => {
       throw new Error(`Unexpected fetch ${url} ${init?.method}`);
     });
   });
-  it("keeps optional setup unchecked and displays the server total", async () => {
+  it("auto-selects Setup Fee when PPT is selected, while keeping it a selectable option", async () => {
     render(<QueryClientProvider client={new QueryClient()}><PurchaseStub /></QueryClientProvider>);
     await waitFor(() => expect(screen.getByText("Total: ₹1.23")).toBeInTheDocument());
-    expect(screen.getByRole("checkbox", { name: /PPT Setup/ })).not.toBeChecked();
+    const setupCheckbox = screen.getByRole("checkbox", { name: /Setup Fee/ });
+    expect(setupCheckbox).toBeChecked();
     expect(screen.getByText(/151\/182 days/)).toBeInTheDocument();
+
+    // User can deselect Setup Fee as a selectable option
+    fireEvent.click(setupCheckbox);
+    expect(setupCheckbox).not.toBeChecked();
   });
   it("sends only quote/idempotency to create-order and never claims pending activation", async () => {
     render(<QueryClientProvider client={new QueryClient()}><PurchaseStub /></QueryClientProvider>);
