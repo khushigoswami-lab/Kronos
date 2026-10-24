@@ -1,16 +1,18 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest, NextResponse } from "next/server";
 
-const { mockAuth, mockAuthorize, mockEntitlements } = vi.hoisted(() => ({
+const { mockAuth, mockAuthorize, mockEntitlements, mockGetPagePlanMap } = vi.hoisted(() => ({
   mockAuth: vi.fn(),
   mockAuthorize: vi.fn(),
   mockEntitlements: vi.fn(),
+  mockGetPagePlanMap: vi.fn(),
 }));
 
 vi.mock("@/lib/auth", () => ({ auth: mockAuth }));
 vi.mock("@/lib/prisma", () => ({ prisma: {} }));
 vi.mock("@/lib/authorization/chapter-action", () => ({ authorizeChapterAction: mockAuthorize }));
 vi.mock("@/lib/billing/module-entitlements", () => ({ loadChapterModuleEntitlements: mockEntitlements }));
+vi.mock("@/lib/page-plan-map", () => ({ getPagePlanMap: mockGetPagePlanMap }));
 
 import { GET } from "./route";
 
@@ -24,6 +26,7 @@ describe("GET /api/chapters/:chapterId/plan-keys", () => {
       modules: [{ key: "traffic-lights", state: "ACTIVE" }],
       renewalDate: new Date("2026-11-01T00:00:00.000Z"),
     });
+    mockGetPagePlanMap.mockResolvedValue({ "/attendance": "off", "/slide-manager": "ppt" });
   });
 
   it("returns the current entitlement state after live chapter authorization", async () => {
@@ -42,6 +45,7 @@ describe("GET /api/chapters/:chapterId/plan-keys", () => {
         planKeys: ["traffic-lights"],
         modules: [{ key: "traffic-lights", state: "ACTIVE" }],
         renewalDate: "2026-11-01T00:00:00.000Z",
+        pagePlanMap: { "/attendance": "off", "/slide-manager": "ppt" },
       },
     });
   });

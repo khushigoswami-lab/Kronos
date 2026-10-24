@@ -13,6 +13,7 @@ import { UserMenu } from "./UserMenu";
 import { getVendorUrl } from "@/lib/branding";
 import { maySeeSettingsNavigation } from "@/lib/roles/settings-navigation";
 import { hasShowrunnerGrant } from "@/lib/authorization/ppt-generate-access";
+import type { PagePlanMap } from "@/lib/page-plan-map";
 
 interface SidebarProps {
   onClose?: () => void;
@@ -56,7 +57,7 @@ export function Sidebar({ onClose }: SidebarProps) {
   const pagePlanMap = session?.user?.pagePlanMap;
 
   /** Chapter-scoped keys so Super Admin sees the same Reports nav as the chapter. */
-  const [chapterEntitlements, setChapterEntitlements] = useState<{ chapterKey: string; planKeys: string[]; isReference: boolean } | null>(null);
+  const [chapterEntitlements, setChapterEntitlements] = useState<{ chapterKey: string; planKeys: string[]; isReference: boolean; pagePlanMap?: PagePlanMap | null } | null>(null);
 
   const currentChapterSlug =
     (params?.chapterSlug as string) ||
@@ -83,15 +84,43 @@ export function Sidebar({ onClose }: SidebarProps) {
       .then((json) => {
         if (cancelled) return;
         const keys = json?.data?.planKeys;
-        setChapterEntitlements({ chapterKey, planKeys: Array.isArray(keys) ? keys : [], isReference: Array.isArray(json?.data?.modules) && json.data.modules.some((module: { provenance?: string; state?: string }) => module.provenance === "REFERENCE" && module.state === "ACTIVE") });
+        const liveMap = json?.data?.pagePlanMap;
+        setChapterEntitlements({
+          chapterKey,
+          planKeys: Array.isArray(keys) ? keys : [],
+          isReference: Array.isArray(json?.data?.modules) && json.data.modules.some((module: { provenance?: string; state?: string }) => module.provenance === "REFERENCE" && module.state === "ACTIVE"),
+          pagePlanMap: liveMap ?? null,
+        });
       })
       .catch(() => {
-        if (!cancelled) setChapterEntitlements({ chapterKey, planKeys: [], isReference: false });
+        if (!cancelled) setChapterEntitlements({ chapterKey, planKeys: [], isReference: false, pagePlanMap: null });
       });
     return () => {
       cancelled = true;
     };
   }, [chapterKey, session?.user?.permissionRevision]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const handleUpdate = () => {
+      if (!chapterKey) return;
+      fetch(`/api/chapters/${encodeURIComponent(chapterKey)}/plan-keys`)
+        .then((res) => (res.ok ? res.json() : null))
+        .then((json) => {
+          const keys = json?.data?.planKeys;
+          const liveMap = json?.data?.pagePlanMap;
+          setChapterEntitlements({
+            chapterKey,
+            planKeys: Array.isArray(keys) ? keys : [],
+            isReference: Array.isArray(json?.data?.modules) && json.data.modules.some((module: { provenance?: string; state?: string }) => module.provenance === "REFERENCE" && module.state === "ACTIVE"),
+            pagePlanMap: liveMap ?? null,
+          });
+        })
+        .catch(() => {});
+    };
+    window.addEventListener("page-plan-map-updated", handleUpdate);
+    return () => window.removeEventListener("page-plan-map-updated", handleUpdate);
+  }, [chapterKey]);
 
   const live = chapterEntitlements?.chapterKey === chapterKey ? chapterEntitlements : null;
   const isSessionChapter = chapterKey === session?.user?.chapterId || chapterKey === session?.user?.chapterSlug;
@@ -99,11 +128,12 @@ export function Sidebar({ onClose }: SidebarProps) {
   // keys nor the previous chapter's response can repopulate expired modules.
   const planKeys = live?.planKeys ?? (!isSuperAdmin && isSessionChapter ? sessionPlanKeys : []);
   const isReferenceChapter = live?.isReference ?? (isSessionChapter && (session?.user?.moduleEntitlements?.some(module => module.provenance === "REFERENCE" && module.state === "ACTIVE") ?? false));
+  const activePagePlanMap = live?.pagePlanMap ?? pagePlanMap;
 
   function requiredPlanForNav(href: string, fallback?: string): string | null | undefined {
-    if (pagePlanMap && Object.prototype.hasOwnProperty.call(pagePlanMap, href)) {
+    if (activePagePlanMap && Object.prototype.hasOwnProperty.call(activePagePlanMap, href)) {
       // Explicit Super Admin map always wins: module key, Core (null), or Off.
-      return isReferenceChapter && pagePlanMap[href] === "off" ? fallback : pagePlanMap[href];
+      return isReferenceChapter && activePagePlanMap[href] === "off" ? fallback : activePagePlanMap[href];
     }
     return fallback;
   }
