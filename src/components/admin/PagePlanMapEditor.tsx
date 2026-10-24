@@ -100,6 +100,9 @@ export function PagePlanMapEditor() {
       const json = await res.json();
       setMap(json.data.pagePlanMap);
       await update({ pagePlanMap: json.data.pagePlanMap });
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new Event("page-plan-map-updated"));
+      }
       toast.success("Page settings saved — applies on next navigation for all users");
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to save");
