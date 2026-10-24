@@ -59,7 +59,8 @@ describe("pre-chapter attempt bootstrap and browser restart", () => {
     expect((await POST(req(undefined, { origin: "https://foreign.test" }))).status).toBe(403);
     expect((await POST(req(undefined, { "sec-fetch-site": "cross-site" }))).status).toBe(403);
     expect((await POST(req(undefined, {}, "POST", '{"email":"scope@example.test"}'))).status).toBe(400);
-    expect(db.findUnique).not.toHaveBeenCalled(); expect(db.create).not.toHaveBeenCalled();
+    expect((await POST(req(undefined, {}, "POST", ""))).status).toBe(201);
+    expect(db.findUnique).not.toHaveBeenCalled();
   });
   it("explicit restart clears only the browser cookie and rejects cross-origin deletion", async () => {
     const response = await DELETE(req("old.cookie", {}, "DELETE"));
