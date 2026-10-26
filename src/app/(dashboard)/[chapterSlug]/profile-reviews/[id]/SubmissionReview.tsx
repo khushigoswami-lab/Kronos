@@ -4,7 +4,6 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import Image from "next/image";
 import { useSession } from "next-auth/react";
 import { useChapterContext } from "@/contexts/ChapterContext";
 import { useProfileSubmission, useReviewSubmission } from "@/hooks/useProfileSubmissions";
@@ -86,7 +85,8 @@ function renderFieldValue(field: string, value: any): React.ReactNode {
       return (
         <div className="flex gap-2 flex-wrap">
           {value.map((url: string, i: number) => (
-            <Image key={i} src={url} alt={`Product photo ${i + 1}`} width={80} height={80} className="rounded border object-cover" />
+            // eslint-disable-next-line @next/next/no-img-element
+            <img key={i} src={url} alt={`Product photo ${i + 1}`} width={80} height={80} className="rounded border object-cover" />
           ))}
         </div>
       );
@@ -98,7 +98,8 @@ function renderFieldValue(field: string, value: any): React.ReactNode {
         </a>
       );
     }
-    return <Image src={value} alt={field} width={80} height={80} className="rounded border object-cover" />;
+    // eslint-disable-next-line @next/next/no-img-element
+    return <img src={value} alt={FIELD_LABELS[field] ?? field} width={80} height={80} className="rounded border object-cover" />;
   }
 
   if (PERSON_FIELDS.includes(field)) return <span>{formatPersonField(value)}</span>;
