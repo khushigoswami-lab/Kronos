@@ -6,7 +6,8 @@
  *     logo: contain, video: <video> element)
  *   - Empty state placeholder text
  *   - Product grid rendering 5 filled + 3 empty when maxItems=8
- *   - Remove invokes onChange("") (single) / onChangeMulti(arr w/o index)
+ *   - Photo/logo are replace-only (no Remove); video Remove invokes
+ *     onChange(""); product Remove invokes onChangeMulti(arr w/o index)
  *   - Lightbox opens on tile click and closes on ESC
  */
 
@@ -159,7 +160,7 @@ describe("MediaPreviewCard — photo category", () => {
     ).toBeInTheDocument();
   });
 
-  test("Remove button calls onChange('')", () => {
+  test("photo is replace-only: no Remove control is rendered (single pane)", () => {
     const onChange = vi.fn();
     render(
       <MediaPreviewCard
@@ -169,11 +170,33 @@ describe("MediaPreviewCard — photo category", () => {
         onChange={onChange}
       />,
     );
-    // Two Remove buttons exist (icon-only inside pill + text button below
-    // the pill). Either should trigger removal — pick the explicit text
-    // button by testid for stability.
-    fireEvent.click(screen.getByTestId("photo-remove-button"));
-    expect(onChange).toHaveBeenCalledWith("");
+    expect(screen.queryByTestId("photo-remove-button")).toBeNull();
+    expect(screen.queryByRole("button", { name: /remove/i })).toBeNull();
+    // Replace stays available.
+    expect(screen.getByTestId("photo-replace-button")).toBeInTheDocument();
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  test("photo is replace-only: no Remove control in the two-pane diff, Revert stays", () => {
+    render(
+      <MediaPreviewCard
+        {...singleBase}
+        category="photo"
+        value="/uploads/c/m/new.jpg"
+        photoCropX={0.5}
+        photoCropY={0.5}
+        photoCropZoom={1}
+        originalPhoto={{
+          url: "/uploads/c/m/old.jpg",
+          cropX: 0.3,
+          cropY: 0.4,
+          cropZoom: 1,
+        }}
+      />,
+    );
+    expect(screen.queryByTestId("photo-remove-button")).toBeNull();
+    expect(screen.queryByRole("button", { name: /remove/i })).toBeNull();
+    expect(screen.getByRole("button", { name: /revert/i })).toBeInTheDocument();
   });
 
   test("renders Current vs Proposed two-pane when originalPhoto differs from value", () => {
@@ -237,6 +260,23 @@ describe("MediaPreviewCard — logo category", () => {
     expect(img.className).toContain("object-contain");
   });
 
+  test("logo is replace-only: no Remove control, Replace stays", () => {
+    const onChange = vi.fn();
+    render(
+      <MediaPreviewCard
+        {...singleBase}
+        category="logo"
+        value="/uploads/c/m/logo.png"
+        label="Company Logo"
+        onChange={onChange}
+      />,
+    );
+    expect(screen.queryByRole("button", { name: /remove/i })).toBeNull();
+    expect(screen.queryByTitle("Remove")).toBeNull();
+    expect(screen.getByTitle("Replace")).toBeInTheDocument();
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
   test("video preview is NOT wrapped in a zoom button (video has its own controls)", () => {
     render(
       <MediaPreviewCard
@@ -267,6 +307,21 @@ describe("MediaPreviewCard — video category", () => {
     expect(video.controls).toBe(true);
     expect(video.preload).toBe("metadata");
     expect(video.src).toContain("/api/uploads/c/m/promo.mp4");
+  });
+
+  test("video still has Remove, which calls onChange('')", () => {
+    const onChange = vi.fn();
+    render(
+      <MediaPreviewCard
+        {...singleBase}
+        category="video"
+        value="/uploads/c/m/promo.mp4"
+        label="Promo Video"
+        onChange={onChange}
+      />,
+    );
+    fireEvent.click(screen.getByTitle("Remove"));
+    expect(onChange).toHaveBeenCalledWith("");
   });
 
   test("empty state shows placeholder", () => {

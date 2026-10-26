@@ -68,6 +68,52 @@ describe("profileSubmissionSchema — video XOR photos refine", () => {
   });
 });
 
+describe("profileSubmissionSchema — member photo and company logo are replace-only", () => {
+  // Owner decision: members can upload/replace but never remove. An empty or
+  // null value is not an error (old clients may still send it); the key is
+  // dropped so nothing downstream can interpret it as "clear the photo".
+
+  test.each(["memberPhotoUrl", "companyLogoUrl"] as const)(
+    "%s: empty string and null parse OK with the key dropped",
+    (field) => {
+      for (const empty of ["", null]) {
+        const r = profileSubmissionSchema.safeParse({ ...base, [field]: empty });
+        expect(r.success).toBe(true);
+        if (r.success) {
+          expect(r.data[field]).toBeUndefined();
+          expect(field in r.data && r.data[field] !== undefined).toBe(false);
+        }
+      }
+    },
+  );
+
+  test.each(["memberPhotoUrl", "companyLogoUrl"] as const)(
+    "%s: a real URL and an omitted key are unchanged",
+    (field) => {
+      const withUrl = profileSubmissionSchema.safeParse({
+        ...base,
+        [field]: "/uploads/c/m/file-v2.jpg",
+      });
+      expect(withUrl.success).toBe(true);
+      if (withUrl.success) expect(withUrl.data[field]).toBe("/uploads/c/m/file-v2.jpg");
+
+      const omitted = profileSubmissionSchema.safeParse({ ...base });
+      expect(omitted.success).toBe(true);
+      if (omitted.success) expect(omitted.data[field]).toBeUndefined();
+    },
+  );
+
+  test("productServiceVideo: \"\" stays \"\" and null stays null (video removal unchanged)", () => {
+    const empty = profileSubmissionSchema.safeParse({ ...base, productServiceVideo: "" });
+    expect(empty.success).toBe(true);
+    if (empty.success) expect(empty.data.productServiceVideo).toBe("");
+
+    const nul = profileSubmissionSchema.safeParse({ ...base, productServiceVideo: null });
+    expect(nul.success).toBe(true);
+    if (nul.success) expect(nul.data.productServiceVideo).toBeNull();
+  });
+});
+
 describe("profileSubmissionSchema — BNI Asks & Gives length cap", () => {
   // The 3 fields are one-line answers. zod caps at 200 chars; the UI also
   // sets maxLength={200} on the inputs so the browser blocks typing past
