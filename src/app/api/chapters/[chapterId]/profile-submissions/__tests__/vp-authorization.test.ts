@@ -73,7 +73,15 @@ describe("PUT /api/chapters/[chapterId]/profile-submissions/[id] review authoriz
         findUnique: vi.fn().mockResolvedValue({ id: "profile-target", displayFirstName: "Before" }),
         update: vi.fn().mockResolvedValue({ id: "profile-target", displayFirstName: "After" }),
       },
-      profileSubmission: { update: vi.fn(), updateMany: vi.fn() },
+      profileSubmission: {
+        // In-transaction re-read of the PENDING submission under the member lock.
+        findFirst: vi.fn().mockResolvedValue({
+          submittedData: pendingSubmission().submittedData,
+          memberProfile: { member: { chapterId: CHAPTER_ID } },
+        }),
+        update: vi.fn(),
+        updateMany: vi.fn(),
+      },
     }));
   });
 
