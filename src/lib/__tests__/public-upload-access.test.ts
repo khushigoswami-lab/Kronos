@@ -154,6 +154,20 @@ describe("imported photos for logged-in chapter readers", () => {
     expect(prisma.member.findFirst).not.toHaveBeenCalled();
     expect(auth).not.toHaveBeenCalled();
   });
+  it("never widens the session lookup with a PIN scope when both cookies are present", async () => {
+    const pinCookie = `${getPublicPinCookieName("synthetic-x")}=${createSignedPublicPinCookie("synthetic-x")}`;
+    const both = new NextRequest("http://localhost/uploads/imported-photos/batch1/x.jpg", { headers: { cookie: `${pinCookie}; authjs.session-token=synthetic-session` } });
+    vi.mocked(prisma.chapter.findUnique).mockResolvedValue({ id: "synthetic-x", settings: { publicPin: "1234" } } as never);
+    // The member only exists in chapter X, so any lookup that includes the PIN scope would wrongly succeed.
+    vi.mocked(prisma.member.findFirst).mockImplementation((async (args: { where: { chapterId?: { in?: string[] } } }) =>
+      args.where.chapterId?.in?.includes("synthetic-x") ? { id: importedMember } : null) as never);
+    expect(await mayReadUploadedMedia(both, importedPath)).toBe(false);
+    expect(auth).toHaveBeenCalled();
+    for (const [args] of vi.mocked(prisma.member.findFirst).mock.calls) {
+      expect((args as { where: { chapterId?: { in?: string[] } } }).where.chapterId?.in ?? []).not.toContain("synthetic-x");
+    }
+    expect(prisma.member.findFirst).toHaveBeenCalledWith({ where: { id: importedMember, chapterId: { in: ["chapter-a"] } }, select: { id: true } });
+  });
   it("refuses anonymous visitors", async () => {
     vi.mocked(auth).mockResolvedValue(null as never);
     vi.mocked(prisma.member.findFirst).mockResolvedValue({ id: importedMember } as never);
