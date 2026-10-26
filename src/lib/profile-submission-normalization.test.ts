@@ -89,6 +89,40 @@ describe("normalizeProfileSubmission", () => {
     ]);
   });
 
+  it.each([
+    ["memberPhotoUrl", null],
+    ["memberPhotoUrl", ""],
+    ["memberPhotoUrl", "   "],
+    ["companyLogoUrl", null],
+    ["companyLogoUrl", ""],
+    ["companyLogoUrl", "   "],
+  ])("never clears %s: %j is skipped without a write or a warning", (field, value) => {
+    const result = normalizeProfileSubmission({ displayFirstName: "Keep", [field]: value });
+
+    expect(result.profile).toEqual({ displayFirstName: "Keep" });
+    expect(field in result.profile).toBe(false);
+    expect(result.warnings).toEqual([]);
+  });
+
+  it("still writes a real photo and logo URL", () => {
+    const result = normalizeProfileSubmission({
+      memberPhotoUrl: "/uploads/c/m/photo-v2.jpg",
+      companyLogoUrl: "/uploads/c/m/logo-v2.png",
+    });
+
+    expect(result.profile).toEqual({
+      memberPhotoUrl: "/uploads/c/m/photo-v2.jpg",
+      companyLogoUrl: "/uploads/c/m/logo-v2.png",
+    });
+  });
+
+  it("still clears productServiceVideo when it is null", () => {
+    const result = normalizeProfileSubmission({ productServiceVideo: null });
+
+    expect(result.profile).toEqual({ productServiceVideo: null });
+    expect(result.warnings).toEqual([]);
+  });
+
   it("skips a non-enum gender label instead of passing it through to persistence", () => {
     const result = normalizeProfileSubmission({ gender: "not-a-gender" });
 

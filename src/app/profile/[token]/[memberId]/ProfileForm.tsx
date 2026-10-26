@@ -71,6 +71,26 @@ type SessionStatus =
 
 type AutosaveStatus = "idle" | "saving" | "saved" | "error";
 
+const MEDIA_FIELD_LABELS: Record<string, string> = {
+  memberPhotoUrl: "Photo",
+  companyLogoUrl: "Company logo",
+  productServiceVideo: "Video",
+  productPhotos: "Product photos",
+};
+
+// A 400 from the server's foreign-media guard carries `{ error, fields }`. Turn
+// it into one sentence naming the affected media in human terms, or null when
+// the body is anything else (validation errors keep their own handling).
+function foreignMediaMessage(body: unknown): string | null {
+  const record = asRecord(body);
+  if (!record || typeof record.error !== "string" || !Array.isArray(record.fields)) return null;
+  const labels = record.fields
+    .map((field) => (typeof field === "string" ? MEDIA_FIELD_LABELS[field] : undefined))
+    .filter((label): label is string => Boolean(label));
+  if (labels.length === 0) return null;
+  return `${record.error} Affected: ${labels.join(", ")}.`;
+}
+
 function retryAfterDeadline(header: string | null, now: number = Date.now()): number {
   if (!header) return now;
   const seconds = Number(header);
@@ -212,6 +232,7 @@ export function ProfileForm({
 
   // Autosave + restore-prompt + pending-banner state.
   const [autosaveStatus, setAutosaveStatus] = useState<AutosaveStatus>("idle");
+  const [autosaveProblem, setAutosaveProblem] = useState<string | null>(null);
   const [autosaveRetryAt, setAutosaveRetryAt] = useState<number | null>(null);
   const [draftConflictRecovery, setDraftConflictRecovery] = useState<DraftConflictRecovery | null>(null);
   const [draftRestorable, setDraftRestorable] = useState<{
@@ -702,7 +723,11 @@ export function ProfileForm({
           pendingDraftAttemptRef.current = null;
           setDraftConflictRecovery(null);
           setAutosaveRetryAt(null);
+          setAutosaveProblem(null);
           setAutosaveStatus("saved");
+        } else if (res.status === 400) {
+          setAutosaveProblem(foreignMediaMessage(await res.json().catch(() => null)));
+          setAutosaveStatus("error");
         } else if (res.status === 409) {
           const conflict = asRecord(await res.json().catch(() => null));
           if (typeof conflict?.canonicalUrl === "string" && conflict.canonicalUrl.startsWith("/profile/")) {
@@ -902,7 +927,7 @@ export function ProfileForm({
           setSessionStatus("formReady");
           return;
         }
-        throw new Error(data.error || "Submission failed");
+        throw new Error((res.status === 400 && foreignMediaMessage(data)) || data.error || "Submission failed");
       }
 
     pendingSubmissionAttemptRef.current = null;
@@ -1991,7 +2016,9 @@ export function ProfileForm({
                     <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-status-warning text-status-warning-text">
                       <AlertCircle className="w-3 h-3" />
                       Couldn&apos;t save draft
-                      {draftConflictRecovery?.kind === "OVERLAP" ? (
+                      {autosaveProblem ? (
+                        <span className="block">{autosaveProblem}</span>
+                      ) : draftConflictRecovery?.kind === "OVERLAP" ? (
                         <>
                           <span className="block">Conflicting fields: {draftConflictRecovery.fields.map(profileDraftFieldLabel).join(", ")}</span>
                           <button type="button" onClick={() => resolveDraftOverlap("LOCAL")} className="underline font-medium">Keep my values for all conflicts</button>

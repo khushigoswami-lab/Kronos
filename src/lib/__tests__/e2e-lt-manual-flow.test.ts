@@ -545,7 +545,15 @@ describe("E2E Manual Browser QA: Full Leadership Team User Flow", () => {
       mockPrisma.$transaction.mockImplementation(async (cb) => {
         return cb({
           memberProfile: { findUnique: vi.fn().mockResolvedValue(null), update: vi.fn().mockResolvedValue({ id: "profile-pres-1" }) },
-          profileSubmission: { update: vi.fn(), updateMany: vi.fn() },
+          profileSubmission: {
+            // In-transaction re-read of the PENDING submission under the member lock.
+            findFirst: vi.fn().mockResolvedValue({
+              submittedData: { displayFirstName: "Arthur" },
+              memberProfile: { member: { chapterId: CHAPTER_ID } },
+            }),
+            update: vi.fn(),
+            updateMany: vi.fn(),
+          },
         });
       });
 
@@ -660,7 +668,15 @@ describe("E2E Manual Browser QA: Full Leadership Team User Flow", () => {
       mockPrisma.$transaction.mockImplementation(async (cb) => {
         return cb({
           memberProfile: { findUnique: vi.fn().mockResolvedValue(null), update: vi.fn().mockResolvedValue({ id: "profile-multi-1" }) },
-          profileSubmission: { update: vi.fn(), updateMany: vi.fn() },
+          profileSubmission: {
+            // In-transaction re-read of the PENDING submission under the member lock.
+            findFirst: vi.fn().mockResolvedValue({
+              submittedData: { displayFirstName: "Multi" },
+              memberProfile: { member: { chapterId: CHAPTER_ID } },
+            }),
+            update: vi.fn(),
+            updateMany: vi.fn(),
+          },
         });
       });
 

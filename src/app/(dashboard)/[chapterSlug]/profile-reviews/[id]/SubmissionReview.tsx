@@ -4,7 +4,6 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import Image from "next/image";
 import { useSession } from "next-auth/react";
 import { useChapterContext } from "@/contexts/ChapterContext";
 import { useProfileSubmission, useReviewSubmission } from "@/hooks/useProfileSubmissions";
@@ -86,7 +85,8 @@ function renderFieldValue(field: string, value: any): React.ReactNode {
       return (
         <div className="flex gap-2 flex-wrap">
           {value.map((url: string, i: number) => (
-            <Image key={i} src={url} alt={`Product photo ${i + 1}`} width={80} height={80} className="rounded border object-cover" />
+            // eslint-disable-next-line @next/next/no-img-element
+            <img key={i} src={url} alt={`Product photo ${i + 1}`} width={80} height={80} className="rounded border object-cover" />
           ))}
         </div>
       );
@@ -98,7 +98,8 @@ function renderFieldValue(field: string, value: any): React.ReactNode {
         </a>
       );
     }
-    return <Image src={value} alt={field} width={80} height={80} className="rounded border object-cover" />;
+    // eslint-disable-next-line @next/next/no-img-element
+    return <img src={value} alt={FIELD_LABELS[field] ?? field} width={80} height={80} className="rounded border object-cover" />;
   }
 
   if (PERSON_FIELDS.includes(field)) return <span>{formatPersonField(value)}</span>;
@@ -117,6 +118,11 @@ export default function SubmissionReview({ id }: SubmissionReviewProps) {
   const chapterSlug = (params?.chapterSlug as string) || selectedChapter?.slug || "kronos";
   const { data, isLoading, error } = useProfileSubmission(chapterId ?? null, id);
   const reviewMutation = useReviewSubmission();
+  // A refused review (e.g. media owned by someone else) lists the offending fields.
+  const reviewErrorFields = (reviewMutation.error as { fields?: unknown } | null | undefined)?.fields;
+  const affectedFields = Array.isArray(reviewErrorFields)
+    ? reviewErrorFields.filter((field): field is string => typeof field === "string")
+    : [];
   const [showRejectForm, setShowRejectForm] = useState(false);
   const [rejectReason, setRejectReason] = useState("");
   const reviewProfile = data?.data as { memberProfileId?: unknown } | undefined;
@@ -378,9 +384,12 @@ export default function SubmissionReview({ id }: SubmissionReviewProps) {
 
       {/* Mutation error */}
       {reviewMutation.isError && (
-        <p className="text-destructive text-sm mt-3">
-          {reviewMutation.error?.message || "An error occurred"}
-        </p>
+        <div role="alert" className="text-destructive text-sm mt-3">
+          <p>{reviewMutation.error?.message || "An error occurred"}</p>
+          {affectedFields.length > 0 && (
+            <p>Affected fields: {affectedFields.map(field => FIELD_LABELS[field] || field).join(", ")}</p>
+          )}
+        </div>
       )}
     </div>
   );

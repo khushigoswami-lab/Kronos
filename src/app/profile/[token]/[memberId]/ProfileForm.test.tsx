@@ -504,6 +504,45 @@ describe("ProfileForm — autosave debounce", () => {
   });
 });
 
+describe("ProfileForm — foreign media rejection on autosave", () => {
+  it("shows the server message and names the affected media fields instead of a bare retry", async () => {
+    const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+      const method = (init?.method ?? "GET").toUpperCase();
+      if (method === "PUT" && url.endsWith("/profile/draft")) {
+        return {
+          ok: false, status: 400, headers: new Headers(),
+          json: async () => ({
+            error: "Media belongs to another member or chapter. Please re-upload it on this page.",
+            fields: ["memberPhotoUrl", "productServiceVideo"],
+          }),
+        } as Response;
+      }
+      if (url === `/api/public/${TOKEN}/members`) return { ok: true, status: 200, json: async () => membersBody } as Response;
+      if (url.endsWith("/otp/send")) return { ok: true, status: 200, json: async () => ({ maskedEmail: "x" }) } as Response;
+      if (url.endsWith("/otp/verify")) return { ok: true, status: 200, json: async () => ({}) } as Response;
+      if (url.endsWith(`/${MEMBER_ID}/profile`)) return { ok: true, status: 200, json: async () => baseProfileBody } as Response;
+      if (url.endsWith("/profile/draft")) return { ok: true, status: 200, json: async () => ({ data: null, updatedAt: null }) } as Response;
+      if (url.endsWith("/profile/status")) return { ok: true, status: 200, json: async () => ({ pendingSubmission: null, lastApprovedAt: null }) } as Response;
+      return { ok: true, status: 200, json: async () => ({}) } as Response;
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<ProfileForm token={TOKEN} chapterName="K" preSelectedMemberId={MEMBER_ID} />);
+    await waitFor(() => screen.getByText(/Send Verification Code/i));
+    fireEvent.click(screen.getByRole("button", { name: /Send Verification Code/i }));
+    await waitFor(() => screen.getByPlaceholderText("------"));
+    fireEvent.change(screen.getByPlaceholderText("------"), { target: { value: "123456" } });
+    fireEvent.click(screen.getByRole("button", { name: /Verify & Submit/i }));
+    await waitFor(() => screen.getByPlaceholderText("First name"));
+
+    fireEvent.change(screen.getByPlaceholderText("First name"), { target: { value: "Changed" } });
+
+    await waitFor(() => expect(screen.getByText(/Media belongs to another member or chapter/)).toBeTruthy(), { timeout: 3000 });
+    expect(screen.getByText(/Affected: Photo, Video/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Retry saving draft/i })).toBeNull();
+  });
+});
+
 describe("ProfileForm — submission OTP-expired retry", () => {
   it("re-opens the OtpModal on 401 and retries submit on next verify", async () => {
     let postProfileCalls = 0;

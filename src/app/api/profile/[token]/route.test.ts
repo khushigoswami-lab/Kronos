@@ -14,6 +14,7 @@ vi.mock("@/lib/profile-preservation", () => ({
   appendProfileRevision: vi.fn(),
   canonicalJsonSha256: vi.fn(() => "payload-hash"),
   submitProfileRevision: vi.fn(),
+  hasSubmissionReplay: vi.fn(),
 }));
 vi.mock("@/lib/profile-consolidation-route-adapter", () => ({
   resolvePublicProfileAliasWithPrisma: vi.fn(),
@@ -22,7 +23,7 @@ vi.mock("@/lib/profile-consolidation-route-adapter", () => ({
 
 import { prisma } from "@/lib/prisma";
 import { requireProfileAccess } from "@/lib/profile-access";
-import { appendProfileRevision, submitProfileRevision } from "@/lib/profile-preservation";
+import { appendProfileRevision, hasSubmissionReplay, submitProfileRevision } from "@/lib/profile-preservation";
 import {
   preparePublicProfileAliasMutationConflictWithPrisma,
   resolvePublicProfileAliasWithPrisma,
@@ -113,5 +114,54 @@ describe("legacy profile-token consolidation alias guard", () => {
     expect(preparePublicProfileAliasMutationConflictWithPrisma).not.toHaveBeenCalled();
     expect(appendProfileRevision).not.toHaveBeenCalled();
     expect(submitProfileRevision).not.toHaveBeenCalled();
+  });
+});
+
+describe("legacy profile-token foreign media guard", () => {
+  // Real uuids: ids like "source-chapter" are treated as legacy and never flagged.
+  const CHAPTER = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  const OTHER_CHAPTER = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+  const MEMBER = "11111111-1111-4111-8111-111111111111";
+  const OTHER_MEMBER = "22222222-2222-4222-8222-222222222222";
+  const uuidProfile = {
+    ...profile, memberId: MEMBER,
+    member: { ...profile.member, id: MEMBER, chapterId: CHAPTER, chapter: { id: CHAPTER, settings: { publicPin: "1234" }, status: "ACTIVE" } },
+  };
+  const body = {
+    requestId: "legacy-attempt", displayFirstName: "Test", displayLastName: "Member", companyName: "Example",
+    presentingCategory: "Software",
+  };
+  const postUuid = (extra: Record<string, unknown>) => POST(new NextRequest("http://localhost/api/profile/legacy-token", {
+    method: "POST",
+    headers: { "content-type": "application/json", cookie: `${getPublicPinCookieName(CHAPTER)}=${createSignedPublicPinCookie(CHAPTER)}` },
+    body: JSON.stringify({ ...body, ...extra }),
+  }), params);
+
+  beforeEach(() => {
+    vi.mocked(prisma.memberProfile.findUnique).mockResolvedValue(uuidProfile as never);
+    vi.mocked(hasSubmissionReplay).mockResolvedValue(false);
+  });
+
+  it("rejects another chapter's media with 400 and the offending fields, before any write", async () => {
+    const response = await postUuid({ memberPhotoUrl: `/uploads/${OTHER_CHAPTER}/${OTHER_MEMBER}/photo-v1.jpg` });
+
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({
+      error: "Media belongs to another member or chapter. Please re-upload it on this page.",
+      fields: ["memberPhotoUrl"],
+    });
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+    expect(submitProfileRevision).not.toHaveBeenCalled();
+  });
+
+  it("accepts the member's own media and still replays an accepted request", async () => {
+    const ownResponse = await postUuid({ memberPhotoUrl: `/uploads/${CHAPTER}/${MEMBER}/photo-v2.jpg` });
+    expect(ownResponse.status).toBe(201);
+
+    vi.mocked(hasSubmissionReplay).mockResolvedValue(true);
+    const replayResponse = await postUuid({ memberPhotoUrl: `/uploads/${OTHER_CHAPTER}/${OTHER_MEMBER}/photo-v1.jpg` });
+    expect(replayResponse.status).toBe(201);
+    expect(hasSubmissionReplay).toHaveBeenCalledWith(prisma, { chapterId: CHAPTER, memberId: MEMBER, requestId: "legacy-attempt" });
+    expect(submitProfileRevision).toHaveBeenCalledTimes(2);
   });
 });
