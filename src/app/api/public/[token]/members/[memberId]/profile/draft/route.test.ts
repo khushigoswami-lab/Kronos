@@ -347,7 +347,11 @@ describe("profile draft preservation adapter", () => {
     }, expect.anything());
     expect(prisma.memberProfile.findFirst).toHaveBeenCalledWith({
       where: { memberId: "member-1", member: { is: { chapterId: "chapter-1" } } },
-      select: { id: true },
+      // The live media is read too, to repair a restored draft's foreign media.
+      select: expect.objectContaining({
+        id: true, memberPhotoUrl: true, companyLogoUrl: true, productServiceVideo: true, productPhotos: true,
+        photoCropX: true, photoCropY: true, photoCropZoom: true,
+      }),
     });
   });
 
@@ -384,5 +388,117 @@ describe("profile draft preservation adapter", () => {
     expect(foreignRes.status).toBe(404);
     expect(readCanonicalProfileConsolidationContext).not.toHaveBeenCalled();
     expect(prisma.memberProfile.findFirst).not.toHaveBeenCalled();
+  });
+});
+
+describe("foreign media guard on drafts", () => {
+  // Real uuids: ids like "chapter-1" are treated as legacy and never flagged.
+  const CHAPTER = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+  const OTHER_CHAPTER = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+  const MEMBER = "11111111-1111-4111-8111-111111111111";
+  const OTHER_MEMBER = "22222222-2222-4222-8222-222222222222";
+  const uuidParams = { params: Promise.resolve({ token: "token", memberId: MEMBER }) };
+  const UuidRequest = publicPinTestRequest(CHAPTER);
+  const uuidRequest = (body?: unknown) => new UuidRequest("http://localhost/draft", {
+    method: body === undefined ? "GET" : "PUT",
+    headers: { "content-type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const own = (file: string) => `/uploads/${CHAPTER}/${MEMBER}/${file}`;
+  const foreign = (file: string) => `/uploads/${OTHER_CHAPTER}/${OTHER_MEMBER}/${file}`;
+  const liveProfile = {
+    id: "profile-1", memberPhotoUrl: own("photo-v3.jpg"), companyLogoUrl: own("logo-v1.png"),
+    productServiceVideo: null, productPhotos: null, photoCropX: 0.25, photoCropY: 0.5, photoCropZoom: 1.5,
+  };
+  const consolidation = (sourceDraftData: unknown, canonicalDraft: unknown = null) => ({
+    kind: "CONSOLIDATION_CONTEXT", linkId: "link-1", evidenceManifestSha256: "manifest-hash",
+    canonical: { chapterId: CHAPTER, memberId: MEMBER, profileId: "profile-1" },
+    canonicalUrl: "/profile/ch1/member", sourceHistory: [],
+    sourceDraft: { id: "source-draft-1", memberId: OTHER_MEMBER, revision: 2, state: "EDITING", draftData: sourceDraftData },
+    canonicalDraft, draftChoice: "SOURCE_ONLY",
+  });
+
+  beforeEach(() => {
+    vi.mocked(resolveChapterByToken).mockResolvedValue(withTestPublicPin({ id: CHAPTER, status: "ACTIVE", settings: {} } as never));
+    vi.mocked(prisma.member.findFirst).mockResolvedValue({ id: MEMBER, email: "sasha@example.com", status: "ACTIVE" } as never);
+    vi.mocked(prisma.memberProfile.findFirst).mockResolvedValue(liveProfile as never);
+    vi.mocked(prisma.profileDraft.findUnique).mockResolvedValue(null);
+  });
+
+  it("rejects an autosave carrying another chapter's photo, before any write", async () => {
+    const response = await PUT(uuidRequest({ draftData: { form: { photoUrl: foreign("photo-v1.jpg"), bio: "x" } } }), uuidParams);
+
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({
+      error: "Media belongs to another member or chapter. Please re-upload it on this page.",
+      fields: ["memberPhotoUrl"],
+    });
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+    expect(saveProfileDraftRevision).not.toHaveBeenCalled();
+  });
+
+  it("names the video and product photos fields from the draft form", async () => {
+    const response = await PUT(uuidRequest({
+      draftData: { form: { videoUrl: foreign("video-v1.mp4"), productPhotos: [foreign("products/0-v1.png")] } },
+    }), uuidParams);
+    expect(response.status).toBe(400);
+    expect((await response.json()).fields).toEqual(["productServiceVideo", "productPhotos"]);
+  });
+
+  it("accepts the member's own media, flat legacy paths and drafts without a form", async () => {
+    for (const draftData of [
+      { form: { photoUrl: own("photo-v3.jpg"), companyLogoUrl: own("logo-v1.png"), productPhotos: [own("products/0-v1.png")] } },
+      { form: { photoUrl: "/uploads/members/x.jpg" } },
+      { bio: "no form here" },
+    ]) {
+      const response = await PUT(uuidRequest({ draftData }), uuidParams);
+      expect(response.status).toBe(200);
+    }
+    expect(saveProfileDraftRevision).toHaveBeenCalledTimes(3);
+  });
+
+  it("GET repairs a restored previous-chapter draft: photo and crop fall back to the live profile", async () => {
+    vi.mocked(readCanonicalProfileConsolidationContext).mockResolvedValue(consolidation({
+      form: { photoUrl: foreign("photo-v1.jpg"), photoCropX: 9, photoCropY: 8, photoCropZoom: 3, bio: "kept" },
+    }) as never);
+
+    const body = await (await GET(uuidRequest(), uuidParams)).json();
+
+    expect(body.consolidatedDraft.draftData.form).toMatchObject({
+      photoUrl: own("photo-v3.jpg"), photoCropX: 0.25, photoCropY: 0.5, photoCropZoom: 1.5, bio: "kept",
+    });
+    expect(JSON.stringify(body)).not.toContain(OTHER_CHAPTER);
+  });
+
+  it("GET scrubs the canonical draft it returns", async () => {
+    vi.mocked(prisma.profileDraft.findUnique).mockResolvedValue({
+      id: "draft-1", revision: 3, state: "EDITING", updatedAt: new Date("2026-10-03T10:00:00Z"),
+      draftData: { form: { videoUrl: foreign("video-v1.mp4"), bio: "kept" } },
+    } as never);
+
+    const body = await (await GET(uuidRequest(), uuidParams)).json();
+
+    expect(body.data.form).toEqual({ videoUrl: "", bio: "kept" });
+    expect(JSON.stringify(body)).not.toContain(OTHER_CHAPTER);
+  });
+
+  it("GET offers no restore when foreign media was the only difference from the canonical draft", async () => {
+    const form = { photoUrl: own("photo-v3.jpg"), photoCropX: 0.25, photoCropY: 0.5, photoCropZoom: 1.5, bio: "same" };
+    vi.mocked(prisma.profileDraft.findUnique).mockResolvedValue({
+      id: "draft-1", revision: 3, state: "EDITING", updatedAt: new Date(), draftData: { form },
+    } as never);
+    vi.mocked(readCanonicalProfileConsolidationContext).mockResolvedValue(consolidation({
+      form: { ...form, photoUrl: foreign("photo-v1.jpg"), photoCropX: 9 },
+    }) as never);
+
+    const body = await (await GET(uuidRequest(), uuidParams)).json();
+
+    expect(body.consolidatedDraft).toBeNull();
+  });
+
+  it("GET leaves payloads without a form untouched", async () => {
+    vi.mocked(readCanonicalProfileConsolidationContext).mockResolvedValue(consolidation({ bio: "no form" }) as never);
+    const body = await (await GET(uuidRequest(), uuidParams)).json();
+    expect(body.consolidatedDraft.draftData).toEqual({ bio: "no form" });
   });
 });

@@ -14,6 +14,13 @@ import {
 } from "@/lib/profile-consolidation";
 
 import { requirePublicPin } from "@/lib/public-pin";
+import {
+  FOREIGN_MEDIA_MESSAGE,
+  draftMedia,
+  foreignMediaFields,
+  scrubDraftMedia,
+  type DraftMediaFallback,
+} from "@/lib/profile-media-ownership";
 
 type RouteParams = { params: Promise<{ token: string; memberId: string }> };
 
@@ -24,6 +31,31 @@ function payloadsDiffer(canonicalPayload: unknown, sourcePayload: unknown): bool
   } catch {
     return JSON.stringify(canonicalPayload) !== JSON.stringify(sourcePayload);
   }
+}
+
+// The live profile's media, used to repair a restored draft whose media
+// references belong to someone else (a previous chapter's files).
+function liveMediaFallback(profile: {
+  memberPhotoUrl?: string | null;
+  companyLogoUrl?: string | null;
+  productServiceVideo?: string | null;
+  productPhotos?: unknown;
+  photoCropX?: number | null;
+  photoCropY?: number | null;
+  photoCropZoom?: number | null;
+} | null): DraftMediaFallback {
+  if (!profile) return null;
+  return {
+    photoUrl: profile.memberPhotoUrl ?? null,
+    companyLogoUrl: profile.companyLogoUrl ?? null,
+    videoUrl: profile.productServiceVideo ?? null,
+    productPhotos: Array.isArray(profile.productPhotos)
+      ? profile.productPhotos.filter((entry): entry is string => typeof entry === "string")
+      : null,
+    photoCropX: profile.photoCropX ?? null,
+    photoCropY: profile.photoCropY ?? null,
+    photoCropZoom: profile.photoCropZoom ?? null,
+  };
 }
 
 /*
@@ -76,8 +108,23 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
 
   const profile = await prisma.memberProfile.findFirst({
     where: { memberId, member: { is: { chapterId: chapter.id } } },
-    select: { id: true },
+    select: {
+      id: true,
+      memberPhotoUrl: true,
+      companyLogoUrl: true,
+      productServiceVideo: true,
+      productPhotos: true,
+      photoCropX: true,
+      photoCropY: true,
+      photoCropZoom: true,
+    },
   });
+  // Neither the canonical draft nor a restored previous-chapter draft may hand
+  // the form another member's or chapter's media (production bug: restored
+  // /uploads/<otherChapter>/<otherMember>/video-v1.mp4 landed in a submission).
+  const mediaOwner = { chapterId: chapter.id, memberId };
+  const mediaFallback = liveMediaFallback(profile);
+  const draftData = scrubDraftMedia(draft?.draftData ?? null, mediaOwner, mediaFallback);
 
   let consolidatedDraft: {
     draftData: unknown;
@@ -111,8 +158,8 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
       );
     }
     if (context.kind === "CONSOLIDATION_CONTEXT" && context.sourceDraft?.state === "EDITING") {
-      const canonicalPayload = draft?.draftData ?? null;
-      const sourcePayload = context.sourceDraft.draftData;
+      const canonicalPayload = draftData;
+      const sourcePayload = scrubDraftMedia(context.sourceDraft.draftData, mediaOwner, mediaFallback);
       if (payloadsDiffer(canonicalPayload, sourcePayload)) {
         consolidatedDraft = {
           draftData: sourcePayload,
@@ -124,7 +171,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
   }
 
   return NextResponse.json({
-    data: draft?.draftData ?? null,
+    data: draftData,
     updatedAt: draft?.updatedAt?.toISOString() ?? null,
     draftId: draft?.id ?? null,
     revision: draft?.revision ?? null,
@@ -216,6 +263,13 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
       { error: "draftData must be an object" },
       { status: 400 }
     );
+  }
+
+  // Reject media that belongs to another member or chapter before anything is
+  // written (a restored previous-chapter draft carries such paths).
+  const foreignFields = foreignMediaFields(draftMedia(draftData), { chapterId: chapter.id, memberId });
+  if (foreignFields.length > 0) {
+    return NextResponse.json({ error: FOREIGN_MEDIA_MESSAGE, fields: foreignFields }, { status: 400 });
   }
 
   // Cast: zod validation is intentionally skipped Ã¢â‚¬â€ drafts are partial and

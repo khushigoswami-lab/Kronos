@@ -108,7 +108,16 @@ export const profileSubmissionSchema = z.object({
       "Choose either a Product/Service video OR Product photos — not both.",
     path: ["productServiceVideo"],
   },
-);
+).transform((data) => {
+  // zod 4 keeps a key whose preprocess returned undefined (photo/logo sent as
+  // "" or null), as `{ memberPhotoUrl: undefined }`. The preservation layer
+  // refuses undefined values (canonicalize() throws), which turned an old
+  // client's empty photo into a 500. Drop undefined-valued keys so "dropped"
+  // means the key is absent.
+  return Object.fromEntries(
+    Object.entries(data).filter(([, value]) => value !== undefined),
+  ) as typeof data;
+});
 
 export type ProfileSubmissionInput = z.infer<typeof profileSubmissionSchema>;
 

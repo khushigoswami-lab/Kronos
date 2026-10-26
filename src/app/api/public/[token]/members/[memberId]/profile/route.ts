@@ -3,7 +3,13 @@ import { resolveChapterByToken } from "@/lib/public-token";
 import { prisma } from "@/lib/prisma";
 import { profileSubmissionSchema } from "@/lib/validations/profile";
 import { titleCaseName } from "@/lib/utils";
-import { appendProfileRevision, canonicalJsonSha256, submitProfileRevision } from "@/lib/profile-preservation";
+import {
+  appendProfileRevision,
+  canonicalJsonSha256,
+  hasSubmissionReplay,
+  submitProfileRevision,
+} from "@/lib/profile-preservation";
+import { FOREIGN_MEDIA_MESSAGE, foreignMediaFields, submissionMedia } from "@/lib/profile-media-ownership";
 import { requireProfileAccess } from "@/lib/profile-access";
 import { resolveTrustedProfileOtpRecipient } from "@/lib/profile-otp-policy";
 import { consumeProfileAccessGrantForSubmission } from "@/lib/profile-access-grant-service";
@@ -260,6 +266,18 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
   const requestId = clientRequestId
     ? clientRequestId
     : `legacy:submit:${canonicalJsonSha256(parsed.data)}`;
+  // Reject media that belongs to another member or chapter (for example a
+  // restored previous-chapter draft). Runs before the transaction so nothing is
+  // written and an ON-policy verification grant is not consumed. A replay of a
+  // request that was already accepted is left to submitProfileRevision, which
+  // returns the original receipt and never writes a second submission.
+  const foreignFields = foreignMediaFields(submissionMedia(parsed.data), { chapterId: chapter.id, memberId });
+  if (
+    foreignFields.length > 0 &&
+    !(await hasSubmissionReplay(prisma, { chapterId: chapter.id, memberId, requestId }))
+  ) {
+    return NextResponse.json({ error: FOREIGN_MEDIA_MESSAGE, fields: foreignFields }, { status: 400 });
+  }
   const submit = (tx: any) => submitProfileRevision(tx, {
     chapterId: chapter.id,
     memberId,

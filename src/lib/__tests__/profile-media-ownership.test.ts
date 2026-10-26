@@ -98,6 +98,37 @@ describe("isForeignMediaValue", () => {
     expect(isForeignMediaValue(value, owner)).toBe(false);
   });
 
+  describe("absolute URLs", () => {
+    const host = "https://bni.letsdoitsmartly.com";
+
+    it("judges an absolute URL on our upload storage by its pathname", () => {
+      expect(isForeignMediaValue(`${host}/uploads/${OTHER_CHAPTER}/${OTHER_MEMBER}/video-v1.mp4`, owner)).toBe(true);
+      expect(isForeignMediaValue(`http://localhost:3000/uploads/${CHAPTER}/${OTHER_MEMBER}/photo-v1.jpg`, owner)).toBe(true);
+      expect(isForeignMediaValue(`${host}/uploads/${CHAPTER}/${MEMBER}/photo-v1.jpg`, owner)).toBe(false);
+      expect(isForeignMediaValue(`${host}/uploads/members/x.jpg`, owner)).toBe(false);
+    });
+
+    it("judges protocol-relative URLs the same way", () => {
+      expect(isForeignMediaValue(`//bni.letsdoitsmartly.com/uploads/${OTHER_CHAPTER}/${OTHER_MEMBER}/x.jpg`, owner)).toBe(true);
+      expect(isForeignMediaValue(`//cdn.example.com/photo.jpg`, owner)).toBe(false);
+    });
+
+    it("resolves dot segments before judging and rejects repeated slashes before /uploads", () => {
+      expect(isForeignMediaValue(`${host}/uploads/${CHAPTER}/${MEMBER}/%2e%2e/${OTHER_MEMBER}/x.jpg`, owner)).toBe(true);
+      expect(isForeignMediaValue(`${host}//uploads/${OTHER_CHAPTER}/${OTHER_MEMBER}/x.jpg`, owner)).toBe(true);
+    });
+
+    it("keeps external URLs that are not on upload storage", () => {
+      expect(isForeignMediaValue("https://example.com/photo.jpg", owner)).toBe(false);
+      expect(isForeignMediaValue("https://example.com/a//b?x=%20#frag", owner)).toBe(false);
+      expect(isForeignMediaValue("https://example.com/not-uploads/x.jpg", owner)).toBe(false);
+    });
+
+    it.each(["http://", "https://[bad", "https:///"])("treats an unparseable absolute URL as foreign: %s", value => {
+      expect(isForeignMediaValue(value, owner)).toBe(true);
+    });
+  });
+
   it("never mistakes a legacy root for an id", () => {
     for (const root of ["members", "products", "profile", "slide-content", "imported-photos", "layouts", "rnt-swap"]) {
       expect(isForeignMediaValue(`/uploads/${root}/${MEMBER}/photo-v1.jpg`, owner)).toBe(root === "imported-photos");

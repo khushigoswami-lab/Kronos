@@ -40,14 +40,18 @@ const IMPORTED_PHOTO = new RegExp(
   `^/uploads/imported-photos/[\\w-]{1,80}/(${UUID})-[0-9a-f]{16}\\.(?:jpe?g|png|webp)$`,
   "i",
 );
-const ABSOLUTE_URL = /^https?:\/\//i;
+// Anything with a URI scheme ("https:", "http:", ...) or a protocol-relative "//host".
+const ABSOLUTE_URL = /^(?:[a-z][a-z0-9+.-]*:|\/\/)/i;
+const UPLOADS_PATHNAME = /^\/+uploads\//;
 const PATH_TRICKS = ["..", "%", "\\", "?", "#", "//"];
 
 /**
  * True when `value` points at upload storage that does not belong to `owner`.
  * Empty / null / non-string values are never foreign (other validation owns
  * them), and flat legacy paths (/uploads/members/x.jpg, /uploads/a.jpg) and
- * absolute external URLs keep working exactly as before.
+ * absolute URLs to other sites keep working exactly as before. An absolute URL
+ * whose pathname is on our upload storage (https://bni.../uploads/...) is judged
+ * by that pathname, so a copied absolute link cannot dodge the rules.
  */
 export function isForeignMediaValue(value: unknown, owner: MediaOwner): boolean {
   if (typeof value !== "string") return false;
@@ -55,10 +59,22 @@ export function isForeignMediaValue(value: unknown, owner: MediaOwner): boolean 
   const v = value.trim();
   if (v === "") return false;
 
-  // Absolute external URLs legitimately contain "//", "?" and "%"; they never
-  // resolve to our upload storage through the path rules below.
-  if (ABSOLUTE_URL.test(v)) return false;
+  if (ABSOLUTE_URL.test(v)) {
+    let pathname: string;
+    try {
+      // URL parsing also resolves dot segments (including %2e%2e) first.
+      pathname = new URL(v, "http://x").pathname;
+    } catch {
+      return true;
+    }
+    // Other sites legitimately contain "//", "?" and "%"; only our own upload
+    // storage (any host) is judged, by its pathname.
+    return UPLOADS_PATHNAME.test(pathname) ? isForeignUploadPath(pathname, owner) : false;
+  }
+  return isForeignUploadPath(v, owner);
+}
 
+function isForeignUploadPath(v: string, owner: MediaOwner): boolean {
   if (PATH_TRICKS.some(trick => v.includes(trick))) return true;
 
   const member = MEMBER_PATH.exec(v);
@@ -80,6 +96,9 @@ export function isForeignMediaValue(value: unknown, owner: MediaOwner): boolean 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
+
+/** 400 message shared by the routes that reject foreign media. */
+export const FOREIGN_MEDIA_MESSAGE = "Media belongs to another member or chapter. Please re-upload it on this page.";
 
 /** Names of the submission media fields that reference someone else's files. */
 export function foreignMediaFields(media: MediaValues, owner: MediaOwner): string[] {
