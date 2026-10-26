@@ -61,6 +61,7 @@ import { prisma } from "@/lib/prisma";
 import { auth } from "@/lib/auth";
 import { authorizeChapterAction } from "@/lib/authorization/chapter-action";
 import { appendProfileRevision, buildPreservationEnvelope } from "@/lib/profile-preservation";
+import { snapshotMemberProfile } from "@/lib/profile-snapshot";
 import { GET, PUT } from "./route";
 
 const CHAPTER_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
@@ -499,5 +500,166 @@ describe("PUT approve — allowedFields whitelist coverage", () => {
       submissionId: SUBMISSION_ID,
       triggeredBy: "live-admin",
     }));
+  });
+});
+
+describe("PUT review - other members' media in a pending submission", () => {
+  const OTHER_CHAPTER_ID = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
+  const OTHER_MEMBER_ID = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
+  const FOREIGN_MESSAGE =
+    "This submission contains media from another member or chapter. Ask the member to re-upload it, or reject the submission.";
+
+  // The DB row as the route selects it: the member's chapterId comes from the
+  // relation, never from the request URL.
+  function pendingSubmission(submittedData: Record<string, unknown>) {
+    return {
+      id: SUBMISSION_ID,
+      revision: 3,
+      memberProfile: { memberId: MEMBER_ID, member: { chapterId: CHAPTER_ID } },
+      submittedData,
+    };
+  }
+
+  function expectNothingWritten() {
+    expect(prisma.memberProfile.update).not.toHaveBeenCalled();
+    expect(prisma.profileSubmission.update).not.toHaveBeenCalled();
+    expect(prisma.profileSubmission.updateMany).not.toHaveBeenCalled();
+    expect(snapshotMemberProfile).not.toHaveBeenCalled();
+    expect(appendProfileRevision).not.toHaveBeenCalled();
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    // Drop queued mockResolvedValueOnce values so one test cannot leak into the next.
+    vi.mocked(prisma.profileSubmission.findFirst).mockReset();
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    vi.mocked(auth as any).mockResolvedValue(adminSession());
+    vi.mocked(authorizeChapterAction).mockResolvedValue({
+      ok: true,
+      actor: { userId: "live-admin", capabilities: ["profile.review.approve"] },
+    } as never);
+    vi.mocked(prisma.memberProfile.findUnique).mockResolvedValue({
+      id: "profile-target",
+      memberId: MEMBER_ID,
+      displayFirstName: "Before",
+    } as never);
+    vi.mocked(prisma.memberProfile.update).mockResolvedValue({ id: "profile-target", memberId: MEMBER_ID } as never);
+    vi.mocked(prisma.profileSubmission.updateMany).mockResolvedValue({ count: 0 } as never);
+    vi.mocked(prisma.profileSubmission.update).mockResolvedValue({ id: SUBMISSION_ID } as never);
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    vi.mocked(prisma.$transaction).mockImplementation(async (cb: any) => cb(prisma));
+  });
+
+  it("refuses to approve a photo that lives under another chapter and writes nothing", async () => {
+    vi.mocked(prisma.profileSubmission.findFirst).mockResolvedValue(pendingSubmission({
+      displayFirstName: "Asha",
+      memberPhotoUrl: `/uploads/${OTHER_CHAPTER_ID}/${MEMBER_ID}/photo-v1.jpg`,
+    }) as never);
+
+    const res = await PUT(makePutRequest({ action: "approve" }), { params });
+
+    expect(res.status).toBe(400);
+    await expect(res.json()).resolves.toEqual({ error: FOREIGN_MESSAGE, fields: ["memberPhotoUrl"] });
+    expectNothingWritten();
+  });
+
+  it("reports every affected media field, including another member's product photo and video", async () => {
+    vi.mocked(prisma.profileSubmission.findFirst).mockResolvedValue(pendingSubmission({
+      companyLogoUrl: `/uploads/${CHAPTER_ID}/${MEMBER_ID}/logo-v1.png`,
+      productServiceVideo: `/uploads/${CHAPTER_ID}/${OTHER_MEMBER_ID}/video-v1.mp4`,
+      productPhotos: [
+        `/uploads/${CHAPTER_ID}/${MEMBER_ID}/products/p1.jpg`,
+        `/uploads/${CHAPTER_ID}/${OTHER_MEMBER_ID}/products/p2.jpg`,
+      ],
+    }) as never);
+
+    const res = await PUT(makePutRequest({ action: "approve" }), { params });
+
+    expect(res.status).toBe(400);
+    const body = await res.json();
+    expect(body.fields).toEqual(["productServiceVideo", "productPhotos"]);
+    expectNothingWritten();
+  });
+
+  it("judges ownership by the chapter stored in the database, not the URL's chapterId", async () => {
+    // The member really belongs to OTHER_CHAPTER_ID (the URL cannot change that).
+    vi.mocked(prisma.profileSubmission.findFirst).mockResolvedValue({
+      ...pendingSubmission({ memberPhotoUrl: `/uploads/${CHAPTER_ID}/${MEMBER_ID}/photo-v1.jpg` }),
+      memberProfile: { memberId: MEMBER_ID, member: { chapterId: OTHER_CHAPTER_ID } },
+    } as never);
+
+    const res = await PUT(makePutRequest({ action: "approve" }), { params });
+
+    expect(res.status).toBe(400);
+    await expect(res.json()).resolves.toMatchObject({ fields: ["memberPhotoUrl"] });
+    expectNothingWritten();
+  });
+
+  it("re-checks the submission after the member lock so a change made meanwhile cannot slip past", async () => {
+    vi.mocked(prisma.profileSubmission.findFirst)
+      .mockResolvedValueOnce(pendingSubmission({ displayFirstName: "Asha" }) as never)
+      .mockResolvedValueOnce(pendingSubmission({
+        displayFirstName: "Asha",
+        memberPhotoUrl: `/uploads/${OTHER_CHAPTER_ID}/${OTHER_MEMBER_ID}/photo-v1.jpg`,
+      }) as never);
+
+    const res = await PUT(makePutRequest({ action: "approve" }), { params });
+
+    expect(res.status).toBe(400);
+    await expect(res.json()).resolves.toMatchObject({ fields: ["memberPhotoUrl"] });
+    expectNothingWritten();
+  });
+
+  it("answers not found when the submission was reviewed while the approval waited for the lock", async () => {
+    vi.mocked(prisma.profileSubmission.findFirst)
+      .mockResolvedValueOnce(pendingSubmission({ displayFirstName: "Asha" }) as never)
+      .mockResolvedValueOnce(null as never);
+
+    const res = await PUT(makePutRequest({ action: "approve" }), { params });
+
+    expect(res.status).toBe(404);
+    await expect(res.json()).resolves.toEqual({ error: "Submission not found or already reviewed" });
+    expectNothingWritten();
+  });
+
+  it("approves the member's own canonical media as before", async () => {
+    const media = {
+      memberPhotoUrl: `/uploads/${CHAPTER_ID}/${MEMBER_ID}/photo-v3.jpg`,
+      companyLogoUrl: `/uploads/${CHAPTER_ID}/${MEMBER_ID}/logo-v2.png`,
+      productServiceVideo: `/uploads/${CHAPTER_ID}/${MEMBER_ID}/video-v1.mp4`,
+      productPhotos: [`/uploads/${CHAPTER_ID}/${MEMBER_ID}/products/p1.jpg`],
+    };
+    vi.mocked(prisma.profileSubmission.findFirst).mockResolvedValue(
+      pendingSubmission({ displayFirstName: "Asha", ...media }) as never,
+    );
+
+    const res = await PUT(makePutRequest({ action: "approve" }), { params });
+
+    expect(res.status).toBe(200);
+    expect(prisma.memberProfile.update).toHaveBeenCalledWith(expect.objectContaining({
+      where: { memberId: MEMBER_ID },
+      data: expect.objectContaining(media),
+    }));
+    expect(prisma.profileSubmission.update).toHaveBeenCalledWith(expect.objectContaining({
+      where: { id: SUBMISSION_ID },
+      data: expect.objectContaining({ status: "APPROVED" }),
+    }));
+  });
+
+  it("still lets the admin reject a submission that carries another member's media", async () => {
+    vi.mocked(prisma.profileSubmission.findFirst).mockResolvedValue(pendingSubmission({
+      memberPhotoUrl: `/uploads/${OTHER_CHAPTER_ID}/${OTHER_MEMBER_ID}/photo-v1.jpg`,
+      productPhotos: [`/uploads/${OTHER_CHAPTER_ID}/${OTHER_MEMBER_ID}/products/p1.jpg`],
+    }) as never);
+
+    const res = await PUT(makePutRequest({ action: "reject", rejectReason: "Wrong photos" }), { params });
+
+    expect(res.status).toBe(200);
+    expect(prisma.profileSubmission.update).toHaveBeenCalledWith(expect.objectContaining({
+      where: { id: SUBMISSION_ID },
+      data: expect.objectContaining({ status: "REJECTED", rejectReason: "Wrong photos" }),
+    }));
+    expect(prisma.memberProfile.update).not.toHaveBeenCalled();
+    expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 });

@@ -246,6 +246,20 @@ async function findIdempotentEnvelope(
   return parsed.envelope;
 }
 
+/**
+ * True when a submission with this request ID was already accepted. Routes use
+ * it to let a replay of an accepted request return its original receipt (or the
+ * payload-mismatch conflict) instead of being re-judged by newer input rules.
+ * submitProfileRevision never writes a second submission for the same request.
+ */
+export async function hasSubmissionReplay(
+  db: TxClient,
+  input: { chapterId: string; memberId: string; requestId: string },
+): Promise<boolean> {
+  if (!validRequestId(input.requestId)) return false;
+  return (await findIdempotentEnvelope(db, { ...input, sourceEvent: "submission.submit" })) !== null;
+}
+
 async function allowDraftHeadReopen(tx: TxClient, draftId: string): Promise<void> {
   await tx.$executeRaw(
     Prisma.sql`SELECT set_config('profile_preservation.reopen_draft_id', ${draftId}, true)`,

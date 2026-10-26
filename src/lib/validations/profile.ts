@@ -1,5 +1,18 @@
 import { z } from "zod";
 
+// Member photo and company logo are REPLACE-ONLY (owner decision): a member
+// may upload or replace them but never remove them. Old or buggy clients may
+// still send "" or null; that is not an error, it is simply treated as "not
+// provided" (the key is dropped) so it can never clear an approved image.
+//
+// The cast keeps the inferred input AND output type at `string | undefined`
+// (a preprocess pipe would widen the input to `unknown` and break the
+// react-hook-form resolver typing); runtime still accepts "" and null.
+const replaceOnlyMediaUrl = z.preprocess(
+  (value) => (value === "" || value === null ? undefined : value),
+  z.string().optional(),
+) as unknown as z.ZodOptional<z.ZodString>;
+
 // Schema for the public profile form submission.
 //
 // Note: a `.refine()` at the bottom enforces "Product video XOR Product
@@ -46,8 +59,10 @@ export const profileSubmissionSchema = z.object({
   officeMapsLink: z.string().max(2048).optional(),
 
   // Media URLs (set by upload handlers)
-  memberPhotoUrl: z.string().optional(),
-  companyLogoUrl: z.string().optional(),
+  // Replace-only (owner decision): "" / null never clear an approved photo or
+  // logo, so they are turned into undefined and the key is dropped.
+  memberPhotoUrl: replaceOnlyMediaUrl,
+  companyLogoUrl: replaceOnlyMediaUrl,
   // New full-form clients use null/[] to explicitly clear approved media.
   // Omitted fields remain valid for legacy clients and mean "preserve".
   productServiceVideo: z.string().nullable().optional(),
@@ -93,7 +108,16 @@ export const profileSubmissionSchema = z.object({
       "Choose either a Product/Service video OR Product photos — not both.",
     path: ["productServiceVideo"],
   },
-);
+).transform((data) => {
+  // zod 4 keeps a key whose preprocess returned undefined (photo/logo sent as
+  // "" or null), as `{ memberPhotoUrl: undefined }`. The preservation layer
+  // refuses undefined values (canonicalize() throws), which turned an old
+  // client's empty photo into a 500. Drop undefined-valued keys so "dropped"
+  // means the key is absent.
+  return Object.fromEntries(
+    Object.entries(data).filter(([, value]) => value !== undefined),
+  ) as typeof data;
+});
 
 export type ProfileSubmissionInput = z.infer<typeof profileSubmissionSchema>;
 

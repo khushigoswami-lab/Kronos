@@ -1,9 +1,11 @@
-import { beforeEach, afterEach, expect, it, vi } from "vitest";
+import { describe, beforeEach, afterEach, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 vi.mock("@/lib/auth", () => ({ auth: vi.fn(async () => null) }));
 vi.mock("@/lib/prisma", () => ({ prisma: { chapter: { findUnique: vi.fn(), findMany: vi.fn() }, member: { findFirst: vi.fn() }, memberProfile: { findFirst: vi.fn() } } }));
 vi.mock("@/lib/authorization/chapter-action", () => ({ authorizeChapterAction: vi.fn(async () => ({ ok: false })), authorizePlatformAction: vi.fn(async () => ({ ok: false })) }));
 import { prisma } from "../prisma";
+import { auth } from "@/lib/auth";
+import { authorizeChapterAction, authorizePlatformAction } from "@/lib/authorization/chapter-action";
 import { mayReadUploadedMedia } from "../public-upload-access";
 import { createSignedPublicPinCookie, getPublicPinCookieName } from "../public-pin";
 beforeEach(() => {
@@ -100,4 +102,67 @@ it("an old signed cookie cannot bypass all-owner checks on a shared flat legacy 
   vi.mocked(prisma.chapter.findMany).mockResolvedValue([{ id: chapterA, status: "ACTIVE", settings: {} }, { id: chapterB, status: "ACTIVE", settings: { publicPin: "1234" } }] as never);
   expect(await mayReadUploadedMedia(request(chapterA), ["members", "shared.png"])).toBe(false);
   expect(prisma.memberProfile.findFirst).not.toHaveBeenCalled();
+});
+
+// Imported photos encode the owning member id in the filename; only logged-in chapter readers may read them.
+const importedMember = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+const importedPath = ["imported-photos", "batch1", `${importedMember}-0123456789abcdef.jpg`];
+const sessionRequest = () => new NextRequest("http://localhost/uploads/imported-photos/batch1/x.jpg", { headers: { cookie: "authjs.session-token=synthetic-session" } });
+describe("imported photos for logged-in chapter readers", () => {
+  beforeEach(() => {
+    vi.mocked(auth).mockResolvedValue({ user: { chapterId: "chapter-a" } } as never);
+    vi.mocked(authorizePlatformAction).mockResolvedValue({ ok: false } as never);
+    vi.mocked(authorizeChapterAction).mockImplementation((async (_session: unknown, id: string, action: string) => ({ ok: id === "chapter-a" && action === "member.read" })) as never);
+  });
+  afterEach(() => {
+    vi.mocked(auth).mockReset().mockResolvedValue(null as never);
+    vi.mocked(authorizePlatformAction).mockReset().mockResolvedValue({ ok: false } as never);
+    vi.mocked(authorizeChapterAction).mockReset().mockResolvedValue({ ok: false } as never);
+  });
+  it("lets a session reader of the member's chapter read an old imported photo", async () => {
+    vi.mocked(prisma.member.findFirst).mockResolvedValue({ id: importedMember } as never);
+    expect(await mayReadUploadedMedia(sessionRequest(), importedPath)).toBe(true);
+    expect(prisma.member.findFirst).toHaveBeenCalledWith({ where: { id: importedMember, chapterId: { in: ["chapter-a"] } }, select: { id: true } });
+  });
+  it("refuses when the member is not in the reader's chapter", async () => {
+    expect(await mayReadUploadedMedia(sessionRequest(), importedPath)).toBe(false);
+    expect(prisma.member.findFirst).toHaveBeenCalledWith({ where: { id: importedMember, chapterId: { in: ["chapter-a"] } }, select: { id: true } });
+  });
+  it("gives PIN-only visitors nothing", async () => {
+    vi.mocked(prisma.member.findFirst).mockResolvedValue({ id: importedMember } as never);
+    expect(await mayReadUploadedMedia(request("synthetic-a"), importedPath)).toBe(false);
+    expect(prisma.member.findFirst).not.toHaveBeenCalled();
+    expect(auth).not.toHaveBeenCalled();
+  });
+  it("never widens the session lookup with a PIN scope when both cookies are present", async () => {
+    const pinCookie = `${getPublicPinCookieName("synthetic-x")}=${createSignedPublicPinCookie("synthetic-x")}`;
+    const both = new NextRequest("http://localhost/uploads/imported-photos/batch1/x.jpg", { headers: { cookie: `${pinCookie}; authjs.session-token=synthetic-session` } });
+    vi.mocked(prisma.chapter.findUnique).mockResolvedValue({ id: "synthetic-x", settings: { publicPin: "1234" } } as never);
+    // The member only exists in chapter X, so any lookup that includes the PIN scope would wrongly succeed.
+    vi.mocked(prisma.member.findFirst).mockImplementation((async (args: { where: { chapterId?: { in?: string[] } } }) =>
+      args.where.chapterId?.in?.includes("synthetic-x") ? { id: importedMember } : null) as never);
+    expect(await mayReadUploadedMedia(both, importedPath)).toBe(false);
+    expect(auth).toHaveBeenCalled();
+    for (const [args] of vi.mocked(prisma.member.findFirst).mock.calls) {
+      expect((args as { where: { chapterId?: { in?: string[] } } }).where.chapterId?.in ?? []).not.toContain("synthetic-x");
+    }
+    expect(prisma.member.findFirst).toHaveBeenCalledWith({ where: { id: importedMember, chapterId: { in: ["chapter-a"] } }, select: { id: true } });
+  });
+  it("refuses anonymous visitors", async () => {
+    vi.mocked(auth).mockResolvedValue(null as never);
+    vi.mocked(prisma.member.findFirst).mockResolvedValue({ id: importedMember } as never);
+    expect(await mayReadUploadedMedia(request(), importedPath)).toBe(false);
+    expect(prisma.member.findFirst).not.toHaveBeenCalled();
+  });
+  it.each([
+    "x.jpg",
+    `${importedMember}.jpg`,
+    `${importedMember}-0123.jpg`,
+    `${importedMember}-0123456789abcdef.gif`,
+    `${importedMember}-0123456789abcdef.jpg.exe`,
+  ])("never looks up a member for malformed imported filename %s", async name => {
+    vi.mocked(prisma.member.findFirst).mockResolvedValue({ id: importedMember } as never);
+    expect(await mayReadUploadedMedia(sessionRequest(), ["imported-photos", "batch1", name])).toBe(false);
+    expect(prisma.member.findFirst).not.toHaveBeenCalled();
+  });
 });

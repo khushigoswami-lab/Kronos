@@ -289,6 +289,47 @@ describe("PhotoCurrentVsProposed — control positioning", () => {
   });
 });
 
+describe("PhotoCurrentVsProposed — replace-only (no onRemove)", () => {
+  test("renders no Remove control (single pane) when onRemove is not passed", () => {
+    render(
+      <PhotoCurrentVsProposed
+        {...baseProps}
+        url="/uploads/c/m/photo.jpg"
+        original={null}
+        cropX={0.5}
+        cropY={0.5}
+        cropZoom={1}
+        onChange={() => {}}
+        onUploadClick={() => {}}
+      />,
+    );
+    expect(screen.queryByTestId("photo-remove-button")).toBeNull();
+    expect(screen.queryByTitle("Remove")).toBeNull();
+    expect(screen.queryByRole("button", { name: /remove/i })).toBeNull();
+    expect(screen.getByTestId("photo-replace-button")).toBeInTheDocument();
+    expect(screen.getByTitle("Replace")).toBeInTheDocument();
+  });
+
+  test("renders no Remove control (two-pane diff) when onRemove is not passed; Revert stays", () => {
+    render(
+      <PhotoCurrentVsProposed
+        {...baseProps}
+        original={{ url: "/uploads/old.jpg", cropX: 0.3, cropY: 0.4, cropZoom: 1 }}
+        url="/uploads/new.jpg"
+        cropX={0.5}
+        cropY={0.5}
+        cropZoom={1.5}
+        onChange={() => {}}
+        onUploadClick={() => {}}
+      />,
+    );
+    expect(screen.queryByTestId("photo-remove-button")).toBeNull();
+    expect(screen.queryByTitle("Remove")).toBeNull();
+    expect(screen.queryByRole("button", { name: /remove/i })).toBeNull();
+    expect(screen.getByRole("button", { name: /revert/i })).toBeInTheDocument();
+  });
+});
+
 describe("PhotoCurrentVsProposed — explicit Replace/Remove text buttons", () => {
   // Members reported the icon-only Replace inside the pill wasn't obvious
   // enough; we now also expose a labelled text button below the pill.

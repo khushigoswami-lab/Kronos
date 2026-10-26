@@ -9,7 +9,13 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { requirePublicProfilePin } from "@/lib/public-pin";
 import { profileSubmissionSchema } from "@/lib/validations/profile";
-import { appendProfileRevision, canonicalJsonSha256, submitProfileRevision } from "@/lib/profile-preservation";
+import {
+  appendProfileRevision,
+  canonicalJsonSha256,
+  hasSubmissionReplay,
+  submitProfileRevision,
+} from "@/lib/profile-preservation";
+import { FOREIGN_MEDIA_MESSAGE, foreignMediaFields, submissionMedia } from "@/lib/profile-media-ownership";
 import { requireProfileAccess } from "@/lib/profile-access";
 import { consumeProfileAccessGrantForSubmission } from "@/lib/profile-access-grant-service";
 import { resolveTrustedProfileOtpRecipient } from "@/lib/profile-otp-policy";
@@ -196,6 +202,23 @@ export async function POST(
     const requestId = clientRequestId
       ? clientRequestId
       : `legacy:profile-token-submit:${canonicalJsonSha256(data)}`;
+    // Same rule as the public member route: never write another member's or
+    // chapter's media; a replay of an already-accepted request is left to
+    // submitProfileRevision (original receipt, no second write).
+    const foreignFields = foreignMediaFields(submissionMedia(data), {
+      chapterId: profile.member.chapterId,
+      memberId: profile.memberId,
+    });
+    if (
+      foreignFields.length > 0 &&
+      !(await hasSubmissionReplay(prisma, {
+        chapterId: profile.member.chapterId,
+        memberId: profile.memberId,
+        requestId,
+      }))
+    ) {
+      return NextResponse.json({ error: FOREIGN_MEDIA_MESSAGE, fields: foreignFields }, { status: 400 });
+    }
     const result = await prisma.$transaction(async (tx) => {
       const submit = () => submitProfileRevision(tx, {
         chapterId: profile.member.chapterId,

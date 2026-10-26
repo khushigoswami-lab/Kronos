@@ -244,7 +244,6 @@ function SingleMediaCard({
             });
           }}
           onUploadClick={handleReplace}
-          onRemove={handleRemove}
           label={label}
           hint={hint}
           required={required}
@@ -343,9 +342,13 @@ function SingleMediaCard({
               <OverlayButton onClick={handleReplace} title="Replace">
                 <RefreshCw className="w-4 h-4" aria-hidden="true" />
               </OverlayButton>
-              <OverlayButton onClick={handleRemove} title="Remove">
-                <X className="w-4 h-4" aria-hidden="true" />
-              </OverlayButton>
+              {/* Photo and logo are replace-only (owner decision); only the
+                  optional video can be removed. */}
+              {category === "video" && (
+                <OverlayButton onClick={handleRemove} title="Remove">
+                  <X className="w-4 h-4" aria-hidden="true" />
+                </OverlayButton>
+              )}
             </div>
           )}
         </div>
