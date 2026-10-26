@@ -53,3 +53,47 @@ describe("SubmissionReview consolidation history", () => {
     expect(global.fetch).toHaveBeenCalledWith("/api/chapters/chapter-1/profiles/canonical-profile/history");
   });
 });
+
+describe("SubmissionReview media previews", () => {
+  function mockSubmission(submittedData: Record<string, unknown>, currentProfile: Record<string, unknown>) {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, json: async () => ({ data: { consolidated: false, draftChoice: "", sourceHistory: [] } }) }));
+    vi.mocked(useProfileSubmission).mockReturnValue({
+      data: {
+        data: {
+          id: "submission-1", memberId: "member-1", memberProfileId: "canonical-profile",
+          submittedData,
+          status: "PENDING", reviewedBy: null, reviewer: null, reviewedAt: null, rejectReason: null,
+          submittedAt: "2026-10-24T00:00:00.000Z", member: { id: "member-1", firstName: "Member", lastName: "One", company: "" },
+        },
+        currentProfile,
+      }, isLoading: false, error: null,
+    } as never);
+  }
+
+  it("loads member photos straight from /uploads so the reviewer's cookie is sent", async () => {
+    mockSubmission(
+      { memberPhotoUrl: "/uploads/chapter-1/member-1/photo-v3.jpg" },
+      { memberPhotoUrl: "/uploads/imported-photos/batch-1/member-1-abc.jpg" },
+    );
+
+    renderReview();
+
+    const photos = await screen.findAllByRole("img", { name: "Member Photo" });
+    expect(photos.map(img => img.getAttribute("src"))).toEqual([
+      "/uploads/imported-photos/batch-1/member-1-abc.jpg",
+      "/uploads/chapter-1/member-1/photo-v3.jpg",
+    ]);
+  });
+
+  it("loads product photos straight from /uploads so the reviewer's cookie is sent", async () => {
+    mockSubmission(
+      { productPhotos: ["/uploads/chapter-1/member-1/products/p1.jpg"] },
+      {},
+    );
+
+    renderReview();
+
+    const photo = await screen.findByRole("img", { name: "Product photo 1" });
+    expect(photo.getAttribute("src")).toBe("/uploads/chapter-1/member-1/products/p1.jpg");
+  });
+});
