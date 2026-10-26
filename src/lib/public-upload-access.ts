@@ -17,6 +17,7 @@ export async function mayReadUploadedMedia(request: NextRequest, segments: strin
     })) return true;
   }
   const scopes = new Set<string>();
+  const sessionScopes = new Set<string>();
   for (const cookie of request.cookies.getAll()) {
     if (!cookie.name.startsWith("public_pin_auth_")) continue;
     const id = cookie.name.slice("public_pin_auth_".length);
@@ -32,12 +33,17 @@ export async function mayReadUploadedMedia(request: NextRequest, segments: strin
       if (platform.ok) return true;
       const id = session.user.chapterId;
       if (segments[0] === "slide-content" && segments[1] && (await authorizeChapterAction(session, segments[1], "ppt.generate")).ok) return true;
-      if (id && (await authorizeChapterAction(session, id, "member.read")).ok) scopes.add(id);
+      if (id && (await authorizeChapterAction(session, id, "member.read")).ok) { scopes.add(id); sessionScopes.add(id); }
     }
   }
   if (segments.length >= 3 && scopes.has(segments[0])) {
     return Boolean(await prisma.member.findFirst({ where: { id: segments[1], chapterId: segments[0] }, select: { id: true } }));
   }
+  // Imported photos encode the owning member id in the filename. Only logged-in
+  // chapter readers (never PIN-only visitors) may read a member's historical import.
+  const imported = sessionScopes.size && segments.length === 3 && segments[0] === "imported-photos" && /^[\w-]{1,80}$/.test(segments[1])
+    ? /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})-[0-9a-f]{16}\.(?:jpe?g|png|webp)$/i.exec(segments[2]) : null;
+  if (imported && await prisma.member.findFirst({ where: { id: imported[1], chapterId: { in: [...sessionScopes] } }, select: { id: true } })) return true;
   // Never infer canonical ownership from another chapter's profile reference.
   if (canonical) return false;
   if (scopes.size && await prisma.memberProfile.findFirst({
