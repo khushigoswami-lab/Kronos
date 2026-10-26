@@ -97,3 +97,46 @@ describe("SubmissionReview media previews", () => {
     expect(photo.getAttribute("src")).toBe("/uploads/chapter-1/member-1/products/p1.jpg");
   });
 });
+
+describe("SubmissionReview approval errors", () => {
+  const MESSAGE = "This submission contains media from another member or chapter. Ask the member to re-upload it, or reject the submission.";
+
+  function mockPendingSubmission() {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, json: async () => ({ data: { consolidated: false, draftChoice: "", sourceHistory: [] } }) }));
+    vi.mocked(useProfileSubmission).mockReturnValue({
+      data: {
+        data: {
+          id: "submission-1", memberId: "member-1", memberProfileId: "canonical-profile", submittedData: {},
+          status: "PENDING", reviewedBy: null, reviewer: null, reviewedAt: null, rejectReason: null,
+          submittedAt: "2026-10-24T00:00:00.000Z", member: { id: "member-1", firstName: "Member", lastName: "One", company: "" },
+        },
+        currentProfile: {},
+      }, isLoading: false, error: null,
+    } as never);
+  }
+
+  it("shows the server's refusal text and names the affected media fields", async () => {
+    mockPendingSubmission();
+    vi.mocked(useReviewSubmission).mockReturnValue({
+      mutate: vi.fn(), isPending: false, isError: true,
+      error: Object.assign(new Error(MESSAGE), { fields: ["memberPhotoUrl", "productPhotos"] }),
+    } as never);
+
+    renderReview();
+
+    expect(await screen.findByText(MESSAGE)).toBeInTheDocument();
+    expect(screen.getByText("Affected fields: Member Photo, Product Photos")).toBeInTheDocument();
+  });
+
+  it("shows only the message when the error carries no field list", async () => {
+    mockPendingSubmission();
+    vi.mocked(useReviewSubmission).mockReturnValue({
+      mutate: vi.fn(), isPending: false, isError: true, error: new Error("Review failed (HTTP 502)"),
+    } as never);
+
+    renderReview();
+
+    expect(await screen.findByText("Review failed (HTTP 502)")).toBeInTheDocument();
+    expect(screen.queryByText(/Affected fields/)).not.toBeInTheDocument();
+  });
+});
