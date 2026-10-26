@@ -129,6 +129,42 @@ describe("isForeignMediaValue", () => {
     });
   });
 
+  describe("relative values a browser would normalize", () => {
+    it.each([
+      ["a dot segment before the other member's ids", `/uploads/./${OTHER_CHAPTER}/${OTHER_MEMBER}/photo-v1.jpg`],
+      ["a tab inside the root", `/upl\toads/${OTHER_CHAPTER}/${OTHER_MEMBER}/x.jpg`],
+      ["a newline between the ids", `/uploads/${OTHER_CHAPTER}\n/${OTHER_MEMBER}/x.jpg`],
+      ["a carriage return inside the path", `/uploads/${OTHER_CHAPTER}/\r${OTHER_MEMBER}/x.jpg`],
+      ["a NUL byte", `/uploads/${OTHER_CHAPTER}/${OTHER_MEMBER}/x\u0000.jpg`],
+      ["a DEL character", `/uploads/${OTHER_CHAPTER}/${OTHER_MEMBER}/x\u007f.jpg`],
+      ["a dot segment even under the owner's own ids", `/uploads/./${CHAPTER}/${MEMBER}/x.jpg`],
+      ["a dot segment inside the owner's own folder", own("./x.jpg")],
+      ["a trailing dot segment", "/uploads/members/."],
+      ["a control character in an otherwise flat legacy path", "/uploads/members/x\u0001.jpg"],
+      ["a control character in an absolute URL", `https://bni.letsdoitsmartly.com/uploads/${CHAPTER}/${MEMBER}/x\n.jpg`],
+    ])("rejects %s", (_name, value) => {
+      expect(isForeignMediaValue(value, owner)).toBe(true);
+    });
+
+    it("still accepts the owner's canonical, flat legacy and imported values", () => {
+      expect(isForeignMediaValue(own("photo-v1.jpg"), owner)).toBe(false);
+      expect(isForeignMediaValue(own("products/0-v1.png"), owner)).toBe(false);
+      expect(isForeignMediaValue("/uploads/members/x.jpg", owner)).toBe(false);
+      expect(isForeignMediaValue(`/uploads/imported-photos/batch1/${MEMBER}-0123456789abcdef.jpg`, owner)).toBe(false);
+    });
+
+    it("does not reject flat legacy files only because a browser would percent-encode their name", () => {
+      expect(isForeignMediaValue("/uploads/members/my photo.jpg", owner)).toBe(false);
+      expect(isForeignMediaValue("/uploads/members/caf\u00e9.jpg", owner)).toBe(false);
+    });
+
+    it("keeps dots inside file names", () => {
+      expect(isForeignMediaValue("/uploads/members/photo.v1.jpg", owner)).toBe(false);
+      expect(isForeignMediaValue(own("photo.v1.jpg"), owner)).toBe(false);
+      expect(isForeignMediaValue("/uploads/members/.hidden.jpg", owner)).toBe(false);
+    });
+  });
+
   it("never mistakes a legacy root for an id", () => {
     for (const root of ["members", "products", "profile", "slide-content", "imported-photos", "layouts", "rnt-swap"]) {
       expect(isForeignMediaValue(`/uploads/${root}/${MEMBER}/photo-v1.jpg`, owner)).toBe(root === "imported-photos");
