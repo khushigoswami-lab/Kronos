@@ -20,7 +20,15 @@ interface ProfileSubmission {
   };
 }
 
-type ReviewResponse = { error?: string } | null;
+type ReviewResponse = { error?: string; fields?: unknown } | null;
+
+/** A failed review. `fields` names the submission fields the server refused (e.g. media owned by someone else). */
+export class ReviewError extends Error {
+  constructor(message: string, readonly fields: string[] = []) {
+    super(message);
+    this.name = "ReviewError";
+  }
+}
 
 async function readReviewResponse(res: Response): Promise<ReviewResponse> {
   const text = await res.text();
@@ -71,7 +79,10 @@ export function useReviewSubmission() {
       });
       const data = await readReviewResponse(res);
       if (!res.ok) {
-        throw new Error(data?.error || `Review failed (HTTP ${res.status})`);
+        const fields = Array.isArray(data?.fields)
+          ? data.fields.filter((field): field is string => typeof field === "string")
+          : [];
+        throw new ReviewError(data?.error || `Review failed (HTTP ${res.status})`, fields);
       }
       if (!data) {
         throw new Error(`Review returned an empty or invalid response (HTTP ${res.status})`);

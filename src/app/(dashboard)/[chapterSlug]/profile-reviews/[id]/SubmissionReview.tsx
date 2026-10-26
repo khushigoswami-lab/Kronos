@@ -118,6 +118,11 @@ export default function SubmissionReview({ id }: SubmissionReviewProps) {
   const chapterSlug = (params?.chapterSlug as string) || selectedChapter?.slug || "kronos";
   const { data, isLoading, error } = useProfileSubmission(chapterId ?? null, id);
   const reviewMutation = useReviewSubmission();
+  // A refused review (e.g. media owned by someone else) lists the offending fields.
+  const reviewErrorFields = (reviewMutation.error as { fields?: unknown } | null | undefined)?.fields;
+  const affectedFields = Array.isArray(reviewErrorFields)
+    ? reviewErrorFields.filter((field): field is string => typeof field === "string")
+    : [];
   const [showRejectForm, setShowRejectForm] = useState(false);
   const [rejectReason, setRejectReason] = useState("");
   const reviewProfile = data?.data as { memberProfileId?: unknown } | undefined;
@@ -379,9 +384,12 @@ export default function SubmissionReview({ id }: SubmissionReviewProps) {
 
       {/* Mutation error */}
       {reviewMutation.isError && (
-        <p className="text-destructive text-sm mt-3">
-          {reviewMutation.error?.message || "An error occurred"}
-        </p>
+        <div role="alert" className="text-destructive text-sm mt-3">
+          <p>{reviewMutation.error?.message || "An error occurred"}</p>
+          {affectedFields.length > 0 && (
+            <p>Affected fields: {affectedFields.map(field => FIELD_LABELS[field] || field).join(", ")}</p>
+          )}
+        </div>
       )}
     </div>
   );

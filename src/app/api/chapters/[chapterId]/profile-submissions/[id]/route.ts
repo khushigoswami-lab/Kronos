@@ -5,6 +5,7 @@ import { titleCaseName } from "@/lib/utils";
 import { normalizeProfileSubmission } from "@/lib/profile-submission-normalization";
 import { validateSubmittedProfileMedia } from "@/lib/profile-submission-media";
 import { snapshotMemberProfile } from "@/lib/profile-snapshot";
+import { foreignMediaFields, submissionMedia } from "@/lib/profile-media-ownership";
 import { authorizeChapterAction } from "@/lib/authorization/chapter-action";
 import {
   acquireProfileMemberLock,
@@ -13,6 +14,17 @@ import {
 } from "@/lib/profile-preservation";
 
 type RouteParams = { params: Promise<{ chapterId: string; id: string }> };
+
+const FOREIGN_MEDIA_APPROVAL_MESSAGE =
+  "This submission contains media from another member or chapter. Ask the member to re-upload it, or reject the submission.";
+
+// Thrown inside the approval transaction so it rolls back before any write.
+class ForeignMediaError extends Error {
+  constructor(readonly fields: string[]) {
+    super(FOREIGN_MEDIA_APPROVAL_MESSAGE);
+  }
+}
+class SubmissionNotPendingError extends Error {}
 
 // GET submission detail with current profile for comparison
 export async function GET(_request: NextRequest, { params }: RouteParams) {
@@ -150,6 +162,28 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
 
     await prisma.$transaction(async (tx) => {
     await acquireProfileMemberLock(tx, chapterId, memberId);
+    // Re-read under the member lock: a member's resubmit rewrites a PENDING row in
+    // place, so the first read may be stale. Ownership is judged against the
+    // chapter stored on the member row, never the URL, and before any write.
+    const locked = await tx.profileSubmission.findFirst({
+      where: {
+        id,
+        status: "PENDING",
+        memberProfile: { is: { member: { is: { chapterId } } } },
+      },
+      select: {
+        submittedData: true,
+        memberProfile: { select: { member: { select: { chapterId: true } } } },
+      },
+    });
+    if (!locked) throw new SubmissionNotPendingError();
+    // An empty chapter id fails closed: every per-chapter upload path is foreign to it.
+    const owner = { chapterId: locked.memberProfile.member?.chapterId ?? "", memberId };
+    const foreignFields = foreignMediaFields(submissionMedia(locked.submittedData), owner);
+    for (const field of foreignMediaFields(submissionMedia(submission.submittedData), owner)) {
+      if (!foreignFields.includes(field)) foreignFields.push(field);
+    }
+    if (foreignFields.length > 0) throw new ForeignMediaError(foreignFields);
     const beforeProfile = await tx.memberProfile.findUnique({ where: { memberId } });
     await snapshotMemberProfile(tx, {
       memberId,
@@ -219,6 +253,12 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
 
     return NextResponse.json({ data: { status: "APPROVED", warnings: [...normalized.warnings, ...media.warnings] } });
   } catch (error) {
+    if (error instanceof ForeignMediaError) {
+      return NextResponse.json({ error: FOREIGN_MEDIA_APPROVAL_MESSAGE, fields: error.fields }, { status: 400 });
+    }
+    if (error instanceof SubmissionNotPendingError) {
+      return NextResponse.json({ error: "Submission not found or already reviewed" }, { status: 404 });
+    }
     console.error("Error reviewing profile submission:", error);
     return NextResponse.json(
       { error: "Unable to review profile submission. Please retry." },
