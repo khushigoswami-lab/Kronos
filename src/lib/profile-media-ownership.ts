@@ -44,6 +44,9 @@ const IMPORTED_PHOTO = new RegExp(
 const ABSOLUTE_URL = /^(?:[a-z][a-z0-9+.-]*:|\/\/)/i;
 const UPLOADS_PATHNAME = /^\/+uploads\//;
 const PATH_TRICKS = ["..", "%", "\\", "?", "#", "//"];
+// Browsers silently drop tab / CR / LF anywhere in a URL and trim other C0
+// controls at the edges, so "/upl<TAB>oads/..." resolves to "/uploads/...".
+const CONTROL_CHARS = /[\x00-\x1f\x7f]/;
 
 /**
  * True when `value` points at upload storage that does not belong to `owner`.
@@ -55,6 +58,9 @@ const PATH_TRICKS = ["..", "%", "\\", "?", "#", "//"];
  */
 export function isForeignMediaValue(value: unknown, owner: MediaOwner): boolean {
   if (typeof value !== "string") return false;
+  // Judged on the raw value: a control character can hide a path from the
+  // regexes below while a browser still resolves it to another member's file.
+  if (CONTROL_CHARS.test(value)) return true;
   // Surrounding whitespace could be trimmed away by a later schema step.
   const v = value.trim();
   if (v === "") return false;
@@ -71,12 +77,33 @@ export function isForeignMediaValue(value: unknown, owner: MediaOwner): boolean 
     // storage (any host) is judged, by its pathname.
     return UPLOADS_PATHNAME.test(pathname) ? isForeignUploadPath(pathname, owner) : false;
   }
-  return isForeignUploadPath(v, owner);
+  if (isForeignUploadPath(v, owner)) return true;
+  if (v.startsWith("/")) {
+    // Judge what the browser will actually request as well. The trick list
+    // above already rejects every input that normalization would rewrite
+    // structurally; this is the backstop for anything it misses. Only the
+    // ownership shape is re-judged: percent-encoding a space or a non-ASCII
+    // letter in a flat legacy name must not turn it foreign.
+    let normalized: string;
+    try {
+      normalized = new URL(v, "http://x").pathname;
+    } catch {
+      return true;
+    }
+    if (normalized !== v && isForeignUploadShape(normalized, owner)) return true;
+  }
+  return false;
 }
 
 function isForeignUploadPath(v: string, owner: MediaOwner): boolean {
   if (PATH_TRICKS.some(trick => v.includes(trick))) return true;
+  // "." segments are dropped by the browser, so "/uploads/./<id>/<id>/x" is
+  // really "/uploads/<id>/<id>/x"; never accept them as written.
+  if (v.split("/").includes(".")) return true;
+  return isForeignUploadShape(v, owner);
+}
 
+function isForeignUploadShape(v: string, owner: MediaOwner): boolean {
   const member = MEMBER_PATH.exec(v);
   if (member) {
     return !(member[1] === owner.chapterId && member[2] === owner.memberId && MEMBER_FILE.test(member[3]));
