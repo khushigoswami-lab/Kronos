@@ -81,7 +81,8 @@ describe("profileSubmissionSchema — member photo and company logo are replace-
         expect(r.success).toBe(true);
         if (r.success) {
           expect(r.data[field]).toBeUndefined();
-          expect(field in r.data && r.data[field] !== undefined).toBe(false);
+          expect(field in r.data).toBe(false);
+          expect(Object.values(r.data)).not.toContain(undefined);
         }
       }
     },
