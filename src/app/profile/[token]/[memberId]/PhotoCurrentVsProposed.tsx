@@ -51,7 +51,9 @@ export interface PhotoCurrentVsProposedProps {
    *  Parent opens the FileUpload picker. */
   onUploadClick?: () => void;
   /** Fired when the Remove button on the Proposed pane is clicked.
-   *  Parent clears the photo URL. */
+   *  Parent clears the photo URL. Optional: when omitted NO Remove control is
+   *  rendered (member photos are replace-only; Revert still cancels a
+   *  pending replacement back to the approved photo). */
   onRemove?: () => void;
   /** Optional header label (e.g. "Member's Photo"). */
   label?: string;
@@ -185,9 +187,11 @@ export function PhotoCurrentVsProposed({
                   <OverlayButton onClick={onUploadClick} title="Replace">
                     <RefreshCw className="w-4 h-4" aria-hidden="true" />
                   </OverlayButton>
-                  <OverlayButton onClick={onRemove} title="Remove">
-                    <X className="w-4 h-4" aria-hidden="true" />
-                  </OverlayButton>
+                  {onRemove && (
+                    <OverlayButton onClick={onRemove} title="Remove">
+                      <X className="w-4 h-4" aria-hidden="true" />
+                    </OverlayButton>
+                  )}
                 </div>
               ) : null
             }
@@ -237,9 +241,11 @@ export function PhotoCurrentVsProposed({
                       <OverlayButton onClick={onUploadClick} title="Replace">
                         <RefreshCw className="w-4 h-4" aria-hidden="true" />
                       </OverlayButton>
-                      <OverlayButton onClick={onRemove} title="Remove">
-                        <X className="w-4 h-4" aria-hidden="true" />
-                      </OverlayButton>
+                      {onRemove && (
+                        <OverlayButton onClick={onRemove} title="Remove">
+                          <X className="w-4 h-4" aria-hidden="true" />
+                        </OverlayButton>
+                      )}
                     </div>
                   )}
                   {/* Pending badge sits at bottom-center of the visible pill,
@@ -292,7 +298,7 @@ export function PhotoCurrentVsProposed({
           <Upload className="w-4 h-4" aria-hidden="true" />
           {url ? "Replace photo" : "Upload photo"}
         </button>
-        {url && (
+        {url && onRemove && (
           <button
             type="button"
             onClick={onRemove}

@@ -121,7 +121,15 @@ export function normalizeProfileSubmission(submittedData: Record<string, unknown
   for (const field of profileStringFields) {
     if (!(field in submittedData)) continue;
     const value = submittedData[field];
-    if (value === null && ["companyLogoUrl", "memberPhotoUrl", "productServiceVideo"].includes(field)) {
+    // Member photo and company logo are replace-only: an empty value never
+    // clears the approved image, so it is skipped (no write, no warning).
+    if (
+      (field === "companyLogoUrl" || field === "memberPhotoUrl") &&
+      (value === null || (typeof value === "string" && value.trim() === ""))
+    ) {
+      continue;
+    }
+    if (value === null && field === "productServiceVideo") {
       profile[field] = null;
       continue;
     }
