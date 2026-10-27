@@ -23,16 +23,6 @@ export const REPORT_SIGNATURES = {
     headerRow: 7,
     dataStartRow: 8,
   },
-  CHAPTER_ROSTER: {
-    patterns: ["Chapter Roster Report", "Chapter ► Member Details", "Chapter ? Member Details", "Chapter Roster"],
-    headerRow: 1,
-    dataStartRow: 2,
-  },
-  MEMBER_TRAINING: {
-    patterns: ["Member Training Report", "Chapter ► Member Training Details", "Member Training", "Length of Membership"],
-    headerRow: 1,
-    dataStartRow: 2,
-  },
 } as const;
 
 /**
@@ -192,25 +182,6 @@ function detectByHeaders(sheetData: unknown[][]): ReportDetectionResult {
     ) {
       return {
         type: "SPONSOR",
-        confidence: "medium",
-        headerRow: i,
-        dataStartRow: i + 1,
-      };
-    }
-
-    // Member Training / tenure: exact First Name + Last Name plus an explicit tenure column.
-    // No loose substring matching, so other reports are never misclassified.
-    if (
-      headers.includes("first name") &&
-      headers.includes("last name") &&
-      headers.some((h) =>
-        h === "cumulative length" ||
-        h === "length of membership" ||
-        h === "membership length" ||
-        h === "tenure")
-    ) {
-      return {
-        type: "MEMBER_TRAINING",
         confidence: "medium",
         headerRow: i,
         dataStartRow: i + 1,
