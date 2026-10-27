@@ -4,7 +4,6 @@ import { readFile, realpath } from "node:fs/promises";
 import { NextRequest, NextResponse } from "next/server";
 import { resolveChapterByToken } from "@/lib/public-token";
 import { prisma } from "@/lib/prisma";
-import { Prisma } from "@prisma/client";
 import { saveFile, validateFile, FileCategory } from "@/lib/upload";
 import { fetchVideoTranscode, type VideoTranscodeReceipt } from "@/lib/uploads/video-transcode";
 import { requireProfileAccess } from "@/lib/profile-access";
@@ -148,35 +147,6 @@ export async function POST(
     });
     transcodeStatus = result.status;
     transcodeReceipt = result.receipt;
-  }
-
-  // Link the uploaded URL into ProfileDraft immediately so canonical media authorization
-  // has reference authority before client debounced autosave runs.
-  try {
-    const draft = await prisma.profileDraft?.findUnique?.({
-      where: { memberId },
-      select: { draftData: true },
-    });
-    const currentData = (draft?.draftData && typeof draft.draftData === "object" && !Array.isArray(draft.draftData))
-      ? (draft.draftData as Record<string, unknown>)
-      : {};
-    const nextData = { ...currentData };
-    if (category === "photo") nextData.memberPhotoUrl = url;
-    else if (category === "logo") nextData.companyLogoUrl = url;
-    else if (category === "video") nextData.productServiceVideo = url;
-    else if (category === "product") {
-      const existing = Array.isArray(nextData.productPhotos) ? [...nextData.productPhotos] : [];
-      const idx = index ? parseInt(index, 10) : existing.length;
-      existing[idx] = url;
-      nextData.productPhotos = existing;
-    }
-    await prisma.profileDraft?.upsert?.({
-      where: { memberId },
-      update: { draftData: nextData as Prisma.InputJsonValue },
-      create: { memberId, draftData: nextData as Prisma.InputJsonValue },
-    });
-  } catch (err) {
-    console.warn(`[public/upload] failed to link draft for member ${memberId}:`, err);
   }
 
   return NextResponse.json({
