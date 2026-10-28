@@ -17,6 +17,7 @@ import { isLayoutCompatible } from "@/lib/ppt/layout-compat";
 import type { MasterLayoutDocument } from "@/lib/ppt/master-layout";
 import { SLIDE_TEMPLATE_MAP } from "@/lib/ppt-slides";
 import { buildCopyIndex, copyDefinitionMetadata } from '@/lib/ppt/copy-follows-original.mjs';
+import { SLIDE_NOTE_MAX_LENGTH } from "@/lib/slide-manager/slide-note";
 
 interface RouteParams {
   params: Promise<{ chapterId: string; slideId: string }>;
@@ -35,6 +36,63 @@ const updateSlideSchema = z.object({
   masterLayoutId: z.string().nullable().optional(),
   isArchived: z.boolean().optional(),
 });
+
+// A note write carries ONLY `description`. Anything else in the same body is a 400, never a partial save.
+const descriptionOperationSchema = z.object({
+  description: z.union([z.string().trim().max(SLIDE_NOTE_MAX_LENGTH), z.null()]),
+}).strict();
+
+const isPlainObject = (value: unknown): value is Record<string, unknown> =>
+  value !== null && typeof value === "object" && !Array.isArray(value);
+
+/**
+ * Description-only write. Never merges against the caller's unlocked first read: it locks Chapter, then the slide
+ * row (the same order as every other slide writer), rechecks the live actor, re-reads the row, and changes only
+ * `config.description`. No asset field changes, so there is no asset cleanup.
+ */
+async function updateSlideDescription(args: { chapterId: string; slideId: string; actorId: string; body: unknown }) {
+  const parsed = descriptionOperationSchema.safeParse(args.body);
+  if (!parsed.success) return NextResponse.json({ error: "Validation error", details: parsed.error.flatten() }, { status: 400 });
+  const description = parsed.data.description ? parsed.data.description : null; // blank after trim means "remove"
+  const { chapterId, slideId, actorId } = args;
+  const sameActor = async () => {
+    const live = await authorizeChapterAction(await auth(), chapterId, "ppt.edit");
+    return live.ok && live.actor.userId === actorId;
+  };
+  return prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT "id" FROM "Chapter" WHERE "id" = ${chapterId} FOR NO KEY UPDATE`;
+    await tx.$queryRaw`SELECT "id" FROM "SlideDefinition" WHERE "id" = ${slideId} AND "chapterId" = ${chapterId} FOR UPDATE`;
+    if (!(await sameActor())) {
+      return NextResponse.json({ code: "FORBIDDEN", error: "You no longer have permission to edit this slide." }, { status: 403 });
+    }
+    const fresh = await tx.slideDefinition.findFirst({ where: { id: slideId, chapterId } });
+    if (!fresh) return NextResponse.json({ error: "Slide definition not found" }, { status: 404 });
+    if (fresh.isArchived) {
+      return NextResponse.json({ code: "SLIDE_ARCHIVED", error: "Restore this slide from Deleted slides before editing." }, { status: 409 });
+    }
+    if (fresh.copyOfSlideId) {
+      const root = buildCopyIndex(await tx.slideDefinition.findMany({ where: { chapterId } })).rootFor(fresh);
+      return NextResponse.json({ code: "COPY_FOLLOWS_ORIGINAL", error: `This slide follows '${root?.label ?? "its original"}'. Edit the original.`, originalId: root?.id ?? null }, { status: 409 });
+    }
+    const stats = isStatsSlideKey(fresh.slideKey);
+    // Stored JSON null counts as {} (non-stats only: on a stats slide it would change the stats projection).
+    const stored = fresh.config === null && !stats ? {} : fresh.config;
+    if (!isPlainObject(stored)) {
+      return NextResponse.json({ code: "SLIDE_CONFIG_UNEDITABLE", error: "This slide's saved content cannot take a note. Contact an administrator." }, { status: 409 });
+    }
+    const next: Record<string, unknown> = { ...stored };
+    delete next.description;
+    if (description !== null) next.description = description;
+    const data = { config: next as Prisma.InputJsonObject, updatedBy: actorId };
+    const where = { id: slideId, chapterId, isArchived: false, copyOfSlideId: null };
+    const saved = stats
+      // Stats keys are untouched, so updateChapterStats takes its "projection unchanged" plain-update path:
+      // no revision bump, no history row. It re-takes the same locks (already held) and rechecks the actor again.
+      ? await updateChapterStats(tx, { id: slideId, chapterId, expectedRevision: undefined, actorRef: actorId, data, where, reauthorize: sameActor })
+      : await tx.slideDefinition.update({ where, data });
+    return NextResponse.json({ data: saved });
+  });
+}
 
 function copyIntegrityResponse() {
   return NextResponse.json({ code: 'COPY_INTEGRITY_ERROR', error: 'This slide has an invalid copy dependency. Contact an administrator.' }, { status: 409 });
@@ -100,6 +158,9 @@ export async function PUT(request: NextRequest, { params }: RouteParams) {
     }
     statsWrite = isStatsSlideKey(existing.slideKey);
     const body = statsWrite ? await readStatsJson(request) : await request.json();
+    if (isPlainObject(body) && Object.hasOwn(body, "description")) {
+      return await updateSlideDescription({ chapterId, slideId, actorId: authorization.actor.userId, body });
+    }
     if (existing.copyOfSlideId && ['label', 'config', 'templateKey', 'slideType', 'masterLayoutId', 'appliedLayoutSnapshot', 'copyOfSlideId'].some(key => Object.prototype.hasOwnProperty.call(body, key))) {
       const definitions = await prisma.slideDefinition.findMany({ where: { chapterId } });
       const root = buildCopyIndex(definitions).rootFor(existing);
