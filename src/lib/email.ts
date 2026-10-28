@@ -39,6 +39,15 @@ function isMockTransport(): boolean {
   return Boolean(fn && (fn._isMockFunction || typeof fn.mock === "object"));
 }
 
+/**
+ * SEC-1: the one reading of the DISABLE_EMAILS kill switch. Read at call time,
+ * not at import. The OTP send route checks it before sendOtp, so a disabled
+ * mailer never uses up an allowance or creates a code row.
+ */
+export function isEmailSendingDisabled(): boolean {
+  return process.env.DISABLE_EMAILS === "true";
+}
+
 export async function safeSendMail(options: {
   from?: string;
   to: string | string[];
@@ -68,7 +77,7 @@ export async function safeSendMail(options: {
   }
 
   // Global manual kill switch if needed
-  if (process.env.DISABLE_EMAILS === "true") {
+  if (isEmailSendingDisabled()) {
     console.log(`[EMAIL] Email dispatch disabled via DISABLE_EMAILS`);
     return;
   }

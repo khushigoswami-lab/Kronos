@@ -4,8 +4,16 @@ import { prisma } from "@/lib/prisma";
 import { sendOtp } from "@/lib/otp";
 import { getProfileOtpPolicy, resolveTrustedProfileOtpRecipient } from "@/lib/profile-otp-policy";
 import { resolvePublicProfileAliasForScopedMember } from "@/lib/profile-consolidation-route-adapter";
+import { isEmailSendingDisabled } from "@/lib/email";
 
 import { requirePublicPin } from "@/lib/public-pin";
+
+// SEC-1 / owner decision D2: approved member-facing copy. Not exported:
+// a Next.js route file may export only its handlers.
+const UNUSABLE_RECIPIENT_ERROR =
+  "No code was sent because no usable email address is set up for your verification. Contact your chapter administrator for help.";
+const SENDING_DISABLED_ERROR =
+  "Verification email is temporarily unavailable. Please try again later or contact your chapter administrator.";
 
 export async function POST(
   request: NextRequest,
@@ -48,21 +56,25 @@ export async function POST(
     return NextResponse.json({ error: "Member not found" }, { status: 404 });
   }
 
+  // The server is the only recipient authority. Supplying an address is not
+  // an alternate recovery path and must never change who receives the code.
+  // SEC-1: rejected for ON and OFF chapters alike, so it runs before the OFF return.
+  if (body?.email !== undefined) {
+    return NextResponse.json({ error: "OTP recipient is managed by the chapter" }, { status: 400 });
+  }
+
   if (!getProfileOtpPolicy(chapter.settings).required) {
     return NextResponse.json({ otpRequired: false });
   }
 
-  // The server is the only recipient authority. Supplying an address is not
-  // an alternate recovery path and must never change who receives the code.
-  if (body?.email !== undefined) {
-    return NextResponse.json({ error: "OTP recipient is managed by the chapter" }, { status: 400 });
-  }
+  // SEC-1: both rejections below happen before sendOtp, so they use up no
+  // allowance, create no code row and send no mail.
   const recipient = resolveTrustedProfileOtpRecipient(member.email);
   if (!recipient) {
-    return NextResponse.json(
-      { error: "No trusted email address is available. Please contact your chapter administrator." },
-      { status: 400 },
-    );
+    return NextResponse.json({ error: UNUSABLE_RECIPIENT_ERROR }, { status: 400 });
+  }
+  if (isEmailSendingDisabled()) {
+    return NextResponse.json({ error: SENDING_DISABLED_ERROR }, { status: 503 });
   }
 
   try {
