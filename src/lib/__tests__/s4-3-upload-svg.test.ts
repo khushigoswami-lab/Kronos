@@ -36,7 +36,7 @@ beforeEach(() => {
   storage.writeFile.mockResolvedValue(undefined);
   storage.close.mockResolvedValue(undefined);
   vi.mocked(resolveChapterByToken).mockResolvedValue(withTestPublicPin({ id: "s4-3-chapter", settings: {} }) as never);
-  vi.mocked(prisma.member.findFirst).mockResolvedValue({ id: "s4-3-member", email: "fixture@example.test", status: "ACTIVE" } as never);
+  vi.mocked(prisma.member.findFirst).mockResolvedValue({ id: "s4-3-member", email: "fixture@company.co.in", status: "ACTIVE" } as never);
 });
 
 function request(file: File, category: string, pinChapter: string | null = "s4-3-chapter", otp = false) {

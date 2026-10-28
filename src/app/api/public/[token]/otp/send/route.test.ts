@@ -27,7 +27,7 @@ function makeRequest(body: unknown): NextRequest {
 }
 
 const member = {
-  id: MEMBER_ID, chapterId: CHAPTER_ID, status: "ACTIVE", email: "Real@Example.com",
+  id: MEMBER_ID, chapterId: CHAPTER_ID, status: "ACTIVE", email: "Real@Company.co.in",
   firstName: "Sasha", lastName: "Goyal",
 };
 
@@ -44,7 +44,7 @@ describe("POST /api/public/:token/otp/send", () => {
     const res = await POST(makeRequest({ memberId: MEMBER_ID }), params);
 
     expect(res.status).toBe(200);
-    expect(sendOtp).toHaveBeenCalledWith(MEMBER_ID, "real@example.com", "Sasha Goyal");
+    expect(sendOtp).toHaveBeenCalledWith(MEMBER_ID, "real@company.co.in", "Sasha Goyal");
     expect(await res.json()).toMatchObject({ otpRequired: true, maskedEmail: expect.any(String) });
   });
 

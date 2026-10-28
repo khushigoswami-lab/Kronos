@@ -12,7 +12,7 @@ vi.mock("nodemailer", () => ({
   },
 }));
 
-import { formatSubmittedFields, sendChapterProvisionedSetupEmail, sendPostMeetingReportEmail, isDummyEmail } from "../email";
+import { formatSubmittedFields, safeSendMail, sendChapterProvisionedSetupEmail, sendOtpEmail, sendPostMeetingReportEmail, isDummyEmail } from "../email";
 
 describe("isDummyEmail", () => {
   it("identifies standard RFC 2606 example and test domains as dummy", () => {
@@ -90,7 +90,7 @@ describe("sendPostMeetingReportEmail", () => {
 
   it("sends the post-meeting report with BNI header, subject, totals, and highlights", async () => {
     await sendPostMeetingReportEmail({
-      to: ["president@example.com", "admin@example.com"],
+      to: ["president@company.co.in", "admin@company.co.in"],
       chapterName: "Kronos",
       meetingDate: "2026-05-14",
       report: {
@@ -124,7 +124,7 @@ describe("sendPostMeetingReportEmail", () => {
     expect(mockSendMail).toHaveBeenCalledTimes(1);
     expect(mockSendMail).toHaveBeenCalledWith(
       expect.objectContaining({
-        to: ["president@example.com", "admin@example.com"],
+        to: ["president@company.co.in", "admin@company.co.in"],
         subject: "Post-meeting report — Kronos — 2026-05-14",
         html: expect.stringContaining("Post-Meeting Report"),
       }),
@@ -150,18 +150,40 @@ describe("sendChapterProvisionedSetupEmail", () => {
 
   it("sends setup instructions without a password or any capability material", async () => {
     await sendChapterProvisionedSetupEmail({
-      to: "admin@chapter.example.test",
+      to: "admin@company.co.in",
       recipientName: "Asha Admin",
       chapterName: "New Chapter",
     });
 
     expect(mockSendMail).toHaveBeenCalledWith(expect.objectContaining({
-      to: "admin@chapter.example.test",
+      to: "admin@company.co.in",
       subject: "New Chapter is ready for setup",
     }));
     const html = mockSendMail.mock.calls[0][0].html as string;
     expect(html).toContain("Asha Admin");
     expect(html).toContain("New Chapter");
     expect(html).not.toMatch(/password|capability|token/i);
+  });
+});
+
+describe("SEC1 transport filter with the mocked transport", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("SEC1 reserved recipients stay suppressed with mocked transport", async () => {
+    // mockSendMail is a vi.fn mock. Before SEC-1 every one of these reached it.
+    await sendChapterProvisionedSetupEmail({ to: "admin@chapter.example.test", recipientName: "Asha Admin", chapterName: "New Chapter" });
+    await sendOtpEmail("sasha.shah@kronos.bni", "123456", "Sasha Shah");
+    await sendOtpEmail("PLACEHOLDER", "123456", "Sasha Shah");
+    await safeSendMail({ to: ["president@example.com", "admin@example.com"], subject: "SEC1 reserved", html: "<p>SEC1</p>" });
+    expect(mockSendMail).not.toHaveBeenCalled();
+
+    // Controls: usable recipients still go out, once each, with the reserved entries removed.
+    await safeSendMail({ to: ["real@company.co.in", "admin@example.com"], subject: "SEC1 mixed", html: "<p>SEC1</p>" });
+    await sendChapterProvisionedSetupEmail({ to: "owner@company.co.in, seat1.chapter@seating.placeholder", recipientName: "Asha Admin", chapterName: "New Chapter" });
+    expect(mockSendMail).toHaveBeenCalledTimes(2);
+    expect(mockSendMail.mock.calls[0][0].to).toEqual(["real@company.co.in"]);
+    expect(mockSendMail.mock.calls[1][0].to).toBe("owner@company.co.in");
   });
 });

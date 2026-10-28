@@ -1,5 +1,6 @@
 import nodemailer from "nodemailer";
 import type { PostMeetingReport } from "@/lib/reports/post-meeting-report";
+import { isUnusableMemberEmail } from "@/lib/member-access/recipient";
 
 const transporter = nodemailer.createTransport({
   host: process.env.SMTP_HOST || "smtp.gmail.com",
@@ -11,18 +12,26 @@ const transporter = nodemailer.createTransport({
   },
 });
 
+/**
+ * SEC-1: split a `to` value into trimmed, non-empty entries. Strings and array
+ * entries are both split on commas. Non-string entries are dropped.
+ */
+function parseRecipients(to: unknown): string[] {
+  const raw: unknown[] = Array.isArray(to) ? to : [to];
+  return raw
+    .flatMap((entry) => (typeof entry === "string" ? entry.split(",") : []))
+    .map((entry) => entry.trim())
+    .filter((entry) => entry.length > 0);
+}
+
+/** True when ANY parsed entry is unusable (unchanged `some` meaning; the rule now lives in member-access/recipient). */
 export function isDummyEmail(to: string | string[]): boolean {
-  const recipients = Array.isArray(to) ? to : [to];
-  return recipients.some((addr) => {
-    if (!addr || typeof addr !== "string") return false;
-    const clean = addr.trim().toLowerCase();
-    return (
-      /@(.*\.)?(example\.(com|org|net)|test\.(com|org|net)|localhost)$/i.test(clean) ||
-      /\.(test|example|invalid|localhost)$/i.test(clean) ||
-      clean.includes("@example.") ||
-      clean.endsWith("@test.com")
-    );
-  });
+  return parseRecipients(to).some((addr) => isUnusableMemberEmail(addr));
+}
+
+/** SEC-1: true when at least one parsed entry is usable. Used by the admin notification guards (§4d). */
+function hasUsableRecipients(to: unknown): boolean {
+  return parseRecipients(to).some((addr) => !isUnusableMemberEmail(addr));
 }
 
 function isMockTransport(): boolean {
@@ -30,7 +39,7 @@ function isMockTransport(): boolean {
   return Boolean(fn && (fn._isMockFunction || typeof fn.mock === "object"));
 }
 
-async function safeSendMail(options: {
+export async function safeSendMail(options: {
   from?: string;
   to: string | string[];
   subject: string;
@@ -45,9 +54,16 @@ async function safeSendMail(options: {
     return;
   }
 
-  // Never send to dummy or reserved RFC test domains with real SMTP
-  if (isDummyEmail(options.to) && !isMock) {
-    console.log(`[EMAIL] Skipping real email dispatch to dummy recipient: ${JSON.stringify(options.to)}`);
+  // SEC-1: classify every recipient on its own and keep only the usable ones.
+  // This runs for real AND mocked transports, so tests see production behaviour.
+  const entries = parseRecipients(options.to);
+  const survivors = entries
+    .filter((addr) => !isUnusableMemberEmail(addr)) // SEC1 recipient filter
+    .map((addr) => addr.toLowerCase());
+  if (survivors.length < entries.length) {
+    console.log(`[EMAIL] Skipping ${entries.length - survivors.length} unusable recipient(s) for "${options.subject}"`);
+  }
+  if (survivors.length === 0) {
     return;
   }
 
@@ -57,7 +73,9 @@ async function safeSendMail(options: {
     return;
   }
 
-  await transporter.sendMail(options);
+  // An array stays an array (even with one survivor); a single string stays a string.
+  const to = Array.isArray(options.to) || survivors.length > 1 ? survivors : survivors[0];
+  await transporter.sendMail({ ...options, to });
 }
 
 function formatChapterDisplay(chapterName?: string | null): string {
@@ -523,7 +541,7 @@ export async function sendProfileSubmissionAdminNotificationEmail(
   if (process.env.NODE_ENV === "test" || process.env.VITEST) {
     return;
   }
-  if (!PROFILE_SUBMISSION_NOTIFY_EMAIL || PROFILE_SUBMISSION_NOTIFY_EMAIL === "disabled" || isDummyEmail(PROFILE_SUBMISSION_NOTIFY_EMAIL)) {
+  if (!PROFILE_SUBMISSION_NOTIFY_EMAIL || PROFILE_SUBMISSION_NOTIFY_EMAIL === "disabled" || !hasUsableRecipients(PROFILE_SUBMISSION_NOTIFY_EMAIL)) {
     return;
   }
   const displayTitle = formatChapterDisplay(chapterName);
@@ -732,18 +750,18 @@ export async function sendChapterSettingsChangeEmail(params: {
   const from = process.env.SMTP_FROM || `"${displayTitle}" <noreply@technodoc.in>`;
 
   const recipients = new Set<string>();
-  if (params.changedByEmail && !isDummyEmail(params.changedByEmail)) {
+  if (params.changedByEmail && hasUsableRecipients(params.changedByEmail)) {
     recipients.add(params.changedByEmail.trim().toLowerCase());
   }
   if (
     CHAPTER_SETTINGS_NOTIFY_EMAIL &&
     CHAPTER_SETTINGS_NOTIFY_EMAIL !== "disabled" &&
-    !isDummyEmail(CHAPTER_SETTINGS_NOTIFY_EMAIL)
+    hasUsableRecipients(CHAPTER_SETTINGS_NOTIFY_EMAIL)
   ) {
     recipients.add(CHAPTER_SETTINGS_NOTIFY_EMAIL.trim().toLowerCase());
   }
   for (const extra of params.extraRecipients ?? []) {
-    if (extra && !isDummyEmail(extra)) recipients.add(extra.trim().toLowerCase());
+    if (extra && hasUsableRecipients(extra)) recipients.add(extra.trim().toLowerCase());
   }
   if (recipients.size === 0) return;
 

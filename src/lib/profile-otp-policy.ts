@@ -1,3 +1,4 @@
+import { codeEmailFor } from "@/lib/member-access/recipient";
 /** Persisted per-chapter policy key. A missing key is deliberately OFF for
  * existing chapters until the coordinated backfill has recorded that choice. */
 export const PROFILE_OTP_SETTING_KEY = "requireProfileOtp";
@@ -27,16 +28,8 @@ export function requireProfileOtpSettingPatch(required: boolean): Record<typeof 
 /**
  * The recipient is always derived from the active member record. Pending
  * imports deliberately do not qualify, and callers cannot supply an address.
+ * SEC-1: delegates to the shared classifier. Do not add checks here.
  */
 export function resolveTrustedProfileOtpRecipient(email: unknown): string | null {
-  if (typeof email !== "string") return null;
-  const normalized = email.trim().toLowerCase();
-  if (
-    normalized.length === 0 ||
-    normalized.startsWith("pending-") ||
-    !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalized)
-  ) {
-    return null;
-  }
-  return normalized;
+  return codeEmailFor({ email });
 }

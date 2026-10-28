@@ -21,7 +21,7 @@ import { GET, POST } from "./route";
 
 const key = "synthetic-k4-otp-signing-key";
 const nonce = "synthetic-opaque-nonce-at-least-16";
-const recipient = "synthetic@example.test";
+const recipient = "synthetic@company.co.in";
 const params = { params: Promise.resolve({ token: "synthetic-profile" }) };
 const payload = { displayFirstName: "Synthetic", displayLastName: "Member", companyName: "Synthetic", presentingCategory: "Testing", requestId: "synthetic-submit" };
 let profile: any;

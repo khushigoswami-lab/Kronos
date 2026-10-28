@@ -47,7 +47,7 @@ const nonce = "synthetic-s4-3-encoding-opaque-nonce";
 export function svgOtpGrant() {
   return {
     id: "s4-3-encoding-grant", chapterId: "s4-3-chapter", memberId: "s4-3-member", purpose: "PROFILE_EDIT",
-    nonceHash: hashProfileAccessGrantNonce(nonce), recipientHash: hashProfileAccessGrantRecipient("fixture@example.test"),
+    nonceHash: hashProfileAccessGrantNonce(nonce), recipientHash: hashProfileAccessGrantRecipient("fixture@company.co.in"),
     expiresAt: new Date(Date.now() + 60000), consumedAt: null,
   };
 }

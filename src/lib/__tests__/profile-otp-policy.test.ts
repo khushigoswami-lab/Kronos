@@ -27,7 +27,7 @@ describe("profile OTP policy", () => {
 
 describe("trusted profile OTP recipient", () => {
   it("uses only the member's persisted, normalized email address", () => {
-    expect(resolveTrustedProfileOtpRecipient("  Owner@Example.test ")).toBe("owner@example.test");
+    expect(resolveTrustedProfileOtpRecipient("  Owner@company.co.in ")).toBe("owner@company.co.in");
   });
 
   it.each([undefined, null, "", "pending-member@example.test", "not-an-email", "a@"])(
