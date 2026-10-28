@@ -26,7 +26,7 @@
     },
     {
       "key": "ppt-setup-service",
-      "name": "Setup Fee (PPT & Chapter Branding)",
+      "name": "PPT Setup & Chapter Branding",
       "description": "Branding, layouts and Slide Manager setup, preview/export check and handover. Support fulfillment is recorded separately.",
       "pricePerMemberPerTenure": 0,
       "billingModel": "ONE_TIME_PER_CHAPTER",

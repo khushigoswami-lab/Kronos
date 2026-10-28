@@ -42,11 +42,7 @@ export function PurchaseStub({ purchaseContext = "signup", chapterIdOverride = n
       const data = await response.json(); if (!response.ok) throw new Error(data.error ?? "Catalog unavailable");
       if (controller.signal.aborted) return;
       setModules(data.data); setBands(data.memberBands ?? []); setSeats(data.chapterSeatCeiling ?? 0);
-      const defaultRecurring = data.data.filter((m: Module) => m.billingModel !== "ONE_TIME_PER_CHAPTER" && (context === "signup" ? m.purchasableAtSignup : true) && (context === "renewal" || context === "seat_upgrade" ? ["ACTIVE", "GRACE", "EXPIRED"].includes(m.purchaseState) : !["ACTIVE", "GRACE"].includes(m.purchaseState))).map((m: Module) => m.key);
-      const hasPpt = defaultRecurring.includes("ppt");
-      const setupModule = data.data.find((m: Module) => (m.key === "ppt-setup-service" || m.billingModel === "ONE_TIME_PER_CHAPTER") && m.purchaseState !== "PURCHASED" && (context === "signup" ? m.purchasableAtSignup : true));
-      const initialSelected = hasPpt && setupModule ? [...defaultRecurring, setupModule.key] : defaultRecurring;
-      setSelected(initialSelected);
+      setSelected(data.data.filter((m: Module) => m.billingModel !== "ONE_TIME_PER_CHAPTER" && (context === "signup" ? m.purchasableAtSignup : true) && (context === "renewal" || context === "seat_upgrade" ? ["ACTIVE", "GRACE", "EXPIRED"].includes(m.purchaseState) : !["ACTIVE", "GRACE"].includes(m.purchaseState))).map((m: Module) => m.key));
     }).catch(e => { if (!controller.signal.aborted) setError(e.message); });
     return () => controller.abort();
   }, [chapterId, context, initialReference]);
@@ -95,39 +91,7 @@ export function PurchaseStub({ purchaseContext = "signup", chapterIdOverride = n
     <div className="grid gap-3">{modules.map(m => {
       const service = m.billingModel === "ONE_TIME_PER_CHAPTER";
       const disabled = busy || !!reference || m.purchaseState === "PURCHASED" || (context === "signup" && !m.purchasableAtSignup) || (context === "addon" && ["ACTIVE", "GRACE"].includes(m.purchaseState)) || (["renewal", "seat_upgrade"].includes(context) && (service || !["ACTIVE", "GRACE", "EXPIRED"].includes(m.purchaseState)));
-      const displayName = m.key === "ppt-setup-service" ? (m.name.startsWith("Setup Fee") ? m.name : `Setup Fee (${m.name})`) : m.name;
-      return <label key={m.key} className="flex gap-3 rounded-lg border p-4"><input type="checkbox" checked={selected.includes(m.key)} disabled={disabled} onChange={e => {
-        const checked = e.target.checked;
-        setSelected(current => {
-          if (checked) {
-            const next = current.includes(m.key) ? current : [...current, m.key];
-            if (m.key === "ppt") {
-              const setup = modules.find(item => (item.key === "ppt-setup-service" || item.billingModel === "ONE_TIME_PER_CHAPTER") && item.purchaseState !== "PURCHASED");
-              if (setup && !next.includes(setup.key)) return [...next, setup.key];
-            }
-            if (m.requiresModuleKey && !next.includes(m.requiresModuleKey)) {
-              const reqMod = modules.find(item => item.key === m.requiresModuleKey);
-              if (reqMod && reqMod.purchaseState !== "ACTIVE" && reqMod.purchaseState !== "GRACE") {
-                return [...next, m.requiresModuleKey];
-              }
-            }
-            return next;
-          } else {
-            let next = current.filter(k => k !== m.key);
-            if (m.key === "ppt") {
-              const pptMod = modules.find(item => item.key === "ppt");
-              const hasActivePpt = pptMod?.purchaseState === "ACTIVE" || pptMod?.purchaseState === "GRACE";
-              if (!hasActivePpt) {
-                next = next.filter(k => {
-                  const item = modules.find(mod => mod.key === k);
-                  return item?.requiresModuleKey !== "ppt";
-                });
-              }
-            }
-            return next;
-          }
-        });
-      }} /><span><span className="font-medium">{displayName}</span><span className="ml-2 text-sm">{m.purchaseState}</span><span className="block text-sm text-muted-foreground">{m.description}</span><span className="block text-sm">{formatCurrency(service ? (m.oneTimePricePaise ?? 0) / 100 : m.pricePerMemberPerTenure, "INR")}{service ? " once per chapter" : " per member / full six-month tenure"}</span></span></label>;
+      return <label key={m.key} className="flex gap-3 rounded-lg border p-4"><input type="checkbox" checked={selected.includes(m.key)} disabled={disabled} onChange={e => setSelected(keys => e.target.checked ? [...keys, m.key] : keys.filter(k => k !== m.key))} /><span><span className="font-medium">{m.name}</span><span className="ml-2 text-sm">{m.purchaseState}</span><span className="block text-sm text-muted-foreground">{m.description}</span><span className="block text-sm">{formatCurrency(service ? (m.oneTimePricePaise ?? 0) / 100 : m.pricePerMemberPerTenure, "INR")}{service ? " once per chapter" : " per member / full six-month tenure"}</span></span></label>;
     })}</div>
     {modules.filter(m => m.servicePurchase).map(m => <section className="rounded border p-4" key={m.key}><p>{m.name}: {m.servicePurchase!.fulfillmentStatus}</p>{purchaseContext !== "signup" && m.servicePurchase!.fulfillmentStatus !== "FULFILLED" && <><Input aria-label="Service delivery evidence" value={deliveryNote} onChange={e => setDeliveryNote(e.target.value)} placeholder="Delivery evidence / handover note" /><Button disabled={!deliveryNote.trim() || busy} onClick={async () => { setBusy(true); try { const response = await fetch(`/api/chapters/${chapterId}/service-purchases/${m.servicePurchase!.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status: "FULFILLED", note: deliveryNote }) }); if (!response.ok) throw new Error("Fulfillment could not be saved"); setModules(rows => rows.map(row => row.key === m.key ? { ...row, servicePurchase: { ...m.servicePurchase!, fulfillmentStatus: "FULFILLED" } } : row)); } catch (e) { setError(e instanceof Error ? e.message : "Fulfillment failed"); } finally { setBusy(false); } }}>Record delivered setup</Button></>}</section>)}
     <label className="block">Voucher code<Input value={voucher} disabled={busy || !!reference} onChange={e => setVoucher(e.target.value)} placeholder="Optional voucher" /></label>
