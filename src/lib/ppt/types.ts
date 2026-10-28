@@ -15,7 +15,6 @@ export interface MemberForSlide {
   status?: string;
   createdAt?: Date | string | null;
   waitingForBni?: boolean;
-  joinDate?: Date | string | null;
   bniTotalMonths?: number | null;
   // Per-assignment sub-role label (e.g. "Go Green Coordinator" inside the
   // parent "Membership Committee" role). Only consulted when displayMode
@@ -32,7 +31,6 @@ export interface MemberForSlide {
     companyName?: string | null;
     presentingCategory?: string | null;
     bniCategory?: string | null;
-    joinDate?: Date | string | null;
     productServiceVideo?: string | null;
     productPhotos?: string[] | null;
     // Author-controlled display names — preferred on slides. Fall back to

@@ -24,7 +24,6 @@ const MEMBER_SELECT = {
   lastName: true,
   company: true,
   category: true,
-  joinDate: true,
   bniTotalMonths: true,
   profile: {
     select: {
@@ -36,7 +35,6 @@ const MEMBER_SELECT = {
       companyName: true,
       presentingCategory: true,
       bniCategory: true,
-      joinDate: true,
       productServiceVideo: true,
       productPhotos: true,
       displayFirstName: true,

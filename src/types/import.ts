@@ -2,13 +2,7 @@
  * Import Types for BNI Connect Excel Report Parsing
  */
 
-export type BniReportType =
-  | "PALMS"
-  | "SLIPS_AUDIT"
-  | "SPONSOR"
-  | "VISITOR"
-  | "CHAPTER_ROSTER"
-  | "MEMBER_TRAINING";
+export type BniReportType = "PALMS" | "SLIPS_AUDIT" | "SPONSOR" | "VISITOR";
 
 export interface ReportDetectionResult {
   type: BniReportType | null;
