@@ -1,7 +1,7 @@
 import { describe, beforeEach, afterEach, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 vi.mock("@/lib/auth", () => ({ auth: vi.fn(async () => null) }));
-vi.mock("@/lib/prisma", () => ({ prisma: { chapter: { findUnique: vi.fn(), findMany: vi.fn() }, member: { findFirst: vi.fn() }, memberProfile: { findFirst: vi.fn() }, profileSubmission: { findFirst: vi.fn() }, profileDraft: { findFirst: vi.fn() } } }));
+vi.mock("@/lib/prisma", () => ({ prisma: { chapter: { findUnique: vi.fn(), findMany: vi.fn() }, member: { findFirst: vi.fn() }, memberProfile: { findFirst: vi.fn() } } }));
 vi.mock("@/lib/authorization/chapter-action", () => ({ authorizeChapterAction: vi.fn(async () => ({ ok: false })), authorizePlatformAction: vi.fn(async () => ({ ok: false })) }));
 import { prisma } from "../prisma";
 import { auth } from "@/lib/auth";
@@ -15,8 +15,6 @@ beforeEach(() => {
   vi.mocked(prisma.chapter.findMany).mockResolvedValue([]);
   vi.mocked(prisma.member.findFirst).mockResolvedValue(null);
   vi.mocked(prisma.memberProfile.findFirst).mockResolvedValue(null);
-  vi.mocked(prisma.profileSubmission.findFirst).mockResolvedValue(null);
-  vi.mocked(prisma.profileDraft.findFirst).mockResolvedValue(null);
 });
 afterEach(() => vi.unstubAllEnvs());
 const request = (id?: string) => new NextRequest("http://localhost/uploads/member.jpg", { headers: id ? { cookie: `${getPublicPinCookieName(id)}=${createSignedPublicPinCookie(id)}` } : {} });
@@ -104,24 +102,6 @@ it("an old signed cookie cannot bypass all-owner checks on a shared flat legacy 
   vi.mocked(prisma.chapter.findMany).mockResolvedValue([{ id: chapterA, status: "ACTIVE", settings: {} }, { id: chapterB, status: "ACTIVE", settings: { publicPin: "1234" } }] as never);
   expect(await mayReadUploadedMedia(request(chapterA), ["members", "shared.png"])).toBe(false);
   expect(prisma.memberProfile.findFirst).not.toHaveBeenCalled();
-});
-
-it("allows canonical media referenced in a pending profile submission", async () => {
-  vi.mocked(prisma.chapter.findUnique).mockResolvedValue({ id: chapterA, status: "ACTIVE", settings: {} } as never);
-  vi.mocked(prisma.profileSubmission.findFirst).mockResolvedValue({
-    id: "sub-1",
-    submittedData: { memberPhotoUrl: `/uploads/${chapterA}/synthetic-member/photo-v2.jpg` },
-  } as never);
-  expect(await mayReadUploadedMedia(request(), [chapterA, "synthetic-member", "photo-v2.jpg"])).toBe(true);
-});
-
-it("allows canonical media referenced in a member profile draft", async () => {
-  vi.mocked(prisma.chapter.findUnique).mockResolvedValue({ id: chapterA, status: "ACTIVE", settings: {} } as never);
-  vi.mocked(prisma.profileDraft.findFirst).mockResolvedValue({
-    id: "draft-1",
-    draftData: { memberPhotoUrl: `/uploads/${chapterA}/synthetic-member/photo-v3.jpg` },
-  } as never);
-  expect(await mayReadUploadedMedia(request(), [chapterA, "synthetic-member", "photo-v3.jpg"])).toBe(true);
 });
 
 // Imported photos encode the owning member id in the filename; only logged-in chapter readers may read them.

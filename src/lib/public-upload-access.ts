@@ -12,27 +12,9 @@ export async function mayReadUploadedMedia(request: NextRequest, segments: strin
   const canonical = segments.length >= 3 && /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(segments[0]);
   if (canonical) {
     const chapter = await prisma.chapter.findUnique({ where: { id: segments[0] }, select: { id: true, status: true, settings: true } });
-    if (chapter?.status === "ACTIVE" && canAccessPublicChapter(request, chapter)) {
-      if (await prisma.memberProfile.findFirst({
-        where: { memberId: segments[1], member: { chapterId: chapter.id }, OR: references }, select: { id: true },
-      })) return true;
-      if (await prisma.profileSubmission?.findFirst?.({
-        where: { memberId: segments[1], member: { chapterId: chapter.id }, status: "PENDING" },
-        select: { id: true, submittedData: true },
-      }).then(submission => {
-        if (!submission?.submittedData) return false;
-        const subStr = JSON.stringify(submission.submittedData);
-        return urls.some(url => subStr.includes(url));
-      })) return true;
-      if (await prisma.profileDraft?.findFirst?.({
-        where: { memberId: segments[1], member: { chapterId: chapter.id } },
-        select: { id: true, draftData: true },
-      }).then(draft => {
-        if (!draft?.draftData) return false;
-        const draftStr = JSON.stringify(draft.draftData);
-        return urls.some(url => draftStr.includes(url));
-      })) return true;
-    }
+    if (chapter?.status === "ACTIVE" && canAccessPublicChapter(request, chapter) && await prisma.memberProfile.findFirst({
+      where: { memberId: segments[1], member: { chapterId: chapter.id }, OR: references }, select: { id: true },
+    })) return true;
   }
   const scopes = new Set<string>();
   const sessionScopes = new Set<string>();
