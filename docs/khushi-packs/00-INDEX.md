@@ -11,7 +11,7 @@ copy always wins. Keep building whatever is READY. We keep the next pack ready b
 
 Work in **two lanes** (two worktrees under `.worktrees/`, sharing the main `node_modules`):
 - **Lane A, security:** SEC-1 (02-08), then SEC-2/3 (16-19), then SEC-4/5 and its release (20-26), in order.
-- **Lane B, default setup and bug fixes:** D0, 09, 12, 13, then D3, 14, 15, in order. Packs marked "on hold" are not yours yet.
+- **Lane B, default setup and bug fixes:** D0, 09, 12, 13, then D3a (D3b when released), 14, 15, in order. Packs marked "on hold" are not yours yet.
 When a lane is waiting for our review, keep going in the other lane.
 
 | # | Lane | Pack | Branch from → MR target | Depends on | Merge window | State |
@@ -21,12 +21,15 @@ When a lane is waiting for our review, keep going in the other lane.
 | 03 | A | [SEC-1 phase 2: OTP send route and harness (T6a-T7G)](03-sec1-p2-otp-route-harness.md) | `hotfix/sec1` → `hotfix/sec1` | 02 merged | next window | **READY: start after 02 is merged** |
 | 04 | A | [SEC-1 phase 3: OTP modal, parent state and prefill](04-sec1-p3-modal-prefill.md) | `hotfix/sec1` → `hotfix/sec1` | 03 merged | next window | **READY: start after 03 is merged** |
 | 05 | A | [SEC-1 phase 4: submissions and notifications](05-sec1-p4-notifications.md) | `hotfix/sec1` → `hotfix/sec1` | 04 merged | next window | **READY: start after 04 is merged** |
-| 06-08 | A | SEC-1 phases 5-7 (recovery pack, staging receipts, integration) | `hotfix/sec1` → `hotfix/sec1` | the previous phase | next window | being written |
+| 06 | A | [SEC-1 phase 5: recovery procedure, correction tests and the offline staging pack](06-sec1-p5-recovery-pack.md) | `hotfix/sec1` → `hotfix/sec1` | 05 merged | next window | **READY: start after 05 is merged (our start message names the SHA)** |
+| 07 | A | [SEC-1 phase 6: the staging pack and the staging receipts](07-sec1-p6-staging-receipts.md) | `hotfix/sec1` → `hotfix/sec1` | 06 merged | next window | **ON HOLD: starts only when we send the start message** |
+| 08 | A | [SEC-1 phase 7: candidate scope audit and final technical gate](08-sec1-p7-integration.md) | `hotfix/sec1` → `hotfix/sec1` | 07 merged | next window | **ON HOLD: starts only when we send the start message** |
 | D0 | B | [Staging check of the default setup (look only, no code)](D0-staging-defaults-check.md) | none (a GitLab issue) | nothing | none | **READY: start now** |
 | 10 | B | !489 follow-up: 27 default roles for new chapters | `gitlab/next` → `next` | D0 reported | next window | on hold: waiting for the owner's default-setup decision |
 | D1 | B | Default setup: first-time defaults setup for Super Admin | `gitlab/next` → `next` | 10 | next window | on hold: waiting for the owner's default-setup decision |
 | D2 | B | Default setup: starter layouts for every new chapter | `gitlab/next` → `next` | D1 | next window | on hold: waiting for the owner's default-setup decision |
-| D3 | B | Export and print of a chapter's assignments | `gitlab/next` → `next` | nothing | next window | being written |
+| D3a | B | [Export and print of a chapter's assignments, D3a / D3b: CSV export of the assignments and the role defaults (Part A)](D3-assignments-export-print.md) | `gitlab/next` → `next` | nothing | next window | **READY: start now** |
+| D3b | B | [Export and print of a chapter's assignments, D3a / D3b: Print of the assignments (Part B)](D3-assignments-export-print.md) | `gitlab/next` → `next` | D3a merged | next window | **ON HOLD: starts only when we send "D3b ready" with the base SHA** |
 | D4 | B | Default setup: sample deck with placeholder role holders | `gitlab/next` → `next` | nothing | next window | on hold: waiting for the owner's default-setup decision |
 | D5 | B | Default setup: demo chapter and a sample deck for sales | `gitlab/next` → `next` | D4 | next window | on hold: waiting for the owner's default-setup decision |
 | D6 | B | Default setup: copy a template chapter's setup | `gitlab/next` → `next` | D2 | next window | on hold: waiting for the owner's default-setup decision |
@@ -35,7 +38,8 @@ When a lane is waiting for our review, keep going in the other lane.
 | 12 | B | [Old worktree rescue, row 22: compose reserve](12-row22-compose-reserve.md) | `gitlab/next` → `next` | nothing | next window | **READY: start now** |
 | 13 | B | [Old worktree rescue, row 45: countdown timing](13-row45-countdown-timing.md) | `gitlab/next` → `next` | nothing | next window | **READY: start now** |
 | 14-15 | B | Old worktree rescues, rows 47 and 58 | `gitlab/next` → `next` | SEC-1 forward-merged into next; 15 after 14 | next window | being written |
-| 16-19 | A | Security phase 2: SEC-2 and SEC-3 (member access, 4 MRs) | `gitlab/next` → `next` | 16: nothing; 17-19: SEC-1 released and forward-merged | next window | being written |
+| 16 | A | [SEC-2: the Member Access switch, closed settings bypasses, new-chapter hook held inert](16-sec2-member-access-switch.md) | `gitlab/next` → `next` | nothing | next window | **READY: start now (take it while a SEC-1 MR of yours waits for our review)** |
+| 17-19 | A | Security phase 2: SEC-3 (3 MRs) | `gitlab/next` → `next` | SEC-1 released and forward-merged | next window | being written |
 | 20-26 | A | Security phase 3: SEC-4, SEC-5 and the security release (6 MRs + release) | `gitlab/next` → `next` | the previous security pack | next window | being written |
 | 27+ | - | UX rebuild, core journey slices (WP-01 to WP-17) | - | - | - | **later: don't start** |
 
