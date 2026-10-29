@@ -663,6 +663,10 @@ export async function downloadSlipsAuditReport(
 
     const targetDdmmyyyy = formatDdmmyyyy(targetDate);
     const selection = selectSlipsAuditRow(rowInfo, targetDdmmyyyy, strict);
+    if (selection.kind === "NO_DRAFT" &&
+        (!rowInfo.length || rowInfo.some(row => row.status !== "Complete"))) {
+      throw new Error("Slips Audit: Complete rows could not be verified");
+    }
     const terminal = terminalSlipsResult(selection, {
       targetDdmmyyyy,
       targetIso: strict ? (meetingDate as string) : targetDate.toISOString().split("T")[0],
