@@ -274,4 +274,20 @@ describe("processJob submit history on retry", () => {
     expect(downloadReport).toHaveBeenCalledTimes(1);
     expect(fetchStub).not.toHaveBeenCalled();
   });
+
+  test("finalizes BniFetchHistory as success when non-strict Slips Audit finishes with NO_DRAFT", async () => {
+    vi.mocked(downloadReport).mockResolvedValueOnce({
+      success: true,
+      reportType: "SLIPS_AUDIT",
+      fileName: "slips-audit-2026-10-20-no-draft.html",
+    });
+    const job = makeJob(["SLIPS_AUDIT"]);
+    expect((await processJob(job, browserManager)).success).toBe(true);
+    expect(fetchStub).not.toHaveBeenCalled();
+    expect(history.at(-1)).toMatchObject({
+      reportType: "SLIPS_AUDIT",
+      success: true,
+      errorMessage: null,
+    });
+  });
 });

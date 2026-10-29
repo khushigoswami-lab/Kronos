@@ -49,7 +49,6 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
     > = {};
 
     for (const reportType of reportTypes) {
-      // Prefer last successful fetch so a later failed retry doesn't hide a completed report
       const lastSuccess = await prisma.bniFetchHistory.findFirst({
         where: {
           chapterId,
@@ -66,21 +65,31 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
         },
       });
 
-      const lastAttempt = lastSuccess
-        ? null
-        : await prisma.bniFetchHistory.findFirst({
-            where: { chapterId, reportType },
-            orderBy: [{ completedAt: "desc" }, { createdAt: "desc" }],
-            select: {
-              success: true,
-              completedAt: true,
-              createdAt: true,
-              reportMonth: true,
-              errorMessage: true,
-            },
-          });
+      const lastAttempt = await prisma.bniFetchHistory.findFirst({
+        where: { chapterId, reportType },
+        orderBy: [{ completedAt: "desc" }, { createdAt: "desc" }],
+        select: {
+          success: true,
+          completedAt: true,
+          createdAt: true,
+          reportMonth: true,
+          errorMessage: true,
+        },
+      });
 
-      const lastFetch = lastSuccess || lastAttempt;
+      const lastSuccessTime = lastSuccess
+        ? (lastSuccess.completedAt ?? lastSuccess.createdAt).getTime()
+        : -1;
+      const lastAttemptTime = lastAttempt
+        ? (lastAttempt.completedAt ?? lastAttempt.createdAt).getTime()
+        : -1;
+      const isActiveAttemptInProgress =
+        Boolean(activeJob) && Boolean(lastAttempt && !lastAttempt.success && !lastAttempt.completedAt);
+      const hasNewerSettledFailure =
+        Boolean(lastAttempt && !lastAttempt.success && !isActiveAttemptInProgress) &&
+        lastAttemptTime > lastSuccessTime;
+
+      const lastFetch = hasNewerSettledFailure ? lastAttempt : lastSuccess || lastAttempt;
       lastFetchByType[reportType] = lastFetch
         ? {
             success: lastFetch.success,
