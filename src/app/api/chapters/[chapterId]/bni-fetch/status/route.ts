@@ -55,8 +55,9 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
           reportType,
           success: true,
         },
-        orderBy: [{ completedAt: "desc" }, { createdAt: "desc" }],
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
         select: {
+          jobId: true,
           success: true,
           completedAt: true,
           createdAt: true,
@@ -67,8 +68,9 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
 
       const lastAttempt = await prisma.bniFetchHistory.findFirst({
         where: { chapterId, reportType },
-        orderBy: [{ completedAt: "desc" }, { createdAt: "desc" }],
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
         select: {
+          jobId: true,
           success: true,
           completedAt: true,
           createdAt: true,
@@ -77,19 +79,46 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
         },
       });
 
-      const lastSuccessTime = lastSuccess
-        ? (lastSuccess.completedAt ?? lastSuccess.createdAt).getTime()
-        : -1;
-      const lastAttemptTime = lastAttempt
-        ? (lastAttempt.completedAt ?? lastAttempt.createdAt).getTime()
-        : -1;
       const isActiveAttemptInProgress =
-        Boolean(activeJob) && Boolean(lastAttempt && !lastAttempt.success && !lastAttempt.completedAt);
-      const hasNewerSettledFailure =
-        Boolean(lastAttempt && !lastAttempt.success && !isActiveAttemptInProgress) &&
-        lastAttemptTime > lastSuccessTime;
+        Boolean(activeJob && lastAttempt?.jobId === activeJob.id &&
+          !lastAttempt.success &&
+          lastAttempt.errorMessage ===
+            "Report downloaded; awaiting processing completion");
 
-      const lastFetch = hasNewerSettledFailure ? lastAttempt : lastSuccess || lastAttempt;
+      const settledAttempt = isActiveAttemptInProgress
+        ? await prisma.bniFetchHistory.findFirst({
+            where: {
+              chapterId,
+              reportType,
+              NOT: {
+                jobId: activeJob!.id,
+                success: false,
+                errorMessage: "Report downloaded; awaiting processing completion",
+              },
+            },
+            orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+            select: {
+              jobId: true,
+              success: true,
+              completedAt: true,
+              createdAt: true,
+              reportMonth: true,
+              errorMessage: true,
+            },
+          })
+        : lastAttempt;
+
+      const lastSuccessTime = lastSuccess
+        ? lastSuccess.createdAt.getTime()
+        : -1;
+      const lastAttemptTime = settledAttempt
+        ? settledAttempt.createdAt.getTime()
+        : -1;
+      const hasNewerSettledFailure =
+        Boolean(settledAttempt && !settledAttempt.success) &&
+        lastAttemptTime >= lastSuccessTime;
+
+      const lastFetch = hasNewerSettledFailure ? settledAttempt : lastSuccess || settledAttempt;
       lastFetchByType[reportType] = lastFetch
         ? {
             success: lastFetch.success,
