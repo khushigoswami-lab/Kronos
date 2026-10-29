@@ -33,6 +33,7 @@ import { collectOverflowRows } from "@/lib/slide-manager/collect-overflow-rows";
 import { EditHistoryBadge } from "@/components/slide-manager/EditHistoryBadge";
 import { countSlideChanges } from "@/lib/slide-manager/count-slide-changes";
 import { groupSlidesBySection } from "@/lib/slide-manager/group-slides-by-section";
+import { SLIDE_NOTE_MAX_LENGTH } from "@/lib/slide-manager/slide-note";
 import { useSlideLayoutSave } from "@/hooks/useSlideLayoutSave";
 import {
   buildHandleSectionBlockDragEnd,
@@ -165,13 +166,14 @@ interface SortableSlideProps {
 
 function SortableSlide({ slide, onToggle, onDelete, onClone, onEditContent, onPreviewContent, onMoveToSection, onAddLayout, onUpdateDescription, allSections, orphanSections, isPending, isCloning, structuralDisabled, health, range, numberingStale = false, chapterId }: SortableSlideProps) {
   const [descOpen, setDescOpen] = useState(false);
-  const description = ((slide.config as Record<string, unknown> | null)?.description as string | undefined)?.trim();
+  const rawDescription = (slide.config as Record<string, unknown> | null)?.description;
+  const description = typeof rawDescription === "string" ? rawDescription.trim() : undefined;
   const [descDraft, setDescDraft] = useState(description ?? "");
   const [isSavingDesc, setIsSavingDesc] = useState(false);
 
   useEffect(() => {
-    setDescDraft(description ?? "");
-  }, [description]);
+    if (!descOpen) setDescDraft(description ?? "");
+  }, [description, descOpen]);
 
   const handleSaveDesc = async () => {
     if (!onUpdateDescription) return;
@@ -179,6 +181,8 @@ function SortableSlide({ slide, onToggle, onDelete, onClone, onEditContent, onPr
     try {
       await onUpdateDescription(slide.id, descDraft.trim() || null);
       setDescOpen(false);
+    } catch {
+      // The page already showed the error. Keep the popover open with the typed draft so the user can retry.
     } finally {
       setIsSavingDesc(false);
     }
@@ -191,6 +195,8 @@ function SortableSlide({ slide, onToggle, onDelete, onClone, onEditContent, onPr
       await onUpdateDescription(slide.id, null);
       setDescDraft("");
       setDescOpen(false);
+    } catch {
+      // Same as save: keep the popover and the draft.
     } finally {
       setIsSavingDesc(false);
     }
@@ -383,6 +389,7 @@ function SortableSlide({ slide, onToggle, onDelete, onClone, onEditContent, onPr
                     placeholder="e.g. VP or ST"
                     className="h-8 text-xs"
                     autoFocus
+                    maxLength={SLIDE_NOTE_MAX_LENGTH}
                     onKeyDown={(e) => {
                       if (e.key === "Enter") handleSaveDesc();
                     }}
@@ -480,6 +487,7 @@ function SortableSlide({ slide, onToggle, onDelete, onClone, onEditContent, onPr
                       placeholder="e.g. VP or ST"
                       className="h-8 text-xs"
                       autoFocus
+                      maxLength={SLIDE_NOTE_MAX_LENGTH}
                       onKeyDown={(e) => {
                         if (e.key === "Enter") handleSaveDesc();
                       }}
@@ -1259,40 +1267,32 @@ export default function SlideManagerPage() {
   };
 
   const handleUpdateDescription = async (slideId: string, description: string | null) => {
-    const target = (localSlides ?? serverSlides)?.find((s) => s.id === slideId);
-    if (!target) return;
-    const currentConfig = (target.config as Record<string, unknown> | null) ?? {};
-    const newConfig = { ...currentConfig };
-    if (description && description.trim()) {
-      newConfig.description = description.trim();
-    } else {
-      delete newConfig.description;
-    }
-
-    const before = localSlides ?? serverSlides ?? null;
-    if (before) {
-      setLocalSlides(before.map((s) => (s.id === slideId ? { ...s, config: newConfig } : s)));
-    }
-
+    // Send only the note. The server merges it into the fresh, locked row and returns what it committed.
+    const savingChapter = selectedChapterId;
+    // Capture the chapter VISIT: sectionDialogScope is a new object per visit, so A -> B -> A is also detected.
+    const savingScope = sectionDialogScope;
+    const isCurrentVisit = () => currentSectionDialogScope.current === savingScope;
     try {
-      await updateSlide.mutateAsync({
-        slideId,
-        config: newConfig as Record<string, unknown>,
-      });
-      queryClient.setQueriesData<{ data: SlideDefinition[] }>(
-        { queryKey: ["slide-definitions", selectedChapterId] },
-        (cached) =>
-          cached
-            ? {
-                ...cached,
-                data: cached.data.map((s) => (s.id === slideId ? { ...s, config: newConfig } : s)),
-              }
-            : cached,
-      );
+      const result = await updateSlide.mutateAsync({ slideId, description, deferInvalidation: true });
+      const saved = (result as { data?: { config?: unknown; updatedAt?: string | null } } | undefined)?.data;
+      const config = saved?.config;
+      if (config !== null && typeof config === "object" && !Array.isArray(config)) {
+        if (!isCurrentVisit()) return; // superseded visit: no cache update, no draft update, no toast
+        // Merge ONLY config, updatedAt and a null updatedBy: the PUT row's updatedBy is a user id; the list shows a display name.
+        const patch: Partial<SlideDefinition> = { config: config as Record<string, unknown> };
+        if (saved?.updatedAt !== undefined) { patch.updatedAt = saved.updatedAt; patch.updatedBy = null; }
+        queryClient.setQueriesData<{ data: SlideDefinition[] }>(
+          { queryKey: ["slide-definitions", savingChapter] },
+          (cached) => cached ? { ...cached, data: cached.data.map((s) => (s.id === slideId ? { ...s, ...patch } : s)) } : cached,
+        );
+        // Touch only an existing local draft, only this row. A note never seeds a layout draft.
+        setLocalSlides((prev) => (isCurrentVisit() ? applySlideUpdate(prev, { id: slideId, ...patch }) : prev));
+      }
+      if (!isCurrentVisit()) return;
       toast.success(description ? "Note updated" : "Note removed");
     } catch (error) {
-      if (before) setLocalSlides(before);
-      toast.error(error instanceof Error ? error.message : "Failed to update note");
+      if (isCurrentVisit()) toast.error(error instanceof Error ? error.message : "Failed to update note");
+      throw error; // SortableSlide keeps the popover open with the typed draft
     }
   };
 

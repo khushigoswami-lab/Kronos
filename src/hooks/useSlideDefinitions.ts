@@ -147,13 +147,22 @@ export function useCreateSlide(chapterId: string | null) {
 export function useUpdateSlide(chapterId: string | null) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async ({ slideId, deferInvalidation: _deferInvalidation, ...data }: { slideId: string; deferInvalidation?: boolean; expectedRevision?: number; label?: string; isEnabled?: boolean; section?: string; templateKey?: string; config?: Record<string, unknown>; masterLayoutId?: string | null }) => {
+    mutationFn: async ({ slideId, deferInvalidation: _deferInvalidation, ...data }: { slideId: string; deferInvalidation?: boolean; expectedRevision?: number; label?: string; isEnabled?: boolean; section?: string; templateKey?: string; config?: Record<string, unknown>; masterLayoutId?: string | null; description?: string | null }) => {
       // This is a client batching option, never part of the API payload.
       void _deferInvalidation;
+      let payload: Record<string, unknown> = data;
+      if (data.description !== undefined) {
+        // A note request carries the note and nothing else: never a cached config or layout field.
+        const { description, ...rest } = data;
+        if (Object.values(rest).some((value) => value !== undefined)) {
+          throw new Error("A note update cannot carry other slide fields");
+        }
+        payload = { description };
+      }
       const res = await fetch(`/api/chapters/${chapterId}/slide-definitions/${slideId}`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(data),
+        body: JSON.stringify(payload),
       });
       if (!res.ok) { const body = await res.json(); const error = new Error(body.error || 'Failed to update slide') as Error & { status: number; code?: string }; error.status = res.status; error.code = body.code; throw error; }
       return res.json();
