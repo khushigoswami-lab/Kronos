@@ -26,6 +26,10 @@ export const SEC1_UNUSABLE_EMAILS: readonly unknown[] = [
   "not-an-email", "a@", "@company.co.in", "a b@company.co.in", "a@company", "a@@company.co.in", "a@company .co.in",
   // recipient-list delimiters inside one stored value
   "a@x.in,b.in", "a@x.in;b.in",
+  // address-parser wrappers and a trailing dot: they hide the reserved prefix or suffix from the checks above
+  "<bad@foo.test>", "<sasha.shah@kronos.bni>",
+  "<seat1@seating.placeholder>", "<pending-member@company.co.in>",
+  "bad@foo.test.",
 ];
 
 /** [input, expected normalized output]. These must survive: the rule is not "reject everything". */
@@ -39,4 +43,5 @@ export const SEC1_USABLE_EMAILS: readonly (readonly [string, string])[] = [
   ["placeholder@company.co.in", "placeholder@company.co.in"], // PLACEHOLDER only as the whole value
   ["pending@company.co.in", "pending@company.co.in"], // only the "pending-" prefix
   ["x@notexample.com", "x@notexample.com"], // reserved match is not a loose substring
+  ["Member+tag@Sub.Company.CO.IN", "member+tag@sub.company.co.in"], // plus tag, subdomain and upper case survive together
 ];

@@ -177,6 +177,8 @@ describe("SEC1 transport filter with the mocked transport", () => {
     await sendOtpEmail("sasha.shah@kronos.bni", "123456", "Sasha Shah");
     await sendOtpEmail("PLACEHOLDER", "123456", "Sasha Shah");
     await safeSendMail({ to: ["president@example.com", "admin@example.com"], subject: "SEC1 reserved", html: "<p>SEC1</p>" });
+    // A parser-wrapped reserved address is unusable too.
+    await sendOtpEmail("<bad@foo.test>", "123456", "Synthetic Member");
     expect(mockSendMail).not.toHaveBeenCalled();
 
     // Controls: usable recipients still go out, once each, with the reserved entries removed.
@@ -185,5 +187,11 @@ describe("SEC1 transport filter with the mocked transport", () => {
     expect(mockSendMail).toHaveBeenCalledTimes(2);
     expect(mockSendMail.mock.calls[0][0].to).toEqual(["real@company.co.in"]);
     expect(mockSendMail.mock.calls[1][0].to).toBe("owner@company.co.in");
+
+    // A plus-tagged, mixed-case address on a subdomain still goes out, normalized.
+    await sendOtpEmail("Member+tag@Sub.Company.CO.IN", "123456", "Synthetic Member");
+    expect(mockSendMail).toHaveBeenLastCalledWith(
+      expect.objectContaining({ to: "member+tag@sub.company.co.in" }),
+    );
   });
 });

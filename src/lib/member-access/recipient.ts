@@ -7,8 +7,12 @@
  * Exports exactly two functions. Do not add a second syntax check anywhere else.
  */
 
-/** The only syntax check: one "@", no whitespace, no list delimiters ("," or ";"), a dot in the domain part. */
-const MAILBOX_SYNTAX = /^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/;
+/**
+ * The only syntax check. It accepts exactly one mailbox: ordinary mailbox characters (ASCII letters, digits and the
+ * usual punctuation), an "@", and a dotted domain of ASCII letters, digits and inner hyphens. Nothing else: no
+ * brackets, no whitespace, no list delimiters ("," or ";"), no trailing dot, no empty labels.
+ */
+const MAILBOX_SYNTAX = /^[A-Z0-9.!#$%&'*+/=?^_\x60{|}~-]+@(?:[A-Z0-9](?:[A-Z0-9-]*[A-Z0-9])?\.)+[A-Z0-9](?:[A-Z0-9-]*[A-Z0-9])?$/i;
 
 function normalizeMailbox(email: string): string {
   return email.trim().toLowerCase();
