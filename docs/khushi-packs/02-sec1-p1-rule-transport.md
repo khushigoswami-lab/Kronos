@@ -21,7 +21,7 @@ Work order:
 | 4 | SEC1-T2b: see what breaks, then repair success fixtures | §5c, §5d |
 | 5 | SEC1-T3a: transport parse + filter; transport test | §4c, §5e |
 | 6 | SEC1-T3b: `email.test.ts` fixtures + mocked-transport test | §5f |
-| 7 | Commit 1 (the checkpoint), then SEC1-T4 mutation proof | §7, §5g |
+| 7 | Commit 1 (the checkpoint), then SEC1-T4 mutation proofs | §7, §5g, §5h |
 | 8 | SEC1-T5: the gate (four commands) + PROOF file, commit 2, MR | §6, §7 |
 
 ## 1. Why
@@ -120,8 +120,12 @@ Write the test in §5a first and see it fail (receipt for card line 7). Then cre
  * Exports exactly two functions. Do not add a second syntax check anywhere else.
  */
 
-/** The only syntax check: one "@", no whitespace, no list delimiters ("," or ";"), a dot in the domain part. */
-const MAILBOX_SYNTAX = /^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/;
+/**
+ * The only syntax check. It accepts exactly one mailbox: ordinary mailbox characters (ASCII letters, digits and the
+ * usual punctuation), an "@", and a dotted domain of ASCII letters, digits and inner hyphens. Nothing else: no
+ * brackets, no whitespace, no list delimiters ("," or ";"), no trailing dot, no empty labels.
+ */
+const MAILBOX_SYNTAX = /^[A-Z0-9.!#$%&'*+/=?^_\x60{|}~-]+@(?:[A-Z0-9](?:[A-Z0-9-]*[A-Z0-9])?\.)+[A-Z0-9](?:[A-Z0-9-]*[A-Z0-9])?$/i;
 
 function normalizeMailbox(email: string): string {
   return email.trim().toLowerCase();
@@ -167,6 +171,10 @@ Rules this code must keep (the review checks each one):
 - The single syntax check rejects recipient-list delimiters (`,` and `;`) inside one stored value, so
   `a@x.in,b.in` is unusable instead of turning into `a@x.in` at send time. This is the malformed-address rule, not a
   second validator.
+- Copy the `MAILBOX_SYNTAX` line character for character (`\x60` is a backtick written as an escape; leave it). It also
+  rejects wrapped and dotted forms: `<bad@foo.test>`, `<sasha.shah@kronos.bni>`, `<seat1@seating.placeholder>` and
+  `bad@foo.test.` are unusable, because a looser pattern lets them reach the mail transport. Unicode/IDN addresses
+  are classified unusable by this stricter syntax; that is accepted for SEC-1.
 
 ### 4b. `src/lib/profile-otp-policy.ts` (SEC1-T2a)
 Add this as the new first line of the file (above the `/** Persisted per-chapter policy key...` comment):
@@ -340,6 +348,10 @@ export const SEC1_UNUSABLE_EMAILS: readonly unknown[] = [
   "not-an-email", "a@", "@company.co.in", "a b@company.co.in", "a@company", "a@@company.co.in", "a@company .co.in",
   // recipient-list delimiters inside one stored value
   "a@x.in,b.in", "a@x.in;b.in",
+  // address-parser wrappers and a trailing dot: they hide the reserved prefix or suffix from the checks above
+  "<bad@foo.test>", "<sasha.shah@kronos.bni>",
+  "<seat1@seating.placeholder>", "<pending-member@company.co.in>",
+  "bad@foo.test.",
 ];
 
 /** [input, expected normalized output]. These must survive: the rule is not "reject everything". */
@@ -353,6 +365,7 @@ export const SEC1_USABLE_EMAILS: readonly (readonly [string, string])[] = [
   ["placeholder@company.co.in", "placeholder@company.co.in"], // PLACEHOLDER only as the whole value
   ["pending@company.co.in", "pending@company.co.in"], // only the "pending-" prefix
   ["x@notexample.com", "x@notexample.com"], // reserved match is not a loose substring
+  ["Member+tag@Sub.Company.CO.IN", "member+tag@sub.company.co.in"], // plus tag, subdomain and upper case survive together
 ];
 ```
 
@@ -661,6 +674,8 @@ first test matches; the admin test is excluded by `-t`, and that's expected.
        await sendOtpEmail("sasha.shah@kronos.bni", "123456", "Sasha Shah");
        await sendOtpEmail("PLACEHOLDER", "123456", "Sasha Shah");
        await safeSendMail({ to: ["president@example.com", "admin@example.com"], subject: "SEC1 reserved", html: "<p>SEC1</p>" });
+       // A parser-wrapped reserved address is unusable too.
+       await sendOtpEmail("<bad@foo.test>", "123456", "Synthetic Member");
        expect(mockSendMail).not.toHaveBeenCalled();
 
        // Controls: usable recipients still go out, once each, with the reserved entries removed.
@@ -669,9 +684,17 @@ first test matches; the admin test is excluded by `-t`, and that's expected.
        expect(mockSendMail).toHaveBeenCalledTimes(2);
        expect(mockSendMail.mock.calls[0][0].to).toEqual(["real@company.co.in"]);
        expect(mockSendMail.mock.calls[1][0].to).toBe("owner@company.co.in");
+
+       // A plus-tagged, mixed-case address on a subdomain still goes out, normalized.
+       await sendOtpEmail("Member+tag@Sub.Company.CO.IN", "123456", "Synthetic Member");
+       expect(mockSendMail).toHaveBeenLastCalledWith(
+         expect.objectContaining({ to: "member+tag@sub.company.co.in" }),
+       );
      });
    });
    ```
+
+   The two `sendOtpEmail` additions are lines inside the existing test, not new tests: the test counts below don't change.
 
 Run: `npm run test:unit -- src/lib/__tests__/email.test.ts src/lib/member-access/sec1-transport.test.ts`. All green
 (`email.test.ts`: 11 tests; `sec1-transport.test.ts`: 2 tests).
@@ -694,6 +717,29 @@ Do this **after commit 1** (§7), so `git checkout` can restore the file safely.
 4. **Restore:** `git checkout -- src/lib/email.ts`, then `git status --short` must print nothing.
 5. **Restored run (receipt 3):** the same command; both pass again. Copy the output.
 6. Never commit the mutated version.
+
+### 5h. T4b: prove the tests catch the old, loose syntax check (do this, then undo it)
+Same rhythm as §5g: do this **after commit 1** (§7), so `git checkout` can restore the file safely. It shows that the
+bracket and trailing-dot cases in §5a and the transport assertion in §5f are not decoration.
+1. **Put the old syntax check back:** in `src/lib/member-access/recipient.ts`, replace the `MAILBOX_SYNTAX` line with the
+   old one and change nothing else:
+   ```ts
+   const MAILBOX_SYNTAX = /^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/;
+   ```
+2. **Old-syntax run (receipt 4):**
+   `npm run test:unit -- src/lib/member-access/ src/lib/__tests__/email.test.ts -t SEC1 --reporter=verbose`.
+   It must FAIL. Record the real number of failing tests; it must be greater than 0, and every one of these must be
+   among the failing ones:
+   - `SEC1 rejects literal PLACEHOLDER and fabricated addresses` (message `should reject <bad@foo.test>`);
+   - `SEC1 policy and adapter agree` (the first unusable case it names is `<bad@foo.test>`);
+   - `SEC1 reserved recipients stay suppressed with mocked transport`, at `expect(mockSendMail).not.toHaveBeenCalled()`
+     (the `sendOtpEmail("<bad@foo.test>", ...)` line reached the transport).
+
+   Copy that output. (`SEC1 transport parses comma strings and filters each recipient` doesn't use the new cases, so
+   it is expected to pass; write down what you really see.)
+3. **Restore:** `git checkout -- src/lib/member-access/recipient.ts`, then `git status --short` must print nothing.
+4. **Restored run (receipt 5):** the same command; all four SEC1 cases pass. Copy the output.
+5. Never commit the old line.
 
 ## 6. Commands: the SEC1-T5 gate (run all four at the checkpoint SHA; each must exit 0)
 Run each one on its own and write down its exit code (`echo $?` right after it):
@@ -754,18 +800,20 @@ Unfiltered run: 12 test files passed; email.test.ts 11 tests; no skipped require
 1. Normal run: <pasted output>
 2. Mutated run (filter line commented out): <pasted FAILING output>
 3. Restored run (`git status --short` empty, then): <pasted output>
+4. Old-syntax run (`MAILBOX_SYNTAX` put back to the old line, pack §5h): <pasted FAILING output, with the real count of failing tests>
+5. Restored run (`git status --short` empty, then): <pasted output>
 ```
 
 ## 7. Commit, push, MR
 Two commits, because the PROOF file has to name the SHA of the code it proves:
 1. **Commit 1 (the checkpoint):** every file in §3 except the PROOF.
    Message: `fix(sec1): shared unusable-recipient rule and per-recipient mail filter (SEC1-T1..T4)`.
-   Then do §5g (mutation) and §6 (gate) on this commit.
+   Then do §5g and §5h (mutations) and §6 (gate) on this commit.
 2. **Commit 2:** only `docs/sec1/SEC-1-PROOF.md`.
    Message: `docs(sec1): SEC-1 group 1 proof at <checkpoint short SHA>`.
    Check `git diff --stat <checkpoint SHA>..HEAD` shows only that one file.
 
-If the gate fails and you fix code, make a new code commit, then redo §5g and §6 on it. The checkpoint is always the
+If the gate fails and you fix code, make a new code commit, then redo §5g, §5h and §6 on it. The checkpoint is always the
 last code commit.
 
 Push: `git push gitlab sec1/p1-rule-transport`.
@@ -774,14 +822,14 @@ Open the MR:
 - **Source** `sec1/p1-rule-transport`, **target `hotfix/sec1`**. The GitLab form defaults to another target branch;
   change it. **Never** `main`, **never** `next`.
 - Title: `SEC-1 phase 1: shared unusable-recipient rule and per-recipient mail filter (SEC1-T1..T5)`.
-- Label: apply `status::ready-to-merge` after all acceptance requirements pass. No additional lane label is required.
-  Leave the label off (and add it later) if anything on the card is still open.
+- Label: apply `status::ready-to-merge` after acceptance card lines 1-15 are complete. Item 16 is completed by the review job
+  after merge. No additional lane label is required. Leave the label off (and add it later) if any of lines 1-15 is still open.
 - With glab, if you use it:
-  `glab mr create --source-branch sec1/p1-rule-transport --target-branch hotfix/sec1 --title "SEC-1 phase 1: shared unusable-recipient rule and per-recipient mail filter (SEC1-T1..T5)" --draft`, then `glab mr update <MR id> --ready --label status::ready-to-merge` only once every card line is complete
+  `glab mr create --source-branch sec1/p1-rule-transport --target-branch hotfix/sec1 --title "SEC-1 phase 1: shared unusable-recipient rule and per-recipient mail filter (SEC1-T1..T5)" --draft`, then `glab mr update <MR id> --ready --label status::ready-to-merge` only once card lines 1-15 are complete
 - **Do not merge, do not set auto-merge, do not rebase after review starts.** Our review job picks the MR up, checks
   it, reviews it and merges it into `hotfix/sec1`. If we need changes, we post them as MR comments; fix them and push.
 
-## 8. Acceptance card (copy into the MR description and fill in every line)
+## 8. Acceptance card (copy into the MR description; complete lines 1-15; line 16 is for the review job after merge)
 ```
 PACK 02 (SEC-1 phase 1: rule + transport) acceptance card
 Start message seen (!497 and !499 merged into next): yes/no, link ________
@@ -813,7 +861,11 @@ Pipeline: #____ success on head: yes/no
 [ ] 13. docs/sec1/SEC-1-PROOF.md is in the branch, names the checkpoint SHA, and `git diff --stat <checkpoint>..HEAD`
         shows only that file (paste)
 [ ] 14. MR pipeline `unit-tests` (whole suite), `lint-and-typecheck` and `build-verify` green on the head SHA
-[ ] 15. (we do this) after our merge into hotfix/sec1: the hotfix/sec1 pipeline is green; staging proof happens after
+[ ] 15. T4b receipts (pack §5h): (4) with the OLD `MAILBOX_SYNTAX` line the verbose `-t SEC1` run FAILS: paste it with the
+        real number of failing tests (more than 0), the three named cases among them (incl. `should reject <bad@foo.test>`
+        and the email.test.ts `not.toHaveBeenCalled` failure); (5) `git status --short` empty + restored PASS, all four
+        SEC1 cases (paste both)
+[ ] 16. (we do this) after our merge into hotfix/sec1: the hotfix/sec1 pipeline is green; staging proof happens after
         later SEC-1 phases, not for this pack alone
 ```
 
@@ -821,7 +873,7 @@ Pipeline: #____ success on head: yes/no
 All of these are true:
 - the MR is open from `sec1/p1-rule-transport` to `hotfix/sec1`;
 - its pipeline is green on the head SHA;
-- card lines 1-14 are filled with pasted evidence;
+- card lines 1-15 are filled with pasted evidence;
 - `docs/sec1/SEC-1-PROOF.md` is committed and names the checkpoint SHA;
 - no file outside §3 is changed (except ones listed on card line 12 under the fixture rule).
 
@@ -916,3 +968,15 @@ Checked read-only at `ac3ac9f5` (`git show` / `git grep`); nothing was run. Revi
 12. **BLOCKED convention.** The pack tells Khushi to mark a blocked MR with a `BLOCKED:` title prefix, keep it Draft,
     and never apply `status::ready-to-merge`. The review job should treat any of those as "never merge, don't start a
     dependent pack".
+13. **The syntax check is strict and ASCII-only.** The first version of `MAILBOX_SYNTAX` accepted any run of characters
+    that are not whitespace, "@", "," or ";" on each side of the "@" and a dot. Code review showed that wrapped and dotted
+    forms (`<bad@foo.test>`, `<sasha.shah@kronos.bni>`, `<seat1@seating.placeholder>`, `bad@foo.test.`) were classified
+    as usable and reached the mail transport: the brackets hide the domain suffix from the classifier while still naming a
+    mailbox to the mail library, and the trailing dot hides it from the suffix checks. The check now accepts one mailbox
+    with ordinary characters and a dotted domain of ASCII letters, digits and inner hyphens, and nothing else (§4a; the
+    new cases are in §5a and §5f; the red check is §5h). Unicode/IDN addresses are classified unusable by the stricter
+    syntax; accepted for SEC-1. (An internationalized domain written in its ASCII "xn--" form passes, as it is plain
+    letters, digits and hyphens.) Still accepted, unchanged from the old rule and outside the copied reserved list: numeric
+    domains including loopback (`a@127.0.0.1`), `localhost.localdomain`, `.local`, `.internal`, `home.arpa`, and local parts
+    with a leading, trailing or doubled dot (`.a@x.in`, `a..b@x.in`). No parser mismatch: Nodemailer addresses exactly the
+    classified string. SMTP acceptance and delivery depend on the configured relay. Candidate for a later SEC pack (for example, reject an all-digit last label).
