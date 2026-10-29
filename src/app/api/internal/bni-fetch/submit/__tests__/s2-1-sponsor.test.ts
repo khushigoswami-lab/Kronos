@@ -36,6 +36,8 @@ vi.mock("@/lib/import/s2-1-sponsor-retention", () => ({ retainFailedSponsorHtml:
 
 let POST: typeof import("../route").POST;
 const jobId = "11111111-1111-4111-8111-111111111111";
+// Both visible and collapsed 537-row references exceed 5s under CI load.
+const FULL_REFERENCE_DOM_TIMEOUT_MS = 30_000;
 const capture = { status: "saved", captureId: "synthetic-capture", sha256: "fake-hash", bytes: 180, expiresAt: "2026-10-21T00:00:00.000Z" };
 function html(sponsor = "Person0001 Example") {
   return `<!-- SPONSOR REPORT --><!-- BNI_CONNECT_ACTIVE_CHAPTER=Fixture Chapter -->
@@ -176,9 +178,12 @@ it('FIX4 actual route preserves the collapsed 537-detail reference and captures 
   expect(retention).toHaveBeenCalledWith(jobId,source);
   expect(tx.rawActivityData.updateMany).not.toHaveBeenCalled();
   expect(tx.rawActivityData.create).not.toHaveBeenCalled();
-});
+}, FULL_REFERENCE_DOM_TIMEOUT_MS);
 
 describe('FIX4 native Chromium extraction to actual route', () => {
+  // Hidden iframe tables deliberately exhaust the extractor's 4s visibility
+  // wait. Allow browser startup/route work beyond Vitest's 5s default in CI.
+  const nativeExtractionTimeoutMs = 10_000;
   let browser: Browser;
   beforeAll(async () => { browser = await launchOfflineChromium(); });
   afterAll(async () => { await browser?.close(); });
@@ -206,7 +211,7 @@ describe('FIX4 native Chromium extraction to actual route', () => {
         expect(tx.rawActivityData.update).not.toHaveBeenCalled();
         expect(tx.rawActivityData.create).not.toHaveBeenCalled();
       } finally { await page.context().close(); }
-    });
+    }, nativeExtractionTimeoutMs);
   }
 });
 const hiddenSources = [
@@ -245,7 +250,6 @@ it.each(['style="opacity:.75; display:table; visibility:visible"', 'aria-hidden=
     expect(retention).not.toHaveBeenCalled();
   });
 // Full 537-row DOM validation plus route execution exceeded 5s in CI2453.
-const FULL_REFERENCE_DOM_TIMEOUT_MS = 30_000;
 it('FIX3 actual route accepts the visible 537-detail reference with current lifetime parameters', async () => {
   const reference = readFileSync(resolve('src/lib/import/__tests__/fixtures/s2-1/browser-reference.html'),'utf8');
   const parameters = completeLifetimeHtml(1).split('<table id="__bookmark_1">')[0];

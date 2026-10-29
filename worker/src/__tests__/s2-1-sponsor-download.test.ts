@@ -328,4 +328,18 @@ describe("S2.1 captured chapter grid selection in local Chromium", () => {
       expect(await page.evaluate(() => JSON.parse(document.body.dataset.clicks!))).toEqual([]);
     } finally { await page.close(); }
   }, 20000);
+
+  it("opens Summary PALMS Report even when the grid also contains a separate PALMS Report card", async () => {
+    const page = await reportPage();
+    try {
+      await page.evaluate(() => {
+        const grid = document.querySelector("body > .MuiBox-root")!;
+        const emptyCard = Array.from(grid.children).find((entry) => entry.querySelector("p")?.textContent === "")!;
+        emptyCard.querySelector("p")!.textContent = "PALMS Report";
+      });
+      const result = await download.downloadPalmsReport(page, "2026-09", "Fixture Chapter");
+      expect(result.success).toBe(true);
+      expect(await page.evaluate(() => document.body.dataset.selected)).toBe("Summary PALMS Report");
+    } finally { await page.close(); }
+  }, 20000);
 });

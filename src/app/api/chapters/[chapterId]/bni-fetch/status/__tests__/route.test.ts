@@ -194,4 +194,35 @@ describe("GET /api/chapters/:chapterId/bni-fetch/status", () => {
       },
     });
   });
+
+  it("surfaces a newer settled fetch failure instead of masking it behind a stale success", async () => {
+    mockPrisma.bniFetchHistory.findFirst
+      .mockResolvedValueOnce({
+        success: true,
+        completedAt: new Date("2026-10-19T11:25:58.000Z"),
+        createdAt: new Date("2026-10-19T11:25:58.000Z"),
+        reportMonth: "2026-10",
+        errorMessage: null,
+      })
+      .mockResolvedValueOnce({
+        success: false,
+        completedAt: new Date("2026-10-29T00:01:28.000Z"),
+        createdAt: new Date("2026-10-29T00:01:15.000Z"),
+        reportMonth: "2026-10",
+        errorMessage: "Sponsor result type or intended parameters mismatch",
+      });
+
+    const response = await GET(request(), params);
+    const json = await response.json();
+
+    expect(response.status).toBe(200);
+    expect(json.lastFetchByType.PALMS).toMatchObject({
+      success: false,
+      completedAt: "2026-10-29T00:01:28.000Z",
+      error: {
+        hasError: true,
+        errorCode: "FETCH_FAILED",
+      },
+    });
+  });
 });
