@@ -12,6 +12,7 @@ import {
 import { ymdToLocalDate } from "../utils/rt-lock-time";
 import { formatDdmmyyyy, selectSlipsAuditRow, terminalSlipsResult } from "./slips-audit-rows";
 import {
+  bniChapterNamesMatch,
   ensureBniConnectChapterSelected,
 } from "./chapter-select";
 import { ensureBniDashboardReady, pageHasBniSidebar, pageShowsBniError, acceptBniPrivacySettingsIfPresent } from "./bni-login";
@@ -296,8 +297,7 @@ export async function downloadPalmsReport(
     logger.debug("Opening Summary PALMS Report");
     await searchAndOpenChapterReport(page, "PALMS", [
       /Summary PALMS Report/i,
-      /Chapter.*Summary PALMS/i,
-      /PALMS Report/i,
+      /Chapter\s*►?\s*Summary PALMS Report/i,
     ]);
 
     // STEP 3: Set date range
@@ -834,7 +834,14 @@ function readSponsorReportDocument(input: { generation: string; dialogs?: boolea
     const params = parameters.length === 1 ? parameters[0] : null;
     const parameter = (label: string) => {
       const cells = Array.from(params?.querySelectorAll("td,th") || []).filter(cell => cell.textContent?.trim() === label);
-      return cells.length === 1 ? cells[0].nextElementSibling?.textContent?.trim() || "" : "";
+      if (cells.length !== 1) return "";
+      let sibling = cells[0].nextElementSibling;
+      while (sibling) {
+        const text = sibling.textContent?.trim() || "";
+        if (text) return /^[^:]+:$/.test(text) ? "" : text;
+        sibling = sibling.nextElementSibling;
+      }
+      return "";
     };
     const hidden = input.containerVisible === false || !visible(root) || !params || !visible(params) ||
       hiddenContent(params) || tables.some(table => !visible(table) || hiddenContent(table));
@@ -850,6 +857,16 @@ function readSponsorReportDocument(input: { generation: string; dialogs?: boolea
       raw: root.outerHTML,
     }];
   });
+}
+
+function normalizeBniParamDate(value: string): string {
+  const trimmed = value.trim();
+  const match = /^(\d{1,2})\/(\d{1,2})\/(\d{2}|\d{4})$/.exec(trimmed);
+  if (!match) return trimmed;
+  const dd = match[1].padStart(2, "0");
+  const mm = match[2].padStart(2, "0");
+  const yyyy = match[3].length === 2 ? `20${match[3]}` : match[3];
+  return `${dd}/${mm}/${yyyy}`;
 }
 
 export async function extractSponsorReportHtml(page: Page, binding?: SponsorResultBinding): Promise<string> {
@@ -881,7 +898,10 @@ export async function extractSponsorReportHtml(page: Page, binding?: SponsorResu
   const fresh = candidates.filter(candidate => candidate.fresh);
   if (fresh.length !== 1) throw new SponsorExtractionError(fresh.length ? "Ambiguous fresh Sponsor results" : "No fresh Sponsor result", rejected || undefined);
   const result = fresh[0];
-  if (!result.valid || result.chapter !== binding.chapterName || result.from !== binding.dateFrom || result.to !== binding.dateTo) {
+  const chapterMatches = !result.chapter || bniChapterNamesMatch(result.chapter, binding.chapterName);
+  const fromMatches = normalizeBniParamDate(result.from) === normalizeBniParamDate(binding.dateFrom);
+  const toMatches = normalizeBniParamDate(result.to) === normalizeBniParamDate(binding.dateTo);
+  if (!result.valid || !chapterMatches || !fromMatches || !toMatches) {
     throw new SponsorExtractionError("Sponsor result type or intended parameters mismatch", rejected);
   }
   return result.html;
@@ -899,7 +919,7 @@ export async function downloadSponsorReport(
 
     logger.debug("Opening Sponsor Report");
     await searchAndOpenChapterReport(page, "sponsor", [
-      /Chapter.*Sponsor Report/i,
+      /Chapter\s*►?\s*Sponsor Report/i,
       /Sponsor Report/i,
     ]);
 

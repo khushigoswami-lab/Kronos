@@ -96,4 +96,10 @@ describe("S21 Astra intended fresh extraction", () => {
     const wrong = '<table id="__bookmark_1"><tr><th>Visitor Name</th><th>Visit Date</th></tr></table>';
     await expect(extract(pageWithFrames([{ html: wrong, stale: true }]), binding)).rejects.toMatchObject({ diagnosticHtml: expect.stringContaining("Visitor Name") });
   });
+  it("accepts BNI parameter_table with 2-digit years, omitted Chapter row, or sparse filler cells", async () => {
+    const omittedChapter2DigitYear = `<table id="parameter_table"><tr><td colspan="2"><div>Running User</div></td></tr><tr><td>From:</td><td>01/01/00</td><td>To:</td><td>15/10/26</td></tr></table><table id="__bookmark_1"><tr><th>Sponsor Name</th><th>Total Members Sponsored</th></tr><tr id="__TOC_1"><td>Fake Sponsor</td><td>7</td></tr></table>`;
+    const sparseChapterCells = `<table id="parameter_table"><tr><td>Chapter:</td><td></td><td></td><td>BNI Fixture Chapter</td><td>From:</td><td>01/01/2000</td><td>To:</td><td>15/10/2026</td></tr></table><table id="__bookmark_1"><tr><th>Sponsor Name</th><th>Total Members Sponsored</th></tr><tr id="__TOC_1"><td>Fake Sponsor</td><td>8</td></tr></table>`;
+    await expect(extract(pageWithFrames([{ html: omittedChapter2DigitYear }]), binding)).resolves.toContain("<td>7</td>");
+    await expect(extract(pageWithFrames([{ html: sparseChapterCells }]), binding)).resolves.toContain("<td>8</td>");
+  });
 });

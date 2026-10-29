@@ -413,9 +413,9 @@ export async function processJob(
                 membersMatched: submitResult.membersMatched,
               });
             }
-          } else if (reportType === "SLIPS_AUDIT" && downloadResult.slipsOutcome === "MEETING_COMPLETE") {
-            // Includes terminal MEETING_COMPLETE Slips: its meeting stamp above
-            // must finish before the history can authorize carrying it over.
+          } else if (reportType === "SLIPS_AUDIT" && !downloadResult.htmlContent) {
+            // Includes terminal MEETING_COMPLETE (after its meeting stamp above) and
+            // non-strict NO_DRAFT when all BNI meetings are already Complete.
             await recordAcceptedReportHistory(job, reportType, downloadHistory.id);
           }
         }
