@@ -87,7 +87,7 @@ const baseProfileBody = {
     displayLastName: "Goyal",
     companyName: "TechnoDoc",
     phoneNumber: "+91 98765 43210",
-    email: "sasha@example.com",
+    email: "sasha@company.co.in",
     bniCategory: "IT Consultants",
     presentingCategory: "Web Development",
     joinDate: "2024-06-15",
@@ -148,7 +148,7 @@ describe("ProfileForm — OTP-first flow", () => {
         return { ok: true, status: 200, json: async () => membersBody } as Response;
       }
       if (url === `/api/public/${TOKEN}/otp/send` && method === "POST") {
-        return { ok: true, status: 200, json: async () => ({ maskedEmail: "sa****@example.com" }) } as Response;
+        return { ok: true, status: 200, json: async () => ({ maskedEmail: "sa****@company.co.in" }) } as Response;
       }
       if (url === `/api/public/${TOKEN}/otp/verify` && method === "POST") {
         return { ok: true, status: 200, json: async () => ({ ok: true }) } as Response;
@@ -218,7 +218,7 @@ describe("ProfileForm — pending banner", () => {
         return { ok: true, status: 200, json: async () => membersBody } as Response;
       }
       if (url === `/api/public/${TOKEN}/otp/send`) {
-        return { ok: true, status: 200, json: async () => ({ maskedEmail: "sa**@example.com" }) } as Response;
+        return { ok: true, status: 200, json: async () => ({ maskedEmail: "sa**@company.co.in" }) } as Response;
       }
       if (url === `/api/public/${TOKEN}/otp/verify`) {
         return { ok: true, status: 200, json: async () => ({ ok: true }) } as Response;
@@ -304,7 +304,7 @@ describe("ProfileForm — pending banner", () => {
         return { ok: true, status: 200, json: async () => membersBody } as Response;
       }
       if (url === `/api/public/${TOKEN}/otp/send`) {
-        return { ok: true, status: 200, json: async () => ({ maskedEmail: "sa**@example.com" }) } as Response;
+        return { ok: true, status: 200, json: async () => ({ maskedEmail: "sa**@company.co.in" }) } as Response;
       }
       if (url === `/api/public/${TOKEN}/otp/verify`) {
         return { ok: true, status: 200, json: async () => ({ ok: true }) } as Response;
@@ -363,7 +363,7 @@ describe("ProfileForm — draft restore prompt", () => {
         return { ok: true, status: 200, json: async () => membersBody } as Response;
       }
       if (url.endsWith("/otp/send")) {
-        return { ok: true, status: 200, json: async () => ({ maskedEmail: "sa**@example.com" }) } as Response;
+        return { ok: true, status: 200, json: async () => ({ maskedEmail: "sa**@company.co.in" }) } as Response;
       }
       if (url.endsWith("/otp/verify")) {
         return { ok: true, status: 200, json: async () => ({}) } as Response;
@@ -806,7 +806,7 @@ describe("ProfileForm — sealed draft reconciliation", () => {
     const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
       const method = (init?.method ?? "GET").toUpperCase();
       if (url === `/api/public/${TOKEN}/members`) return { ok: true, status: 200, json: async () => membersBody } as Response;
-      if (url.endsWith("/otp/send") && method === "POST") return { ok: true, status: 200, json: async () => ({ maskedEmail: "sa****@example.com" }) } as Response;
+      if (url.endsWith("/otp/send") && method === "POST") return { ok: true, status: 200, json: async () => ({ maskedEmail: "sa****@company.co.in" }) } as Response;
       if (url.endsWith("/otp/verify") && method === "POST") return { ok: true, status: 200, json: async () => ({}) } as Response;
       if (url.endsWith(`/${MEMBER_ID}/profile`) && method === "GET") return { ok: true, status: 200, json: async () => baseProfileBody } as Response;
       if (url.endsWith("/profile/draft") && method === "GET") {

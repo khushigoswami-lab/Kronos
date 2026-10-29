@@ -34,7 +34,7 @@ function request(body: unknown) {
 beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(resolveChapterByToken).mockResolvedValue(withTestPublicPin({ id: CHAPTER_ID, settings: { requireProfileOtp: true } } as never));
-  vi.mocked(prisma.member.findFirst).mockResolvedValue({ id: MEMBER_ID, email: "Real@Example.com", status: "ACTIVE" } as never);
+  vi.mocked(prisma.member.findFirst).mockResolvedValue({ id: MEMBER_ID, email: "Real@Company.co.in", status: "ACTIVE" } as never);
   vi.mocked(resolvePublicProfileAliasForScopedMember).mockResolvedValue({ kind: "RETAIN_SOURCE" });
   vi.mocked(issueProfileAccessGrant).mockResolvedValue({ ok: true, grantId: "grant-1", expiresAt: new Date(Date.now() + 30_000) } as never);
   vi.mocked(prisma.$transaction).mockImplementation(async (callback: any) => callback({}));
@@ -48,13 +48,13 @@ describe("POST /api/public/:token/otp/verify", () => {
 
     expect(response.status).toBe(200);
     expect(issueProfileAccessGrant).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
-      chapterId: CHAPTER_ID, memberId: MEMBER_ID, recipient: "real@example.com", otpCode: "123456",
+      chapterId: CHAPTER_ID, memberId: MEMBER_ID, recipient: "real@company.co.in", otpCode: "123456",
     }));
     const cookie = response.headers.get("set-cookie") ?? "";
     expect(cookie).toContain("profile_access_grant=");
     expect(cookie).toContain("HttpOnly");
     expect(cookie).toContain("SameSite=lax");
-    expect(cookie).not.toContain("real@example.com");
+    expect(cookie).not.toContain("real@company.co.in");
   });
 
   it("fails closed before OTP consumption when the grant signing key is absent", async () => {

@@ -52,7 +52,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(resolveChapterByToken).mockResolvedValue(withTestPublicPin({ id: "chapter-1", name: "Kronos", status: "ACTIVE", settings: {} } as never));
   vi.mocked(prisma.member.findFirst).mockResolvedValue({
-  id: "member-1", chapterId: "chapter-1", firstName: "Sasha", lastName: "Patel", email: "sasha@example.com",
+  id: "member-1", chapterId: "chapter-1", firstName: "Sasha", lastName: "Patel", email: "sasha@company.co.in",
   status: "ACTIVE",
   } as never);
   vi.mocked(requireProfileAccess).mockResolvedValue({ ok: true, required: false } as never);
@@ -140,7 +140,7 @@ describe("profile submission preservation adapter", () => {
     expect(response.status).toBe(200);
     expect(consumeProfileAccessGrantForSubmission).toHaveBeenCalledWith({}, expect.objectContaining({
       grantId: "grant-1", chapterId: "chapter-1", memberId: "member-1", requestId: "submit-1",
-      recipient: "sasha@example.com", payloadHash: expect.any(String),
+      recipient: "sasha@company.co.in", payloadHash: expect.any(String),
     }));
     expect(submitProfileRevision).toHaveBeenCalledOnce();
   });
@@ -153,7 +153,7 @@ describe("profile submission preservation adapter", () => {
     vi.clearAllMocks();
     vi.mocked(resolveChapterByToken).mockResolvedValue(withTestPublicPin({ id: "chapter-1", name: "Kronos", status: "ACTIVE", settings: {} } as never));
     vi.mocked(prisma.member.findFirst).mockResolvedValue({
-      id: "member-1", chapterId: "chapter-1", firstName: "Sasha", lastName: "Patel", email: "sasha@example.com", status: "ACTIVE",
+      id: "member-1", chapterId: "chapter-1", firstName: "Sasha", lastName: "Patel", email: "sasha@company.co.in", status: "ACTIVE",
     } as never);
     vi.mocked(requireProfileAccess).mockResolvedValue({
       ok: true, required: true, grant: { id: "grant-1" }, nonce: "nonce-1",
@@ -224,7 +224,7 @@ describe("foreign media guard on submit", () => {
   beforeEach(() => {
     vi.mocked(resolveChapterByToken).mockResolvedValue(withTestPublicPin({ id: CHAPTER, name: "Kronos", status: "ACTIVE", settings: {} } as never));
     vi.mocked(prisma.member.findFirst).mockResolvedValue({
-      id: MEMBER, chapterId: CHAPTER, firstName: "Sasha", lastName: "Patel", email: "sasha@example.com", status: "ACTIVE",
+      id: MEMBER, chapterId: CHAPTER, firstName: "Sasha", lastName: "Patel", email: "sasha@company.co.in", status: "ACTIVE",
     } as never);
     vi.mocked(hasSubmissionReplay).mockResolvedValue(false);
   });

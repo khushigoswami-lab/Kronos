@@ -21,7 +21,7 @@ installPublicPinFixture();
 beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(prisma.memberProfile.findUnique).mockResolvedValue({
-    id: "s4-3-profile", member: { id: "s4-3-member", chapterId: "s4-3-chapter", email: "fixture@example.test", status: "ACTIVE", chapter: withTestPublicPin({ id: "s4-3-chapter", status: "ACTIVE", settings: {} }) },
+    id: "s4-3-profile", member: { id: "s4-3-member", chapterId: "s4-3-chapter", email: "fixture@company.co.in", status: "ACTIVE", chapter: withTestPublicPin({ id: "s4-3-chapter", status: "ACTIVE", settings: {} }) },
   } as never);
   vi.mocked(resolvePublicProfileAliasWithPrisma).mockResolvedValue({ kind: "RETAIN_SOURCE" });
 });
@@ -41,7 +41,7 @@ describe.each(["member-photo", "company-logo"])("S4.3 legacy %s upload", (kind) 
   it.each([...encodedSvgCases, ...ambiguousXmlCases])("rejects %s after real signed PIN/OTP without storage", async (_label, bytes) => {
     vi.stubEnv("PROFILE_ACCESS_SIGNING_KEY", svgOtpKey);
     vi.mocked(prisma.memberProfile.findUnique).mockResolvedValue({
-      id: "s4-3-profile", member: { id: "s4-3-member", chapterId: "s4-3-chapter", email: "fixture@example.test", status: "ACTIVE", chapter: withTestPublicPin({ id: "s4-3-chapter", status: "ACTIVE", settings: { requireProfileOtp: true } }) },
+      id: "s4-3-profile", member: { id: "s4-3-member", chapterId: "s4-3-chapter", email: "fixture@company.co.in", status: "ACTIVE", chapter: withTestPublicPin({ id: "s4-3-chapter", status: "ACTIVE", settings: { requireProfileOtp: true } }) },
     } as never);
     vi.mocked(prisma.profileAccessGrant.findUnique).mockResolvedValue(svgOtpGrant() as never);
     const response = await POST(request(new File([Uint8Array.from(bytes)], "portrait.png", { type: "image/png" }), kind, "s4-3-chapter", true));
@@ -54,7 +54,7 @@ describe.each(["member-photo", "company-logo"])("S4.3 legacy %s upload", (kind) 
   it.each([["png", "image/png", png], ["jpg", "image/jpeg", jpeg]])("persists %s after real signed PIN/OTP", async (ext, type, bytes) => {
     vi.stubEnv("PROFILE_ACCESS_SIGNING_KEY", svgOtpKey);
     vi.mocked(prisma.memberProfile.findUnique).mockResolvedValue({
-      id: "s4-3-profile", member: { id: "s4-3-member", chapterId: "s4-3-chapter", email: "fixture@example.test", status: "ACTIVE", chapter: withTestPublicPin({ id: "s4-3-chapter", status: "ACTIVE", settings: { requireProfileOtp: true } }) },
+      id: "s4-3-profile", member: { id: "s4-3-member", chapterId: "s4-3-chapter", email: "fixture@company.co.in", status: "ACTIVE", chapter: withTestPublicPin({ id: "s4-3-chapter", status: "ACTIVE", settings: { requireProfileOtp: true } }) },
     } as never);
     vi.mocked(prisma.profileAccessGrant.findUnique).mockResolvedValue(svgOtpGrant() as never);
     const response = await POST(request(new File([Uint8Array.from(bytes)], `portrait.${ext}`, { type }), kind, "s4-3-chapter", true));
@@ -66,7 +66,7 @@ describe.each(["member-photo", "company-logo"])("S4.3 legacy %s upload", (kind) 
   it.each(["foreign-member", "inactive-member"])("denies %s before encoded SVG inspection", async (reason) => {
     vi.stubEnv("PROFILE_ACCESS_SIGNING_KEY", svgOtpKey);
     vi.mocked(prisma.memberProfile.findUnique).mockResolvedValue({
-      id: "s4-3-profile", member: { id: "s4-3-member", chapterId: "s4-3-chapter", email: "fixture@example.test", status: reason === "inactive-member" ? "INACTIVE" : "ACTIVE", chapter: withTestPublicPin({ id: "s4-3-chapter", status: "ACTIVE", settings: { requireProfileOtp: true } }) },
+      id: "s4-3-profile", member: { id: "s4-3-member", chapterId: "s4-3-chapter", email: "fixture@company.co.in", status: reason === "inactive-member" ? "INACTIVE" : "ACTIVE", chapter: withTestPublicPin({ id: "s4-3-chapter", status: "ACTIVE", settings: { requireProfileOtp: true } }) },
     } as never);
     vi.mocked(prisma.profileAccessGrant.findUnique).mockResolvedValue({ ...svgOtpGrant(), memberId: "foreign-member" } as never);
     const response = await POST(request(new File([Uint8Array.from(encodedSvgCases[1][1])], "portrait.png", { type: "image/png" }), kind, "s4-3-chapter", true));
@@ -77,7 +77,7 @@ describe.each(["member-photo", "company-logo"])("S4.3 legacy %s upload", (kind) 
   it("requires real OTP access before inspecting a Unicode SVG", async () => {
     vi.stubEnv("PROFILE_ACCESS_SIGNING_KEY", "synthetic-k4-otp-key");
     vi.mocked(prisma.memberProfile.findUnique).mockResolvedValue({
-      id: "s4-3-profile", member: { id: "s4-3-member", chapterId: "s4-3-chapter", email: "fixture@example.test", status: "ACTIVE", chapter: withTestPublicPin({ id: "s4-3-chapter", status: "ACTIVE", settings: { requireProfileOtp: true } }) },
+      id: "s4-3-profile", member: { id: "s4-3-member", chapterId: "s4-3-chapter", email: "fixture@company.co.in", status: "ACTIVE", chapter: withTestPublicPin({ id: "s4-3-chapter", status: "ACTIVE", settings: { requireProfileOtp: true } }) },
     } as never);
     const response = await POST(request(new File([Uint8Array.from(encodedSvgCases[1][1])], "photo.png", { type: "image/png" }), kind));
     expect(response.status).toBe(401);
