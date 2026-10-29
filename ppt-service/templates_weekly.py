@@ -94,14 +94,71 @@ def _member_ring_document(document, data):
     return rendered
 
 
+def _media_node_target(media):
+    """Shape id a ``p:video`` / ``p:audio`` media node plays, or ``None``."""
+    from pptx.oxml.ns import qn
+
+    node = media.find(qn("p:cMediaNode"))
+    target = node.find(qn("p:tgtEl")) if node is not None else None
+    sp_tgt = target.find(qn("p:spTgt")) if target is not None else None
+    return sp_tgt.get("spid") if sp_tgt is not None else None
+
+
+def _dedupe_media_nodes(timing):
+    """Leave exactly one ``p:video`` / ``p:audio`` media node per media shape.
+
+    python-pptx writes a default ``<p:cMediaNode vol="80000">`` for every
+    ``add_movie``; our own timing adds a second node for the same shape, and a
+    slideshow then does not run the movie.  Keep our ``showWhenStopped`` node;
+    when none has it, keep the latest one.  Safe to run any number of times.
+    """
+    from pptx.oxml.ns import qn
+
+    groups = {}
+    for media in timing.iter(qn("p:video"), qn("p:audio")):
+        spid = _media_node_target(media)
+        if spid is not None:
+            groups.setdefault((media.tag, spid), []).append(media)
+    for nodes in groups.values():
+        if len(nodes) < 2:
+            continue
+        keep = next((node for node in reversed(nodes)
+                     if node.find(qn("p:cMediaNode")).get("showWhenStopped") == "1"), nodes[-1])
+        for node in nodes:
+            if node is not keep:
+                node.getparent().remove(node)
+
+
+def _action_targets(action):
+    """``(command, shape id)`` pairs one main-sequence action fires."""
+    from pptx.oxml.ns import qn
+
+    return {(command.get("cmd"), target.get("spid"))
+            for command in action.iter(qn("p:cmd")) for target in command.iter(qn("p:spTgt"))}
+
+
 def _merge_slide_timing(slide, incoming):
-    """Add a movie timing tree without dropping existing movie playback."""
+    """Add a movie timing tree without dropping existing movie playback.
+
+    Each movie ends with one media node and one ``playFrom`` action: the merge
+    can be repeated, and python-pptx's default media node for a shape is
+    replaced by the incoming one instead of sitting beside it.
+    """
     from pptx.oxml.ns import qn
 
     existing = slide._element.find(qn("p:timing"))
     if existing is None:
         slide._element.append(incoming)
+        _dedupe_media_nodes(incoming)
         return
+    try:
+        _merge_into_existing_timing(existing, incoming)
+    finally:
+        _dedupe_media_nodes(existing)
+
+
+def _merge_into_existing_timing(existing, incoming):
+    from pptx.oxml.ns import qn
 
     used_ids = [
         int(node.get("id"))
@@ -135,8 +192,15 @@ def _merge_slide_timing(slide, incoming):
         if old_actions is None or new_actions is None:
             old_children.append(copy.deepcopy(node))
         else:
+            present = set()
+            for action in old_actions:
+                present |= _action_targets(action)
             for action in list(new_actions):
+                targets = _action_targets(action)
+                if targets and targets <= present:
+                    continue  # this movie already starts here
                 old_actions.append(copy.deepcopy(action))
+                present |= targets
 
 
 def _set_autoplay_without_replacing_existing_timing(slide, movie_shape):
