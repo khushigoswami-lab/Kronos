@@ -328,4 +328,57 @@ describe("S2.1 captured chapter grid selection in local Chromium", () => {
       expect(await page.evaluate(() => JSON.parse(document.body.dataset.clicks!))).toEqual([]);
     } finally { await page.close(); }
   }, 20000);
+
+  it("opens Summary PALMS Report even when the grid also contains a separate PALMS Report card", async () => {
+    const page = await reportPage();
+    try {
+      await page.evaluate(() => {
+        const grid = document.querySelector("body > .MuiBox-root")!;
+        const emptyCard = Array.from(grid.children).find((entry) => entry.querySelector("p")?.textContent === "")!;
+        emptyCard.querySelector("p")!.textContent = "PALMS Report";
+      });
+      const result = await download.downloadPalmsReport(page, "2026-09", "Fixture Chapter");
+      expect(result.success).toBe(true);
+      expect(await page.evaluate(() => document.body.dataset.selected)).toBe("Summary PALMS Report");
+    } finally { await page.close(); }
+  }, 20000);
+
+  it("rejects a Sponsor download when parameter_table omits Chapter: and the UI is on the wrong chapter", async () => {
+    const page = await reportPage();
+    try {
+      await page.evaluate(() => {
+        const selects = document.querySelectorAll("header select");
+        selects[2].innerHTML = "<option>Other Chapter</option>";
+      });
+      const result = await download.downloadSponsorReport(page, undefined, "Fixture Chapter");
+      expect(result.success).toBe(false);
+      expect(result.error).toMatch(/Fixture Chapter/);
+      expect(await page.evaluate(() => document.body.dataset.selected || "")).toBe("");
+    } finally { await page.close(); }
+  }, 20000);
+
+  it.each([
+    ["an empty table", [] as { date: string; status: string }[], false],
+    ["a table with an unknown status", [{ date: "14/10/2026", status: "Pending" }], false],
+    ["all meetings Complete", [{ date: "14/10/2026", status: "Complete" }], true],
+  ])("Slips Audit non-strict NO_DRAFT handling for %s", async (_label, rows, expectedSuccess) => {
+    const page = await reportPage();
+    try {
+      await page.evaluate((tableRows) => {
+        const nav = document.createElement("div");
+        nav.innerHTML = "<button>Operations</button><button>Meeting Management</button><button>View PALMS Summary</button><button>View Reports</button>";
+        document.body.append(nav);
+        const table = document.createElement("table");
+        table.innerHTML =
+          "<tr><th>Meeting Date</th><th>Status</th></tr>" +
+          tableRows.map((r) => `<tr><td>${r.date}</td><td><a>${r.status}</a></td></tr>`).join("");
+        document.body.append(table);
+      }, rows);
+      const result = await download.downloadSlipsAuditReport(page, null, "WEDNESDAY", "Fixture Chapter");
+      expect(result.success).toBe(expectedSuccess);
+      if (!expectedSuccess) {
+        expect(result.error).toBe("Slips Audit: Complete rows could not be verified");
+      }
+    } finally { await page.close(); }
+  }, 20000);
 });
