@@ -190,3 +190,232 @@ status:
  Test Files  4 passed (4)
       Tests  4 passed | 11 skipped (15)
 ```
+
+
+# SEC-1 group 2 proof (SEC1-T6a..T7G)
+
+- Branch: sec1/p2-otp-route, branched from gitlab/hotfix/sec1 at 26257d826c95be3610c4c895c9b31af58eeeb4c6 (contains pack 02's merge)
+- Base check: `git merge-base --is-ancestor ac3ac9f5fd36c0e0938c5cca749b81d9884c0c85 HEAD` -> BASE-OK
+- Checkpoint SHA (the code commit every command below ran on): bd3ad820d917d39997b41a77d5cd4b1432389d7c
+- Machine: Linux dev-03 6.8.0-147-generic #147-Ubuntu SMP PREEMPT_DYNAMIC Thu Sep 24 11:33:16 UTC 2026 x86_64 x86_64 x86_64 GNU/Linux; `node -v`: v22.23.1
+
+## Gate exits at the checkpoint SHA
+| Command | Exit | Last line of output |
+|---|---|---|
+| npm run lint | 0 | `✖ 508 problems (0 errors, 508 warnings)` / `0 errors and 18 warnings potentially fixable with the --fix option.` |
+| npx tsc --noEmit | 0 | `` (clean, no output) |
+| npm run test:unit -- src/lib/member-access/ src/lib/__tests__/email.test.ts otp/send/route.test.ts otp/verify/route.test.ts | 0 | `Test Files  6 passed (6)` / `Tests  33 passed (33)`; no skipped required cases |
+| npm run build | 0 | `ƒ  (Dynamic)  server-rendered on demand` |
+
+Per-file test counts from the gate unit test command:
+```
+ ✓ |node| src/lib/member-access/sec1-transport.test.ts (2 tests) 231ms
+ ✓ |node| src/lib/member-access/recipient.test.ts (1 test) 92ms
+ ✓ |node| src/lib/__tests__/email.test.ts (11 tests) 174ms
+ ✓ |node| src/app/api/public/[token]/otp/send/route.test.ts (9 tests) 194ms
+ ✓ |node| src/lib/member-access/sec1-regression.test.ts (4 tests) 268ms
+ ✓ |node| src/app/api/public/[token]/otp/verify/route.test.ts (6 tests) 57ms
+
+ Test Files  6 passed (6)
+      Tests  33 passed (33)
+   Start at  10:20:39
+   Duration  1.91s (transform 1.87s, setup 380ms, import 2.76s, tests 1.02s, environment 2ms)
+```
+
+## Named SEC1 cases (verbose -t SEC1 run)
+| # | Test name | File | Result |
+|---|---|---|---|
+| 1 | `SEC1 rejects literal PLACEHOLDER and fabricated addresses` | `src/lib/member-access/recipient.test.ts` | passed |
+| 2 | `SEC1 policy and adapter agree` | `src/lib/member-access/sec1-regression.test.ts` | passed |
+| 3 | `SEC1 route harness sends one code to a usable stored email` | `src/lib/member-access/sec1-regression.test.ts` | passed |
+| 4 | `SEC1 route with real sendOtp creates zero rows for unusable email` | `src/lib/member-access/sec1-regression.test.ts` | passed |
+| 5 | `SEC1 route authorization matrix` | `src/lib/member-access/sec1-regression.test.ts` | passed |
+| 6 | `SEC1 transport parses comma strings and filters each recipient` | `src/lib/member-access/sec1-transport.test.ts` | passed |
+| 7 | `SEC1 reserved recipients stay suppressed with mocked transport` | `src/lib/__tests__/email.test.ts` | passed |
+| 8 | `SEC1 route rejects before sendOtp` | `src/app/api/public/[token]/otp/send/route.test.ts` | passed |
+| 9 | `SEC1 route preserves valid send and failure responses` | `src/app/api/public/[token]/otp/send/route.test.ts` | passed |
+Name-filtered run: exactly 9 SEC1 cases passed, 0 failed; the other tests were excluded by `-t` (expected).
+
+```
+ ✓ |node| src/lib/member-access/sec1-transport.test.ts > SEC-1 transport recipient filter (production environment, non-mock transport) > SEC1 transport parses comma strings and filters each recipient 160ms
+ ✓ |node| src/lib/__tests__/email.test.ts > SEC1 transport filter with the mocked transport > SEC1 reserved recipients stay suppressed with mocked transport 38ms
+ ✓ |node| src/lib/member-access/recipient.test.ts > SEC-1 member email classifier > SEC1 rejects literal PLACEHOLDER and fabricated addresses 55ms
+ ✓ |node| src/lib/member-access/sec1-regression.test.ts > SEC-1 regression > SEC1 policy and adapter agree 25ms
+ ✓ |node| src/lib/member-access/sec1-regression.test.ts > SEC-1 route harness (real send route, policy, sendOtp and email.ts) > SEC1 route harness sends one code to a usable stored email 25ms
+ ✓ |node| src/lib/member-access/sec1-regression.test.ts > SEC-1 route harness (real send route, policy, sendOtp and email.ts) > SEC1 route with real sendOtp creates zero rows for unusable email 111ms
+ ✓ |node| src/lib/member-access/sec1-regression.test.ts > SEC-1 route harness (real send route, policy, sendOtp and email.ts) > SEC1 route authorization matrix 44ms
+ ✓ |node| src/app/api/public/[token]/otp/send/route.test.ts > POST /api/public/:token/otp/send > SEC1 route rejects before sendOtp 167ms
+ ✓ |node| src/app/api/public/[token]/otp/send/route.test.ts > POST /api/public/:token/otp/send > SEC1 route preserves valid send and failure responses 39ms
+
+ Test Files  5 passed | 1 skipped (6)
+      Tests  9 passed | 24 skipped (33)
+   Start at  10:20:43
+   Duration  1.75s (transform 1.83s, setup 467ms, import 2.44s, tests 694ms, environment 2ms)
+```
+
+## What the harness proves (and what it doesn't)
+The real send route, profile-otp-policy, recipient rule, public-pin, sendOtp and email.ts ran against an in-memory
+Prisma seam. Unusable and rejected requests made zero `profileOtp.count` and zero `profileOtp.create` calls and
+zero transport dispatches; the usable control made one of each. These are seam calls, not committed database rows:
+row counts on staging are acceptance-card checks 2-4, done by a human.
+
+## Red receipts (before the route change)
+```
+> bni-tlr-tracker@0.1.0 test:unit
+> vitest run --project node --project dom otp/send/route.test.ts src/lib/member-access/sec1-regression.test.ts -t SEC1
+
+ ❯ |node| src/app/api/public/[token]/otp/send/route.test.ts (9 tests | 2 failed | 7 skipped) 120ms
+     ↓ uses only the active member's trusted persisted email
+     ↓ rejects an attacker supplied recipient without sending email
+     ↓ fails closed when an ON-policy member has no trusted recipient
+     ↓ keeps missing or explicit OFF chapters compatible and ignores global bypass
+     ↓ preserves rate-limit errors
+     ↓ returns a canonical conflict for a mapped source member without sending an OTP
+     ↓ returns 404 for an unscoped foreign member before an alias or email send
+     × SEC1 route rejects before sendOtp 72ms
+     × SEC1 route preserves valid send and failure responses 44ms
+ ❯ |node| src/lib/member-access/sec1-regression.test.ts (4 tests | 2 failed) 168ms
+     ✓ SEC1 policy and adapter agree 31ms
+     ✓ SEC1 route harness sends one code to a usable stored email 42ms
+     × SEC1 route with real sendOtp creates zero rows for unusable email 44ms
+     × SEC1 route authorization matrix 44ms
+
+ FAIL  |node| src/lib/member-access/sec1-regression.test.ts > SEC-1 route harness (real send route, policy, sendOtp and email.ts) > SEC1 route with real sendOtp creates zero rows for unusable email
+AssertionError: stored email undefined: expected { Object (error) } to deeply equal { Object (error) }
+-   "error": "No code was sent because no usable email address is set up for your verification. Contact your chapter administrator for help.",
++   "error": "No trusted email address is available. Please contact your chapter administrator.",
+
+ FAIL  |node| src/lib/member-access/sec1-regression.test.ts > SEC-1 route harness (real send route, policy, sendOtp and email.ts) > SEC1 route authorization matrix
+AssertionError: supplied email, OFF (new in SEC-1): expected 200 to be 400 // Object.is equality
+
+ FAIL  |node| src/app/api/public/[token]/otp/send/route.test.ts > POST /api/public/:token/otp/send > SEC1 route rejects before sendOtp
+AssertionError: stored email undefined: expected { Object (error) } to deeply equal { Object (error) }
+-   "error": "No code was sent because no usable email address is set up for your verification. Contact your chapter administrator for help.",
++   "error": "No trusted email address is available. Please contact your chapter administrator.",
+
+ FAIL  |node| src/app/api/public/[token]/otp/send/route.test.ts > POST /api/public/:token/otp/send > SEC1 route preserves valid send and failure responses
+AssertionError: expected 200 to be 400 // Object.is equality
+
+ Test Files  2 failed (2)
+      Tests  4 failed | 2 passed | 7 skipped (13)
+   Start at  10:06:20
+   Duration  2.66s (transform 1.66s, setup 372ms, import 2.50s, tests 288ms, environment 1ms)
+```
+
+## T7d receipts (route mutation)
+1. Normal run:
+```
+> bni-tlr-tracker@0.1.0 test:unit
+> vitest run --project node --project dom src/lib/member-access/sec1-regression.test.ts -t SEC1 route with real sendOtp
+
+ ✓ |node| src/lib/member-access/sec1-regression.test.ts (4 tests | 3 skipped) 126ms
+   ↓ SEC-1 regression (1)
+     ↓ SEC1 policy and adapter agree
+   ✓ SEC-1 route harness (real send route, policy, sendOtp and email.ts) (3)
+     ↓ SEC1 route harness sends one code to a usable stored email
+     ✓ SEC1 route with real sendOtp creates zero rows for unusable email 120ms
+     ↓ SEC1 route authorization matrix
+
+ Test Files  1 passed (1)
+      Tests  1 passed | 3 skipped (4)
+   Start at  10:08:10
+   Duration  1.56s (transform 639ms, setup 128ms, import 837ms, tests 126ms, environment 0ms)
+```
+2. Mutated run (unusable-recipient return commented out):
+```
+> bni-tlr-tracker@0.1.0 test:unit
+> vitest run --project node --project dom src/lib/member-access/sec1-regression.test.ts -t SEC1 route with real sendOtp
+
+ ❯ |node| src/lib/member-access/sec1-regression.test.ts (4 tests | 1 failed | 3 skipped) 50ms
+   ↓ SEC-1 regression (1)
+     ↓ SEC1 policy and adapter agree
+   ❯ SEC-1 route harness (real send route, policy, sendOtp and email.ts) (3)
+     ↓ SEC1 route harness sends one code to a usable stored email
+     × SEC1 route with real sendOtp creates zero rows for unusable email 45ms
+     ↓ SEC1 route authorization matrix
+
+ FAIL  |node| src/lib/member-access/sec1-regression.test.ts > SEC-1 route harness (real send route, policy, sendOtp and email.ts) > SEC1 route with real sendOtp creates zero rows for unusable email
+AssertionError: stored email undefined: unusable recipient must not reach OTP accounting: expected 1 to be +0 // Object.is equality
+
+- Expected
++ Received
+
+- 0
++ 1
+
+ ❯ src/lib/member-access/sec1-regression.test.ts:202:94
+    200|       // and then the accounting checks catch a route that let the req…
+    201|       expect(mail.sent, `${label}: no OTP mail`).toHaveLength(0);
+    202|       expect(seam.calls.count, `${label}: unusable recipient must not …
+       |                                                                                              ^
+    203|       expect(seam.calls.create, `${label}: unusable recipient must not…
+    204|       expect(result.thrown, label).toBeUndefined();
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 3 skipped (4)
+   Start at  10:08:14
+   Duration  1.38s (transform 487ms, setup 120ms, import 662ms, tests 50ms, environment 0ms)
+```
+3. Restored run (`git status --short` empty, then):
+```
+> bni-tlr-tracker@0.1.0 test:unit
+> vitest run --project node --project dom src/lib/member-access/sec1-regression.test.ts -t SEC1 route with real sendOtp
+
+ ✓ |node| src/lib/member-access/sec1-regression.test.ts (4 tests | 3 skipped) 370ms
+   ↓ SEC-1 regression (1)
+     ↓ SEC1 policy and adapter agree
+   ✓ SEC-1 route harness (real send route, policy, sendOtp and email.ts) (3)
+     ↓ SEC1 route harness sends one code to a usable stored email
+     ✓ SEC1 route with real sendOtp creates zero rows for unusable email  349ms
+     ↓ SEC1 route authorization matrix
+
+ Test Files  1 passed (1)
+      Tests  1 passed | 3 skipped (4)
+   Start at  10:08:19
+   Duration  2.40s (transform 822ms, setup 183ms, import 1.09s, tests 370ms, environment 0ms)
+```
+
+## T4 re-proof receipts (transport mutation on this pack's email.ts)
+1. Normal:
+```
+> bni-tlr-tracker@0.1.0 test:unit
+> vitest run --project node --project dom src/lib/member-access/sec1-transport.test.ts src/lib/__tests__/email.test.ts -t SEC1
+
+ ✓ |node| src/lib/member-access/sec1-transport.test.ts (2 tests | 1 skipped) 320ms
+     ✓ SEC1 transport parses comma strings and filters each recipient  304ms
+ ✓ |node| src/lib/__tests__/email.test.ts (11 tests | 10 skipped) 22ms
+
+ Test Files  2 passed (2)
+      Tests  2 passed | 11 skipped (13)
+   Start at  10:08:24
+   Duration  1.59s (transform 1.21s, setup 407ms, import 976ms, tests 342ms, environment 1ms)
+```
+2. Mutated:
+```
+> bni-tlr-tracker@0.1.0 test:unit
+> vitest run --project node --project dom src/lib/member-access/sec1-transport.test.ts src/lib/__tests__/email.test.ts -t SEC1
+
+ FAIL  |node| src/lib/__tests__/email.test.ts > SEC1 transport filter with the mocked transport > SEC1 reserved recipients stay suppressed with mocked transport
+AssertionError: expected "vi.fn()" to not be called at all, but actually been called 5 times
+
+ FAIL  |node| src/lib/member-access/sec1-transport.test.ts > SEC-1 transport recipient filter (production environment, non-mock transport) > SEC1 transport parses comma strings and filters each recipient
+AssertionError: reserved-only recipients must never reach the transport: expected [ { …(2) }, { …(2) }, …(2) ] to have a length of +0 but got 4
+
+ Test Files  2 failed (2)
+      Tests  2 failed | 11 skipped (13)
+   Start at  10:08:28
+   Duration  1.10s (transform 696ms, setup 253ms, import 710ms, tests 244ms, environment 1ms)
+```
+3. Restored (`git status --short` empty, then):
+```
+> bni-tlr-tracker@0.1.0 test:unit
+> vitest run --project node --project dom src/lib/member-access/sec1-transport.test.ts src/lib/__tests__/email.test.ts -t SEC1
+
+ ✓ |node| src/lib/member-access/sec1-transport.test.ts (2 tests | 1 skipped) 189ms
+ ✓ |node| src/lib/__tests__/email.test.ts (11 tests | 10 skipped) 29ms
+
+ Test Files  2 passed (2)
+      Tests  2 passed | 11 skipped (13)
+   Start at  10:08:31
+   Duration  978ms (transform 422ms, setup 210ms, import 360ms, tests 218ms, environment 1ms)
+```
