@@ -419,3 +419,15 @@ AssertionError: reserved-only recipients must never reach the transport: expecte
    Start at  10:08:31
    Duration  978ms (transform 422ms, setup 210ms, import 360ms, tests 218ms, environment 1ms)
 ```
+
+
+## Both mutations restored
+```
+$ git status --short
+$ git grep -n -F ".filter((addr) => !isUnusableMemberEmail(addr)) // SEC1 recipient filter" -- src/lib/email.ts
+src/lib/email.ts:70:    .filter((addr) => !isUnusableMemberEmail(addr)) // SEC1 recipient filter
+$ git grep -n -A2 -F "if (!recipient) {" -- "src/app/api/public/[token]/otp/send/route.ts"
+src/app/api/public/[token]/otp/send/route.ts:73:  if (!recipient) {
+src/app/api/public/[token]/otp/send/route.ts-74-    return NextResponse.json({ error: UNUSABLE_RECIPIENT_ERROR }, { status: 400 });
+src/app/api/public/[token]/otp/send/route.ts-75-  }
+```
