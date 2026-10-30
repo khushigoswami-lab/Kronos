@@ -90,11 +90,13 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
             where: {
               chapterId,
               reportType,
-              NOT: {
-                jobId: activeJob!.id,
-                success: false,
-                errorMessage: "Report downloaded; awaiting processing completion",
-              },
+              OR: [
+                { jobId: null },
+                { jobId: { not: activeJob!.id } },
+                { success: true },
+                { errorMessage: null },
+                { errorMessage: { not: "Report downloaded; awaiting processing completion" } },
+              ],
             },
             orderBy: [{ createdAt: "desc" }, { id: "desc" }],
             select: {

@@ -376,4 +376,133 @@ describe("GET /api/chapters/:chapterId/bni-fetch/status", () => {
       completedAt: "2026-10-29T01:00:00.000Z",
     });
   });
+
+  it("surfaces a same-job failed attempt with null errorMessage ahead of an older success when an active pending attempt is in progress (SQL null-safe OR query)", async () => {
+    mockPrisma.bniFetchJob.findFirst.mockResolvedValue({
+      id: "job-active",
+      status: "PROCESSING",
+      reportTypes: ["PALMS"],
+      createdAt: new Date("2026-10-29T01:00:00.000Z"),
+      startedAt: new Date("2026-10-29T01:00:01.000Z"),
+      attempts: 2,
+      lastError: null,
+    });
+
+    const historyRows = [
+      {
+        id: "h-1",
+        chapterId: CHAPTER_ID,
+        reportType: "PALMS",
+        jobId: "job-old",
+        success: true,
+        completedAt: new Date("2026-10-19T11:25:58.000Z"),
+        createdAt: new Date("2026-10-19T11:25:58.000Z"),
+        reportMonth: "2026-10",
+        errorMessage: null as string | null,
+      },
+      {
+        id: "h-2",
+        chapterId: CHAPTER_ID,
+        reportType: "PALMS",
+        jobId: "job-active",
+        success: false,
+        completedAt: new Date("2026-10-29T01:00:05.000Z"),
+        createdAt: new Date("2026-10-29T01:00:01.000Z"),
+        reportMonth: "2026-10",
+        errorMessage: null as string | null,
+      },
+      {
+        id: "h-3",
+        chapterId: CHAPTER_ID,
+        reportType: "PALMS",
+        jobId: "job-active",
+        success: false,
+        completedAt: new Date("2026-10-29T01:00:10.000Z"),
+        createdAt: new Date("2026-10-29T01:00:02.000Z"),
+        reportMonth: "2026-10",
+        errorMessage: "Report downloaded; awaiting processing completion" as string | null,
+      },
+    ];
+
+    type SqlVal = true | false | "UNKNOWN";
+    const sqlAnd = (vals: SqlVal[]): SqlVal => {
+      if (vals.includes(false)) return false;
+      if (vals.includes("UNKNOWN")) return "UNKNOWN";
+      return true;
+    };
+    const sqlOr = (vals: SqlVal[]): SqlVal => {
+      if (vals.includes(true)) return true;
+      if (vals.includes("UNKNOWN")) return "UNKNOWN";
+      return false;
+    };
+    const sqlNot = (val: SqlVal): SqlVal =>
+      val === "UNKNOWN" ? "UNKNOWN" : !val;
+
+    const evalWhere = (row: (typeof historyRows)[number], clause: Record<string, unknown>): SqlVal => {
+      const results: SqlVal[] = [];
+      for (const [key, cond] of Object.entries(clause)) {
+        if (key === "NOT" && cond && typeof cond === "object") {
+          results.push(sqlNot(evalWhere(row, cond as Record<string, unknown>)));
+        } else if (key === "OR" && Array.isArray(cond)) {
+          results.push(sqlOr(cond.map((c) => evalWhere(row, c as Record<string, unknown>))));
+        } else {
+          const actual = (row as Record<string, unknown>)[key];
+          if (cond === null) {
+            results.push(actual === null);
+          } else if (cond && typeof cond === "object" && "not" in (cond as Record<string, unknown>)) {
+            const target = (cond as { not: unknown }).not;
+            if (target === null) {
+              results.push(actual !== null);
+            } else if (actual === null) {
+              results.push("UNKNOWN");
+            } else {
+              results.push(actual !== target);
+            }
+          } else if (actual === null) {
+            results.push("UNKNOWN");
+          } else {
+            results.push(actual === cond);
+          }
+        }
+      }
+      return sqlAnd(results);
+    };
+
+    mockPrisma.bniFetchHistory.findFirst.mockImplementation(
+      async ({ where }: { where: Record<string, unknown> }) => {
+        const matched = historyRows
+          .filter((row) => evalWhere(row, where) === true)
+          .sort(
+            (a, b) =>
+              b.createdAt.getTime() - a.createdAt.getTime() ||
+              b.id.localeCompare(a.id),
+          );
+        return matched[0] ?? null;
+      },
+    );
+
+    const response = await GET(request(), params);
+    const json = await response.json();
+
+    expect(json.lastFetchByType.PALMS).toMatchObject({
+      success: false,
+      completedAt: "2026-10-29T01:00:05.000Z",
+    });
+    expect(mockPrisma.bniFetchHistory.findFirst).toHaveBeenNthCalledWith(
+      3,
+      expect.objectContaining({
+        where: {
+          chapterId: CHAPTER_ID,
+          reportType: "PALMS",
+          OR: [
+            { jobId: null },
+            { jobId: { not: "job-active" } },
+            { success: true },
+            { errorMessage: null },
+            { errorMessage: { not: "Report downloaded; awaiting processing completion" } },
+          ],
+        },
+      }),
+    );
+  });
 });
