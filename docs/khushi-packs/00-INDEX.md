@@ -30,7 +30,7 @@ D1, D2 and D6 touch the same files, so they go one after the other.
 | D2 | B | Default setup: starter layouts for every new chapter | `gitlab/next` → `next` | D1 merged (same files) | next window | being written: we send the pack when it passes our review |
 | D3a | B | [Export and print of a chapter's assignments, D3a / D3b: CSV export of the assignments and the role defaults (Part A)](D3-assignments-export-print.md) | `gitlab/next` → `next` | nothing | next window | **READY: start now** |
 | D3b | B | [Export and print of a chapter's assignments, D3a / D3b: Print of the assignments (Part B)](D3-assignments-export-print.md) | `gitlab/next` → `next` | D3a merged | next window | **ON HOLD: starts only when we send "D3b ready" with the base SHA** |
-| D4 | B | Default setup: sample deck with placeholder role holders | `gitlab/next` → `next` | nothing | next window | being written: it comes right after D3a; we send the pack when it passes our review |
+| D4 | B | [Default setup: sample deck with placeholder role holders](D4-sample-deck-placeholder-holders.md) | `gitlab/next` → `next` | nothing | next window | **READY: start after D3a's MR is open** |
 | D5 | B | Default setup: demo chapter and a sample deck for sales | `gitlab/next` → `next` | D4 merged | next window | being written: we send the pack when it passes our review |
 | D6 | B | Default setup: copy a template chapter's setup | `gitlab/next` → `next` | D2 merged (same files) | next window | being written: we send the pack when it passes our review |
 | 09 | B | [!488 follow-up: description-only slide writes](09-488-description-only-writes.md) | `gitlab/next` → `next` | nothing | next window | MERGED |
