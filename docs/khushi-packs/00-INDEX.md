@@ -27,7 +27,7 @@ D1, D2 and D6 touch the same files, so they go one after the other.
 | D0 | B | [Staging check of the default setup (look only, no code)](D0-staging-defaults-check.md) | none (a GitLab issue) | nothing | none | reported |
 | 10 | B | !489 follow-up: 27 default roles for new chapters | `gitlab/next` → `next` | D0 reported | next window | **ON HOLD: paused by the owner for now; don't start it** |
 | D1 | B | [Default setup: first-time defaults setup for Super Admin (reads the role catalog as it is now)](D1-defaults-first-time-setup.md) | `gitlab/next` → `next` | nothing | next window | **READY: start after D4's MR is open** |
-| D2 | B | Default setup: starter layouts for every new chapter | `gitlab/next` → `next` | D1 merged (same files) | next window | being written: we send the pack when it passes our review |
+| D2 | B | [Default setup: starter layouts for every new chapter](D2-starter-layouts.md) | `gitlab/next` → `next` | D1 merged (same files) | next window | **READY: start after D1 has merged** |
 | D3a | B | [Export and print of a chapter's assignments, D3a / D3b: CSV export of the assignments and the role defaults (Part A)](D3-assignments-export-print.md) | `gitlab/next` → `next` | nothing | next window | **READY: start now** |
 | D3b | B | [Export and print of a chapter's assignments, D3a / D3b: Print of the assignments (Part B)](D3-assignments-export-print.md) | `gitlab/next` → `next` | D3a merged | next window | **ON HOLD: starts only when we send "D3b ready" with the base SHA** |
 | D4 | B | [Default setup: sample deck with placeholder role holders](D4-sample-deck-placeholder-holders.md) | `gitlab/next` → `next` | nothing | next window | **READY: start after D3a's MR is open** |
