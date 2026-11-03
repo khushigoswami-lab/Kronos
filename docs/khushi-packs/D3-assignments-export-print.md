@@ -83,18 +83,18 @@ exporters (`src/lib/export/csv.ts`, `pdf.ts`, `attendance-report.ts`), any API o
 # PART A: MR D3a (CSV export of both lists)
 
 ## A2. Branch and base
-Everything here was written and checked against `gitlab/next` = `b50071e3a2ba1cea72fbfc8c880f26912d05c0a1`.
+Everything here was written and checked against `gitlab/next` = `b50071e3a2ba1cea72fbfc8c880f26912d05c0a1` and re-checked against `gitlab/next` = `1b3256ce0d8094854913e7c574745ebf913ffa6f`; none of the files D3a changes or loads differs between the two (the one cited file that does, `src/hooks/useSlideDefinitions.ts`, changed only inside `useUpdateSlide`, which D3a neither uses nor quotes). The base you use is `1b3256ce0d8094854913e7c574745ebf913ffa6f`.
 From the main checkout, in git-bash:
 ```bash
 git fetch gitlab
 git rev-parse gitlab/next
 ```
-The printed SHA **must equal** `b50071e3a2ba1cea72fbfc8c880f26912d05c0a1`. Paste the output in card line 1. If it differs,
+The printed SHA **must equal** `1b3256ce0d8094854913e7c574745ebf913ffa6f`. Paste the output in card line 1. If it differs,
 stop: follow "If you get stuck" (base moved). If it matches:
 ```bash
 git worktree add -b feat/assignments-export-print .worktrees/assignments-export-print gitlab/next
 cd .worktrees/assignments-export-print
-test "$(git rev-parse HEAD)" = b50071e3a2ba1cea72fbfc8c880f26912d05c0a1 && echo BASE-OK
+test "$(git rev-parse HEAD)" = 1b3256ce0d8094854913e7c574745ebf913ffa6f && echo BASE-OK
 ```
 - Run every later command inside that worktree. `BASE-OK` must print.
 - Share the main checkout's `node_modules` as you do for your other worktrees; do not run `npm install`.
@@ -1821,7 +1821,7 @@ and gate, and push; after review starts, write `BLOCKED: target advanced` on the
 PACK D3a (assignments and role-defaults CSV export) acceptance card
 Branched from (gitlab/next SHA): ________
 Head SHA: ________   Pipeline: #____ success on this head: yes/no
-[ ] 1. Base check (pack A2): paste the output of `git rev-parse gitlab/next` (must be b50071e3a2ba1cea72fbfc8c880f26912d05c0a1) and `BASE-OK`
+[ ] 1. Base check (pack A2): paste the output of `git rev-parse gitlab/next` (must be 1b3256ce0d8094854913e7c574745ebf913ffa6f) and `BASE-OK`
 [ ] 2. `git diff --stat gitlab/next...HEAD` pasted: exactly the 19 files of pack A3 (13 new, 6 edited)
 [ ] 3. page.tsx: paste `git diff gitlab/next...HEAD -- "src/app/(dashboard)/[chapterSlug]/assignments/page.tsx"`; it must equal the diff of pack A4f
 [ ] 4. RoleDefaultsEditor.tsx and the three hook files: paste their diffs; they must equal packs A4g, A4i, A4j and A4k
