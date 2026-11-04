@@ -36,3 +36,23 @@ export function usePublishRoleDefaults(actorUserId: string | null) {
     },
   });
 }
+
+export function useInitializeRoleDefaults(actorUserId: string | null) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async (): Promise<RoleDefaultSnapshot> => {
+      if (!actorUserId) throw new Error("Sign in to set up role defaults.");
+      const snapshot = await readResponse(await fetch("/api/admin/role-defaults/initial-setup", {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ source: "role-catalog" }), cache: "no-store",
+      }));
+      if (!snapshot) throw new Error("Setup did not return a version. Try again.");
+      return snapshot;
+    },
+    onSuccess: (snapshot) => {
+      client.setQueryData(roleDefaultsKey(actorUserId), snapshot);
+      void client.invalidateQueries({ queryKey: roleDefaultsKey(actorUserId) });
+    },
+    // A refusal usually means another Super Admin set it up first: read again so the editor can appear.
+    onError: () => { void client.invalidateQueries({ queryKey: roleDefaultsKey(actorUserId) }); },
+  });
+}

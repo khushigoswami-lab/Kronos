@@ -5,6 +5,7 @@ import { roleDefaultDraftSchema, roleDefaultPublishSchema, type RoleDefaultDraft
 import type { PublishRoleDefaultsInput, RoleDefaultSnapshot } from "./default-version-contract";
 import { prepareCanonicalRoleDefaultDraft } from "./canonical-default-source";
 import { createRoleDefaultManifestHash } from "./role-default-manifest";
+import { buildCatalogRoleDefaultDraft, CATALOG_ROLE_DEFAULT_SOURCE_KIND, CATALOG_ROLE_DEFAULT_SOURCE_REFERENCE } from "./catalog-default-source";
 import { DEFAULT_STARTER_SLIDE_KEYS, SLIDE_CATALOG } from "../ppt-slides";
 
 export class RoleDefaultError extends Error {
@@ -99,6 +100,23 @@ export async function bootstrapCanonicalRoleDefaults(source: { roleJson: string;
     }
     if (await tx.roleDefaultVersion.count()) throw new RoleDefaultError("Role defaults require administrator recovery before initial setup.", 409);
     const accepted = await insertSnapshot(tx, draft, { versionNumber: 1, actorUserId, sourceKind: "CANONICAL_CHAPTER", sourceReference: "kronos" });
+    await tx.platformSettings.update({ where: { id: "singleton" }, data: { activeRoleDefaultVersionId: accepted.versionId, updatedBy: actorUserId } });
+    return accepted;
+  });
+}
+/**
+ * First-time setup: creates defaults version 1 from the built-in role catalog and makes it the active version.
+ * Only where NO version exists at all; otherwise it refuses with 409 and changes nothing. Never edits a version.
+ */
+export async function initializeRoleDefaultsFromCatalog(actorUserId: string, db: PrismaClient = prisma): Promise<RoleDefaultSnapshot> {
+  const draft = buildCatalogRoleDefaultDraft();
+  return serializable(db, async (tx) => {
+    await requireActiveSuperAdmin(tx, actorUserId); await lockSettings(tx);
+    const settings = await tx.platformSettings.findUnique({ where: { id: "singleton" }, select: { activeRoleDefaultVersionId: true } });
+    if (settings?.activeRoleDefaultVersionId) throw new RoleDefaultError("Role defaults are already configured.", 409);
+    if (await tx.roleDefaultVersion.count()) throw new RoleDefaultError("Role defaults require administrator recovery before initial setup.", 409);
+    const accepted = await insertSnapshot(tx, draft, { versionNumber: 1, actorUserId,
+      sourceKind: CATALOG_ROLE_DEFAULT_SOURCE_KIND, sourceReference: CATALOG_ROLE_DEFAULT_SOURCE_REFERENCE });
     await tx.platformSettings.update({ where: { id: "singleton" }, data: { activeRoleDefaultVersionId: accepted.versionId, updatedBy: actorUserId } });
     return accepted;
   });

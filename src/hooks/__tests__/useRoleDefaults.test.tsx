@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { usePublishRoleDefaults, useRoleDefaults } from "../useRoleDefaults";
+import { useInitializeRoleDefaults, usePublishRoleDefaults, useRoleDefaults } from "../useRoleDefaults";
 import type { PublishRoleDefaultsInput } from "@/lib/roles/default-version-contract";
 
 function wrapper() {
@@ -58,5 +58,51 @@ describe("role-default publication mutation", () => {
     await act(async () => { await expect(result.current.mutateAsync(input)).rejects.toThrow("Defaults changed"); });
     expect(fetch).toHaveBeenCalledWith("/api/admin/role-defaults/versions", expect.objectContaining({ method: "POST", body: JSON.stringify(input) }));
     expect(result.current.data).toBeUndefined();
+  });
+});
+
+describe("SETUP-HOOK role-default first-time setup mutation", () => {
+  const created = { versionId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", versionNumber: 1, sourceKind: "CATALOG_STANDARD", templates: [], blueprints: [] };
+  const key = ["role-defaults", "global", "actor-a"];
+  function setup() {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+    const invalidate = vi.spyOn(client, "invalidateQueries");
+    const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+    return { client, invalidate, wrapper };
+  }
+  it("SETUP-HOOK does not call the server without an actor", async () => {
+    const fetch = vi.fn(); vi.stubGlobal("fetch", fetch);
+    const { wrapper } = setup();
+    const { result } = renderHook(() => useInitializeRoleDefaults(null), { wrapper });
+    await act(async () => { await expect(result.current.mutateAsync()).rejects.toThrow("Sign in"); });
+    expect(fetch).not.toHaveBeenCalled();
+  });
+  it("SETUP-HOOK posts the fixed catalog source to the initial-setup endpoint and writes the version into the actor cache", async () => {
+    const fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify({ data: created }), { status: 201 }));
+    vi.stubGlobal("fetch", fetch);
+    const { client, wrapper } = setup();
+    const { result } = renderHook(() => useInitializeRoleDefaults("actor-a"), { wrapper });
+    await act(async () => { await expect(result.current.mutateAsync()).resolves.toEqual(created); });
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(fetch).toHaveBeenCalledWith("/api/admin/role-defaults/initial-setup", expect.objectContaining({
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ source: "role-catalog" }), cache: "no-store",
+    }));
+    expect(client.getQueryData(key)).toEqual(created);
+    expect(client.getQueryData(["role-defaults", "global", "actor-b"])).toBeUndefined();
+  });
+  it("SETUP-HOOK returns the server message on a refusal, writes nothing and asks for a fresh read", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({ error: "Role defaults are already configured." }), { status: 409 })));
+    const { client, invalidate, wrapper } = setup();
+    const { result } = renderHook(() => useInitializeRoleDefaults("actor-a"), { wrapper });
+    await act(async () => { await expect(result.current.mutateAsync()).rejects.toThrow("Role defaults are already configured."); });
+    expect(client.getQueryData(key)).toBeUndefined();
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: key });
+  });
+  it("SETUP-HOOK refuses a success reply that carries no version", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({ data: null }), { status: 201 })));
+    const { client, wrapper } = setup();
+    const { result } = renderHook(() => useInitializeRoleDefaults("actor-a"), { wrapper });
+    await act(async () => { await expect(result.current.mutateAsync()).rejects.toThrow("Setup did not return a version"); });
+    expect(client.getQueryData(key)).toBeUndefined();
   });
 });
