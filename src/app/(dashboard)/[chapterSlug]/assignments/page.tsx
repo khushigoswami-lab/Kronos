@@ -2,6 +2,7 @@
 
 import { useState, useMemo, useCallback, useRef, useEffect, Suspense } from "react";
 import { useSession } from "next-auth/react";
+import { useIsFetching, useIsMutating } from "@tanstack/react-query";
 import { actorCacheScope } from "@/lib/authorization/cache-scope";
 import { RoleDefinitionDialog } from "@/components/roles/RoleDefinitionDialog";
 import { FieldsUnderPhotoControl } from "@/components/roles/FieldsUnderPhotoControl";
@@ -48,6 +49,7 @@ import {
   AlertCircle,
   ChevronDown,
   Crown,
+  Download,
   GripVertical,
   Loader2,
   Plus,
@@ -66,6 +68,9 @@ import { summarizeAssignments } from "@/lib/designations/summarize-assignments";
 import { findDuplicateAssignments } from "@/lib/designations/find-duplicate-assignments";
 import { countAssignmentChanges } from "@/lib/designations/count-assignment-changes";
 import { isMemberInactive } from "@/lib/designations/is-member-inactive";
+import { assignmentWriteKey } from "@/lib/designations/assignment-write-key";
+import { assignmentsCsvFileName, buildAssignmentsCsv } from "@/lib/designations/assignments-export";
+import { downloadTextFile } from "@/lib/export/download-text";
 import { resolveHighlightTab } from "@/lib/designations/resolve-highlight-tab";
 import { UnsavedChangesBar } from "@/components/layout/UnsavedChangesBar";
 import { toast } from "sonner";
@@ -184,14 +189,22 @@ function DesignationsPageInner() {
   const highlightRoleId = searchParams.get("highlight");
   const { selectedChapterId, selectedChapter } = useChapterContext();
   // Always fetch inactive roles too — frequency groups filter to active only, Manage Roles shows all.
-  const { data: rolesData, isLoading: loadingRoles } = useRoleDefinitions(selectedChapterId, { includeInactive: true });
-  const { data: designationsData, isLoading: loadingDesignations } = useDesignations(selectedChapterId);
+  const { data: rolesData, isLoading: loadingRoles, isError: rolesFailed } = useRoleDefinitions(selectedChapterId, { includeInactive: true });
+  const { data: designationsData, isLoading: loadingDesignations, isError: designationsFailed } = useDesignations(selectedChapterId);
   const { data: membersData, isLoading: loadingMembers } = useMembers(selectedChapterId, { status: "ACTIVE", limit: 100 });
-  const { data: slideDefinitions } = useSlideDefinitions(selectedChapterId, false, true, true);
+  const { data: slideDefinitions, isLoading: loadingSlides, isError: slidesFailed } = useSlideDefinitions(selectedChapterId, false, true, true);
   const archivedSlideKeys = useMemo(() => new Set(
     (slideDefinitions?.data ?? []).filter(slide => slide.isArchived).map(slide => slide.slideKey),
   ), [slideDefinitions]);
   const saveMutation = useSaveDesignations(selectedChapterId);
+  // D3 export gate inputs. Role and slide-link writes do not go through saveMutation, so every write that carries this
+  // chapter's assignment-writes key is counted (unrelated mutations of the app are not). Their invalidations leave a
+  // refetch running after the write itself has finished, so the refetches are counted too.
+  const writesPending = useIsMutating({ mutationKey: assignmentWriteKey(selectedChapterId) });
+  const readsPending =
+    useIsFetching({ queryKey: ["role-definitions", selectedChapterId] }) +
+    useIsFetching({ queryKey: ["designations", selectedChapterId] }) +
+    useIsFetching({ queryKey: ["slide-definitions", selectedChapterId] });
 
   const { data: session } = useSession();
   const canManageProtectedRoles = session?.user?.role === "SUPER_ADMIN" || session?.user?.role === "CHAPTER_ADMIN";
@@ -426,6 +439,35 @@ function DesignationsPageInner() {
     );
   }
 
+  // D3 export: only fully loaded, SAVED data may be exported. A read that failed (no member.read or ppt.read, offline)
+  // would otherwise give a file that looks complete but lists every role as Unassigned.
+  const exportBlockedReason = (() => {
+    if (loadingSlides) return "Still Loading Slides";
+    if (rolesFailed || designationsFailed || slidesFailed || !rolesData || !designationsData || !slideDefinitions?.data) {
+      return "Not All Assignment Data Could Be Read, So Nothing Can Be Exported";
+    }
+    if (!initialized) return "Still Loading Assignments";
+    if (savingAssignments || saveMutation.isPending || writesPending > 0)
+      return "Saving in Progress";
+    if (readsPending > 0) return "Still Loading Assignment Data";
+    if (identityRefreshRequired) return "Reload This Page First";
+    if (hasChanges) return "Save Your Changes First";
+    return null;
+  })();
+  // baselineAssignments is the last saved state; unsaved edits in `assignments` are never exported.
+  const exportInput = slideDefinitions?.data
+    ? { roles: roleDefinitions, holders: baselineAssignments, slides: slideDefinitions.data }
+    : null;
+
+  const handleExportCsv = () => {
+    if (exportBlockedReason !== null || !exportInput) return;
+    try {
+      downloadTextFile(assignmentsCsvFileName(selectedChapter?.slug, new Date()), buildAssignmentsCsv(exportInput));
+    } catch {
+      toast.error("The Export File Could Not Be Created. Try Again.");
+    }
+  };
+
   return (
     <div
       className={cn(
@@ -460,6 +502,22 @@ function DesignationsPageInner() {
           <p className="text-muted-foreground mt-1">
             Assign chapter roles and leadership positions. These feed into PPT slides automatically.
           </p>
+        </div>
+        {/* Export sits outside the editing fieldset: anyone who can read this page's data may export it. */}
+        <div className="flex flex-wrap items-center gap-2">
+          {exportBlockedReason !== null && (
+            <span id="assignments-export-status" className="text-xs text-muted-foreground">{exportBlockedReason}</span>
+          )}
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={handleExportCsv}
+            disabled={exportBlockedReason !== null}
+            aria-describedby={exportBlockedReason !== null ? "assignments-export-status" : undefined}
+          >
+            <Download className="h-4 w-4 mr-1" aria-hidden="true" />
+            Export CSV
+          </Button>
         </div>
       </div>
 

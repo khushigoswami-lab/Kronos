@@ -3,6 +3,7 @@ import { useEffect, useRef } from "react";
 import { useSession } from "next-auth/react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { actorCacheScope } from "@/lib/authorization/cache-scope";
+import { assignmentWriteKey } from "@/lib/designations/assignment-write-key";
 export class ApiError extends Error {
   constructor(message: string, public readonly status: number, public readonly body: unknown) { super(message); this.name = "ApiError"; }
 }
@@ -42,21 +43,21 @@ export function useRoleDefinitions(chapterId: string | null, options?: { include
   return { ...query, data: query.isError ? undefined : query.data };
 }
 export function useCreateRole(chapterId: string | null) {
-  const transport = useRoleTransport(chapterId); return useMutation({ mutationFn: (data: RoleMetadataInput) => transport.mutate<{ data: RoleDefinition }>("", "POST", data), onSuccess: transport.invalidate });
+  const transport = useRoleTransport(chapterId); return useMutation({ mutationKey: assignmentWriteKey(chapterId), mutationFn: (data: RoleMetadataInput) => transport.mutate<{ data: RoleDefinition }>("", "POST", data), onSuccess: transport.invalidate });
 }
 export function useUpdateRole(chapterId: string | null) {
-  const transport = useRoleTransport(chapterId); return useMutation({ mutationFn: ({ roleId, ...data }: Partial<RoleMetadataInput> & { roleId: string; isActive?: boolean; expectedMappingRevision?: number }) => transport.mutate<{ data: RoleDefinition }>(`/${encodeURIComponent(roleId)}`, "PUT", data), onSuccess: transport.invalidate });
+  const transport = useRoleTransport(chapterId); return useMutation({ mutationKey: assignmentWriteKey(chapterId), mutationFn: ({ roleId, ...data }: Partial<RoleMetadataInput> & { roleId: string; isActive?: boolean; expectedMappingRevision?: number }) => transport.mutate<{ data: RoleDefinition }>(`/${encodeURIComponent(roleId)}`, "PUT", data), onSuccess: transport.invalidate });
 }
 export const useUpdateRoleDefinition = useUpdateRole;
 export function useDeleteRole(chapterId: string | null) {
-  const transport = useRoleTransport(chapterId); return useMutation({ mutationFn: (roleId: string) => transport.mutate(`/${encodeURIComponent(roleId)}`, "DELETE"), onSuccess: transport.invalidate });
+  const transport = useRoleTransport(chapterId); return useMutation({ mutationKey: assignmentWriteKey(chapterId), mutationFn: (roleId: string) => transport.mutate(`/${encodeURIComponent(roleId)}`, "DELETE"), onSuccess: transport.invalidate });
 }
 export function useReorderRoles(chapterId: string | null) {
-  const transport = useRoleTransport(chapterId); return useMutation({ mutationFn: (orderedIds: string[]) => transport.mutate("/reorder", "PUT", { orderedIds }), onSuccess: transport.invalidate });
+  const transport = useRoleTransport(chapterId); return useMutation({ mutationKey: assignmentWriteKey(chapterId), mutationFn: (orderedIds: string[]) => transport.mutate("/reorder", "PUT", { orderedIds }), onSuccess: transport.invalidate });
 }
 export function useUpdateSlideMappings(chapterId: string | null) {
-  const transport = useRoleTransport(chapterId); return useMutation({ mutationFn: ({ roleId, mappings, expectedMappingRevision }: { roleId: string; mappings: RoleMappingInput[]; expectedMappingRevision?: number }) => transport.mutate(`/${encodeURIComponent(roleId)}/slide-mappings`, "PUT", { mappings, ...(expectedMappingRevision !== undefined ? { expectedMappingRevision } : {}) }), onSuccess: transport.invalidate });
+  const transport = useRoleTransport(chapterId); return useMutation({ mutationKey: assignmentWriteKey(chapterId), mutationFn: ({ roleId, mappings, expectedMappingRevision }: { roleId: string; mappings: RoleMappingInput[]; expectedMappingRevision?: number }) => transport.mutate(`/${encodeURIComponent(roleId)}/slide-mappings`, "PUT", { mappings, ...(expectedMappingRevision !== undefined ? { expectedMappingRevision } : {}) }), onSuccess: transport.invalidate });
 }
 export function useSeedMissingDefaultRoles(chapterId: string | null) {
-  const transport = useRoleTransport(chapterId); return useMutation({ mutationFn: () => transport.mutate<{ data: { added: number; slugs: string[] } }>("/seed-missing", "POST"), onSuccess: transport.invalidate });
+  const transport = useRoleTransport(chapterId); return useMutation({ mutationKey: assignmentWriteKey(chapterId), mutationFn: () => transport.mutate<{ data: { added: number; slugs: string[] } }>("/seed-missing", "POST"), onSuccess: transport.invalidate });
 }

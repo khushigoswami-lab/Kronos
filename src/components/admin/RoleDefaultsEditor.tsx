@@ -7,6 +7,8 @@ import { DESIGNATION_DISPLAY_MODES, DESIGNATION_TEMPLATES, LEGACY_TITLE_ONLY_SLI
 import { SLIDE_CATALOG } from "@/lib/ppt-slides";
 import { roleDefaultDraftSchema, type RoleDefaultDraft } from "@/lib/roles/role-default-validation";
 import { reviewRoleDefaultChanges, type PublishRoleDefaultsInput, type RoleDefaultSnapshot } from "@/lib/roles/default-version-contract";
+import { buildRoleDefaultsCsv, roleDefaultsCsvFileName } from "@/lib/roles/role-defaults-export";
+import { downloadTextFile } from "@/lib/export/download-text";
 
 const selectClass = "min-h-11 min-w-0 max-w-full rounded-md border border-input bg-background px-3 text-base focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 const cloneDraft = (snapshot: RoleDefaultSnapshot): RoleDefaultDraft => ({
@@ -46,12 +48,20 @@ export function RoleDefaultsEditor({ snapshot, publish }: {
     finally { setPending(false); }
   };
   const changes = reviewRoleDefaultChanges(baseline, draft);
+  // D3: the export always reads `baseline` (the published snapshot), never `draft`.
+  const exportPublished = () => {
+    try {
+      downloadTextFile(roleDefaultsCsvFileName(baseline.versionNumber, new Date()), buildRoleDefaultsCsv(baseline));
+    } catch {
+      setError("The Export File Could Not Be Created. Try Again.");
+    }
+  };
   const slideChoices = [
     ...SLIDE_CATALOG.filter((slide) => slide.type === "DESIGNATION").map((slide) => ({ key: slide.id, name: `${slide.label} · ${slide.section}` })),
     ...draft.blueprints.map((blueprint) => ({ key: blueprint.slideKey, name: blueprint.name })),
   ];
   return <Card>
-    <CardHeader><div className="flex flex-wrap items-center justify-between gap-3"><CardTitle>Role defaults for future chapters</CardTitle><span className="rounded-full bg-muted px-3 py-1 text-sm">Version {baseline.versionNumber}</span></div><CardDescription>Applies to chapters created after publication. Existing chapters keep their current roles.</CardDescription></CardHeader>
+    <CardHeader><div className="flex flex-wrap items-center justify-between gap-3"><CardTitle>Role defaults for future chapters</CardTitle><div className="flex flex-wrap items-center gap-2"><span className="rounded-full bg-muted px-3 py-1 text-sm">Version {baseline.versionNumber}</span><Button variant="outline" size="sm" disabled={pending} title={`Downloads the Published Version ${baseline.versionNumber}, Not Unpublished Edits`} onClick={exportPublished}>Export Published CSV</Button></div></div><CardDescription>Applies to chapters created after publication. Existing chapters keep their current roles.</CardDescription></CardHeader>
     <CardContent className="space-y-5">
       <p className="text-sm text-muted-foreground">{draft.templates.length} roles · {draft.templates.filter((role) => role.isEnabled).length} enabled · {draft.templates.reduce((count, role) => count + role.mappings.length, 0)} slide links</p>
       <p className="text-sm text-muted-foreground">{baseline.sourceKind === "CANONICAL_CHAPTER" ? "Initial source: Kronos" : "Source: Published platform defaults"}</p>

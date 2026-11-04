@@ -4,6 +4,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import { useSession } from "next-auth/react";
 import { actorCacheScope } from "@/lib/authorization/cache-scope";
+import { assignmentWriteKey } from "@/lib/designations/assignment-write-key";
 import type { RoleDefinition } from "./useRoleDefinitions";
 
 interface MemberInfo {
@@ -45,7 +46,7 @@ export function useSaveDesignations(selectedChapterId?: string | null) {
   const queryClient = useQueryClient(); const { data: session, status } = useSession(); const actorId = status === "authenticated" ? session?.user?.id : null;
   const scope = actorCacheScope(session?.user, selectedChapterId); const current = useRef(scope); current.current = scope; const controllers = useRef(new Set<AbortController>());
   useEffect(() => { const active = controllers.current; return () => { active.forEach((controller) => controller.abort()); active.clear(); }; }, [scope]);
-  return useMutation({ mutationFn: async ({ chapterId, assignments }: { chapterId: string; assignments: DesignationSaveRow[] }) => {
+  return useMutation({ mutationKey: assignmentWriteKey(selectedChapterId), mutationFn: async ({ chapterId, assignments }: { chapterId: string; assignments: DesignationSaveRow[] }) => {
     if (!actorId || !chapterId || (selectedChapterId !== undefined && chapterId !== selectedChapterId)) throw new Error("Sign in and select the same chapter."); const controller = new AbortController(); controllers.current.add(controller);
     try { const res = await fetch(`/api/chapters/${encodeURIComponent(chapterId)}/designations`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ assignments }), signal: controller.signal, cache: "no-store" }); const body = await res.json(); if (current.current !== scope || controller.signal.aborted) throw new DOMException("Actor changed", "AbortError"); if (!res.ok) throw new Error(body.error || "Failed to save designations");
       // Bulk writes may return only a count. Read server-owned identities before

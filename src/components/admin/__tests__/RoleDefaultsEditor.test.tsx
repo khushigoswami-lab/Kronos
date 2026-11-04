@@ -1,8 +1,11 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { RoleDefaultsEditor } from "../RoleDefaultsEditor";
 import type { RoleDefaultSnapshot } from "@/lib/roles/default-version-contract";
+
+const download = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/export/download-text", () => ({ downloadTextFile: download }));
 
 const snapshot: RoleDefaultSnapshot = {
   versionId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", versionNumber: 1,
@@ -88,5 +91,71 @@ describe("role defaults future-chapter editor", { timeout: 15_000 }, () => {
     await user.click(screen.getByRole("button", { name: "Review changes" }));
     await user.click(screen.getByRole("button", { name: "Publish defaults" }));
     await waitFor(() => expect(publish).toHaveBeenCalledWith(expect.objectContaining({ templates: [expect.objectContaining({ mappings: [expect.objectContaining({ displayOrder: 4, displayMode: "MEMBER_NAME", templateKey: "sponsor_card" })] })] })));
+  });
+});
+
+const EXPORT_HEADER = "Version,Role,Role Key,Enabled for Future Chapters,Frequency,Display Mode,Allows Several Holders,Members per Slide,Page Limit,Order,Linked Slides";
+
+describe("D3-EDITOR exports the published baseline despite an unpublished draft", { timeout: 15_000 }, () => {
+  beforeEach(() => {
+    download.mockReset();
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(86_399_999); // last millisecond of epoch day 0: every stamp below must read 1970-01-01
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it("exports exactly the published version, not the edited draft", async () => {
+    const user = userEvent.setup();
+    render(<RoleDefaultsEditor snapshot={snapshot} publish={vi.fn()} />);
+    const name = screen.getByLabelText("Role name for president");
+    await user.clear(name); await user.type(name, "Chapter President");
+    await user.click(screen.getByLabelText("Enable Chapter President for future chapters"));
+    await user.click(screen.getByRole("button", { name: "Add role" }));
+    await user.click(screen.getByRole("button", { name: "Export Published CSV" }));
+    expect(download).toHaveBeenCalledTimes(1);
+    const [fileName, text] = download.mock.calls[0];
+    expect(fileName).toBe("role-defaults-v1-1970-01-01.csv");
+    expect(text).toBe(
+      `\u{FEFF}${EXPORT_HEADER}\r\n`
+      + "1,President,president,Yes,Tenure,Assignment title,No,1,Default,1,President Announcement - Sponsor card - Assignment title\r\n",
+    );
+    expect(text).not.toContain("Chapter President");
+    expect(text).not.toContain("new-role-2");
+  });
+
+  it("exports the new version after a publication is accepted", async () => {
+    const user = userEvent.setup();
+    const accepted = { ...snapshot, versionNumber: 2, versionId: "version-two", templates: [{ ...snapshot.templates[0], name: "Chapter President" }] };
+    render(<RoleDefaultsEditor snapshot={snapshot} publish={vi.fn().mockResolvedValue(accepted)} />);
+    const name = screen.getByLabelText("Role name for president");
+    await user.clear(name); await user.type(name, "Chapter President");
+    await user.click(screen.getByRole("button", { name: "Review changes" }));
+    await user.click(screen.getByRole("button", { name: "Publish defaults" }));
+    await screen.findByText("Version 2 published for future chapters.");
+    await user.click(screen.getByRole("button", { name: "Export Published CSV" }));
+    const [fileName, text] = download.mock.calls[0];
+    expect(fileName).toBe("role-defaults-v2-1970-01-01.csv");
+    expect(text).toContain("\r\n2,Chapter President,president,Yes,");
+  });
+
+  it("is disabled while a publication is in flight", async () => {
+    const user = userEvent.setup();
+    render(<RoleDefaultsEditor snapshot={snapshot} publish={vi.fn().mockReturnValue(new Promise(() => {}))} />);
+    await user.click(screen.getByRole("button", { name: "Review changes" }));
+    await user.click(screen.getByRole("button", { name: "Publish defaults" }));
+    expect(screen.getByRole("button", { name: "Export Published CSV" })).toBeDisabled();
+    expect(download).not.toHaveBeenCalled();
+  });
+
+  it("is not offered when no version has been configured", () => {
+    render(<RoleDefaultsEditor snapshot={null} publish={vi.fn()} />);
+    expect(screen.queryByRole("button", { name: "Export Published CSV" })).not.toBeInTheDocument();
+  });
+
+  it("shows an error message instead of crashing when the file cannot be created", async () => {
+    download.mockImplementation(() => { throw new Error("blocked"); });
+    render(<RoleDefaultsEditor snapshot={snapshot} publish={vi.fn()} />);
+    await userEvent.setup().click(screen.getByRole("button", { name: "Export Published CSV" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("The Export File Could Not Be Created. Try Again.");
   });
 });

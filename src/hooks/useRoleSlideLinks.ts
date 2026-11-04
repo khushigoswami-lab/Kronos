@@ -1,6 +1,7 @@
 "use client";
 import { useCallback, useEffect, useRef } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { assignmentWriteKey } from "@/lib/designations/assignment-write-key";
 import type { ApplyRoleSlideLinksInput, PreviewRoleSlideLinksInput } from "@/lib/ppt/role-slide-link-contract";
 import type { RoleSlideLinkPreview, RoleSlideLinkResult } from "@/lib/ppt/role-slide-mapping-service";
 export type RoleSlideLinkScope = { chapterId: string | null; actorUserId: string | null; permissionRevision?: string; enabled?: boolean; roleIds?: string[]; intent?: "onboarding" | "manual" };
@@ -35,7 +36,7 @@ export function useRoleSlideLinks(scope: RoleSlideLinkScope) {
   });
   const review = useMutation({ mutationFn: (input: PreviewRoleSlideLinksInput) => mutationPost<RoleSlideLinkPreview>("preview", input) });
   const invalidateRoles = () => { void client.invalidateQueries({ predicate: (query) => query.queryKey[0] === "role-definitions" && query.queryKey.includes(chapterId) }); };
-  const apply = useMutation({ mutationFn: (input: ApplyRoleSlideLinksInput) => mutationPost<RoleSlideLinkResult>("apply", input), onSuccess: invalidateRoles });
-  const undo = useMutation({ mutationFn: ({ receiptId, idempotencyKey }: { receiptId: string; idempotencyKey: string }) => mutationPost<RoleSlideLinkResult>(`${encodeURIComponent(receiptId)}/undo`, { idempotencyKey }), onSuccess: invalidateRoles });
+  const apply = useMutation({ mutationKey: assignmentWriteKey(chapterId), mutationFn: (input: ApplyRoleSlideLinksInput) => mutationPost<RoleSlideLinkResult>("apply", input), onSuccess: invalidateRoles });
+  const undo = useMutation({ mutationKey: assignmentWriteKey(chapterId), mutationFn: ({ receiptId, idempotencyKey }: { receiptId: string; idempotencyKey: string }) => mutationPost<RoleSlideLinkResult>(`${encodeURIComponent(receiptId)}/undo`, { idempotencyKey }), onSuccess: invalidateRoles });
   return { preview, review, apply, undo };
 }
