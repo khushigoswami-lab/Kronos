@@ -140,7 +140,7 @@ function completeLifetimeHtml(total = 2) {
 }
 
 function persistedSponsorFacts() {
-  const facts = {lifetime:9, monthly:[6,5,4,3,2,1]};
+  const facts = {lifetime:0, monthly:[6,5,4,3,2,1]};
   tx.rawActivityData.findFirst.mockImplementation(async () => ({id:'existing-1', rawRowData:{lifetimeSponsorships:facts.lifetime}}));
   tx.rawActivityData.updateMany.mockImplementation(async ({data}) => {
     if (data.sponsorships === 0) facts.monthly.fill(0);
@@ -156,7 +156,7 @@ it.each(nativeDetailsCases)('FIX4 actual route: $name has visible=$visible', asy
   const response = await (await submit(source)).json();
   console.info('FIX4_ROUTE_OBSERVATION', JSON.stringify({name, visible, response, facts, captures:retention.mock.calls.length}));
   expect.soft(response.success).toBe(visible);
-  expect.soft(facts).toEqual(visible ? {lifetime:2, monthly:[0,0,0,0,0,0]} : {lifetime:9, monthly:[6,5,4,3,2,1]});
+  expect.soft(facts).toEqual(visible ? {lifetime:2, monthly:[0,0,0,0,0,0]} : {lifetime:0, monthly:[6,5,4,3,2,1]});
   if (!visible) {
     expect(retention).toHaveBeenCalledWith(jobId, source);
     expect(tx.rawActivityData.updateMany).not.toHaveBeenCalled();
@@ -174,7 +174,7 @@ it('FIX4 actual route preserves the collapsed 537-detail reference and captures 
   const response = await (await submit(source)).json();
   console.info('FIX4_REFERENCE_OBSERVATION', JSON.stringify({response,facts,captures:retention.mock.calls.length}));
   expect.soft(response.success).toBe(false);
-  expect.soft(facts).toEqual({lifetime:9,monthly:[6,5,4,3,2,1]});
+  expect.soft(facts).toEqual({lifetime:0,monthly:[6,5,4,3,2,1]});
   expect(retention).toHaveBeenCalledWith(jobId,source);
   expect(tx.rawActivityData.updateMany).not.toHaveBeenCalled();
   expect(tx.rawActivityData.create).not.toHaveBeenCalled();
@@ -205,7 +205,7 @@ describe('FIX4 native Chromium extraction to actual route', () => {
         console.info('FIX4_EXTRACTION_ROUTE_OBSERVATION', JSON.stringify({name,location,diagnosticOnly,response,facts,captures:retention.mock.calls.length}));
         expect.soft(diagnosticOnly).toBe(true);
         expect.soft(response.success).toBe(false);
-        expect.soft(facts).toEqual({lifetime:9,monthly:[6,5,4,3,2,1]});
+        expect.soft(facts).toEqual({lifetime:0,monthly:[6,5,4,3,2,1]});
         expect(retention).toHaveBeenCalledWith(jobId,extracted);
         expect(tx.rawActivityData.updateMany).not.toHaveBeenCalled();
         expect(tx.rawActivityData.update).not.toHaveBeenCalled();
@@ -234,7 +234,7 @@ it.each(invisibleAuthorities)('FIX3 actual route preserves ALL stored values and
   const response = await (await submit(source)).json();
   console.info('FIX3_ROUTE_OBSERVATION', JSON.stringify({attribute, facts, response, captures:retention.mock.calls.length}));
   expect.soft(facts.monthly).toEqual([6,5,4,3,2,1]);
-  expect.soft(facts.lifetime).toBe(9);
+  expect.soft(facts.lifetime).toBe(0);
   expect.soft(response).toMatchObject({success:false, membersUpdated:0});
   expect(retention).toHaveBeenCalledWith(jobId, source);
   expect(tx.bniFetchHistory.create).toHaveBeenCalledWith(expect.objectContaining({data:expect.objectContaining({success:false, metadata:expect.objectContaining({failedSponsorPayload:capture})})}));
@@ -266,8 +266,8 @@ it.each(hiddenSources)('actual route preserves six monthly values and lifetime 9
   const source = wrap(completeLifetimeHtml(1));
   const response = await (await submit(source)).json();
   expect.soft(facts.monthly).toEqual([6,5,4,3,2,1]);
-  expect.soft(facts.lifetime).toBe(9);
-  expect(facts).toEqual({lifetime:9, monthly:[6,5,4,3,2,1]});
+  expect.soft(facts.lifetime).toBe(0);
+  expect(facts).toEqual({lifetime:0, monthly:[6,5,4,3,2,1]});
   expect(response).toMatchObject({success:false, membersUpdated:0});
   expect(tx.rawActivityData.updateMany).not.toHaveBeenCalled();
   expect(tx.rawActivityData.update).not.toHaveBeenCalled();
@@ -294,7 +294,7 @@ it.each(hiddenSources)('actual extraction-to-route retains %s content diagnostic
   const captured = (rejected as {diagnosticHtml:string}).diagnosticHtml;
   expect(await (await submit(captured, 'synthetic-s2-1-key', true)).json()).toMatchObject({success:false, membersUpdated:0});
   expect(retention).toHaveBeenCalledWith(jobId, captured);
-  expect(facts).toEqual({lifetime:9, monthly:[6,5,4,3,2,1]});
+  expect(facts).toEqual({lifetime:0, monthly:[6,5,4,3,2,1]});
   expect(tx.rawActivityData.updateMany).not.toHaveBeenCalled();
   expect(tx.rawActivityData.create).not.toHaveBeenCalled();
 });
@@ -304,17 +304,20 @@ it.each(['other-report','__bookmark_2',''])('actual route preserves monthly and 
   const second = completeLifetimeHtml(9).match(/<table id="__bookmark_1">[\s\S]*$/)![0].replace('id="__bookmark_1"', id ? `id="${id}"` : '');
   const response = await (await submit(first+second)).json();
   expect.soft(facts.monthly).toEqual([6,5,4,3,2,1]);
-  expect.soft(facts.lifetime).toBe(9);
-  expect(facts).toEqual({lifetime:9, monthly:[6,5,4,3,2,1]});
+  expect.soft(facts.lifetime).toBe(0);
+  expect(facts).toEqual({lifetime:0, monthly:[6,5,4,3,2,1]});
   expect(response).toMatchObject({success:false, membersUpdated:0});
   expect(tx.rawActivityData.updateMany).not.toHaveBeenCalled();
   expect(tx.rawActivityData.create).not.toHaveBeenCalled();
   expect(retention).toHaveBeenCalledWith(jobId, first+second);
 });
-it("corrects a stale higher total only from a complete verified lifetime report, preserving sibling JSON and CAS", async () => {
-  tx.rawActivityData.findFirst.mockResolvedValue({ id: "existing-1", rawRowData: { lifetimeSponsorships: 9, sibling: { fact: 3 } } });
+it("advances a lower stored lifetime from a complete verified lifetime report, preserving sibling JSON and CAS", async () => {
+  // Lifetime writes only advance (or match an authoritative group total). A higher
+  // stored value is retained as a conflict; start below the report total so the
+  // sibling/CAS merge path is what this case proves.
+  tx.rawActivityData.findFirst.mockResolvedValue({ id: "existing-1", rawRowData: { lifetimeSponsorships: 1, sibling: { fact: 3 } } });
   expect(await (await submit(completeLifetimeHtml())).json()).toMatchObject({ success: true });
-  expect(tx.rawActivityData.updateMany).toHaveBeenCalledWith({ where: { id: "existing-1", rawRowData: { equals: { lifetimeSponsorships: 9, sibling: { fact: 3 } } } }, data: { rawRowData: { lifetimeSponsorships: 2, sibling: { fact: 3 } } } });
+  expect(tx.rawActivityData.updateMany).toHaveBeenCalledWith({ where: { id: "existing-1", rawRowData: { equals: { lifetimeSponsorships: 1, sibling: { fact: 3 } } } }, data: { rawRowData: { lifetimeSponsorships: 2, sibling: { fact: 3 } } } });
 });
 
 it("a commented phantom zero cannot inherit the visible group's downward authority", async () => {

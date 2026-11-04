@@ -36,7 +36,7 @@ describe("bulk role slide routes consume the real live typed chapter guard", () 
   });
   it("authorizes an active own Chapter Admin without trusting the session role", async () => {
     mocks.user.mockResolvedValue({ id: "actor", role: "CHAPTER_ADMIN", status: "ACTIVE", chapterId, memberId: null, allowedPages: [], updatedAt: new Date("2026-10-03") }); mocks.auth.mockResolvedValue({ user: { id: "actor", role: "LT_MEMBER" } });
-    mocks.chapter.mockResolvedValue({ id: chapterId, status: "ACTIVE", settings: {}, updatedAt: new Date("2026-10-03"), isReferenceChapter: false, servicePurchases: [], moduleSubscriptions: [{ status: "ACTIVE", currentPeriodStart: new Date("2026-10-01"), currentPeriodEnd: new Date("2026-11-01"), module: { key: "ppt", billingModel: "PER_MEMBER_PER_TENURE" }, entitlementAudits: [{ provenance: "PAYMENT" }] }] });
+    mocks.chapter.mockResolvedValue({ id: chapterId, status: "ACTIVE", settings: {}, updatedAt: new Date("2026-10-03"), isReferenceChapter: false, servicePurchases: [], moduleSubscriptions: [{ status: "ACTIVE", currentPeriodStart: new Date(Date.now() - 30 * 24 * 60 * 60 * 1000), currentPeriodEnd: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000), module: { key: "ppt", billingModel: "PER_MEMBER_PER_TENURE" }, entitlementAudits: [{ provenance: "PAYMENT" }] }] });
     expect((await apply(req(input), params)).status).toBe(200); expect(mocks.apply).toHaveBeenCalledWith(chapterId, expect.objectContaining({ role: "CHAPTER_ADMIN" }), input);
   });
   it.each([{ ...input, actorUserId: "foreign" }, { ...input, operations: [input.operations[0], input.operations[0]] }, { ...input, operations: [{ ...input.operations[0], expectedMappingRevision: -1 }] }])("rejects bounded invalid requests before the writer", async (body) => {
