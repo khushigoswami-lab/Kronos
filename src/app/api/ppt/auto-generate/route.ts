@@ -22,6 +22,7 @@ import { slideWarning } from "@/lib/ppt/jobs/warnings";
 import { applySlideStyleOverrides } from "@/lib/ppt/slide-style-overrides";
 import { buildEnabledDict } from "@/lib/ppt/build-enabled-dict";
 import { isEmptyDesignationSlide } from "@/lib/ppt/generators/designation-core.mjs";
+import { SAMPLE_FILENAME_PREFIX } from "@/lib/ppt/generators/sample-placeholders.mjs";
 import {
   slideHasMissingRequiredAsset,
   isInterleaveOnlySlide,
@@ -64,6 +65,8 @@ const autoGenerateRequestSchema = z.object({
   sequenceId: z.string().uuid().nullable().optional(),
   // Render with this named theme preset (in memory, nothing is saved) instead of the active theme.
   themePresetId: z.string().uuid().optional(),
+  // Sample deck: fill empty role slides with fake holders. Nothing is saved, and the slide numbers are not touched.
+  sample: z.boolean().optional(),
 }).passthrough();
 
 export const runtime = "nodejs";
@@ -364,6 +367,7 @@ export async function POST(request: NextRequest) {
     if (!parsedBody.success) {
       return errorResponse("Invalid deckType", 400);
     }
+    const sample = parsedBody.data.sample === true;
     const deckSlideIds = slideIdsForDeckType(
       parsedBody.data.deckType ?? "DEFAULT_MEETING_SEQUENCE",
     );
@@ -437,11 +441,9 @@ export async function POST(request: NextRequest) {
     }
 
     markAutoGenerateStep("chapter-data-start");
-    const { slides, warnings: generatedWarnings } = await buildChapterGeneratedSlides(
-      chapterId,
-      body,
-      cutoff,
-    );
+    const { slides, warnings: generatedWarnings } = await (sample
+      ? buildChapterGeneratedSlides(chapterId, body, cutoff, { samplePlaceholders: true })
+      : buildChapterGeneratedSlides(chapterId, body, cutoff));
     const generationWarnings: PptJobWarning[] = [...generatedWarnings];
     markAutoGenerateStep("chapter-data-done", { slideKeys: Object.keys(slides).length });
 
@@ -899,17 +901,23 @@ export async function POST(request: NextRequest) {
         chapterId,
         // Omitted-role enable/section changes can leave the render payload
         // identical. Do not attach a different input snapshot to a reused job.
-        payload: { ...payloadToSubmit, numberingDefinitions: enabledDefinitions },
+        // A sample deck never shares a cache key with a real deck, even if the payload text were equal.
+        // This marker is part of the fingerprint only; it is not sent to the renderer.
+        payload: { ...payloadToSubmit, numberingDefinitions: enabledDefinitions, ...(sample ? { sampleDeck: true } : {}) },
         attachments,
         rendererVersion: getDeployedBuildVersion(),
       });
       markAutoGenerateStep("fingerprint", { fingerprint: fingerprint.slice(0, 12) });
-      const selection = await reserveDeckNumberingSelection(chapterId)
+      // A sample deck never reserves numbering. With no selection, the record, reject and cache steps below
+      // are all skipped (they are guarded by `selection`), exactly as when reserving fails.
+      const selection = sample ? null : await reserveDeckNumberingSelection(chapterId)
         .catch(() => { console.error("[auto-generate] numbering selection failed"); return null; });
       const job = await submitPptJob({
         fingerprint,
         chapterId,
-        downloadFilename: buildZipDownloadFilename(chapter.name),
+        downloadFilename: sample
+          ? `${SAMPLE_FILENAME_PREFIX}${buildZipDownloadFilename(chapter.name)}`
+          : buildZipDownloadFilename(chapter.name),
         payload: payloadToSubmit,
         attachments,
         contractVersion: 1,

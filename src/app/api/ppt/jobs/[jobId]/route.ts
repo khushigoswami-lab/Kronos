@@ -8,6 +8,7 @@ import {
 import { getPptJob } from "@/lib/ppt/jobs/client";
 import { cacheDeckNumberingIfNewer, captureDeckNumberingSelection } from "@/lib/ppt/jobs/numbering";
 import { addPublicPptJobUrls } from "@/lib/ppt/jobs/types";
+import { isSampleDeckFilename } from "@/lib/ppt/generators/sample-placeholders.mjs";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -70,7 +71,9 @@ export async function GET(
 
   if (
     job.status === "READY" &&
-    job.completedAt && pollToken !== undefined
+    job.completedAt && pollToken !== undefined &&
+    // A sample deck never publishes slide numbering (its file name starts with the sample prefix).
+    !isSampleDeckFilename(job.filename)
   ) {
     await cacheDeckNumberingIfNewer({
       chapterId: job.chapterId,

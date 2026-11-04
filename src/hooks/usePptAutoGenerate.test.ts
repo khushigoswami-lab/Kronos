@@ -177,3 +177,26 @@ describe("usePptAutoGenerate", () => {
     expect(JSON.parse(String(fetchSpy.mock.calls[1][1]?.body))).not.toHaveProperty("deckType");
   });
 });
+
+describe("HSAMPLE usePptAutoGenerate sample deck", () => {
+  it("HSAMPLE sends sample only when true and keeps the sample pointer apart from the real pointer", async () => {
+    const setItem = vi.spyOn(Storage.prototype, "setItem");
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation(async () => new Response(JSON.stringify(readyAdmission()), {
+        status: 202,
+        headers: { "Content-Type": "application/json" },
+      }));
+    const { result } = renderHook(() => usePptAutoGenerate());
+
+    await act(() => result.current.generate({ meetingDate: "2026-05-13", chapterId: "chapter-7" }));
+    expect(JSON.parse(String(fetchSpy.mock.calls[0][1]?.body))).not.toHaveProperty("sample");
+
+    await act(() => result.current.generate({ meetingDate: "2026-05-13", chapterId: "chapter-7", sample: true }));
+    expect(JSON.parse(String(fetchSpy.mock.calls[1][1]?.body)).sample).toBe(true);
+
+    const keys = setItem.mock.calls.map(([key]) => key);
+    expect(keys.filter((key) => key === "ppt-generation:chapter-7:2026-05-13")).toHaveLength(1);
+    expect(keys.filter((key) => key === "ppt-generation:chapter-7:2026-05-13:sample")).toHaveLength(1);
+  });
+});

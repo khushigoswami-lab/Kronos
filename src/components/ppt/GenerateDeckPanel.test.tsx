@@ -691,3 +691,55 @@ describe("GenerateDeckPanel", () => {
     });
   });
 });
+
+describe("PSAMPLE GenerateDeckPanel sample deck", () => {
+  const SAMPLE_BUTTON = "Sample Deck (Placeholder Names)";
+  const readyFetch = () => vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify(readyAdmission()), {
+    status: 202,
+    headers: { "Content-Type": "application/json" },
+  }));
+  const postBodies = (spy: ReturnType<typeof readyFetch>) => spy.mock.calls
+    .filter(([, init]) => init?.method === "POST")
+    .map(([, init]) => JSON.parse(String(init?.body)));
+
+  it("PSAMPLE shows no sample button unless a page asks for it", () => {
+    render(<GenerateDeckPanel />);
+    expect(screen.queryByRole("button", { name: SAMPLE_BUTTON })).not.toBeInTheDocument();
+    expect(screen.queryByTestId("sample-deck-help")).not.toBeInTheDocument();
+  });
+
+  it("PSAMPLE the sample button posts sample:true, offers the download and never calls business completion", async () => {
+    const fetchSpy = readyFetch();
+    const onGenerated = vi.fn();
+    render(<GenerateDeckPanel showSampleDeck onGenerated={onGenerated} />);
+    expect(screen.getByTestId("sample-deck-help")).toHaveTextContent("Fills Empty Roles With Fake Names. Roles With Holders Keep Their Real Names. Nothing Is Saved.");
+    fireEvent.click(screen.getByRole("button", { name: SAMPLE_BUTTON }));
+    await screen.findByRole("link", { name: "Download Deck (ZIP)" });
+    expect(postBodies(fetchSpy)).toHaveLength(1);
+    expect(postBodies(fetchSpy)[0].sample).toBe(true);
+    expect(onGenerated).not.toHaveBeenCalled();
+  });
+
+  it("PSAMPLE the normal button never sends sample, even when the sample button is shown", async () => {
+    const fetchSpy = readyFetch();
+    render(<GenerateDeckPanel showSampleDeck />);
+    fireEvent.click(screen.getByRole("button", { name: /auto generate ppt/i }));
+    await screen.findByRole("link", { name: "Download Deck (ZIP)" });
+    expect(postBodies(fetchSpy)[0]).not.toHaveProperty("sample");
+  });
+
+  it("PSAMPLE Try Again after a failed sample builds a sample again, never a real deck", async () => {
+    let calls = 0;
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async () => {
+      calls += 1;
+      if (calls === 1) throw new TypeError("Failed to fetch");
+      return new Response(JSON.stringify(readyAdmission()), { status: 202 });
+    });
+    render(<GenerateDeckPanel showSampleDeck />);
+    fireEvent.click(screen.getByRole("button", { name: SAMPLE_BUTTON }));
+    await screen.findByRole("alert");
+    fireEvent.click(screen.getByRole("button", { name: "Try Again" }));
+    expect(await screen.findByRole("link", { name: "Download Deck (ZIP)" })).toBeInTheDocument();
+    expect(postBodies(fetchSpy).map((body) => body.sample)).toEqual([true, true]);
+  });
+});

@@ -76,12 +76,15 @@ export interface GenerateDeckPanelProps {
   onReady?: () => Promise<void> | void;
   /** Business completion for an explicit generation submission only. */
   onGenerated?: () => Promise<void> | void;
+  /** Show the "Sample Deck (Placeholder Names)" button. Off unless a page asks for it. */
+  showSampleDeck?: boolean;
 }
 
 export function GenerateDeckPanel({
   meetingDate: lockedMeetingDate,
   onReady,
   onGenerated,
+  showSampleDeck = false,
 }: GenerateDeckPanelProps = {}) {
   const { selectedChapter, selectedChapterId } = useChapterContext();
   const defaultIso = useMemo(
@@ -107,6 +110,8 @@ export function GenerateDeckPanel({
   }, [meetingDate]);
   const { progress, isGenerating, generate, resume, clearProgress } = usePptAutoGenerate();
   const submittingRef = useRef(false);
+  // Which kind of deck the last run built, so "Try Again" repeats the same kind.
+  const lastRunWasSampleRef = useRef(false);
   const completionEpochRef = useRef(0);
   const onReadyRef = useRef(onReady);
   const onGeneratedRef = useRef(onGenerated);
@@ -202,7 +207,7 @@ export function GenerateDeckPanel({
     };
   }, [clearProgress, completeGeneration, meetingDate, resume, selectedChapterId]);
 
-  const handleGenerate = async () => {
+  const runGenerate = async (sample: boolean) => {
     if (isGenerating || submittingRef.current) return;
     if (!isPptMeetingDate(meetingDate)) {
       toast.error("Pick a meeting date first");
@@ -213,10 +218,12 @@ export function GenerateDeckPanel({
       return;
     }
     submittingRef.current = true;
+    lastRunWasSampleRef.current = sample;
     const epoch = ++completionEpochRef.current;
 
     // Display Slips Audit status while generation runs in browser runtime.
-    if (process.env.NODE_ENV !== "test") {
+    // A sample deck uses no Slips Audit data, so it does not open this dialog.
+    if (!sample && process.env.NODE_ENV !== "test") {
       setSlipsAuditModalOpen(true);
       if (selectedChapterId) {
         void fetchSlipsAuditStatus(selectedChapterId);
@@ -233,8 +240,10 @@ export function GenerateDeckPanel({
           ? { sequenceId: selectedDeck === CURRENT_SLIDE_ORDER ? null : selectedDeck }
           : {}),
         ...(selectedTheme !== ACTIVE_THEME ? { themePresetId: selectedTheme } : {}),
+        ...(sample ? { sample: true } : {}),
       });
-      await completeGeneration(result, epoch, true);
+      // Business completion (onGenerated) is for a real deck only.
+      await completeGeneration(result, epoch, !sample);
     } catch (error) {
       if (completionEpochRef.current === epoch && !(error instanceof DOMException && error.name === "AbortError")) {
         toast.error(error instanceof Error ? error.message : "PPT generation failed. Please try again.");
@@ -243,6 +252,8 @@ export function GenerateDeckPanel({
       if (completionEpochRef.current === epoch) submittingRef.current = false;
     }
   };
+  const handleGenerate = () => runGenerate(false);
+  const handleGenerateSample = () => runGenerate(true);
 
   return (
     <>
@@ -334,6 +345,22 @@ export function GenerateDeckPanel({
               )}
               Auto Generate PPT
             </Button>
+            {showSampleDeck && (
+              <div className="flex-shrink-0 w-full sm:w-auto">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={handleGenerateSample}
+                  disabled={isGenerating}
+                  className="gap-2 sm:w-auto"
+                >
+                  Sample Deck (Placeholder Names)
+                </Button>
+                <p className="text-xs text-muted-foreground mt-1" data-testid="sample-deck-help">
+                  Fills Empty Roles With Fake Names. Roles With Holders Keep Their Real Names. Nothing Is Saved.
+                </p>
+              </div>
+            )}
 
             <div data-testid="generate-deck-result-row" className="w-full flex-none min-w-0 flex flex-col justify-end gap-1">
               {!slipsAuditModalOpen && (
@@ -342,7 +369,7 @@ export function GenerateDeckPanel({
                   {progress.phase !== "idle" && (
                     <PptGenerationProgress
                       progress={{ ...progress, warnings: [] }}
-                      onRetry={handleGenerate}
+                      onRetry={() => runGenerate(lastRunWasSampleRef.current)}
                     />
                   )}
                 </>
@@ -436,7 +463,7 @@ export function GenerateDeckPanel({
 
             <GenerationWarnings warnings={progress.warnings} />
             {progress.phase !== "idle" && (
-              <PptGenerationProgress progress={{ ...progress, warnings: [] }} onRetry={handleGenerate} />
+              <PptGenerationProgress progress={{ ...progress, warnings: [] }} onRetry={() => runGenerate(lastRunWasSampleRef.current)} />
             )}
           </div>
 

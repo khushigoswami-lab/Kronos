@@ -61,13 +61,18 @@ export async function buildChapterGeneratedSlides(
   chapterId: string,
   body: { meetingDate?: string; weeklyMembers?: string[] },
   cutoff?: Date,
+  options?: { samplePlaceholders?: boolean },
 ): Promise<ChapterGeneratedSlides> {
   const members = await prisma.member.findMany({
     where: { status: "ACTIVE", chapterId },
     select: MEMBER_SELECT,
   });
   const slides: Record<string, SlideData> = {};
-  await buildDesignationSlides(slides, chapterId);
+  if (options?.samplePlaceholders) {
+    await buildDesignationSlides(slides, chapterId, { samplePlaceholders: true });
+  } else {
+    await buildDesignationSlides(slides, chapterId);
+  }
   const seatingMembers = await loadPublishedSeatingMembers(chapterId);
   const warnings = await buildRulesBasedSlides(
     slides,

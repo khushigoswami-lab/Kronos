@@ -9,6 +9,7 @@ import {
   SPONSOR_SEQUENCE_TEMPLATES,
 } from "./designation-core.mjs";
 import { resolveMaxSlidePages } from "../resolve-max-slide-pages.mjs";
+import { applySamplePlaceholders } from "./sample-placeholders.mjs";
 
 // Re-export so callers can import helpers from the designation module
 // (handy for tests and for future consumers that already import from here).
@@ -29,7 +30,10 @@ export {
  */
 export async function buildDesignationSlides(
   slides: Record<string, SlideData>,
-  chapterId: string
+  chapterId: string,
+  // Sample deck: fill active mapped roles that have no active holder with fake holders.
+  // Reads only; every existing caller passes two arguments and is unchanged.
+  options?: { samplePlaceholders?: boolean }
 ): Promise<string[]> {
   const roleDesignations = await prisma.chapterDesignation.findMany({
     where: {
@@ -133,12 +137,19 @@ export async function buildDesignationSlides(
     };
   });
 
+  const lookupCatalogTemplateKey = (slideId: string) =>
+    SLIDE_SPEC_MAP.get(slideId)?.templateKey ??
+    CANONICAL_DESIGNATION_TEMPLATES[slideId];
+  const finalGroups = options?.samplePlaceholders
+    ? applySamplePlaceholders(groups, { lookupCatalogTemplateKey })
+    : groups;
+
   // Delegate to the pure core. `buildSlideData` is typed with DisplayMode but
   // the core is plain JS — the cast is safe because the core only ever passes
   // our own groups back into the injected helpers.
   return buildDesignationSlidesCore(
     slides as Record<string, unknown>,
-    groups,
+    finalGroups,
     {
       buildSlideData: (templateKey: string, members: unknown[], roleName: string, displayMode: string, fieldsUnderPhoto?: Parameters<typeof buildSlideData>[4]) =>
         buildSlideData(
@@ -149,9 +160,7 @@ export async function buildDesignationSlides(
           fieldsUnderPhoto
         ),
       resolveUploadPath,
-      lookupCatalogTemplateKey: (slideId: string) =>
-        SLIDE_SPEC_MAP.get(slideId)?.templateKey ??
-        CANONICAL_DESIGNATION_TEMPLATES[slideId],
+      lookupCatalogTemplateKey,
       getSlideConfig: (slideId: string) => slideConfigByKey.get(slideId),
     }
   );

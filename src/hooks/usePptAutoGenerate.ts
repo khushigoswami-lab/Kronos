@@ -35,6 +35,11 @@ export interface PptAutoGenerateInput {
    * meeting deck). Omit it to let the server build the default meeting deck.
    */
   deckType?: PptDeckType;
+  /**
+   * Build a sample deck: empty role slides are filled with fake holders and nothing is saved.
+   * Sent only when true. A sample keeps its own resume pointer, apart from the real deck's.
+   */
+  sample?: boolean;
 }
 
 const DEFAULT_URL = "/api/ppt/auto-generate";
@@ -123,8 +128,11 @@ export function usePptAutoGenerate(options: UsePptAutoGenerateOptions = {}) {
           ...(input.sequenceId !== undefined ? { sequenceId: input.sequenceId } : {}),
           ...(input.themePresetId ? { themePresetId: input.themePresetId } : {}),
           ...(input.deckType ? { deckType: input.deckType } : {}),
+          ...(input.sample ? { sample: true } : {}),
         },
-        storageKey: storageKey(input.chapterId, input.meetingDate),
+        storageKey: input.sample
+          ? `${storageKey(input.chapterId, input.meetingDate)}:sample`
+          : storageKey(input.chapterId, input.meetingDate),
         chapterId: input.chapterId,
         meetingDate: input.meetingDate,
       }),
