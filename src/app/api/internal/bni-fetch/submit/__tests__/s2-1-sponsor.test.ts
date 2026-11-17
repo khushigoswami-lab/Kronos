@@ -11,20 +11,28 @@ vi.mock("../../../../../../../worker/src/config", () => ({ config: {} }));
 vi.mock("../../../../../../../worker/src/utils/logger", () => ({ logger: {debug:vi.fn(), info:vi.fn(), warn:vi.fn(), error:vi.fn()} }));
 import { extractSponsorReportHtml } from "../../../../../../../worker/src/browser/report-download";
 
-const { tx, claim, retention } = vi.hoisted(() => ({
-  tx: {
-    chapter: { findUnique: vi.fn() }, member: { findMany: vi.fn() },
-    rawActivityData: { findFirst: vi.fn(), update: vi.fn(), updateMany: vi.fn(), create: vi.fn() },
-    bniFetchHistory: { findFirst: vi.fn(), create: vi.fn() },
-  },
-  claim: vi.fn(),
-  retention: vi.fn(),
-}));
+const { tx, claim, retention, CURRENT_MONTH, ROLLING_6_MONTHS } = vi.hoisted(() => {
+  const now = new Date();
+  return {
+    tx: {
+      chapter: { findUnique: vi.fn() }, member: { findMany: vi.fn() },
+      rawActivityData: { findFirst: vi.fn(), update: vi.fn(), updateMany: vi.fn(), create: vi.fn() },
+      bniFetchHistory: { findFirst: vi.fn(), create: vi.fn() },
+    },
+    claim: vi.fn(),
+    retention: vi.fn(),
+    CURRENT_MONTH: `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`,
+    ROLLING_6_MONTHS: Array.from({ length: 6 }, (_, index) => {
+      const month = new Date(now.getFullYear(), now.getMonth() - index, 1);
+      return `${month.getFullYear()}-${String(month.getMonth() + 1).padStart(2, "0")}`;
+    }),
+  };
+});
 vi.mock("@/lib/prisma", () => ({ prisma: {} }));
 vi.mock("@/lib/bni-fetch-alerts", () => ({ checkFetchTransitionAndAlert: vi.fn() }));
 vi.mock("@/lib/scoring/calculator", () => ({
   recalculateAllScores: vi.fn().mockResolvedValue(undefined),
-  getRolling6Months: () => ["2026-10", "2026-09", "2026-08", "2026-07", "2026-06", "2026-05"],
+  getRolling6Months: () => ROLLING_6_MONTHS,
 }));
 vi.mock("@/lib/internal-bni-fetch-job-claim", () => ({
   withClaimedBniSubmission: claim,
@@ -47,7 +55,7 @@ function html(sponsor = "Person0001 Example") {
 async function submit(htmlContent: string, key = "synthetic-s2-1-key", diagnosticOnly = false) {
   return POST(new NextRequest("http://localhost/api/internal/bni-fetch/submit", {
     method: "POST", headers: { "x-api-key": key, "content-type": "application/json" },
-    body: JSON.stringify({ jobId, reportType: "SPONSOR", workerId: "s2-1-worker", reportMonth: "2026-10", htmlContent, diagnosticOnly }),
+    body: JSON.stringify({ jobId, reportType: "SPONSOR", workerId: "s2-1-worker", reportMonth: CURRENT_MONTH, htmlContent, diagnosticOnly }),
   }));
 }
 beforeAll(async () => {
@@ -66,7 +74,7 @@ beforeEach(() => {
   retention.mockResolvedValue(capture);
   claim.mockImplementation(async (_input, apply) => ({
     chapterId: "chapter-1", replayed: false,
-    result: await apply({ tx, job: { id: jobId, chapterId: "chapter-1", reportMonth: "2026-10", triggeredBy: "BNI_WORKER" } }),
+    result: await apply({ tx, job: { id: jobId, chapterId: "chapter-1", reportMonth: CURRENT_MONTH, triggeredBy: "BNI_WORKER" } }),
   }));
 });
 describe("S2.1 sponsor submission integrity", () => {
@@ -348,7 +356,7 @@ it("retains a diagnostic-only rejection even if its HTML is a valid report, with
   const content = completeLifetimeHtml();
   const response = await POST(new NextRequest("http://localhost/api/internal/bni-fetch/submit", {
     method: "POST", headers: { "x-api-key": "synthetic-s2-1-key", "content-type": "application/json" },
-    body: JSON.stringify({ jobId, reportType: "SPONSOR", workerId: "s2-1-worker", reportMonth: "2026-10", htmlContent: content, diagnosticOnly: true }),
+    body: JSON.stringify({ jobId, reportType: "SPONSOR", workerId: "s2-1-worker", reportMonth: CURRENT_MONTH, htmlContent: content, diagnosticOnly: true }),
   }));
   expect(await response.json()).toMatchObject({ success: false, membersUpdated: 0 });
   expect(retention).toHaveBeenCalledWith(jobId, content);
