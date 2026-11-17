@@ -11,20 +11,28 @@ vi.mock("../../../../../../../worker/src/config", () => ({ config: {} }));
 vi.mock("../../../../../../../worker/src/utils/logger", () => ({ logger: {debug:vi.fn(), info:vi.fn(), warn:vi.fn(), error:vi.fn()} }));
 import { extractSponsorReportHtml } from "../../../../../../../worker/src/browser/report-download";
 
-const { tx, claim, retention } = vi.hoisted(() => ({
-  tx: {
-    chapter: { findUnique: vi.fn() }, member: { findMany: vi.fn() },
-    rawActivityData: { findFirst: vi.fn(), update: vi.fn(), updateMany: vi.fn(), create: vi.fn() },
-    bniFetchHistory: { findFirst: vi.fn(), create: vi.fn() },
-  },
-  claim: vi.fn(),
-  retention: vi.fn(),
-}));
+const { tx, claim, retention, CURRENT_MONTH, ROLLING_6_MONTHS } = vi.hoisted(() => {
+  const now = new Date();
+  return {
+    tx: {
+      chapter: { findUnique: vi.fn() }, member: { findMany: vi.fn() },
+      rawActivityData: { findFirst: vi.fn(), update: vi.fn(), updateMany: vi.fn(), create: vi.fn() },
+      bniFetchHistory: { findFirst: vi.fn(), create: vi.fn() },
+    },
+    claim: vi.fn(),
+    retention: vi.fn(),
+    CURRENT_MONTH: `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`,
+    ROLLING_6_MONTHS: Array.from({ length: 6 }, (_, index) => {
+      const month = new Date(now.getFullYear(), now.getMonth() - index, 1);
+      return `${month.getFullYear()}-${String(month.getMonth() + 1).padStart(2, "0")}`;
+    }),
+  };
+});
 vi.mock("@/lib/prisma", () => ({ prisma: {} }));
 vi.mock("@/lib/bni-fetch-alerts", () => ({ checkFetchTransitionAndAlert: vi.fn() }));
 vi.mock("@/lib/scoring/calculator", () => ({
   recalculateAllScores: vi.fn().mockResolvedValue(undefined),
-  getRolling6Months: () => ["2026-10", "2026-09", "2026-08", "2026-07", "2026-06", "2026-05"],
+  getRolling6Months: () => ROLLING_6_MONTHS,
 }));
 vi.mock("@/lib/internal-bni-fetch-job-claim", () => ({
   withClaimedBniSubmission: claim,
@@ -36,6 +44,8 @@ vi.mock("@/lib/import/s2-1-sponsor-retention", () => ({ retainFailedSponsorHtml:
 
 let POST: typeof import("../route").POST;
 const jobId = "11111111-1111-4111-8111-111111111111";
+// Both visible and collapsed 537-row references exceed 5s under CI load.
+const FULL_REFERENCE_DOM_TIMEOUT_MS = 30_000;
 const capture = { status: "saved", captureId: "synthetic-capture", sha256: "fake-hash", bytes: 180, expiresAt: "2026-10-21T00:00:00.000Z" };
 function html(sponsor = "Person0001 Example") {
   return `<!-- SPONSOR REPORT --><!-- BNI_CONNECT_ACTIVE_CHAPTER=Fixture Chapter -->
@@ -45,7 +55,7 @@ function html(sponsor = "Person0001 Example") {
 async function submit(htmlContent: string, key = "synthetic-s2-1-key", diagnosticOnly = false) {
   return POST(new NextRequest("http://localhost/api/internal/bni-fetch/submit", {
     method: "POST", headers: { "x-api-key": key, "content-type": "application/json" },
-    body: JSON.stringify({ jobId, reportType: "SPONSOR", workerId: "s2-1-worker", reportMonth: "2026-10", htmlContent, diagnosticOnly }),
+    body: JSON.stringify({ jobId, reportType: "SPONSOR", workerId: "s2-1-worker", reportMonth: CURRENT_MONTH, htmlContent, diagnosticOnly }),
   }));
 }
 beforeAll(async () => {
@@ -64,7 +74,7 @@ beforeEach(() => {
   retention.mockResolvedValue(capture);
   claim.mockImplementation(async (_input, apply) => ({
     chapterId: "chapter-1", replayed: false,
-    result: await apply({ tx, job: { id: jobId, chapterId: "chapter-1", reportMonth: "2026-10", triggeredBy: "BNI_WORKER" } }),
+    result: await apply({ tx, job: { id: jobId, chapterId: "chapter-1", reportMonth: CURRENT_MONTH, triggeredBy: "BNI_WORKER" } }),
   }));
 });
 describe("S2.1 sponsor submission integrity", () => {
@@ -176,9 +186,12 @@ it('FIX4 actual route preserves the collapsed 537-detail reference and captures 
   expect(retention).toHaveBeenCalledWith(jobId,source);
   expect(tx.rawActivityData.updateMany).not.toHaveBeenCalled();
   expect(tx.rawActivityData.create).not.toHaveBeenCalled();
-});
+}, FULL_REFERENCE_DOM_TIMEOUT_MS);
 
 describe('FIX4 native Chromium extraction to actual route', () => {
+  // Hidden iframe tables deliberately exhaust the extractor's 4s visibility
+  // wait. Allow browser startup/route work beyond Vitest's 5s default in CI.
+  const nativeExtractionTimeoutMs = 10_000;
   let browser: Browser;
   beforeAll(async () => { browser = await launchOfflineChromium(); });
   afterAll(async () => { await browser?.close(); });
@@ -206,7 +219,7 @@ describe('FIX4 native Chromium extraction to actual route', () => {
         expect(tx.rawActivityData.update).not.toHaveBeenCalled();
         expect(tx.rawActivityData.create).not.toHaveBeenCalled();
       } finally { await page.context().close(); }
-    });
+    }, nativeExtractionTimeoutMs);
   }
 });
 const hiddenSources = [
@@ -245,7 +258,6 @@ it.each(['style="opacity:.75; display:table; visibility:visible"', 'aria-hidden=
     expect(retention).not.toHaveBeenCalled();
   });
 // Full 537-row DOM validation plus route execution exceeded 5s in CI2453.
-const FULL_REFERENCE_DOM_TIMEOUT_MS = 30_000;
 it('FIX3 actual route accepts the visible 537-detail reference with current lifetime parameters', async () => {
   const reference = readFileSync(resolve('src/lib/import/__tests__/fixtures/s2-1/browser-reference.html'),'utf8');
   const parameters = completeLifetimeHtml(1).split('<table id="__bookmark_1">')[0];
@@ -344,7 +356,7 @@ it("retains a diagnostic-only rejection even if its HTML is a valid report, with
   const content = completeLifetimeHtml();
   const response = await POST(new NextRequest("http://localhost/api/internal/bni-fetch/submit", {
     method: "POST", headers: { "x-api-key": "synthetic-s2-1-key", "content-type": "application/json" },
-    body: JSON.stringify({ jobId, reportType: "SPONSOR", workerId: "s2-1-worker", reportMonth: "2026-10", htmlContent: content, diagnosticOnly: true }),
+    body: JSON.stringify({ jobId, reportType: "SPONSOR", workerId: "s2-1-worker", reportMonth: CURRENT_MONTH, htmlContent: content, diagnosticOnly: true }),
   }));
   expect(await response.json()).toMatchObject({ success: false, membersUpdated: 0 });
   expect(retention).toHaveBeenCalledWith(jobId, content);
