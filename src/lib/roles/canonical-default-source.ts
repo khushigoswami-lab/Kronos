@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 
 export const CANONICAL_ROLE_DEFAULT_SOURCE = {
   chapterId: "289a3115-e6a5-4836-af88-f85cf1afc58e",
-  roleArtifactSha256: "55134d64ff635172284bdd17507d011824e00aec215bd6b19d5e8362b815a1de",
+  roleArtifactSha256: "fddaaf2e671717aa5cbf071301b423ac3cadf84cb5defea4bd8489b6b02afcea",
   mappingArtifactSha256: "d4b56a0bfbdccb407cac679be37763592d82d2dcd4965ff3e61df94ddf5958d9",
 } as const;
 

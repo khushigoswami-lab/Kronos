@@ -7,6 +7,8 @@ import { bindChapterProvisioningAuthority, parseChapterProvisioningCommand } fro
 import { provisionChapterOnce, type ChapterProvisioningInitializerContext } from "../chapter-provisioning";
 import { bootstrapCanonicalRoleDefaults } from "../role-default-versions";
 import { createOnboardingAttemptCapability, derivePendingOnboardingSecret } from "@/lib/billing/onboarding-attempt";
+import { DEFAULT_STARTER_SLIDE_KEYS, SLIDE_CATALOG } from "@/lib/ppt-slides";
+import { createManagedLayoutDocument } from "@/lib/ppt/managed-layout-catalog";
 
 const testUrl = process.env.BNI_CHAPTER_PROVISIONING_TEST_DATABASE_URL;
 const fixture = testUrl ? new URL(testUrl) : null;
@@ -59,6 +61,50 @@ describe.skipIf(!testUrl).sequential("chapter provisioning against isolated Post
     const changed = directCommand(randomUUID(), command.creationRequestId);
     await expect(provisionChapterOnce({ prisma: db, command: changed, authority })).rejects.toMatchObject({ status: 409 });
     expect(await db.chapterProvisioningReceipt.count({ where: { scopeKind: "ADMIN_USER", scopeId: actor.id, requestId: command.creationRequestId } })).toBe(1);
+  });
+
+  it("seeds curated starter slides, theme-inheriting MasterLayouts, and active role defaults on provisionChapterOnce", async () => {
+    const actor = await db.user.create({ data: { email: `o-defaults-${randomUUID()}@fixture.invalid`, passwordHash: "fixture-only", role: "SUPER_ADMIN", firstName: "Defaults", lastName: "Verify" } });
+    const command = directCommand(randomUUID());
+    const authority = { kind: "ADMIN_USER" as const, userId: actor.id };
+
+    const result = await provisionChapterOnce({ prisma: db, command, authority });
+    const chapterId = result.result.chapterId;
+
+    const slides = await db.slideDefinition.findMany({ where: { chapterId } });
+    expect(slides).toHaveLength(SLIDE_CATALOG.length);
+    expect(slides.filter((s) => s.isEnabled).map((s) => s.slideKey).sort()).toEqual([...DEFAULT_STARTER_SLIDE_KEYS].sort());
+
+    const welcome = slides.find((s) => s.slideKey === "slide_01_welcome");
+    expect(welcome?.masterLayoutId).toBeTruthy();
+    const expectedWelcomeDoc = createManagedLayoutDocument("bni-welcome-standard");
+    expect(expectedWelcomeDoc.background).toEqual({ type: "theme" });
+    expect(welcome?.appliedLayoutSnapshot).toEqual(expectedWelcomeDoc);
+
+    const masterLayout = await db.masterLayout.findUniqueOrThrow({ where: { id: welcome!.masterLayoutId! } });
+    expect(masterLayout.chapterId).toBe(chapterId);
+    expect(masterLayout.document).toEqual(expectedWelcomeDoc);
+
+    const showrunner = await db.roleDefinition.findUniqueOrThrow({ where: { chapterId_slug: { chapterId, slug: "showrunner" } } });
+    expect(showrunner.displayOrder).toBe(4);
+    expect(showrunner.allowMultiple).toBe(false);
+
+    for (const [slug, slideId] of [
+      ["title-sponsor", "slide_05_title_sponsor"],
+      ["gold-sponsor", "slide_06_gold_sponsor"],
+      ["chapter-partners", "slide_08_chapter_partners"],
+      ["visitor-gifting-partners", "slide_09_visitor_gifting_partners"],
+      ["networking-education", "slide_35_networking_education"],
+      ["feature-presentation", "slide_62_feature_presentor_1"],
+      ["training-announcement", "slide_76_training_announcement"],
+    ] as const) {
+      const role = await db.roleDefinition.findUniqueOrThrow({
+        where: { chapterId_slug: { chapterId, slug } },
+        include: { slideMappings: true },
+      });
+      expect(role.isActive).toBe(true);
+      expect(role.slideMappings.some((m) => m.slideId === slideId)).toBe(true);
+    }
   });
 
   it("serializes concurrent same-key SA requests before receipt lookup and slug reservation", async () => {
