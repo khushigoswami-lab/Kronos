@@ -3,7 +3,13 @@ import { SLIDE_CATALOG, DEFAULT_STARTER_SLIDE_KEYS } from "./ppt-slides";
 // Pure-data role definitions live in role-defaults.mjs so they can be
 // imported by `node --test` unit tests without dragging in @prisma/client.
 import { DEFAULT_ROLES as DEFAULT_ROLES_DATA, missingDefaultRoles } from "./role-defaults";
-import { planManagedStarterLayouts } from "./ppt/managed-starter-layouts";
+import {
+  planCatalogManagedStarterLayouts,
+  planManagedStarterLayouts,
+} from "./ppt/managed-starter-layouts";
+import { defaultLayoutName, legacyDefaultLayoutNames } from "./ppt/layout-defaults";
+import { masterLayoutDocumentSchema } from "./ppt/master-layout";
+import { TEMPLATE_KEYS } from "./ppt/template-slots";
 
 type DisplayMode = "ROLE_TITLE" | "COMPANY_INFO" | "MEMBER_NAME";
 
@@ -83,11 +89,29 @@ export async function seedMissingDefaultRoles(
   return { added: missing.length, slugs: missing.map((role) => role.slug) };
 }
 
+export interface EnsureManagedStarterLayoutsOptions {
+  actorUserId?: string;
+  fallbackToCatalog?: boolean;
+  skipExistingTemplateKeys?: boolean;
+}
+
+export interface EnsureManagedStarterLayoutsResult {
+  created: number;
+  skipped: number;
+  repaired: number;
+}
+
 /**
- * Plan and create starter MasterLayout rows for a chapter and link eligible
- * unlinked SlideDefinition rows to their corresponding layout and snapshot.
+ * Idempotently ensure a chapter has its `BNI — ...` managed starter layouts
+ * and non-destructively link any unlinked, non-archived SlideDefinition rows
+ * (`masterLayoutId === null` and `appliedLayoutSnapshot === null`).
+ * Never overwrites or links a modified same-name MasterLayout collision.
  */
-export async function seedStarterMasterLayouts(prisma: PrismaTransactionClient, chapterId: string): Promise<void> {
+export async function ensureManagedStarterLayoutsAndLinks(
+  prisma: PrismaTransactionClient,
+  chapterId: string,
+  options?: EnsureManagedStarterLayoutsOptions,
+): Promise<EnsureManagedStarterLayoutsResult> {
   const slides = await prisma.slideDefinition.findMany({
     where: { chapterId },
     select: {
@@ -108,83 +132,139 @@ export async function seedStarterMasterLayouts(prisma: PrismaTransactionClient, 
     },
   });
 
-  const planned = planManagedStarterLayouts({
-    slides,
-    roleMappings,
-  });
+  const planned =
+    slides.length > 0
+      ? planManagedStarterLayouts({ slides, roleMappings })
+      : options?.fallbackToCatalog
+        ? planCatalogManagedStarterLayouts()
+        : [];
 
   if (planned.length === 0) {
-    return;
+    return { created: 0, skipped: 0, repaired: 0 };
   }
 
-  await prisma.masterLayout.createMany({
-    data: planned.map((plan) => ({
-      chapterId,
-      name: plan.name,
-      document: plan.document as unknown as Prisma.InputJsonValue,
-      schemaVersion: 1,
-    })),
-    skipDuplicates: true,
-  });
+  let plansToCreate = planned;
+  let skipped = 0;
 
-  const fetchedLayouts = await prisma.masterLayout.findMany({
-    where: {
-      chapterId,
-      name: { in: planned.map((p) => p.name) },
-      isArchived: false,
-    },
-    select: {
-      id: true,
-      chapterId: true,
-      name: true,
-      document: true,
-      isArchived: true,
-    },
-  });
-
-  for (const plan of planned) {
-    const matchingLayout = fetchedLayouts.find((l) => l.name === plan.name);
-    if (!matchingLayout) {
-      continue;
-    }
-
-    if (!isJsonEqual(matchingLayout.document, plan.document)) {
-      // Name collision or modified existing document must remain untouched/unlinked.
-      continue;
-    }
-
-    const eligibleSlideKeys = [
-      ...new Set(
-        slides
-          .filter(
-            (s) =>
-              plan.slideKeys.includes(s.slideKey) &&
-              !s.isArchived &&
-              s.masterLayoutId === null &&
-              s.appliedLayoutSnapshot === null,
-          )
-          .map((s) => s.slideKey),
+  if (options?.skipExistingTemplateKeys) {
+    const existingLayouts = await prisma.masterLayout.findMany({
+      where: { chapterId },
+      select: { name: true, document: true },
+    });
+    const existingNames = new Set(existingLayouts.map((e) => e.name));
+    const existingTemplateKeys = new Set(
+      existingLayouts.flatMap((layout) => {
+        const parsed = masterLayoutDocumentSchema.safeParse(layout.document);
+        return parsed.success && parsed.data.templateKey ? [parsed.data.templateKey] : [];
+      }),
+    );
+    const legacyDefaultTemplateKeys = new Set<string>(
+      TEMPLATE_KEYS.filter(
+        (templateKey) =>
+          existingNames.has(defaultLayoutName(templateKey)) ||
+          legacyDefaultLayoutNames(templateKey).some((name) => existingNames.has(name)),
       ),
-    ];
+    );
 
-    if (eligibleSlideKeys.length === 0) {
-      continue;
-    }
+    plansToCreate = planned.filter((plan) => {
+      const tk = plan.document.templateKey;
+      if (existingNames.has(plan.name)) return false;
+      if (tk && (existingTemplateKeys.has(tk) || legacyDefaultTemplateKeys.has(tk))) return false;
+      return true;
+    });
+    skipped = planned.length - plansToCreate.length;
+  }
 
-    await prisma.slideDefinition.updateMany({
+  let created = 0;
+  if (plansToCreate.length > 0) {
+    const createResult = await prisma.masterLayout.createMany({
+      data: plansToCreate.map((plan) => ({
+        chapterId,
+        name: plan.name,
+        document: plan.document as unknown as Prisma.InputJsonValue,
+        schemaVersion: 1,
+        ...(options?.actorUserId
+          ? { createdBy: options.actorUserId, updatedBy: options.actorUserId }
+          : {}),
+      })),
+      skipDuplicates: true,
+    });
+    created = typeof createResult?.count === "number" ? createResult.count : plansToCreate.length;
+    skipped += Math.max(0, plansToCreate.length - created);
+  }
+
+  let repaired = 0;
+  if (slides.length > 0) {
+    const fetchedLayouts = await prisma.masterLayout.findMany({
       where: {
         chapterId,
-        slideKey: { in: eligibleSlideKeys },
-        masterLayoutId: null,
-        appliedLayoutSnapshot: { equals: Prisma.DbNull },
+        name: { in: planned.map((p) => p.name) },
         isArchived: false,
       },
-      data: {
-        masterLayoutId: matchingLayout.id,
-        appliedLayoutSnapshot: plan.document as unknown as Prisma.InputJsonValue,
+      select: {
+        id: true,
+        chapterId: true,
+        name: true,
+        document: true,
+        isArchived: true,
       },
     });
+
+    for (const plan of planned) {
+      const matchingLayout = fetchedLayouts.find((l) => l.name === plan.name);
+      if (!matchingLayout) {
+        continue;
+      }
+
+      if (!isJsonEqual(matchingLayout.document, plan.document)) {
+        // Name collision or modified existing document must remain untouched/unlinked.
+        continue;
+      }
+
+      const eligibleSlideKeys = [
+        ...new Set(
+          slides
+            .filter(
+              (s) =>
+                plan.slideKeys.includes(s.slideKey) &&
+                !s.isArchived &&
+                s.masterLayoutId === null &&
+                s.appliedLayoutSnapshot === null,
+            )
+            .map((s) => s.slideKey),
+        ),
+      ];
+
+      if (eligibleSlideKeys.length === 0) {
+        continue;
+      }
+
+      const updateResult = await prisma.slideDefinition.updateMany({
+        where: {
+          chapterId,
+          slideKey: { in: eligibleSlideKeys },
+          masterLayoutId: null,
+          appliedLayoutSnapshot: { equals: Prisma.DbNull },
+          isArchived: false,
+        },
+        data: {
+          masterLayoutId: matchingLayout.id,
+          appliedLayoutSnapshot: plan.document as unknown as Prisma.InputJsonValue,
+        },
+      });
+      repaired += typeof updateResult?.count === "number" ? updateResult.count : eligibleSlideKeys.length;
+    }
   }
+
+  return { created, skipped, repaired };
+}
+
+/**
+ * Plan and create starter MasterLayout rows for a chapter and link eligible
+ * unlinked SlideDefinition rows to their corresponding layout and snapshot.
+ */
+export async function seedStarterMasterLayouts(prisma: PrismaTransactionClient, chapterId: string): Promise<void> {
+  await ensureManagedStarterLayoutsAndLinks(prisma, chapterId);
 }
 
 /**
@@ -223,7 +303,7 @@ export async function seedDefaultSlides(prisma: PrismaTransactionClient, chapter
       skipDuplicates: true,
     });
 
-    await seedStarterMasterLayouts(prisma, chapterId);
+    await ensureManagedStarterLayoutsAndLinks(prisma, chapterId);
 
     return;
   }

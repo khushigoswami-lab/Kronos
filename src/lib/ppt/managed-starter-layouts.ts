@@ -1,10 +1,12 @@
-import { SLIDE_TEMPLATE_MAP } from "../ppt-slides";
+import { SLIDE_CATALOG, SLIDE_TEMPLATE_MAP } from "../ppt-slides";
+import { defaultLayoutDocument } from "./layout-defaults";
 import {
   MANAGED_LAYOUT_CATALOG,
   createManagedLayoutDocument,
   type ManagedLayoutCatalogEntry,
 } from "./managed-layout-catalog";
 import type { MasterLayoutDocument } from "./master-layout";
+import type { TemplateKey } from "./template-slots";
 
 export interface PlannedManagedStarterLayout {
   catalogId: string;
@@ -59,4 +61,19 @@ export function planManagedStarterLayouts(input: {
     document: createManagedLayoutDocument(group.choice.id),
     slideKeys: group.slideKeys,
   }));
+}
+
+export function managedStarterDocumentForTemplateKey(templateKey: TemplateKey): MasterLayoutDocument {
+  const choice = MANAGED_LAYOUT_CATALOG.find((entry) => entry.templateKey === templateKey);
+  return choice ? createManagedLayoutDocument(choice.id) : defaultLayoutDocument(templateKey);
+}
+
+export function planCatalogManagedStarterLayouts(): PlannedManagedStarterLayout[] {
+  return planManagedStarterLayouts({
+    slides: SLIDE_CATALOG.map((slide) => ({
+      slideKey: slide.id,
+      templateKey: slide.templateKey ?? "",
+    })),
+    roleMappings: [],
+  });
 }

@@ -4,9 +4,10 @@ import { auth } from "@/lib/auth";
 import { authorizeChapterAction } from "@/lib/authorization/chapter-action";
 import { prisma } from "@/lib/prisma";
 import { createMasterLayoutSchema } from "@/lib/validations/master-layout";
-import { defaultLayoutDocument, defaultLayoutName } from "@/lib/ppt/layout-defaults";
+import { managedStarterDocumentForTemplateKey } from "@/lib/ppt/managed-starter-layouts";
 import { masterLayoutDocumentSchema } from "@/lib/ppt/master-layout";
 import { TEMPLATE_KEYS, type TemplateKey } from "@/lib/ppt/template-slots";
+import { ensureManagedStarterLayoutsAndLinks } from "@/lib/seedRoleDefaults";
 
 // The list response deliberately omits the potentially large document JSON.
 // MasterLayout has no scalar template-key column, so select it only long enough
@@ -68,25 +69,12 @@ export async function GET(request: NextRequest) {
       orderBy: [{ isArchived: "asc" }, { updatedAt: "desc" }],
     });
 
-    // Auto-bootstrap default master layouts if none exist for this chapter yet
+    // Auto-bootstrap managed starter layouts if none exist for this chapter yet
     if (layouts.length === 0) {
-      for (const templateKey of TEMPLATE_KEYS) {
-        const name = defaultLayoutName(templateKey);
-        try {
-          await prisma.masterLayout.create({
-            data: {
-              chapterId,
-              name,
-              description: `Default layout for ${templateKey}`,
-              document: defaultLayoutDocument(templateKey),
-              createdBy: authorization.actor.userId,
-              updatedBy: authorization.actor.userId,
-            },
-          });
-        } catch {
-          // ignore unique constraint collisions
-        }
-      }
+      await ensureManagedStarterLayoutsAndLinks(prisma, chapterId, {
+        actorUserId: authorization.actor.userId,
+        fallbackToCatalog: true,
+      });
 
       layouts = await prisma.masterLayout.findMany({
         where: {
@@ -140,7 +128,7 @@ export async function POST(request: NextRequest) {
     // Document priority: explicit `document` wins over `templateKey`.
     // The schema's refine() guarantees at least one is present.
     const document =
-      input.document ?? defaultLayoutDocument(input.templateKey!);
+      input.document ?? managedStarterDocumentForTemplateKey(input.templateKey!);
 
     try {
       const layout = await prisma.masterLayout.create({
