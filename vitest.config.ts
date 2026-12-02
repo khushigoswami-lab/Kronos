@@ -22,6 +22,7 @@ const DOM_TS_FILES: string[] = [
   "src/hooks/useAdminAnalytics.test.ts",
   "src/hooks/usePptAutoGenerate.test.ts",
   "src/hooks/usePptGenerationJob.test.ts",
+  "src/hooks/useZohoPayments.test.ts",
 ];
 
 // Tests that skip unless a PostgreSQL fixture URL env var is set. They never run in the
