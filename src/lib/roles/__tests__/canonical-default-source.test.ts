@@ -18,6 +18,24 @@ describe("frozen canonical Kronos V1 source", () => {
     expect(draft.sourceManifestHash).toBe("64dba0fd8c14fa20398820cc800c2eb51f7d2c2f03cf47e145606996db84ed07");
     expect(draft.templates.some((role) => "memberId" in role || "chapterId" in role || "isActive" in role)).toBe(false);
     expect(JSON.parse(roles).roles.filter((role: { isActive: boolean }) => role.isActive)).toHaveLength(49);
+    expect(draft.templates.find((role) => role.slug === "showrunner")).toMatchObject({
+      displayOrder: 4,
+      allowMultiple: false,
+      isEnabled: true,
+    });
+    for (const [slug, slideKey] of [
+      ["title-sponsor", "slide_05_title_sponsor"],
+      ["gold-sponsor", "slide_06_gold_sponsor"],
+      ["chapter-partners", "slide_08_chapter_partners"],
+      ["visitor-gifting-partners", "slide_09_visitor_gifting_partners"],
+      ["networking-education", "slide_35_networking_education"],
+      ["feature-presentation", "slide_62_feature_presentor_1"],
+      ["training-announcement", "slide_76_training_announcement"],
+    ] as const) {
+      const role = draft.templates.find((entry) => entry.slug === slug);
+      expect(role?.isEnabled).toBe(true);
+      expect(role?.mappings.some((mapping) => mapping.slideKey === slideKey)).toBe(true);
+    }
   });
   it("rejects another chapter instead of importing its defaults", () => {
     const foreign = JSON.parse(roles); foreign.sourceChapterId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";

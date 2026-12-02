@@ -216,9 +216,9 @@
       "name": "Showrunner",
       "slug": "showrunner",
       "frequency": "TENURE",
-      "allowMultiple": true,
+      "allowMultiple": false,
       "displayMode": "ROLE_TITLE",
-      "displayOrder": 9,
+      "displayOrder": 4,
       "isActive": false,
       "maxPerSlide": 8,
       "maxSlidePages": null

@@ -6,6 +6,7 @@ import type { PublishRoleDefaultsInput, RoleDefaultSnapshot } from "./default-ve
 import { prepareCanonicalRoleDefaultDraft } from "./canonical-default-source";
 import { createRoleDefaultManifestHash } from "./role-default-manifest";
 import { DEFAULT_STARTER_SLIDE_KEYS, SLIDE_CATALOG } from "../ppt-slides";
+import { seedStarterMasterLayouts } from "../seedRoleDefaults";
 
 export class RoleDefaultError extends Error {
   constructor(message: string, public status: number) { super(message); }
@@ -171,6 +172,7 @@ export async function copyActiveRoleDefaults(tx: Prisma.TransactionClient, chapt
     displayOrder: mapping.displayOrder, displayMode: mapping.displayMode,
   })));
   if (newMappings.length) await tx.roleSlideMapping.createMany({ data: newMappings });
+  await seedStarterMasterLayouts(tx, chapterId);
   await tx.chapter.update({ where: { id: chapterId }, data: { roleDefaultVersionId: active.versionId } });
   return { versionId: active.versionId, roleCount: copies.length, mappingCount: newMappings.length, blueprintCount: active.blueprints.length };
 }
