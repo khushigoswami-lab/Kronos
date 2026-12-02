@@ -15,7 +15,15 @@ vi.mock("@/lib/prisma", () => ({
       findMany: vi.fn(),
       findFirst: vi.fn(),
       create: vi.fn(),
+      createMany: vi.fn(),
       update: vi.fn(),
+    },
+    slideDefinition: {
+      findMany: vi.fn(),
+      updateMany: vi.fn(),
+    },
+    roleSlideMapping: {
+      findMany: vi.fn(),
     },
     chapter: {
       findFirst: vi.fn(),
@@ -51,6 +59,7 @@ import { GET as listGET, POST as listPOST } from "../route";
 import { GET as singleGET, PATCH, DELETE } from "../[id]/route";
 import { POST as bootstrapPOST } from "../bootstrap/route";
 import { defaultLayoutDocument, defaultLayoutName } from "@/lib/ppt/layout-defaults";
+import { planCatalogManagedStarterLayouts } from "@/lib/ppt/managed-starter-layouts";
 import { TEMPLATE_KEYS } from "@/lib/ppt/template-slots";
 
 const authMock = auth as unknown as {
@@ -115,6 +124,10 @@ const mockLayoutRow = {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.mocked(prisma.slideDefinition.findMany).mockResolvedValue([]);
+  vi.mocked(prisma.slideDefinition.updateMany).mockResolvedValue({ count: 0 });
+  vi.mocked(prisma.roleSlideMapping.findMany).mockResolvedValue([]);
+  vi.mocked(prisma.masterLayout.createMany).mockResolvedValue({ count: 0 });
 });
 
 // Ã¢â€â‚¬Ã¢â€â‚¬ GET /api/master-layout Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬
@@ -519,33 +532,43 @@ describe("GET /api/master-layout/[id]", () => {
 // Ã¢â€â‚¬Ã¢â€â‚¬ POST /api/master-layout/bootstrap Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬Ã¢â€â‚¬
 
 describe("POST /api/master-layout/bootstrap", () => {
-  it("creates one layout per templateKey on a fresh chapter", async () => {
+  it("creates one managed BNI starter layout per catalog family on a fresh chapter", async () => {
+    const planned = planCatalogManagedStarterLayouts();
     vi.mocked(auth as any).mockResolvedValue(adminSession());
-    vi.mocked(prisma.masterLayout.findMany).mockResolvedValue([]);
-    vi.mocked(prisma.masterLayout.create).mockResolvedValue(mockLayoutRow);
-    // Final findMany call (after create loop) returns the seeded set.
-    vi.mocked(prisma.masterLayout.findMany).mockResolvedValueOnce([]);
-    vi.mocked(prisma.masterLayout.findMany).mockResolvedValueOnce(
-      TEMPLATE_KEYS.map((k) => ({ ...mockLayoutRow, name: `Default Ã¢â‚¬â€ ${k}` })),
-    );
+    vi.mocked(prisma.masterLayout.createMany).mockResolvedValue({ count: planned.length });
+    vi.mocked(prisma.masterLayout.findMany)
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce(
+        planned.map((p, idx) => ({ ...mockLayoutRow, id: `layout-${idx}`, name: p.name, document: p.document })),
+      );
 
     const res = await bootstrapPOST(
       makeRequest("POST", "http://x/api/master-layout/bootstrap"),
     );
     expect(res.status).toBe(200);
     const body = await res.json();
-    expect(body.created).toBe(TEMPLATE_KEYS.length);
+    expect(body.created).toBe(planned.length);
     expect(body.skipped).toBe(0);
+    expect(body.repaired).toBe(0);
+
+    const createManyCall = vi.mocked(prisma.masterLayout.createMany).mock.calls[0]?.[0];
+    const createdData = createManyCall?.data as Array<{ name: string; document: { meta?: { managedLayout?: unknown } } }>;
+    expect(createdData).toHaveLength(planned.length);
+    for (const row of createdData) {
+      expect(row.name).toMatch(/^BNI — /);
+      expect(row.document.meta?.managedLayout).toBeDefined();
+    }
   });
 
   it("skips layouts that already exist (idempotent)", async () => {
+    const planned = planCatalogManagedStarterLayouts();
     vi.mocked(auth as any).mockResolvedValue(adminSession());
-    // Pretend every default name already exists.
+    // Pretend every BNI starter name already exists.
     vi.mocked(prisma.masterLayout.findMany).mockResolvedValueOnce(
-      TEMPLATE_KEYS.map((k) => ({ ...mockLayoutRow, name: defaultLayoutName(k) })),
+      planned.map((p) => ({ ...mockLayoutRow, name: p.name, document: p.document })),
     );
     vi.mocked(prisma.masterLayout.findMany).mockResolvedValueOnce(
-      TEMPLATE_KEYS.map((k) => ({ ...mockLayoutRow, name: defaultLayoutName(k) })),
+      planned.map((p) => ({ ...mockLayoutRow, name: p.name, document: p.document })),
     );
 
     const res = await bootstrapPOST(
@@ -554,11 +577,12 @@ describe("POST /api/master-layout/bootstrap", () => {
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(body.created).toBe(0);
-    expect(body.skipped).toBe(TEMPLATE_KEYS.length);
-    expect(prisma.masterLayout.create).not.toHaveBeenCalled();
+    expect(body.skipped).toBe(planned.length);
+    expect(prisma.masterLayout.createMany).not.toHaveBeenCalled();
   });
 
   it("does not duplicate a renamed starter when its template metadata already exists", async () => {
+    const planned = planCatalogManagedStarterLayouts();
     vi.mocked(auth as any).mockResolvedValue(adminSession());
     const renamedStarters = TEMPLATE_KEYS.map((key) => ({
       ...mockLayoutRow,
@@ -576,12 +600,13 @@ describe("POST /api/master-layout/bootstrap", () => {
     expect(res.status).toBe(200);
     expect(await res.json()).toMatchObject({
       created: 0,
-      skipped: TEMPLATE_KEYS.length,
+      skipped: planned.length,
     });
-    expect(prisma.masterLayout.create).not.toHaveBeenCalled();
+    expect(prisma.masterLayout.createMany).not.toHaveBeenCalled();
   });
 
   it("does not duplicate a legacy default whose document predates template metadata", async () => {
+    const planned = planCatalogManagedStarterLayouts();
     vi.mocked(auth as any).mockResolvedValue(adminSession());
     const keylessLegacyDefaults = TEMPLATE_KEYS.map((key) => {
       const documentWithoutTemplateKey = defaultLayoutDocument(key);
@@ -603,9 +628,66 @@ describe("POST /api/master-layout/bootstrap", () => {
     expect(res.status).toBe(200);
     expect(await res.json()).toMatchObject({
       created: 0,
-      skipped: TEMPLATE_KEYS.length,
+      skipped: planned.length,
     });
-    expect(prisma.masterLayout.create).not.toHaveBeenCalled();
+    expect(prisma.masterLayout.createMany).not.toHaveBeenCalled();
+  });
+
+  it("non-destructively repairs unlinked SlideDefinitions while leaving linked slides untouched", async () => {
+    const planned = planCatalogManagedStarterLayouts();
+    const welcomePlan = planned.find((p) => p.document.templateKey === "welcome")!;
+    vi.mocked(auth as any).mockResolvedValue(adminSession());
+    vi.mocked(prisma.slideDefinition.findMany).mockResolvedValue([
+      {
+        id: "slide-unlinked",
+        slideKey: "slide_01_welcome",
+        templateKey: "welcome",
+        masterLayoutId: null,
+        appliedLayoutSnapshot: null,
+        isArchived: false,
+      } as never,
+      {
+        id: "slide-already-linked",
+        slideKey: "slide_02_purpose",
+        templateKey: "text_content",
+        masterLayoutId: "custom-layout-id",
+        appliedLayoutSnapshot: { version: 1 },
+        isArchived: false,
+      } as never,
+    ]);
+    vi.mocked(prisma.masterLayout.findMany)
+      .mockResolvedValueOnce([
+        { ...mockLayoutRow, id: "bni-welcome-id", name: welcomePlan.name, document: welcomePlan.document },
+      ])
+      .mockResolvedValueOnce([
+        { ...mockLayoutRow, id: "bni-welcome-id", name: welcomePlan.name, document: welcomePlan.document },
+      ])
+      .mockResolvedValueOnce([
+        { ...mockLayoutRow, id: "bni-welcome-id", name: welcomePlan.name, document: welcomePlan.document },
+      ]);
+    vi.mocked(prisma.slideDefinition.updateMany).mockResolvedValue({ count: 1 });
+
+    const res = await bootstrapPOST(
+      makeRequest("POST", "http://x/api/master-layout/bootstrap"),
+    );
+
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.repaired).toBe(1);
+    expect(prisma.slideDefinition.updateMany).toHaveBeenCalledTimes(1);
+    expect(prisma.slideDefinition.updateMany).toHaveBeenCalledWith({
+      where: {
+        chapterId: CHAPTER_ID,
+        slideKey: { in: ["slide_01_welcome"] },
+        masterLayoutId: null,
+        appliedLayoutSnapshot: { equals: Prisma.DbNull },
+        isArchived: false,
+      },
+      data: {
+        masterLayoutId: "bni-welcome-id",
+        appliedLayoutSnapshot: welcomePlan.document,
+      },
+    });
   });
 
   it("rejects non-admin callers with 403", async () => {
