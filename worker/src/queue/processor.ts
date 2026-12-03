@@ -122,14 +122,26 @@ export async function processJob(
     const loginResult: LoginResult = await loginToBniConnect(page, username, password);
 
     if (!loginResult.success) {
-      // Update credential validation status
-      await prisma.bniCredential.update({
-        where: { id: credential.id },
-        data: {
-          isValidated: false,
-          validationError: loginResult.error || "Login failed",
-        },
-      });
+      const shouldInvalidate =
+        job.triggerType === "VALIDATION" ||
+        !credential.isValidated ||
+        loginResult.failureKind !== "TRANSIENT";
+
+      if (shouldInvalidate) {
+        await prisma.bniCredential.update({
+          where: { id: credential.id },
+          data: {
+            isValidated: false,
+            validationError: loginResult.error || "Login failed",
+          },
+        });
+      } else {
+        logger.warn("Transient BNI login failure on validated credentials; preserving validation state", {
+          chapterId: job.chapterId,
+          jobId: job.id,
+          error: loginResult.error,
+        });
+      }
 
       return {
         success: false,

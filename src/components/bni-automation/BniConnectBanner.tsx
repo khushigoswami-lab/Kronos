@@ -84,9 +84,17 @@ export function BniConnectBanner({ chapterId }: BniConnectBannerProps) {
         const credData = await credRes.json();
         if (credData.isValidated === true) {
           setStatus("connected");
-        } else if (credData.validationError) {
+        } else if (
+          credData.hasValidationError ||
+          Boolean(credData.validationError) ||
+          credData.validationStatus === "FAILED"
+        ) {
           setStatus("error");
-          setErrorMessage(credData.validationError);
+          const rawError =
+            typeof credData.validationError === "string" && credData.validationError.trim()
+              ? credData.validationError.trim()
+              : "Credential validation failed";
+          setErrorMessage(rawError);
         } else if (["INITIALIZING", "LOGGING_IN", "VERIFYING_ACCESS"].includes(credData.validationStatus)) {
           setStatus("validating");
         } else {
