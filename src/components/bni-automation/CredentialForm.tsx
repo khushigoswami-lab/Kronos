@@ -74,17 +74,24 @@ function ChapterCredentialForm({
 
             if (data.validationStatus === "COMPLETED" || data.validationStatus === "FAILED") {
               setIsPolling(false);
+              const validationErrorMessage =
+                typeof data.validationError === "string" && data.validationError.trim()
+                  ? data.validationError.trim()
+                  : data.hasValidationError || data.validationStatus === "FAILED"
+                    ? "Credential validation failed. Update the credentials and validate again."
+                    : null;
               setStatus((prev) => ({
                 hasCredentials: true,
                 isValidated: data.isValidated,
                 lastValidatedAt: data.lastValidatedAt ? new Date(data.lastValidatedAt) : null,
-                validationError: data.validationError,
+                validationError: validationErrorMessage,
                 bniConnectChapterName: prev?.bniConnectChapterName ?? bniConnectChapterName,
               }));
 
               if (data.validationStatus === "COMPLETED") {
                 toast.success("Credentials validated. Enable scheduled fetches when ready.");
               }
+              onSaved?.();
             }
           }
         } catch (error) {
@@ -285,12 +292,12 @@ function ChapterCredentialForm({
                   <CheckCircle className="h-4 w-4 text-status-success-text" />
                   <span className="text-status-success-text font-medium">Success!</span>
                 </>
-              ) : validationStatus === "FAILED" ? (
+              ) : validationStatus === "FAILED" || (!status.isValidated && Boolean(status.validationError)) ? (
                 <>
                   <AlertCircle className="h-4 w-4 text-status-error-text" />
                   <span className="text-status-error-text font-medium">Failed</span>
                 </>
-              ) : validationStatus === "PENDING_VALIDATION" ? (
+              ) : validationStatus === "PENDING_VALIDATION" || !status.isValidated ? (
                 <span className="text-status-warning-text font-medium">Validation required</span>
               ) : status.isValidated ? (
                 <>
@@ -304,6 +311,15 @@ function ChapterCredentialForm({
       </CardHeader>
       <CardContent>
         <form onSubmit={handleSubmit} className="space-y-4">
+          {!status?.isValidated && status?.validationError && (
+            <div
+              role="alert"
+              className="flex items-start gap-2 rounded-md border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive"
+            >
+              <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" aria-hidden="true" />
+              <span>{status.validationError}</span>
+            </div>
+          )}
           <div className="space-y-2">
             <Label htmlFor="bni-username">Email / Username</Label>
             <Input

@@ -85,6 +85,28 @@ describe("BniConnectBanner", () => {
     expect(await screen.findByText(/Invalid BNI password/)).toBeInTheDocument();
   });
 
+  it("shows the error banner when /bni-credentials/status reports hasValidationError", async () => {
+    (global.fetch as ReturnType<typeof vi.fn>).mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        hasCredentials: true,
+        isValidated: false,
+        validationStatus: "FAILED",
+        hasValidationError: true,
+      }),
+    });
+    render(<BniConnectBanner chapterId="chapter-1" />);
+
+    expect(
+      await screen.findByText(/BNI connection error: Credential validation failed/),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Update Credentials" })).toHaveAttribute(
+      "href",
+      "/settings",
+    );
+  });
+
   it("fetches the status endpoint for the given chapter", () => {
     (global.fetch as ReturnType<typeof vi.fn>).mockResolvedValue({
       ok: true,

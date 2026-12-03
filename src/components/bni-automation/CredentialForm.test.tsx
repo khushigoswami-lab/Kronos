@@ -81,4 +81,50 @@ describe("CredentialForm automation commands", () => {
     expect(screen.getByLabelText("Email / Username")).toHaveValue("");
     expect(screen.getByLabelText("Password")).toHaveValue("");
   });
+
+  it("displays an inline failure banner and Failed badge when validationError is present", () => {
+    render(
+      <CredentialForm
+        chapterId="chapter-1"
+        initialStatus={{
+          hasCredentials: true,
+          isValidated: false,
+          lastValidatedAt: null,
+          validationError: "Credential validation failed. Update the credentials and validate again.",
+        }}
+      />,
+    );
+
+    expect(screen.getByText("Failed")).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Credential validation failed. Update the credentials and validate again.",
+    );
+  });
+
+  it("surfaces hasValidationError when validation polling completes with FAILED", async () => {
+    const user = userEvent.setup();
+    vi.mocked(fetch).mockImplementation(async (url) => {
+      if (String(url).endsWith("/bni-credentials/status")) {
+        return {
+          ok: true,
+          json: async () => ({
+            hasCredentials: true,
+            isValidated: false,
+            validationStatus: "FAILED",
+            hasValidationError: true,
+            lastValidatedAt: null,
+          }),
+        } as Response;
+      }
+      return { ok: true, json: async () => ({ success: true }) } as Response;
+    });
+
+    render(<CredentialForm chapterId="chapter-1" initialStatus={initialStatus} />);
+    await user.click(screen.getByRole("button", { name: "Validate Credentials" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Credential validation failed. Update the credentials and validate again.",
+    );
+    expect(screen.getByText("Failed")).toBeInTheDocument();
+  });
 });

@@ -3,10 +3,16 @@ import { config } from "../config";
 import { logger } from "../utils/logger";
 import { shortDelay, mediumDelay, longDelay } from "../utils/delays";
 
+export type LoginFailureKind = "AUTH" | "TRANSIENT";
+
 export interface LoginResult {
   success: boolean;
   error?: string;
+  failureKind?: LoginFailureKind;
 }
+
+const TRANSIENT_LOGIN_ERROR_RE =
+  /maintenance|unavailable|timeout|timed out|502|503|504|encountered an error|try again later|temporarily/i;
 
 /** True when BNI Connect sidebar icons are rendered (not login/error shell). */
 export async function pageHasBniSidebar(page: Page): Promise<boolean> {
@@ -173,6 +179,7 @@ export async function loginToBniConnect(
     await submitBtn.click();
 
     // Wait for navigation to dashboard or error indication
+    let timedOutWaitingForLogin = false;
     try {
       await Promise.race([
         page.waitForURL((url) => url.pathname.includes("/dashboard") || (!url.pathname.includes("/login") && !url.pathname.endsWith("/login/")), { timeout: 25000 }),
@@ -180,18 +187,40 @@ export async function loginToBniConnect(
       ]);
     } catch {
       // Timeout waiting for navigation or error selector
+      timedOutWaitingForLogin = true;
     }
 
     // Check if still on login page
     const currentUrl = page.url();
     if (currentUrl.includes("/login")) {
+      if (await pageShowsBniError(page)) {
+        return {
+          success: false,
+          error: "BNI Connect error page on login",
+          failureKind: "TRANSIENT",
+        };
+      }
       // Look for error messages
       const errorElement = await page.$(".error, .alert, [class*='error'], [class*='alert']");
       if (errorElement) {
-        const errorText = await errorElement.textContent();
-        return { success: false, error: errorText?.trim() || "Login failed - invalid credentials" };
+        const errorText = (await errorElement.textContent())?.trim();
+        if (errorText) {
+          return {
+            success: false,
+            error: errorText,
+            failureKind: TRANSIENT_LOGIN_ERROR_RE.test(errorText) ? "TRANSIENT" : "AUTH",
+          };
+        }
+        return { success: false, error: "Login failed - invalid credentials", failureKind: "AUTH" };
       }
-      return { success: false, error: "Login failed - still on login page" };
+      if (timedOutWaitingForLogin) {
+        return {
+          success: false,
+          error: "Login failed - timed out on login page",
+          failureKind: "TRANSIENT",
+        };
+      }
+      return { success: false, error: "Login failed - still on login page", failureKind: "AUTH" };
     }
 
     // Human-like delay after login
@@ -207,11 +236,11 @@ export async function loginToBniConnect(
       return { success: true };
     }
 
-    return { success: false, error: "Login failed - unexpected page" };
+    return { success: false, error: "Login failed - unexpected page", failureKind: "TRANSIENT" };
   } catch (error) {
     const errorMessage = error instanceof Error ? error.message : String(error);
     logger.error("Login failed", { error: errorMessage });
-    return { success: false, error: errorMessage };
+    return { success: false, error: errorMessage, failureKind: "TRANSIENT" };
   }
 }
 
