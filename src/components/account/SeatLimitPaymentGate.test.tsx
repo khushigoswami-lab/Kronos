@@ -23,9 +23,12 @@ const statusFixture: SeatLimitStatus = {
   seatCeiling: 40,
   graceLimit: 43,
   activeMemberCount: 45,
-  isOverLimit: true,
-  requiresPaymentUpgrade: true,
-} as SeatLimitStatus;
+  seatWarningActive: false,
+  seatLimitExceeded: true,
+  daysRemaining: 0,
+  warningStartedAt: null,
+  excessMembers: 5,
+};
 
 describe("SeatLimitPaymentGate", () => {
   afterEach(() => {
