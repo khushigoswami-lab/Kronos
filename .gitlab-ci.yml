@@ -221,12 +221,14 @@ ppt-service-pytest:
     - if: $CI_COMMIT_BRANCH == "next"
     - if: '$CI_PIPELINE_SOURCE == "push" && $CI_COMMIT_BRANCH =~ /^hotfix\/.+/'
   before_script:
-    # Use reliable mirrors if deb.debian.org is unreachable
-    - sed -i 's|deb.debian.org/debian-security|security.debian.org/debian-security|g' /etc/apt/sources.list.d/debian.sources /etc/apt/sources.list 2>/dev/null || true
-    - sed -i 's|deb.debian.org/debian|mirrors.kernel.org/debian|g' /etc/apt/sources.list.d/debian.sources /etc/apt/sources.list 2>/dev/null || true
     # Metric-compatible Arial/Calibri faces; matches the runtime Dockerfile.
     # Noto Sans: K6.1 stats fitting measures real glyph metrics; matches the runtime Dockerfile.
-    - apt-get update && apt-get install -y --no-install-recommends ffmpeg git fonts-liberation fonts-crosextra-carlito fonts-noto-core npm
+    - |
+      if ! (apt-get -o Acquire::Retries=5 update && apt-get -o Acquire::Retries=5 install -y --no-install-recommends ffmpeg git fonts-liberation fonts-crosextra-carlito fonts-noto-core npm); then
+        sed -i 's|deb.debian.org/debian-security|security.debian.org/debian-security|g' /etc/apt/sources.list.d/debian.sources /etc/apt/sources.list 2>/dev/null || true
+        sed -i 's|deb.debian.org/debian|ftp.debian.org/debian|g' /etc/apt/sources.list.d/debian.sources /etc/apt/sources.list 2>/dev/null || true
+        apt-get -o Acquire::Retries=5 update && apt-get -o Acquire::Retries=5 install -y --no-install-recommends --fix-missing ffmpeg git fonts-liberation fonts-crosextra-carlito fonts-noto-core npm
+      fi
     # Verified official glibc Node 24 for the real JS/TS geometry tests.
     - python scripts/ci/install-ppt-test-node.py
     # The real Python recognition fixtures invoke root Vitest and its TS plugins.
